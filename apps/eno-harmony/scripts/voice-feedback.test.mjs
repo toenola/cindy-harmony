@@ -52,7 +52,7 @@ test('one haptic after first audio and one cue after microphone release', () => 
   assert.deepEqual(events, ['haptic', 'cue'])
 })
 
-test('permission denial, gesture cancellation and capture errors have no stop cue', () => {
+test('permission denial, interrupted recording and capture errors have no stop cue', () => {
   const { events, update } = setup()
   update(P.Preparing)
   update(P.Error)

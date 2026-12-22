@@ -39,7 +39,7 @@ export class VoicePauseRefinement {
 
   noteSound(now: number): void { this.lastSoundAt = now; }
 
-  tick(now: number, input: VoiceRefineRequest, onPreview: (text: string) => void): void {
+  tick(now: number, input: VoiceRefineRequest): void {
     if (this.disposed || !input.isCurrent() || !input.sessionId) return;
     if (this.sessionId !== input.sessionId) {
       this.sessionId = input.sessionId;
@@ -78,17 +78,8 @@ export class VoicePauseRefinement {
       if (!this.disposed && input.isCurrent() && result.refined && suffix !== null) {
         this.frozenRaw = target;
         this.frozenText = joinRefinedSegments(prefix, result.text, text);
-        onPreview(this.composePreview(this.latest, input.sessionId));
       }
     });
-  }
-
-  composePreview(raw: string, sessionId: string): string {
-    if (this.disposed || !this.frozenText || sessionId !== this.sessionId) return raw;
-    const delta = sliceUnrefinedDelta(this.frozenRaw, raw);
-    if (delta === null) return raw;
-    const tail = stripLeadingJoinPunctuation(delta, this.frozenText);
-    return joinRefinedSegments(this.frozenText, tail, tail);
   }
 
   async finalize(input: VoiceRefineRequest): Promise<VoiceRefinementResult> {

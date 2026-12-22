@@ -86,7 +86,7 @@ for (const recovered of [false, true]) test(recovered ? 'offline creation keeps 
  'the actual send handler navigates without awaiting the old editor catalog',async()=>{
  const t=setup(),upload=gate(),img=image(upload),pageSource=source('pages/NewSessionPage.ets');
  const start=pageSource.indexOf('  private async send()'),method=pageSource.slice(start,pageSource.indexOf('\n  }',start)+4);
- const canStart=pageSource.indexOf('  private canSend()'),canSend=pageSource.slice(canStart,pageSource.indexOf('\n  }',canStart)+4);
+ const canStart=pageSource.indexOf('  private canSend('),canSend=pageSource.slice(canStart,pageSource.indexOf('\n  }',canStart)+4);
  const globals={OrcaWorkerEntry:class{},workerCreateArgs:(_,draft)=>['',draft],NewSessionCreationIntent:class{},CreationAttachmentFiles:class{},bindDurableCreation(){},NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,
   NewSessionRuntimePreparation:class{validateOrdinary=async()=>{t.events.push(['runtime']);};},
   ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},

@@ -23,10 +23,6 @@ export class NativeVoiceFeedback implements VoiceFeedbackPort {
     this.vibrate(vibrator.HapticFeedback.EFFECT_SOFT);
   }
 
-  targetEntered(): void {
-    this.vibrate(vibrator.HapticFeedback.EFFECT_SHARP);
-  }
-
   private vibrate(effect: vibrator.HapticFeedback): void {
     try {
       if (!vibrator.isSupportEffectSync(effect)) return;

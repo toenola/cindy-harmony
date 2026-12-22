@@ -1,3 +1,4 @@
+import { composerEditorViewport } from '../pages/TaskScrollState';
 import { ConversationNavigation } from './ConversationNavigation';
 import { JumpToLatestButton } from './task/JumpToLatestButton';
 import { CONVERSATION_NAVIGATION_BLUR_END, CHAT_SINGLE_PANE_MAX_WIDTH, CONVERSATION_JUMP_RIGHT_INSET } from './common/UiSurfaceTokens';
@@ -22,6 +23,11 @@ export struct ConversationScaffold {
   @Prop messageFrameMaxWidth: number = CHAT_SINGLE_PANE_MAX_WIDTH;
   scroller: Scroller = new Scroller();
   questionReadingScroller?: Scroller;
+  private bodyTop: number = 0;
+  private bodyBottom: number = 0;
+  private headerBottom: number = 0;
+  private accessoriesExtent: number = 0;
+  onEditorViewportHeight: (height: number) => void = () => {};
   onViewportHeight: (height: number) => void = (): void => {};
   onMessageAreaChange: (oldArea: Area, area: Area) => boolean | undefined = (): undefined => undefined;
   onFollowLatest?: () => void;
@@ -61,13 +67,28 @@ export struct ConversationScaffold {
       .layoutWeight(1).onAreaChange((oldArea: Area, area: Area) => this.messageAreaChanged(oldArea, area))
   }
 
+  private emitEditorViewport(): void {
+    this.onEditorViewportHeight(composerEditorViewport(this.bodyTop, this.bodyBottom,
+      this.headerBottom, this.accessoriesExtent));
+  }
+
+  @Builder
+  private measuredAccessories() {
+    Column() { this.accessories() }
+      .width('100%')
+      .onAreaChange((_old: Area, area: Area) => {
+        this.accessoriesExtent = Number(area.height);
+        this.emitEditorViewport();
+      })
+  }
+
   @Builder
   private content() {
     Stack() {
       this.backdrop()
       Column() {
         if (this.fullScreenInput) {
-          this.accessories()
+          this.measuredAccessories()
           Column() { this.composer() }.layoutWeight(1).width('100%')
         } else {
           this.beforeMessages()
@@ -75,14 +96,20 @@ export struct ConversationScaffold {
           this.afterMessages()
           if (this.dockVisible) {
             Column() {
-              this.accessories()
+              this.measuredAccessories()
               this.composer()
             }.width('100%').clip(false).zIndex(3)
           }
           this.cover()
         }
       }.width('100%').height('100%')
-        .onAreaChange((_old: Area, area: Area) => this.onViewportHeight(Number(area.height)))
+        .onAreaChange((_old: Area, area: Area) => {
+          const height = Number(area.height);
+          this.bodyTop = Number(area.globalPosition.y);
+          this.bodyBottom = this.bodyTop + height;
+          this.onViewportHeight(height);
+          this.emitEditorViewport();
+        })
     }.width('100%').height('100%').backgroundColor(this.surface)
   }
 
@@ -93,6 +120,10 @@ export struct ConversationScaffold {
         scroller: this.scroller, questionReadingScroller: this.questionReadingScroller, showBottom: this.showBottom,
         bottomContent: (): void => this.bottomContent(), header: (): void => this.header(),
         content: (): void => this.content(),
+        onHeaderArea: (area: Area): void => {
+          this.headerBottom = Number(area.globalPosition.y) + Number(area.height);
+          this.emitEditorViewport();
+        },
       })
     }
     .width('100%').height('100%')

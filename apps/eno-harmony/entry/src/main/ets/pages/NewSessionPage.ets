@@ -39,7 +39,7 @@ import { i18n } from '@kit.LocalizationKit';
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { getVoiceInputService } from '../core/voice/VoiceInputService';
 import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
-import { VoiceDraftRange, VoicePageRun, VoiceRecoveryCallbacks } from '../core/voice/VoicePageRun';
+import { VoiceDraftPreview, VoiceDraftRange, VoiceLiveDraft, VoicePageRun, VoiceRecoveryCallbacks } from '../core/voice/VoicePageRun';
 import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { UiActionButton, UiIconButton } from '../components/common/UiActions';
@@ -47,7 +47,7 @@ import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { appIconResource, CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
 import { SHEET_GLASS_LEVEL, HELLO_LOGO, HELLO_LOGO_COMPACT, UI_RADIUS_LARGE, UI_MOTION_FAST, UI_CURVE_ENTER, UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
-import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_SECTION, UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, UI_SPACE_PAGE, UI_FONT_TITLE_L, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_SPACE_GROUP, UI_SPACE_SECTION, UI_SPACE_INLINE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN, UI_SPACE_PAGE, UI_FONT_TITLE_L, CHAT_COMPOSER_MAX_WIDTH, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_RADIUS_CARD } from '../components/UiKit';
 import { ModelPickerListRow } from '../components/ModelPickerListRow';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
@@ -354,6 +354,9 @@ export struct NewSessionPageContent {
   /** 新建页待发送图片的全屏预览 URL（空 = 无预览）。 */
   @State previewImageUrl: string = '';
   @State private composerPickerViewport: number = 0;
+  @State private composerHeaderExtent: number = 0;
+  @State private composerWorktreeExtent: number = 0;
+  @State private composerStatusExtent: number = 0;
   composerHost: DraftComposerHost = new DraftComposerHost();
   private unregisterComposer?: () => void;
   @State contextSheetOpen: boolean = false;
@@ -481,7 +484,7 @@ export struct NewSessionPageContent {
 
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
   @State private voiceElapsedMs: number = 0;
-  @State private voiceLevel: number = 0;
+  @State private voicePreview: VoiceDraftPreview | undefined = undefined;
   @State private voicePermissionDenied: boolean = false;
   @State private canRetryVoice: boolean = false;
   @State private canUndoVoice: boolean = false;
@@ -492,8 +495,8 @@ export struct NewSessionPageContent {
   private voiceScopeGeneration: number = 0;
 
   private invalidatePageVoice(): void {
-    this.voiceScopeGeneration += 1;
     this.cancelPageVoice();
+    this.voiceScopeGeneration += 1;
     this.disposeVoiceLearning();
   }
 
@@ -509,12 +512,11 @@ export struct NewSessionPageContent {
   private voiceSelectionStart: number = -1;
   private voiceSelectionEnd: number = -1;
 
-  private cancelPageVoice(): void {
-    this.voiceRun.cancel();
+  private cancelPageVoice(preserve: boolean = true): void {
+    this.voiceRun.cancel(preserve);
     this.voicePermissionDenied = false;
     this.voicePhase = VoicePhase.Idle;
     this.voiceElapsedMs = 0;
-    this.voiceLevel = 0;
   }
 
   private taskCopy(key: string): string {
@@ -540,10 +542,9 @@ export struct NewSessionPageContent {
     this.voiceEpoch = epoch;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
+    this.composerSurfaceVisible = true;
     const original = this.input;
-    const revision = this.newSessionInputRevision;
-    const originalAttachments = VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
-    let changed = false;
+    const owns = (): boolean => this.selectedDeviceId === device && app.auth.sessionEpoch === epoch;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
       known ? this.voiceSelectionEnd : original.length);
@@ -560,6 +561,9 @@ export struct NewSessionPageContent {
     recovery.replaceHistory = (from: string, to: string): void => {
       void replaceVoiceHistory(host, from, to, current).catch((): void => {});
     };
+    const live = new VoiceLiveDraft(range, original, (): string => this.input, owns,
+      (preview: VoiceDraftPreview | undefined): void => { this.voicePreview = preview; },
+      (text: string): void => this.applyNewSessionInput(text));
     this.voiceRun.start(getVoiceInputService(), language, range.context(),
       new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot, send: boolean): void => {
         this.projectVoiceState(state);
@@ -576,30 +580,26 @@ export struct NewSessionPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
-        if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
       }, (text: string): void => {
-        changed = this.input !== original || revision !== this.newSessionInputRevision
-          || originalAttachments !== VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
-        const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
-        const result = replacement.insert(text);
+        const result = range.insert(text);
         this.applyNewSessionInput(result);
         this.composerSurfaceVisible = true;
         if (this.input !== result) return;
         if (text.trim() && result !== beforeVoiceInsert) this.voiceDictation = true;
         insertion.draft = result;
         insertion.refinedText = text;
-        insertion.start = replacement.insertionStart(text);
+        insertion.start = range.insertionStart(text);
         insertion.end = insertion.start + text.length;
         insertion.uiLanguage = language;
         void recordVoiceHistory(host, text, current).catch((): void => {});
-      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active), recovery);
+      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active), recovery, live);
   }
 
   private projectVoiceState(state: VoiceSnapshot): void {
     this.voicePhase = state.phase;
     this.voiceElapsedMs = state.elapsedMs;
-    this.voiceLevel = state.level;
     if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
       this.getUIContext().getPromptAction().showToast({ message: state.failure === VoiceFailure.Empty ?
         $r('app.string.voice_empty_transcript') : $r('app.string.voice_recognition_failed') });
@@ -762,8 +762,8 @@ export struct NewSessionPageContent {
   aboutToDisappear(): void {
     clearTimeout(this.greetingTimer);
     const materializingAttachmentId = this.syncedDraft?.materializingAttachmentId ?? '';
-    this.closeDraftSync();
     this.invalidatePageVoice();
+    this.closeDraftSync();
     this.voiceBackgroundRelease?.();
     this.voiceBackgroundRelease = undefined;
     this.pickerFavoriteUnsubscribe?.();
@@ -1261,6 +1261,7 @@ export struct NewSessionPageContent {
         ?? this.devices.find((row: PresenceSnapshot): boolean => this.canCreateOnDevice(row.deviceId))?.deviceId ?? '';
     }
     if (nextDeviceId !== this.selectedDeviceId) {
+      this.invalidatePageVoice();
       const materializing = this.syncedDraft?.materializingAttachmentId ?? '';
       if (this.syncedDraft !== null) {
         this.closeDraftSync();
@@ -2220,10 +2221,10 @@ export struct NewSessionPageContent {
       && !row.suspended && row.availability !== 'requires_payment');
   }
 
-  private canSend(): boolean {
+  private canSend(voiceContent: boolean = false): boolean {
     if (this.creating || !this.incomingRestored || this.incomingBusy || this.incomingBlocked || !this.incomingDraftMatchesTarget() || this.pickingImages || this.pickingFiles) return false;
     if (!this.canCreateOnDevice(this.selectedDeviceId) || AppServices.instance.client.getStatus() !== 'online') {
-      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
+      return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && (voiceContent || this.hasComposerContent());
     }
     if (this.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(this.agentDeviceId, this.providerId, this.model)) return false;
     const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
@@ -2232,7 +2233,7 @@ export struct NewSessionPageContent {
     if (this.runtimeCatalogScope !== this.currentRuntimeScope()
       || !this.runtimeDefaultsSettled || (!routeChosen && plugin?.availability !== 'available' && !newSessionRuntimeCanCreate(this.runtimeDefaultsSettled, this.runtimeCatalogReady,
         this.selectedAgentKind, this.currentRuntimeChoice(), this.modelVisibilityOverrides, this.agentDeviceId))) return false;
-    return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && this.hasComposerContent();
+    return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && (voiceContent || this.hasComposerContent());
   }
 
   private removeComposerFile(localId: string): void {
@@ -4021,20 +4022,27 @@ export struct NewSessionPageContent {
     Stack() {
       HdsNavigation() {
         Column() {
-          if (this.creating) {
-            LoadingProgress().width(20).height(20).color($r('app.color.text_secondary'))
-              .alignSelf(ItemAlign.End).margin({ top: 8, right: 16 })
+          Column() {
+            if (this.creating) {
+              LoadingProgress().width(20).height(20).color($r('app.color.text_secondary'))
+                .alignSelf(ItemAlign.End).margin({ top: 8, right: 16 })
+            }
+            Column({ space: UI_SPACE_PAGE }) {
+              UiIconButton({ glyph: this.onOpenList ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
+                label: this.taskCopy(this.onOpenList ? 'v134_pane_list_expand' : 'v139_home_back'),
+                floating: true, onAction: this.onOpenList ?? ((): void => {
+                  if (!this.dismissActiveComposerPicker()) router.back();
+                }) })
+            }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
           }
-          Column({ space: UI_SPACE_PAGE }) {
-            UiIconButton({ glyph: this.onOpenList ? $r('sys.symbol.open_sidebar') : $r('sys.symbol.chevron_left'),
-              label: this.taskCopy(this.onOpenList ? 'v134_pane_list_expand' : 'v139_home_back'),
-              floating: true, onAction: this.onOpenList ?? ((): void => {
-                if (!this.dismissActiveComposerPicker()) router.back();
-              }) })
-          }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+          .width('100%')
+          .onAreaChange((_old: Area, area: Area) => { this.composerHeaderExtent = Number(area.height); })
           this.greeting()
           Column() {
-            if (!this.composerPickerOpen()) { this.worktreeOptions() }
+            Column() {
+              if (!this.composerPickerOpen()) { this.worktreeOptions() }
+            }.width('100%')
+              .onAreaChange((_old: Area, area: Area) => { this.composerWorktreeExtent = Number(area.height); })
             this.composer()
           }
           .width('100%').clip(false).zIndex(3)
@@ -5262,37 +5270,40 @@ export struct NewSessionPageContent {
   @Builder
   composer() {
     Column({ space: 6 }) {
-      if (this.error.length > 0 || this.modelChoicesEmpty()) {
-        Text(this.error || harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required'))
-          .fontSize(12)
-          .fontColor($r('app.color.danger'))
-          .width('100%')
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
-          .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
-      }
-      if (this.incomingBlocked && !this.incomingBusy && !this.creating) {
-        Button(harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_resume'))
-          .height(44).fontSize(uiFontSize(12)).fontColor($r('app.color.text_primary'))
-          .backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTROL)
-          .onClick((): void => { if (!this.incomingRestored) void this.restoreNewSessionDraft(); else void this.consumeIncomingDraft(); })
-      }
-      if (this.runtimeDefaultsSettled && !this.runtimeCatalogReady && !this.runtimeToolbarLoadActive
-        && !this.creating && this.canCreateOnDevice(this.selectedDeviceId)) {
-        Button(harmonyV12String(this.getUIContext().getHostContext(), 'v132_defaults_retry'))
-          .type(ButtonType.Normal)
-          .constraintSize({ minHeight: 44 })
-          .fontSize(uiFontSize(12))
-          .fontColor($r('app.color.text_primary'))
-          .backgroundColor(Color.Transparent)
-          .borderRadius(UI_RADIUS_CONTROL)
-          .clickEffect(UI_LIST_CLICK_EFFECT)
-          .onClick(() => {
-            this.error = '';
-            void this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
-          })
-      }
+      Column({ space: 6 }) {
+        if (this.error.length > 0 || this.modelChoicesEmpty()) {
+          Text(this.error || harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_required'))
+            .fontSize(12)
+            .fontColor($r('app.color.danger'))
+            .width('100%')
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: CHAT_COMPOSER_MAX_WIDTH })
+            .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
+        }
+        if (this.incomingBlocked && !this.incomingBusy && !this.creating) {
+          Button(harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_resume'))
+            .height(44).fontSize(uiFontSize(12)).fontColor($r('app.color.text_primary'))
+            .backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTROL)
+            .onClick((): void => { if (!this.incomingRestored) void this.restoreNewSessionDraft(); else void this.consumeIncomingDraft(); })
+        }
+        if (this.runtimeDefaultsSettled && !this.runtimeCatalogReady && !this.runtimeToolbarLoadActive
+          && !this.creating && this.canCreateOnDevice(this.selectedDeviceId)) {
+          Button(harmonyV12String(this.getUIContext().getHostContext(), 'v132_defaults_retry'))
+            .type(ButtonType.Normal)
+            .constraintSize({ minHeight: 44 })
+            .fontSize(uiFontSize(12))
+            .fontColor($r('app.color.text_primary'))
+            .backgroundColor(Color.Transparent)
+            .borderRadius(UI_RADIUS_CONTROL)
+            .clickEffect(UI_LIST_CLICK_EFFECT)
+            .onClick(() => {
+              this.error = '';
+              void this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
+            })
+        }
+      }.width('100%')
+        .onAreaChange((_old: Area, area: Area) => { this.composerStatusExtent = Number(area.height); })
       ConversationComposer({
         inputGeneration: this.inputGeneration,
         acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
@@ -5300,7 +5311,6 @@ export struct NewSessionPageContent {
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voicePhase,
         voiceElapsedMs: this.voiceElapsedMs,
-        voiceLevel: this.voiceLevel,
         voicePermissionDenied: this.voicePermissionDenied,
         canRetryVoice: this.canRetryVoice,
         canUndoVoice: this.canUndoVoice,
@@ -5308,9 +5318,11 @@ export struct NewSessionPageContent {
         onUndoVoice: (): void => { this.voiceRun.undoRefinement(); },
         onVoiceStart: () => this.startComposerVoice(),
         onVoiceStop: (send?: boolean) => this.voiceRun.stop(send),
-        onVoiceCancel: () => this.cancelPageVoice(),
+        onInterruptVoice: (preserve?: boolean) => this.cancelPageVoice(preserve),
+        voicePreview: this.voicePreview,
         pickerWindowHeight: this.composerPickerViewport + this.paneKeyboardInset,
-        editorViewportHeight: this.composerPickerViewport,
+        editorViewportHeight: Math.max(0, this.composerPickerViewport - this.composerHeaderExtent
+          - this.composerWorktreeExtent - this.composerStatusExtent - 6 - UI_SPACE_TIGHT - UI_SPACE_INLINE),
         maxContentWidth: CHAT_COMPOSER_MAX_WIDTH,
         input: this.input,
         focused: this.composerFocused,
@@ -5322,7 +5334,7 @@ export struct NewSessionPageContent {
         sending: this.creating,
         streaming: false,
         hasContent: this.hasComposerContent(),
-        canSend: this.canSend(),
+        canSend: this.canSend(this.voicePreview !== undefined),
         composerEnabled: !this.creating && !this.incomingBusy,
         contextBusy: this.creating || this.incomingBusy,
         toolbarReady: this.composerToolbarReady,
@@ -5375,7 +5387,7 @@ export struct NewSessionPageContent {
       })
     }
     .width('100%')
-    .padding({ top: 4, bottom: 0 })
+    .padding({ top: UI_SPACE_TIGHT, bottom: 0 })
   }
 }
 

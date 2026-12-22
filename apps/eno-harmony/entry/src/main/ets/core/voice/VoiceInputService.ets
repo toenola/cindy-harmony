@@ -17,7 +17,6 @@ import { getVoiceRefiner } from './VoiceRefinement'
 class RunSnapshot implements VoiceSnapshot {
   runId: number = 0
   phase: VoicePhase = VoicePhase.Idle
-  level: number = 0
   elapsedMs: number = 0
   partial: string = ''
   transcript: string = ''
@@ -119,7 +118,7 @@ export class VoiceInputService implements VoiceService {
       } else if (event.type === 'stable' || event.type === 'partial') {
         run.raw = event.text ?? ''
         run.pause.noteTranscript(run.raw, Date.now())
-        run.state.partial = run.pause.composePreview(run.raw, run.session.sessionId)
+        run.state.partial = run.raw
         if (event.type === 'stable') run.state.transcript = run.raw
         this.publish(run, run.state.phase)
       } else if (run.options.replay && run.state.phase === VoicePhase.Transcribing &&
@@ -196,16 +195,9 @@ export class VoiceInputService implements VoiceService {
       }
       if (peak >= 128 || (samples.length > 0 && power >= samples.length * 32 * 32)) run.audible = true
       if (run.activity.observe(pcm).voiced) run.pause.noteSound(now)
-      const input = run.request()
-      if (!run.cloudError) run.pause.tick(now, input, (preview: string) => {
-        if (this.run !== run || !this.current(run) || run.session.sessionId !== input.sessionId ||
-          run.state.phase !== VoicePhase.Listening) return
-        run.state.partial = preview
-        this.publish(run, VoicePhase.Listening)
-      })
+      if (!run.cloudError) run.pause.tick(now, run.request())
       if (now - run.publishedAt < 80) return
       run.publishedAt = now
-      run.state.level = Math.min(1, Math.sqrt(power / Math.max(1, samples.length)) / 8192)
       this.publish(run, VoicePhase.Listening)
     })
     if (!this.current(run)) return
@@ -320,7 +312,7 @@ export class VoiceInputService implements VoiceService {
   private publish(run: VoiceRun, phase: VoicePhase): void {
     const state = run.state
     state.phase = phase
-    const value: VoiceSnapshot = { runId: state.runId, phase: phase, level: state.level, elapsedMs: state.elapsedMs,
+    const value: VoiceSnapshot = { runId: state.runId, phase: phase, elapsedMs: state.elapsedMs,
       partial: state.partial, transcript: state.transcript, refined: state.refined, failure: state.failure,
       errorKey: state.errorKey, retryAfterMs: state.retryAfterMs }
     this.last = value

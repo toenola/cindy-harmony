@@ -1436,44 +1436,12 @@
       "value": "止錄"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "錄音中"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "輕點以錄音，按住而言，上滑則取消。"
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "將備"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "方轉寫"
     },
     {
       "name": "voice_ui_refining",
       "value": "方潤飾"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "罷了"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "發"
-    },
-    {
-      "name": "voice_ui_release_insert",
-      "value": "放開插入"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "釋指 則棄"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "點按開始或結束，也可按住說話、上滑取消。"
     },
     {
       "name": "voice_ui_permission_help",
@@ -3305,14 +3273,6 @@
     {
       "name": "generated_file_failed",
       "value": "無法分享檔案，請檢查電腦連線後重試。"
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "長按語音輸入"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "點兩下輸入，長按語音輸入"
     },
     {
       "name": "permission_card_title",

@@ -71,7 +71,7 @@ test('one owner, cancelled permission, late transcript and successful final inse
   assert.deepEqual(inserted,[[active,'refined']])
 })
 
-test('pause preview preserves raw ASR on final fallback and ignores a late cancelled preview', async t => {
+test('pause refinement only affects final text and a cancelled run preserves raw ASR', async t => {
   let now = 10000, receive, resolvePreview, latest
   t.mock.method(Date, 'now', () => now)
   globalThis.fixtureAsr = () => ({start:async()=>{},stop:async()=>{},appendAudio(){},
@@ -100,9 +100,9 @@ test('pause preview preserves raw ASR on final fallback and ignores a late cance
   const id = await beginPause()
   resolvePreview()
   await tick()
-  assert.equal(latest.partial,'Preview')
+  assert.equal(latest.partial,'Raw.')
   receive({type:'partial',text:'Raw. More.'})
-  assert.equal(latest.partial,'Preview More.')
+  assert.equal(latest.partial,'Raw. More.')
   service.stop(id)
   await tick()
   assert.equal(latest.refined,'Preview More.')
@@ -177,17 +177,15 @@ test('two quiet pauses refine only new words and remove a model echo at the join
     }
   })
   const request = { sessionId: 'pauses', isCurrent: () => true }
-  const previews = []
   session.noteTranscript('这个第一句。', 100)
-  session.tick(2200, request, value => previews.push(value))
+  session.tick(2200, request)
   await tick()
   const raw = '这个第一句。然后继续'
   session.noteTranscript(raw, 2300)
-  session.tick(4500, request, value => previews.push(value))
+  session.tick(4500, request)
   await tick()
   assert.deepEqual(calls, ['这个第一句。', '然后继续'])
-  assert.deepEqual(previews, ['这是第一句话。', '这是第一句话。然后继续。'])
-  assert.equal((await session.finalize({ ...request, transcript: raw })).text, previews[1])
+  assert.equal((await session.finalize({ ...request, transcript: raw })).text, '这是第一句话。然后继续。')
 })
 
 for (const scenario of ['offline', 'online', 'disconnect', 'timeout', 'cancel']) {

@@ -25,7 +25,7 @@ registerHooks({
   }
 })
 
-const { VoiceDraftRange, VoicePageRun } = await import(pageRunUrl)
+const { VoiceDraftRange, VoiceLiveDraft, VoicePageRun } = await import(pageRunUrl)
 const { VoicePhase } = await import(contractUrl)
 
 class MemoryVoiceService {
@@ -56,8 +56,8 @@ class MemoryVoiceService {
       this.events.push(['unsubscribe'])
     }
   }
-  emit(id, phase) {
-    this.last = { runId: id, phase }
+  emit(id, phase, partial = '') {
+    this.last = { runId: id, phase, partial }
     this.callbacks.forEach(callback => callback(this.last))
   }
 }
@@ -264,13 +264,44 @@ for (const [phase, transcript, requested, expected] of [
   })
 }
 
+for (const cause of ['background', 'task change', 'recognition failure', 'permission failure']) {
+  test('keeps displayed raw words in the originating draft after ' + cause, () => {
+    const service = new MemoryVoiceService()
+    const run = new VoicePageRun()
+    let current = true, scope = 'old', display
+    const drafts = new Map([['old', 'left selected right'], ['new', 'other draft']])
+    const commits = []
+    const range = new VoiceDraftRange(drafts.get('old'), 5, 13)
+    const live = new VoiceLiveDraft(range, drafts.get('old'), () => drafts.get('old'),
+      () => scope === 'old', preview => { display = preview }, text => { drafts.set('old', text); commits.push(text) })
+    assert.equal(run.start(service, 'en', range.context(), { request: async () => true },
+      () => current, () => {}, text => commits.push(range.insert(text)), undefined, undefined, live), true)
+    service.emit(1, VoicePhase.Listening, 'preliminary')
+    service.emit(1, VoicePhase.Listening, 'raw words')
+    assert.deepEqual([display.text, display.caret], ['left raw words right', 14])
+    assert.deepEqual(commits, [])
+    if (cause.endsWith('failure')) service.emit(1, VoicePhase.Error)
+    else {
+      current = false
+      run.cancel()
+      scope = 'new'
+    }
+    service.options.get(1).onInsert(1, 'late final')
+    service.emit(1, VoicePhase.Done)
+    assert.deepEqual(commits, ['left raw words right'])
+    assert.equal(drafts.get('new'), 'other draft')
+    assert.equal(display, undefined)
+    assert.equal(run.active(), false)
+  })
+}
+
 // Tier 1. Exercise each actual page's voice observer and normal submit guard with
 // a memory microphone and send spy. A real message would leave the emulator.
 for (const pageName of ['NewSessionPage', 'TaskPage']) {
   test(pageName + ' submits the inserted draft once through send(), and retains it when disabled', () => {
     const pageSource = readFileSync(new URL('../../pages/' + pageName + '.ets', pageRunUrl), 'utf8')
-    const names = ['startComposerVoice', 'submitComposer']
-    if (pageName === 'TaskPage') names.push('noteComposerDictation', 'editingComposerMessage', 'cancelPageVoice')
+    const names = ['startComposerVoice', 'submitComposer', 'cancelPageVoice']
+    if (pageName === 'TaskPage') names.push('noteComposerDictation', 'editingComposerMessage')
     const methods = names.map(name => {
       const start = pageSource.indexOf('  private ' + name + '(')
       assert.notEqual(start, -1)
@@ -281,9 +312,9 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       const dependencies = {
         AppServices: { instance: { appInForeground: true, auth: { isLoggedIn: true },
           voiceInputPreferences: { canUseVoice: () => true } } },
-        getVoiceInputService: () => service, VoiceDraftRange, VoicePhase,
+        getVoiceInputService: () => service, VoiceDraftRange, VoiceLiveDraft, VoicePhase,
         i18n: { System: { getSystemLanguage: () => 'en' } }, VoiceLearningInsertion: class {},
-        VoiceRecoveryCallbacks: class {}, VoiceMicrophonePermission: class {}, recordVoiceHistory: async () => {}
+        VoiceRecoveryCallbacks: class {}, VoiceFeedbackTiming: class {}, VoiceMicrophonePermission: class {}, recordVoiceHistory: async () => {}
       }
       const Page = Function(...Object.keys(dependencies), stripTypeScriptTypes('class Page {' + methods.join('\n') + '}')
         + '\nreturn Page')(...Object.values(dependencies))
@@ -297,6 +328,11 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
         composerEnabledForInput: () => true, canSend: () => allowed, send() { sent.push(this.input) }
       })
       page.startComposerVoice()
+      service.emit(1, VoicePhase.Listening, 'raw')
+      assert.equal(page.voicePreview.text, 'draft raw')
+      assert.equal(page.input, 'draft')
+      page.voiceRun.stop(true)
+      service.emit(1, VoicePhase.Refining, 'raw')
       page.voiceRun.stop(true)
       service.options.get(1).onInsert(1, 'final')
       assert.deepEqual(sent, [])
@@ -318,12 +354,22 @@ for (const pageName of ['NewSessionPage', 'TaskPage']) {
       service = new MemoryVoiceService()
       const edited = Object.assign(new Page(), page, { voiceRun: new VoicePageRun(), input: 'before' })
       edited.startComposerVoice()
-      edited.voiceRun.stop(true)
-      service.emit(1, VoicePhase.Refining)
+      service.emit(1, VoicePhase.Listening, 'raw')
+      edited.cancelPageVoice(false)
       edited.input = 'new draft'
       service.options.get(1).onInsert(1, 'polished')
       service.emit(1, VoicePhase.Done)
-      assert.equal(edited.input, 'new draft\npolished')
+      assert.equal(edited.input, 'new draft')
+      assert.equal(edited.voicePreview, undefined)
+      const polishing = Object.assign(new Page(), page, { voiceRun: new VoicePageRun(), input: 'base' })
+      service = new MemoryVoiceService()
+      polishing.startComposerVoice()
+      polishing.voiceRun.stop(true)
+      service.emit(1, VoicePhase.Refining, 'raw')
+      polishing.input = 'edited during polishing'
+      service.options.get(1).onInsert(1, 'polished')
+      service.emit(1, VoicePhase.Done)
+      assert.equal(polishing.input, 'edited during polishing')
       assert.deepEqual(sent, allowed ? ['draft final'] : [])
       if (pageName === 'TaskPage' && allowed) {
         for (const phase of [VoicePhase.Done, VoicePhase.Error, VoicePhase.Cancelled, 'user-cancel']) {

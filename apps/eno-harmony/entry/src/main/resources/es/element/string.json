@@ -1128,36 +1128,12 @@
       "value": "Detener grabación"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "Grabando"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "Toca para grabar. Mantén pulsado para hablar y desliza hacia arriba para cancelar."
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "Preparando"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "Transcribiendo"
     },
     {
       "name": "voice_ui_refining",
       "value": "Refinando"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "Cancelar"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "Enviar"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "Suelta para cancelar"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "Error en el reconocimiento de voz. Inténtalo de nuevo."
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "Suelta para insertar"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "Toca para empezar o terminar, o mantén pulsado para hablar y desliza hacia arriba para cancelar."
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "El permiso del micrófono está desactivado. Permite que Cindy use el micrófono en los ajustes del sistema."
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "No se puede compartir el archivo. Comprueba la conexión con el ordenador e inténtalo de nuevo."
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "Mantén pulsado para dictar"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "Toca dos veces para escribir; mantén pulsado para dictar"
     },
     {
       "name": "permission_card_review",

@@ -18,6 +18,7 @@ export struct ConversationNavigation {
   questionReadingScroller?: Scroller;
   @BuilderParam bottomContent: () => void = this.emptyBottom;
   @BuilderParam header: () => void;
+  onHeaderArea: (area: Area) => void = () => {};
   @BuilderParam content: () => void;
 
   @Builder
@@ -25,6 +26,13 @@ export struct ConversationNavigation {
 
   private bottomBar(): BottomBuilderParams | undefined {
     return this.showBottom ? { builder: (): void => this.bottomContent(), height: UI_TOUCH_TARGET_MIN } : undefined;
+  }
+
+  @Builder
+  private measuredHeader() {
+    Column() { this.header() }
+      .width('100%')
+      .onAreaChange((_old: Area, area: Area) => this.onHeaderArea(area))
   }
 
   private barStyle(): window.SystemBarStyle {
@@ -53,7 +61,7 @@ export struct ConversationNavigation {
       },
       content: {
         title: { mainTitle: '' },
-        stackBuilder: (): void => this.header(),
+        stackBuilder: (): void => this.measuredHeader(),
         bottomBuilder: this.bottomBar(),
       },
     })

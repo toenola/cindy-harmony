@@ -1128,36 +1128,12 @@
       "value": "録音を停止"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "録音中"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "タップして録音。長押しして話し、上にスライドしてキャンセル。"
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "準備中"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "文字起こし中"
     },
     {
       "name": "voice_ui_refining",
       "value": "文章を整えています"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "キャンセル"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "送信"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "指を離してキャンセル"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "音声認識に失敗しました。もう一度お試しください。"
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "離して挿入"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "タップして開始または終了します。押したまま話し、上にスワイプするとキャンセルできます。"
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "マイクの権限がありません。システム設定で Cindy にマイクの使用を許可してください。"
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "ファイルを共有できません。コンピューターの接続を確認して再試行してください。"
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "長押しして音声入力"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "2 回タップして入力、長押しして音声入力"
     },
     {
       "name": "permission_card_review",

@@ -209,12 +209,7 @@ export class LocalControl implements AttributeModifier<CommonAttribute> {
   }
 }
 
-export type StatusSurfaceKind = 'turn' | 'thinking' | 'recording' | 'voiceRecording';
-
-function statusSurfaceLevel(kind: StatusSurfaceKind): GlassLevel {
-  if (kind === 'turn' || kind === 'thinking') return GlassLevel.Thick;
-  return kind === 'recording' ? FLOATING_GLASS_LEVEL : GlassLevel.UltraThick;
-}
+export type StatusSurfaceKind = 'turn' | 'thinking';
 
 export class StatusSurface implements AttributeModifier<CommonAttribute> {
   private kind: StatusSurfaceKind;
@@ -227,7 +222,7 @@ export class StatusSurface implements AttributeModifier<CommonAttribute> {
 
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius(UI_RADIUS_PILL);
-    applyGlassSurface(target, statusSurfaceLevel(this.kind), this.underlayTint);
+    applyGlassSurface(target, GlassLevel.Thick, this.underlayTint);
     if (this.kind === 'turn') {
       target.border({ width: STATUS_CAPSULE_BORDER_WIDTH, color: $r('app.color.chat_fab_border') });
     } else if (this.kind === 'thinking') {

@@ -159,8 +159,8 @@ test('a single-grade override changes only that grade in both the material and i
 test('each independent surface applies its glass grade without a second tint or blur', () => {
   for (const [modifier, level] of [
     [new FloatingGlass(), GlassLevel.Regular],
-    [new StatusSurface('recording'), GlassLevel.Regular], [new StatusSurface('turn'), GlassLevel.Thick],
-    [new StatusSurface('thinking'), GlassLevel.Thick], [new StatusSurface('voiceRecording'), GlassLevel.UltraThick],
+    [new StatusSurface('turn'), GlassLevel.Thick], [new StatusSurface('thinking'), GlassLevel.Thick],
+    [new GlassMaterial(GlassLevel.UltraThick), GlassLevel.UltraThick],
   ]) {
     const props = attributes(modifier)
     assert.equal(props.backgroundBlurStyle[0], blurNames[level - 1])
@@ -198,7 +198,7 @@ test('glass content layers use their underlay tint without sampling the backgrou
     [new LocalControl(regular, true), regular],
     [new GlassMaterial(GlassLevel.Regular, regular), regular],
     [new FloatingGlass(thin), thin],
-    [new StatusSurface('voiceRecording', thin), thin],
+    [new StatusSurface('turn', thin), thin],
     [new StatusSurface('thinking', regular), regular],
   ]) {
     const props = attributes(modifier)

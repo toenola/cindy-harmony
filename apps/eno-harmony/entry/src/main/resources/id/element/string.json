@@ -1128,36 +1128,12 @@
       "value": "Hentikan rekaman"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "Sedang merekam"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "Ketuk untuk merekam. Tekan dan tahan untuk berbicara, lalu geser ke atas untuk membatalkan."
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "Sedang bersiap"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "Mentranskripsi"
     },
     {
       "name": "voice_ui_refining",
       "value": "Merapikan"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "Batal"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "Kirim"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "Lepas untuk batal"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "Pengenalan suara gagal, coba lagi."
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "Lepaskan untuk menyisipkan"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "Ketuk untuk memulai atau mengakhiri; Anda juga dapat menekan dan menahan untuk berbicara, lalu geser ke atas untuk membatalkan."
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "Izin mikrofon belum diaktifkan. Izinkan Cindy menggunakan mikrofon di pengaturan sistem."
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "Tidak dapat membagikan file. Periksa koneksi komputer lalu coba lagi."
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "Tekan lama untuk input suara"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "Ketuk dua kali untuk mengetik, tekan lama untuk input suara"
     },
     {
       "name": "permission_card_review",

@@ -11,7 +11,6 @@ export enum VoiceFailure {
 export interface VoiceSnapshot {
   runId: number
   phase: VoicePhase
-  level: number
   elapsedMs: number
   partial: string
   transcript: string

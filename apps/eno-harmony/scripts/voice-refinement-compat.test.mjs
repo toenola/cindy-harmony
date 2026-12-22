@@ -97,7 +97,7 @@ test('short final waits for a pending preview, normalizes whitespace and preserv
   }})
   const pause = new Pause(refiner)
   pause.noteTranscript('first   sentence', 1)
-  pause.tick(2100,input,()=>{})
+  pause.tick(2100,input)
   await Promise.resolve()
   const final = pause.finalize({...input,transcript:'first\nsentence second sentence'})
   assert.equal(calls.length,1)
@@ -125,7 +125,7 @@ test('limit one reserves the sole request for final refinement', async () => {
   const request = {...input,requestLimit:1,transcript:'最终'}
   const pause = new Pause(refiner)
   pause.noteTranscript(request.transcript,1)
-  pause.tick(2100,request,()=>assert.fail('preview while budget reserved'))
+  pause.tick(2100,request)
   await Promise.resolve()
   assert.equal(posts,0)
   assert.equal((await pause.finalize(request)).text,'最终。')

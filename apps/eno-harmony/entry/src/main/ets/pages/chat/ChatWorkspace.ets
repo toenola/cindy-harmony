@@ -61,6 +61,7 @@ export struct ChatWorkspace {
   private lastMessageId: string = '';
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
+  @State private pickerViewport: number = 0;
   @State private paneWidth: number = 0;
 
   private changeFullScreen(open: boolean): void {
@@ -142,6 +143,7 @@ export struct ChatWorkspace {
   private stopAttachmentAuthWatch?: () => void;
   private drafts: ChatDraftBook = new ChatDraftBook();
   private draftRevision: number = 0;
+  private flushDictation?: () => void;
   private quoteRevision: number = 0;
   private mentionRevision: number = 0;
   private positions: Map<string, number> = new Map();
@@ -193,6 +195,7 @@ export struct ChatWorkspace {
       messages.some((message: ChatMessage): boolean => message.id === this.lastMessageId)) this.hasNewMessages = true;
     this.lastMessageId = tail?.id ?? '';
     if (next !== this.draftKey) {
+      this.flushDictation?.();
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
       this.readGeneration++; this.reading = false;
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
@@ -221,7 +224,7 @@ export struct ChatWorkspace {
     this.off = store?.onChanged((): void => this.sync()) ?? null;
     this.sync();
   }
-  aboutToDisappear(): void { this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
+  aboutToDisappear(): void { this.flushDictation?.(); this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
   private closeMenu(): void {
     if (this.menu === 'topics') this.store?.closeTopics();
     this.menu = '';
@@ -708,7 +711,11 @@ export struct ChatWorkspace {
     ConversationComposer({ input: this.draft, inputId: 'ChatWorkspace-input', focused: this.inputFocused,
           inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
           images: this.draftImages(), files: this.draftFiles(), sending: this.sending, floatingGlass: !this.fullScreenInput, fullScreen: this.fullScreenInput,
-          dictationScope: this.draftKey, editorViewportHeight: this.paneHeight, pickerWindowHeight: this.paneHeight + this.keyboardInset,
+          dictationScope: this.draftKey, dictationVisible: this.foreground,
+          registerVoiceFlush: (flush: (() => void) | undefined): void => { this.flushDictation = flush; },
+          dictationSendAllowed: !this.remaining && !this.sending && !this.picking,
+          sendCollapseRevision: this.inputGeneration,
+          editorViewportHeight: this.paneHeight, pickerWindowHeight: this.pickerViewport,
           onOpenFullScreen: (): void => this.changeFullScreen(true),
           onExpand: (): void => { this.inputFocused = true; },
           maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
@@ -874,6 +881,7 @@ export struct ChatWorkspace {
     Stack() {
       if (this.version >= 0 && this.store?.page) {
         ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
+          onEditorViewportHeight: (height: number): void => { this.paneHeight = height; },
           fullScreenInput: this.fullScreenInput, atLatest: this.atLatest, showJump: !this.atLatest, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
           header: (): void => this.conversationHeader(),
           messages: (): void => this.conversationMessages(),
@@ -882,7 +890,7 @@ export struct ChatWorkspace {
           onJump: (): void => { this.targetMessage = ''; this.scrollToLatestRevision++; },
         })
           .onAreaChange((_old: Area, area: Area) => {
-            this.paneHeight = Number(area.height) - this.keyboardInset;
+            this.pickerViewport = Number(area.height);
             this.paneWidth = Number(area.width);
           })
       } else {

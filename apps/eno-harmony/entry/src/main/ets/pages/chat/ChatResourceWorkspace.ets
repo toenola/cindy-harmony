@@ -60,6 +60,7 @@ export struct ChatResourceWorkspace {
   private lastMessageId: string = '';
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
+  @State private pickerViewport: number = 0;
   @State private paneWidth: number = 0;
 
   private changeFullScreen(open: boolean): void {
@@ -82,6 +83,7 @@ export struct ChatResourceWorkspace {
   @State private inputGeneration: number = 0;
   @State private draft: string = '';
   private draftRevision: number = 0;
+  private flushDictation?: () => void;
   @State private sending: boolean = false;
   @State private error: string = '';
   @State private images: ComposerImage[] = [];
@@ -131,7 +133,7 @@ export struct ChatResourceWorkspace {
     this.imageQueue.onChanged = (rows: ComposerImage[]): void => { this.images = rows; };
     this.fileQueue.onChanged = (rows: ComposerFile[]): void => { this.files = rows; };
   }
-  aboutToDisappear(): void { this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
+  aboutToDisappear(): void { this.flushDictation?.(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
   private attachmentsAllowed(): boolean { return this.store?.resource?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['supportsAttachments'] === true; }
   private title(): string { const value = this.store?.resource?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['name']; return typeof value === 'string' ? value : chatStrings(this.locale).groups; }
   private async toggleLock(message: ChatHostMessage): Promise<void> {
@@ -570,7 +572,12 @@ export struct ChatResourceWorkspace {
     ConversationComposer({ input: this.draft, inputId: 'ChatResourceWorkspace-input', focused: this.inputFocused,
         inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
         images: this.images, files: this.files, sending: this.sending, floatingGlass: !this.fullScreenInput, fullScreen: this.fullScreenInput,
-          dictationScope: (this.store?.groupId ?? ''), editorViewportHeight: this.paneHeight, pickerWindowHeight: this.paneHeight + this.keyboardInset,
+          dictationScope: this.store ? JSON.stringify([this.store.adapter.deviceId, this.store.groupId]) : '',
+          dictationVisible: this.foreground,
+          registerVoiceFlush: (flush: (() => void) | undefined): void => { this.flushDictation = flush; },
+          dictationSendAllowed: !this.remaining && !this.sending && this.imageQueue.allSettled() && this.fileQueue.allSettled(),
+          sendCollapseRevision: this.inputGeneration,
+          editorViewportHeight: this.paneHeight, pickerWindowHeight: this.pickerViewport,
           onOpenFullScreen: (): void => this.changeFullScreen(true),
           onExpand: (): void => { this.inputFocused = true; },
           maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
@@ -598,6 +605,7 @@ export struct ChatResourceWorkspace {
   }
 
   private topicChanged(): void {
+    this.flushDictation?.();
     this.lastMessageId = '';
     this.hasNewMessages = false;
     this.atEnd = true;
@@ -615,6 +623,7 @@ export struct ChatResourceWorkspace {
   build() {
     Stack() {
     ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
+      onEditorViewportHeight: (height: number): void => { this.paneHeight = height; },
       fullScreenInput: this.fullScreenInput, atLatest: this.atEnd, showJump: !this.atEnd, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
       header: (): void => this.conversationHeader(),
       messages: (): void => this.conversationMessages(),
@@ -623,7 +632,7 @@ export struct ChatResourceWorkspace {
       onJump: (): void => this.conversationScroller.scrollEdge(Edge.Bottom),
     })
           .onAreaChange((_old: Area, area: Area) => {
-            this.paneHeight = Number(area.height) - this.keyboardInset;
+            this.pickerViewport = Number(area.height);
             this.paneWidth = Number(area.width);
           })
     if (this.selectionText) {

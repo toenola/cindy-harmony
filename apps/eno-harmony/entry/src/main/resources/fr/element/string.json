@@ -1128,36 +1128,12 @@
       "value": "Arrêter l'enregistrement"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "Enregistrement en cours"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "Touchez pour enregistrer. Maintenez appuyé pour parler et glissez vers le haut pour annuler."
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "Préparation"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "Transcription"
     },
     {
       "name": "voice_ui_refining",
       "value": "Affinage"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "Annuler"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "Envoyer"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "Relâchez pour annuler"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "Échec de la reconnaissance vocale. Réessayez."
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "Relâcher pour insérer"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "Touchez pour démarrer ou arrêter, ou maintenez pour parler et faites glisser vers le haut pour annuler."
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "L’autorisation du microphone n’est pas activée. Autorisez Cindy à utiliser le microphone dans les réglages système."
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "Impossible de partager le fichier. Vérifiez la connexion à l’ordinateur et réessayez."
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "Maintenez pour dicter"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "Appuyez deux fois pour saisir, maintenez pour dicter"
     },
     {
       "name": "permission_card_review",

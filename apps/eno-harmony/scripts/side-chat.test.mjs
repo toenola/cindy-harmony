@@ -740,7 +740,7 @@ test('switching editors preserves the IME preview once and prefers a native comm
  for(const committed of [false,true]){
   const content=Object.assign(new Content(),{presentationScope:()=>({}),isCurrentPresentationScope:()=>true,
    voiceRun:{active:()=>false},hasComposerContent:()=>true,composerInputRevision:1,input:'A旧文字B',
-   acceptsInput:()=>true,onComposingChange(_,preview){this.composerPreview=preview},applyComposerTextChange(value){this.input=value;this.composerInputRevision++},
+   acceptsInput:()=>true,interruptVoiceForEdit(){},onComposingChange(_,preview){this.composerPreview=preview},applyComposerTextChange(value){this.input=value;this.composerInputRevision++},
    splitInputController:{stopEditing(){if(committed)content.applyComposerTextChange('A词B')}}});
   previewChange.call(content,'AB',{offset:1,value:'字'},1);
   const result=await new Promise(resolve=>content.prepareComposerMove('','composer',()=>resolve(content.input)));

@@ -1128,36 +1128,12 @@
       "value": "Aufnahme beenden"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "Aufnahme läuft"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "Zum Aufnehmen tippen. Zum Sprechen gedrückt halten und zum Abbrechen nach oben wischen."
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "Wird vorbereitet"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "Wird transkribiert"
     },
     {
       "name": "voice_ui_refining",
       "value": "Wird verfeinert"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "Abbrechen"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "Senden"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "Loslassen zum Abbrechen"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "Spracherkennung fehlgeschlagen. Bitte versuchen Sie es erneut."
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "Zum Einfügen loslassen"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "Zum Starten oder Beenden tippen oder zum Sprechen gedrückt halten und zum Abbrechen nach oben wischen."
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "Mikrofonberechtigung ist nicht aktiviert. Erlauben Sie Cindy in den Systemeinstellungen den Mikrofonzugriff."
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "Datei kann nicht geteilt werden. Überprüfen Sie die Verbindung zum Computer und versuchen Sie es erneut."
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "Zum Diktieren gedrückt halten"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "Zum Tippen doppeltippen, zum Diktieren gedrückt halten"
     },
     {
       "name": "permission_card_review",

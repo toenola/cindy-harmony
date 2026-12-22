@@ -1128,36 +1128,12 @@
       "value": "止录"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "录音中"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "轻点以录音，按住而言，上滑则取消。"
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "将备"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "方转写"
     },
     {
       "name": "voice_ui_refining",
       "value": "方润饰"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "罢了"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "发"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "释指 则弃"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "语音识别失败，请重试。"
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "松手插入"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "点按开始或结束，也可按住说话、上滑取消。"
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "麦克风权限未开启。请在系统设置中允许 Cindy 使用麦克风。"
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "无法分享文件，请检查电脑连接后重试。"
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "长按语音输入"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "双击输入，长按语音输入"
     },
     {
       "name": "permission_card_review",

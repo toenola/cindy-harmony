@@ -86,8 +86,9 @@ import {
 import { VoiceFailure, VoicePhase, VoiceSnapshot } from '../core/voice/VoiceContract';
 import { getVoiceInputService } from '../core/voice/VoiceInputService';
 import { VoiceMicrophonePermission } from '../core/voice/VoiceCapture';
-import { VoiceRecordingPill } from '../components/VoiceRecordingPill';
-import { VoiceDraftRange, VoicePageRun, VoiceRecoveryCallbacks } from '../core/voice/VoicePageRun';
+import { DictationMicrophone, followVoiceCaret } from '../components/DictationMicrophone';
+import { VoiceFeedbackTiming } from '../components/VoiceFeedbackTiming';
+import { VoiceDraftPreview, VoiceDraftRange, VoiceLiveDraft, VoicePageRun, VoiceRecoveryCallbacks, toggleVoiceRecording, voiceIsRecording, voiceIsProcessing } from '../core/voice/VoicePageRun';
 import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
@@ -1052,6 +1053,7 @@ export struct TaskPageContent {
   /** 真实消息区高度；历史预加载阈值按可视区域计算，避免依赖顶层 item 数量。 */
   @State messageAreaHeight: number = 0;
   @State private interactionViewportHeight: number = 600;
+  @State private composerEditorViewport: number = 0;
   @State private askBodyHeights: Map<string, number> = new Map();
   @State private askFooterHeights: Map<string, number> = new Map();
   private tableColumnWidthCache: Map<MdBlock, number[]> = new Map();
@@ -1762,6 +1764,8 @@ export struct TaskPageContent {
   @StorageProp(VOICE_END_CUE_KEY) @Watch('onVoiceEndCuePreferenceChanged')
   private voiceEndCueAllowed: boolean = VOICE_SETTING_DEFAULT;
   private askVoiceFeedback?: NativeVoiceFeedback;
+  private askVoiceFeedbackTiming = new VoiceFeedbackTiming();
+  private askVoiceController = new TextInputController();
 
   private onVoiceEndCuePreferenceChanged(): void {
     if (!this.voiceEndCueAllowed) this.askVoiceFeedback?.invalidate();
@@ -1773,18 +1777,13 @@ export struct TaskPageContent {
 
   @State private voicePhase: VoicePhase = VoicePhase.Idle;
   @State private voiceElapsedMs: number = 0;
-  @State private voiceLevel: number = 0;
+  @State private voicePreview: VoiceDraftPreview | undefined = undefined;
   @State private voicePermissionDenied: boolean = false;
   @State private voiceAskId: string = '';
-  private askVoiceDownAt: number = 0;
-  private askVoiceDownY: number = 0;
-  private askVoiceDownX: number = 0;
-  @State private askVoiceCancelArmed: boolean = false;
   private askVoiceSelectionKey: string = '';
   private askVoiceSelectionText: string = '';
   private askVoiceSelectionStart: number = -1;
   private askVoiceSelectionEnd: number = -1;
-  private askVoiceStarted: boolean = false;
   @State private canRetryVoice: boolean = false;
   @State private canUndoVoice: boolean = false;
   private voiceDictation: boolean = false;
@@ -1805,8 +1804,8 @@ export struct TaskPageContent {
   private voiceScopeGeneration: number = 0;
 
   private invalidatePageVoice(): void {
-    this.voiceScopeGeneration += 1;
     this.cancelPageVoice();
+    this.voiceScopeGeneration += 1;
     this.disposeVoiceLearning();
   }
 
@@ -1827,18 +1826,15 @@ export struct TaskPageContent {
     }
   }
 
-  private cancelPageVoice(): void {
+  private cancelPageVoice(preserve: boolean = true): void {
     this.afterVoiceInsert = undefined;
-    this.voiceRun.cancel();
+    this.voiceRun.cancel(preserve);
     this.askVoiceFeedback?.invalidate();
+    this.askVoiceFeedbackTiming = new VoiceFeedbackTiming();
     this.voiceAskId = '';
-    this.askVoiceStarted = false;
-    this.askVoiceDownAt = 0;
-    this.askVoiceCancelArmed = false;
     this.voicePermissionDenied = false;
     this.voicePhase = VoicePhase.Idle;
     this.voiceElapsedMs = 0;
-    this.voiceLevel = 0;
   }
 
   private startComposerVoice(): void {
@@ -1851,10 +1847,13 @@ export struct TaskPageContent {
       && app.appInForeground && app.voiceInputPreferences.canUseVoice(app.auth.isLoggedIn);
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return;
+    this.composerSurfaceVisible = true;
     const original = this.input;
-    const revision = this.composerInputRevision;
-    const originalAttachments = VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
-    let changed = false;
+    const queueEdit = this.editingQueueClientId;
+    const messageEdit = this.editingMessageClientId;
+    const owns = (): boolean => this.deviceId === scope.deviceId && this.sessionId === scope.sessionId
+      && app.auth.sessionEpoch === scope.accountEpoch && this.editingQueueClientId === queueEdit
+      && this.editingMessageClientId === messageEdit;
     const known = this.voiceStartText === original && this.voiceSelectionStart >= 0;
     const range = new VoiceDraftRange(original, known ? this.voiceSelectionStart : original.length,
       known ? this.voiceSelectionEnd : original.length);
@@ -1872,6 +1871,9 @@ export struct TaskPageContent {
     recovery.replaceHistory = (from: string, to: string): void => {
       void replaceVoiceHistory(host, from, to, current).catch((): void => {});
     };
+    const live = new VoiceLiveDraft(range, original, (): string => this.input, owns,
+      (preview: VoiceDraftPreview | undefined): void => { this.voicePreview = preview; },
+      (text: string): void => this.applyComposerTextChange(text));
     this.voiceRun.start(getVoiceInputService(), language, range.context(),
       new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot, send: boolean): void => {
         this.projectVoiceState(state);
@@ -1888,43 +1890,38 @@ export struct TaskPageContent {
             this.voiceRun.offerUndo(insertion.draft, insertion.start, state.transcript, insertion.refinedText, current);
           }
         }
-        if (send && !changed && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
+        if (send && insertion.draft === this.input && insertion.refinedText && current()) this.submitComposer();
         if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Cancelled || state.phase === VoicePhase.Error) {
           const resume = this.afterVoiceInsert;
           this.afterVoiceInsert = undefined;
           if (!send && current()) resume?.();
         }
       }, (text: string): void => {
-        changed = this.input !== original || revision !== this.composerInputRevision
-          || originalAttachments !== VoiceDraftRange.attachmentIds(this.composerImages, this.composerFiles);
-        const replacement = changed ? VoiceDraftRange.appendTo(this.input) : range;
         const beforeVoiceInsert = this.input;
-        const result = replacement.insert(text);
+        const result = range.insert(text);
         this.applyComposerTextChange(result);
-        this.expandComposerForEditing(false);
+        this.composerSurfaceVisible = true;
         if (this.input !== result) return;
         if (text.trim() && result !== beforeVoiceInsert) this.noteComposerDictation(true);
         insertion.draft = result;
         insertion.refinedText = text;
-        insertion.start = replacement.insertionStart(text);
+        insertion.start = range.insertionStart(text);
         insertion.end = insertion.start + text.length;
         insertion.uiLanguage = language;
         void recordVoiceHistory(host, text, current).catch((): void => {});
-      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active), recovery);
+      }, (active: () => boolean) => loadVoiceContext(host, range.beforeCursor, range.afterCursor, active), recovery, live);
   }
 
   private projectVoiceState(state: VoiceSnapshot): void {
-    if (this.voiceAskId && this.voiceEndCueAllowed &&
-      this.voicePhase === VoicePhase.Stopping && state.phase === VoicePhase.Transcribing) {
+    if (this.voiceAskId) {
       const context = this.getUIContext().getHostContext();
       if (context !== undefined) {
-        if (this.askVoiceFeedback === undefined) this.askVoiceFeedback = new NativeVoiceFeedback(context);
-        this.askVoiceFeedback.captureStopped();
+        this.askVoiceFeedback ??= new NativeVoiceFeedback(context);
+        this.askVoiceFeedbackTiming.update(state.phase, state.elapsedMs, this.voiceEndCueAllowed, this.askVoiceFeedback);
       }
     }
     this.voicePhase = state.phase;
     this.voiceElapsedMs = state.elapsedMs;
-    this.voiceLevel = state.level;
     if (state.phase === VoicePhase.Error && state.failure !== VoiceFailure.Permission) {
       this.getUIContext().getPromptAction().showToast({ message: state.failure === VoiceFailure.Empty ?
         $r('app.string.voice_empty_transcript') : $r('app.string.voice_recognition_failed') });
@@ -2274,10 +2271,10 @@ export struct TaskPageContent {
     AppServices.instance.tasks.holdUnread(this.deviceId, this.sessionId, false);
     this.taskReadDwell.stop();
     this.readMessageListMounted = false;
+    this.invalidatePageVoice();
     this.closeDraftSync();
     if (this.paneActive) this.saveReadingPosition();
     this.closeQuestionReading();
-    this.invalidatePageVoice();
     this.voiceBackgroundRelease?.();
     this.voiceBackgroundRelease = undefined;
     this.pickerFavoriteUnsubscribe?.();
@@ -2454,6 +2451,7 @@ export struct TaskPageContent {
 
   private selectPendingInteraction(requestId: string): void {
     if (requestId === this.activeInteractionRequestId) return;
+    if (this.voiceAskId) this.cancelPageVoice();
     this.activeInteractionRequestId = requestId;
     this.syncCallQuestion();
     this.clearArmedPermission();
@@ -8337,7 +8335,7 @@ export struct TaskPageContent {
     if (this.composerEnabledForInput() && this.canSend()) void this.send();
   }
 
-  private canSend(): boolean {
+  private canSend(voiceContent: boolean = false): boolean {
     if (this.sending || this.incomingImportBusy || this.deviceDisabled || this.pickingImages || this.pickingFiles
       || this.session()?.taskMove !== undefined) return false;
     if (!this.incomingDraftRestored || ((this.incomingBlocked || !this.incomingDocumentReady()) && !this.editingQueueClientId && !this.editingMessageClientId)) return false;
@@ -8346,7 +8344,7 @@ export struct TaskPageContent {
       && (!this.imageQueue.allSettled() || !this.fileQueue.canPrepareToSend())) return false;
     if (this.imageQueue.hasFailed() || this.fileQueue.hasFailed()) return false;
     if (this.composerNeedsModelReselection()) return false;
-    return composerDocumentHasContent(this.composerDocument)
+    return voiceContent || composerDocumentHasContent(this.composerDocument)
       || this.imageQueue.images.length > 0 || this.fileQueue.files.length > 0;
   }
 
@@ -8884,6 +8882,7 @@ export struct TaskPageContent {
       composer: (): void => this.taskDockComposer(),
       cover: (): void => this.taskFilePreview(),
       onViewportHeight: (height: number): void => { if (height > 0) this.interactionViewportHeight = height; },
+      onEditorViewportHeight: (height: number): void => { this.composerEditorViewport = height; },
     })
     .bindSheet($$this.contextSheetOpen, this.contextSheet(),
       conversationContextSheetOptions((): void => this.restoreComposerFocusAfterSheetDisappear()))
@@ -9000,12 +8999,12 @@ export struct TaskPageContent {
         this.expandComposerForEditing(true);
       },
     })
+    if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
   }
 
   @Builder
   taskDockComposer() {
     Column() {
-      if (this.paneActive && !this.archiveUndoInList) { TaskArchiveUndoNotice() }
       this.composerBar()
     }.width('100%').transition(uiRevealTransition())
   }
@@ -11904,7 +11903,6 @@ export struct TaskPageContent {
         voiceEndCueAllowed: this.voiceEndCueAllowed,
         voicePhase: this.voiceAskId ? VoicePhase.Idle : this.voicePhase,
         voiceElapsedMs: this.voiceElapsedMs,
-        voiceLevel: this.voiceLevel,
         voicePermissionDenied: !this.voiceAskId && this.voicePermissionDenied,
         canRetryVoice: this.canRetryVoice,
         canUndoVoice: this.canUndoVoice,
@@ -11912,9 +11910,10 @@ export struct TaskPageContent {
         onUndoVoice: (): void => { this.voiceRun.undoRefinement(); },
         onVoiceStart: () => this.startComposerVoice(),
         onVoiceStop: (send?: boolean) => { if (!this.voiceAskId) this.voiceRun.stop(send); },
-        onVoiceCancel: () => { if (!this.voiceAskId) this.cancelPageVoice(); },
+        onInterruptVoice: (preserve?: boolean) => { if (!this.voiceAskId) this.cancelPageVoice(preserve); },
+        voicePreview: this.voiceAskId ? undefined : this.voicePreview,
         pickerWindowHeight: this.interactionViewportHeight + this.paneKeyboardInset,
-        editorViewportHeight: this.interactionViewportHeight,
+        editorViewportHeight: this.composerEditorViewport,
         sendCollapseRevision: this.composerSendCollapseRevision,
         input: this.input,
         focused: this.composerFocused,
@@ -11925,7 +11924,7 @@ export struct TaskPageContent {
         sending: this.sending,
         streaming: this.sessionStreaming && !this.queuePaused,
         hasContent: this.hasComposerContent(),
-        canSend: this.canSend(),
+        canSend: this.canSend(!this.voiceAskId && this.voicePreview !== undefined),
         composerEnabled: this.composerEnabledForInput(),
         pickingImages: this.pickingImages,
         pickingFiles: this.pickingFiles,
@@ -14631,10 +14630,11 @@ export struct TaskPageContent {
     const request = item.requestId;
     const question = this.askCurrentIndex(item);
     const voiceScope = this.voiceScopeGeneration;
-    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.paneActive && app.appInForeground
-      && app.voiceInputPreferences.canUseVoice(app.auth.isLoggedIn)
-      && this.isCurrentPresentationScope(scope) && this.askCurrentIndex(item) === question
+    const owns = (): boolean => scope.deviceId === this.deviceId && scope.sessionId === this.sessionId
+      && scope.accountEpoch === app.auth.sessionEpoch && this.askCurrentIndex(item) === question
       && this.pendingInteractions.some((entry: PendingInteraction): boolean => entry.requestId === request);
+    const current = (): boolean => voiceScope === this.voiceScopeGeneration && this.paneActive && app.appInForeground
+      && app.voiceInputPreferences.canUseVoice(app.auth.isLoggedIn) && this.isCurrentPresentationScope(scope) && owns();
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     if (!context || !current()) return false;
     const original = this.askCustomInput(item);
@@ -14643,69 +14643,48 @@ export struct TaskPageContent {
       known ? this.askVoiceSelectionEnd : original.length);
     this.voiceRun.clearRecovery();
     this.voiceAskId = request;
+    const live = new VoiceLiveDraft(range, original, (): string => this.askCustomInput(item), owns,
+      (preview: VoiceDraftPreview | undefined): void => {
+        this.voicePreview = preview;
+        if (preview) {
+          followVoiceCaret(this.getUIContext(), this.askVoiceController, (): number =>
+            this.voiceAskId === request && this.voicePreview?.text === preview.text ? preview.caret : -1);
+        }
+      }, (value: string): void => this.updateAskCustomInput(item, value, false));
     const started = this.voiceRun.start(getVoiceInputService(), i18n.System.getSystemLanguage(), range.context(),
-      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot) => this.projectVoiceState(state),
+      new VoiceMicrophonePermission(context), current, (state: VoiceSnapshot, send: boolean): void => {
+        this.projectVoiceState(state);
+        if (send) this.submitAskQuestion(item);
+      },
       (text: string): void => {
-        const value = this.askCustomInput(item);
-        this.updateAskCustomInput(item, (value === original ? range : new VoiceDraftRange(value, value.length, value.length)).insert(text));
+        this.updateAskCustomInput(item, range.insert(text));
         void recordVoiceHistory(scope.deviceId, text, current).catch((): void => {});
-      }, (active: () => boolean) => loadVoiceContext(scope.deviceId, range.beforeCursor, range.afterCursor, active));
+      }, (active: () => boolean) => loadVoiceContext(scope.deviceId, range.beforeCursor, range.afterCursor, active),
+      undefined, live);
     if (!started) this.voiceAskId = '';
     return started;
   }
 
-  private handleAskVoiceTouch(item: PendingInteraction, event: TouchEvent): void {
-    if (event.type === TouchType.Cancel) {
-      if (this.voiceAskId === item.requestId && this.voiceRun.active()) this.cancelPageVoice();
-      return;
-    }
-    if (event.changedTouches.length === 0) return;
-    const point = event.changedTouches[0];
-    if (event.type === TouchType.Down) {
-      if (this.voiceRun.active() && (this.voiceAskId !== item.requestId
-        || (this.voicePhase !== VoicePhase.Preparing && this.voicePhase !== VoicePhase.Listening))) return;
-      this.askVoiceDownAt = Date.now();
-      this.askVoiceDownY = point.displayY;
-      this.askVoiceDownX = point.displayX;
-      this.askVoiceStarted = this.startAskVoice(item);
-    } else if ((event.type === TouchType.Move || event.type === TouchType.Up)
-      && this.voiceAskId === item.requestId && this.voiceRun.active()) {
-      this.askVoiceCancelArmed = this.askVoiceDownY - point.displayY >= 44
-        || Math.abs(this.askVoiceDownX - point.displayX) >= 68;
-      if (event.type === TouchType.Up) {
-        const cancel = this.askVoiceCancelArmed;
-        this.askVoiceCancelArmed = false;
-        if (cancel) this.cancelPageVoice();
-        else if (!this.askVoiceStarted || Date.now() - this.askVoiceDownAt >= 320) this.voiceRun.stop();
-      }
-    }
+  private askEditorText(item: PendingInteraction): string {
+    return (this.voiceAskId === item.requestId ? this.voicePreview?.text : undefined) ?? this.askCustomInput(item);
   }
 
-  private askVoiceInProgress(): boolean {
-    return this.voicePhase === VoicePhase.Preparing || this.voicePhase === VoicePhase.Listening
-      || this.voicePhase === VoicePhase.Stopping || this.voicePhase === VoicePhase.Transcribing
-      || this.voicePhase === VoicePhase.Refining;
+  private editAskText(item: PendingInteraction, value: string): void {
+    if (value === this.askEditorText(item)) return;
+    if (this.voiceAskId === item.requestId && this.voiceRun.active()) this.cancelPageVoice(false);
+    this.updateAskCustomInput(item, value);
   }
 
   @Builder
   askVoiceButton(item: PendingInteraction) {
-    Button() {
-      SymbolGlyph($r('sys.symbol.mic_fill')).fontSize(20)
-        .fontColor([this.voiceAskId === item.requestId && this.askVoiceInProgress()
-          ? $r('app.color.accent') : $r('app.color.text_secondary')])
-    }
-    .buttonStyle(ButtonStyleMode.TEXTUAL)
-    .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
-    .enabled(!this.interactionBusy(item))
-    .accessibilityText(this.voiceAskId === item.requestId && this.askVoiceInProgress()
-      ? $r('app.string.voice_ui_stop') : $r('app.string.voice_ui_start'))
-    .accessibilityDescription($r('app.string.voice_ui_gesture_hint'))
-    .onTouch((event: TouchEvent) => this.handleAskVoiceTouch(item, event))
-    .onClick(() => {
-      if (Date.now() - this.askVoiceDownAt < 1000) return;
-      if (this.voiceAskId === item.requestId && this.voiceRun.active()) this.voiceRun.stop();
-      else this.startAskVoice(item);
-    })
+    DictationMicrophone({ phase: this.voiceAskId === item.requestId ? this.voicePhase : VoicePhase.Idle,
+      actionEnabled: !this.interactionBusy(item), onToggle: (): void => {
+        if (this.voiceAskId === item.requestId) {
+          toggleVoiceRecording(this.voicePhase, (): void => { this.startAskVoice(item); }, (): void => this.voiceRun.stop());
+        } else {
+          this.startAskVoice(item);
+        }
+      } })
   }
 
   @LocalBuilder
@@ -14759,8 +14738,9 @@ export struct TaskPageContent {
                 }, (opt: AskOptionPresentation) => `${item.requestId}-${this.askCurrentIndex(item)}-${opt.label}`)
                 if (!this.askRestrictedChoices(item)) {
                   Row() {
-                    TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askCustomInput(item) })
-                    .onChange((value: string) => this.updateAskCustomInput(item, value))
+                    TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askEditorText(item),
+                    controller: this.askVoiceController })
+                    .onChange((value: string) => this.editAskText(item, value))
                     .onTextSelectionChange((start: number, end: number): void => {
                       this.askVoiceSelectionKey = `${item.requestId}:${this.askCurrentIndex(item)}`;
                       this.askVoiceSelectionText = this.askCustomInput(item);
@@ -14775,12 +14755,6 @@ export struct TaskPageContent {
                       this.askVoiceButton(item)
                     }
                   }.width('100%')
-                  if (this.voiceAskId === item.requestId && this.askVoiceInProgress()) {
-                    VoiceRecordingPill({
-                      phase: this.voicePhase, elapsedMs: this.voiceElapsedMs, level: this.voiceLevel,
-                      cancelArmed: this.askVoiceCancelArmed, onSheet: true,
-                    })
-                  }
                   if (this.voiceAskId === item.requestId && this.voicePermissionDenied) {
                     Text($r('app.string.voice_ui_permission_help')).fontSize(UI_FONT_CAPTION)
                       .fontColor($r('app.color.text_secondary')).padding(8)
@@ -19676,17 +19650,18 @@ export struct TaskPageContent {
     return askAnswerConstraints(this.currentAskQuestion(item)) !== null;
   }
 
-  private updateAskCustomInput(item: PendingInteraction, value: string): void {
+  private updateAskCustomInput(item: PendingInteraction, value: string, notifyEditing: boolean = true): void {
     const draft = this.mutableAskDraft(item);
     draft.customInput = value;
     draft.showCustomInput = value.length > 0;
     if (!this.askMultiSelect(item) && !this.canSupplementAsk(item) && value.length > 0) draft.selectedLabels = [];
     this.recordCurrentAskAnswer(item, draft);
     this.saveAskDraft(item, draft);
-    this.onAskAnswerEdited(item);
+    if (notifyEditing) this.onAskAnswerEdited(item);
   }
 
   private askCurrentAnswer(item: PendingInteraction): string {
+    if (this.voiceAskId === item.requestId && this.voicePreview) return this.voicePreview.text;
     return this.answerFromAskDraft(item, this.askDraft(item));
   }
 
@@ -19786,6 +19761,10 @@ export struct TaskPageContent {
   }
 
   private submitAskQuestion(item: PendingInteraction): void {
+    if (this.voiceAskId === item.requestId && (voiceIsRecording(this.voicePhase) || voiceIsProcessing(this.voicePhase))) {
+      this.voiceRun.stop(true);
+      return;
+    }
     const draft = this.mutableAskDraft(item);
     const answer = this.answerFromAskDraft(item, draft);
     if (answer.trim().length === 0) return;

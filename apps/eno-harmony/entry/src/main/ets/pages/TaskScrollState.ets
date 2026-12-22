@@ -418,6 +418,14 @@ export function composerEditingBodyLimit(paneHeight: number, bottomInset: number
   return Math.max(1, paneHeight - Math.max(0, bottomInset) - Math.max(0, chrome));
 }
 
+export function composerEditorViewport(top: number, bottom: number, headerBottom: number, accessories: number): number {
+  return Math.max(0, bottom - Math.max(top, headerBottom) - accessories);
+}
+
+export function composerBodyMinimum(limit: number, dragged: number): number {
+  return Math.min(limit, Math.max(52, dragged));
+}
+
 export function latestTurnReplyIndex(items: RenderItem[]): number {
   let reply = -1;
   for (let i = items.length - 1; i >= 0; i--) {

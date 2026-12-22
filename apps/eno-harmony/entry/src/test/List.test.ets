@@ -29,7 +29,7 @@ import v143VisualsTests from './V143Visuals.test';
 import v143VisualsBatch2Tests from './V143VisualsBatch2.test';
 import v143PickerDeviceFixesTests from './V143PickerDeviceFixes.test';
 import voiceRefinementTests from './VoiceRefinement.test';
-import voiceHoldFeedbackTests from './VoiceHoldFeedback.test';
+import dictationControlsTests from './DictationControls.test';
 import voiceAsrFrameTests from './VoiceAsrFrame.test';
 import newSessionWorktreeTests from './NewSessionWorktree.test';
 import workdirFilesTests from './WorkdirFiles.test';
@@ -88,7 +88,7 @@ export default function testsuite() {
   v143VisualsTests();
   v143VisualsBatch2Tests();
   v143PickerDeviceFixesTests();
-  voiceHoldFeedbackTests();
+  dictationControlsTests();
   voiceAsrFrameTests();
   voiceRefinementTests();
   workdirFilesTests();

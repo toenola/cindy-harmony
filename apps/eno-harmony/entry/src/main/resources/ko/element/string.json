@@ -1128,36 +1128,12 @@
       "value": "녹음 중지"
     },
     {
-      "name": "voice_ui_recording",
-      "value": "녹음 중"
-    },
-    {
-      "name": "voice_ui_composer_mic_hint",
-      "value": "탭하여 녹음하세요. 길게 눌러 말하고 위로 밀어 취소하세요."
-    },
-    {
-      "name": "voice_ui_preparing",
-      "value": "준비 중"
-    },
-    {
       "name": "voice_ui_transcribing",
       "value": "받아쓰는 중"
     },
     {
       "name": "voice_ui_refining",
       "value": "다듬는 중"
-    },
-    {
-      "name": "voice_ui_cancel",
-      "value": "취소"
-    },
-    {
-      "name": "voice_ui_send",
-      "value": "전송"
-    },
-    {
-      "name": "voice_ui_release_cancel",
-      "value": "손을 떼면 취소"
     },
     {
       "name": "workdir_download_cancel",
@@ -4502,14 +4478,6 @@
       "value": "음성 인식에 실패했습니다. 다시 시도하세요."
     },
     {
-      "name": "voice_ui_release_insert",
-      "value": "놓으면 삽입"
-    },
-    {
-      "name": "voice_ui_gesture_hint",
-      "value": "탭하여 시작하거나 종료하고, 누른 채 말한 다음 위로 밀어 취소할 수도 있습니다."
-    },
-    {
       "name": "voice_ui_permission_help",
       "value": "마이크 권한이 없습니다. 시스템 설정에서 Cindy의 마이크 사용을 허용하세요."
     },
@@ -5486,14 +5454,6 @@
     {
       "name": "generated_file_failed",
       "value": "파일을 공유할 수 없습니다. 컴퓨터 연결을 확인한 후 다시 시도하세요."
-    },
-    {
-      "name": "collapsed_voice_placeholder",
-      "value": "길게 눌러 음성 입력"
-    },
-    {
-      "name": "collapsed_voice_hint",
-      "value": "두 번 탭하여 입력, 길게 눌러 음성 입력"
     },
     {
       "name": "permission_card_review",

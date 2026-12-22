@@ -1,14 +1,7 @@
 import { VoiceFailure, VoicePhase } from './VoiceContract';
 import type { VoiceContext, VoicePermission, VoiceService, VoiceSnapshot, VoiceStartOptions } from './VoiceContract';
 
-interface VoiceAttachment { localId: string }
-
 export class VoiceDraftRange {
-  static attachmentIds(images: VoiceAttachment[], files: VoiceAttachment[]): string {
-    return JSON.stringify([images.map((image: VoiceAttachment) => image.localId),
-      files.map((file: VoiceAttachment) => file.localId)]);
-  }
-
   beforeCursor: string = '';
   afterCursor: string = '';
 
@@ -23,11 +16,6 @@ export class VoiceDraftRange {
     return { dictionary: [], history: [], beforeCursor: this.beforeCursor, afterCursor: this.afterCursor };
   }
 
-  static appendTo(current: string): VoiceDraftRange {
-    const base = current.trim() ? current + (/\s$/.test(current) ? '' : '\n') : '';
-    return new VoiceDraftRange(base, base.length, base.length);
-  }
-
   insertionStart(text: string): number {
     return this.beforeCursor.length + (/[a-z0-9]$/i.test(this.beforeCursor) && /^[a-z0-9]/i.test(text) ? 1 : 0);
   }
@@ -38,6 +26,69 @@ export class VoiceDraftRange {
     const before = /[a-z0-9]$/i.test(left) && /^[a-z0-9]/i.test(text) ? ' ' : '';
     const after = /[a-z0-9]$/i.test(text) && /^[a-z0-9]/i.test(right) ? ' ' : '';
     return left + before + text + after + right;
+  }
+}
+
+export function voiceIsRecording(phase: VoicePhase): boolean {
+  return phase === VoicePhase.Preparing || phase === VoicePhase.Listening;
+}
+
+export function voiceIsProcessing(phase: VoicePhase): boolean {
+  return phase === VoicePhase.Stopping || phase === VoicePhase.Transcribing || phase === VoicePhase.Refining;
+}
+
+export function toggleVoiceRecording(phase: VoicePhase, start: () => void, stop: () => void): void {
+  if (voiceIsRecording(phase)) stop();
+  else if (!voiceIsProcessing(phase)) start();
+}
+
+export class VoiceDraftPreview {
+  text: string;
+  caret: number;
+
+  constructor(text: string, caret: number) {
+    this.text = text;
+    this.caret = caret;
+  }
+}
+
+export class VoiceLiveDraft {
+  private range: VoiceDraftRange;
+  private base: string;
+  private read: () => string;
+  private owns: () => boolean;
+  private show: (preview: VoiceDraftPreview | undefined) => void;
+  private save: (text: string) => void;
+  private latest: string = '';
+
+  constructor(range: VoiceDraftRange, base: string, read: () => string, owns: () => boolean,
+    show: (preview: VoiceDraftPreview | undefined) => void, save: (text: string) => void) {
+    this.range = range;
+    this.base = base;
+    this.read = read;
+    this.owns = owns;
+    this.show = show;
+    this.save = save;
+  }
+
+  canWrite(): boolean {
+    return this.owns() && this.read() === this.base;
+  }
+
+  update(raw: string): void {
+    const text = raw.trim();
+    if (!text || text === this.latest || !this.canWrite()) return;
+    this.latest = text;
+    this.show(new VoiceDraftPreview(this.range.insert(text), this.range.insertionStart(text) + text.length));
+  }
+
+  finish(preserve: boolean): void {
+    if (preserve && this.latest && this.canWrite()) {
+      this.base = this.range.insert(this.latest);
+      this.save(this.base);
+    }
+    this.latest = '';
+    this.show(undefined);
   }
 }
 
@@ -100,6 +151,7 @@ export class VoicePageRun {
   private sendOnDone: boolean = false;
   private unsubscribe?: () => void;
   private service?: VoiceService;
+  private live?: VoiceLiveDraft;
 
   private ui?: VoiceRecoveryUi;
   private retry?: () => boolean;
@@ -145,16 +197,16 @@ export class VoicePageRun {
 
   start(service: VoiceService, language: string, context: VoiceContext, permission: VoicePermission,
     current: () => boolean, observe: (state: VoiceSnapshot, send: boolean) => void, insert: (text: string) => void,
-    loadContext?: (current: () => boolean) => Promise<VoiceContext>, recovery?: VoiceRecoveryUi): boolean {
+    loadContext?: (current: () => boolean) => Promise<VoiceContext>, recovery?: VoiceRecoveryUi, live?: VoiceLiveDraft): boolean {
     if (this.active() || !current()) return false;
     return this.begin(service, language, context, permission, current, observe, insert, loadContext,
-      recovery ? new RecoveryAudio() : undefined, false, recovery);
+      recovery ? new RecoveryAudio() : undefined, false, recovery, live);
   }
 
   private begin(service: VoiceService, language: string, context: VoiceContext, permission: VoicePermission,
     current: () => boolean, observe: (state: VoiceSnapshot, send: boolean) => void, insert: (text: string) => void,
     loadContext: ((current: () => boolean) => Promise<VoiceContext>) | undefined,
-    audio: RecoveryAudio | undefined, replay: boolean, recovery?: VoiceRecoveryUi): boolean {
+    audio: RecoveryAudio | undefined, replay: boolean, recovery?: VoiceRecoveryUi, live?: VoiceLiveDraft): boolean {
     if (this.active() || !current()) return false;
     const previous = this.generation;
     const generation = ++this.generation;
@@ -184,7 +236,7 @@ export class VoicePageRun {
       onFrame: audio && !replay ? (pcm: ArrayBuffer): void => audio.append(pcm) : undefined,
       onInsert: (id: number, text: string): void => {
         if (generation !== this.generation || id !== this.runId || inserted || !current()) return;
-        if (!text.trim()) return;
+        if (!text.trim() || (live && !live.canWrite())) return;
         inserted = true;
         insert(text.trim());
       },
@@ -197,14 +249,18 @@ export class VoicePageRun {
     }
     this.runId = id;
     this.service = service;
+    this.live = live;
     const off = service.subscribe((state: VoiceSnapshot): void => {
       if (generation !== this.generation || state.runId !== this.runId) return;
       if (!current()) { this.cancel(); return; }
+      const terminal = state.phase === VoicePhase.Done || state.phase === VoicePhase.Error || state.phase === VoicePhase.Cancelled;
+      if (!terminal && !inserted) live?.update(state.partial);
+      if (terminal) live?.finish(!inserted);
       const send = state.phase === VoicePhase.Done && inserted && this.sendOnDone;
       if (send) this.sendOnDone = false;
       observe(state, send);
       if (generation !== this.generation || state.runId !== this.runId) return;
-      if (state.phase === VoicePhase.Done || state.phase === VoicePhase.Error || state.phase === VoicePhase.Cancelled) {
+      if (terminal) {
         this.release();
         if (state.phase === VoicePhase.Error && audio && audio.sound && audio.bytes >= 3840 &&
           !state.transcript.trim() && (state.failure === VoiceFailure.Network ||
@@ -216,7 +272,7 @@ export class VoicePageRun {
             const retry = this.retry;
             this.clearRecovery();
             const started = this.begin(service, language, context, permission, current, observe, insert,
-              loadContext, audio, true);
+              loadContext, audio, true, undefined, live);
             if (!started && active() && Date.now() < audio.expires) {
               this.retry = retry;
               this.recoveryTimer = setTimeout(() => this.clearRecovery(), audio.expires - Date.now());
@@ -236,25 +292,28 @@ export class VoicePageRun {
 
   stop(send: boolean = false): void {
     if (!this.active()) return;
-    this.sendOnDone = send;
+    this.sendOnDone = this.sendOnDone || send;
     this.service?.stop(this.runId);
   }
 
-  cancel(): void {
+  cancel(preserve: boolean = true): void {
     this.clearRecovery();
     this.ui = undefined;
     const id = this.runId;
     const service = this.service;
+    const live = this.live;
     ++this.generation;
     this.runId = 0;
     if (id > 0) service?.cancel(id);
     this.release();
+    live?.finish(preserve);
   }
 
   private release(): void {
     this.sendOnDone = false;
     this.runId = 0;
     this.service = undefined;
+    this.live = undefined;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
   }

@@ -180,16 +180,16 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 | --- | --- | --- | --- |
 | 1 超薄 | `COMPONENT_ULTRA_THIN` | `#19FFFFFF / #19000000` | 保留共享档位 |
 | 2 薄 | `COMPONENT_THIN` | `#CCFFFFFF / #14FFFFFF`，不乘强度 | 只用着色：`UiPaneSheet` 内的卡片、输入框和按钮 |
-| 3 常规 | `COMPONENT_REGULAR` | `#99FFFFFF / #66000000` | 浮动输入框（含原地录音态）、`FloatingGlass`（推荐回复、跳到最新、新建会话的电脑和项目胶囊、文件浏览浮控）、浮动圆形图标按钮、`StatusSurface('recording')` |
+| 3 常规 | `COMPONENT_REGULAR` | `#99FFFFFF / #66000000` | 浮动输入框、`FloatingGlass`（推荐回复、跳到最新、新建会话的电脑和项目胶囊、文件浏览浮控）、浮动圆形图标按钮 |
 | 4 厚 | `COMPONENT_THICK` | `#CCF1F3F5 / #66000000` | `StatusSurface('turn')` 运行状态胶囊、独立的 `StatusSurface('thinking')` 思考中胶囊 |
-| 5 超厚 | `COMPONENT_ULTRA_THICK` | `#E5FFFFFF / #E52E3033` | 提问自定义答案的 `VoiceRecordingPill` |
+| 5 超厚 | `COMPONENT_ULTRA_THICK` | `#E5FFFFFF / #E52E3033` | 保留共享档位 |
 
 - **材质和单位**。各档使用 `backgroundBlurStyle`，色彩模式为 `ThemeColorMode.SYSTEM`，自适应取色使用 `AdaptiveColor.DEFAULT`。半径由系统按 vp 换算，饱和度、亮度和底色由系统材质提供。若后续确需 `backgroundEffect`，链式调用按 vp 传值，`AttributeModifier` 的桥接按 px 处理，需要先用 `vp2px`。旧接口 `backdropBlur` 的半径单位为 px。[ArkUI 背景设置](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/ts-universal-attributes-background/)
-- **层级**。普通页面和设置页是 L0，沿用 12vp 描边组。玻璃宿主是 L1，只采样一次背景。L2 的 `GlassCard`、`UiCard` 和 `UiListGroup` 用宿主同档着色，保留 20vp 圆角、顶端高光和阴影。有分组时才使用 L2。L3 的 `LocalControl` 默认透明，需着色时用宿主同档着色，保留顶边和局部阴影。嵌入玻璃的状态与录音胶囊、文件浏览浮控同样只使用宿主档位的着色。每个自绘玻璃宿主只应用一档材质。
+- **层级**。普通页面和设置页是 L0，沿用 12vp 描边组。玻璃宿主是 L1，只采样一次背景。L2 的 `GlassCard`、`UiCard` 和 `UiListGroup` 用宿主同档着色，保留 20vp 圆角、顶端高光和阴影。有分组时才使用 L2。L3 的 `LocalControl` 默认透明，需着色时用宿主同档着色，保留顶边和局部阴影。嵌入玻璃的状态胶囊和文件浏览浮控同样只使用宿主档位的着色。每个自绘玻璃宿主只应用一档材质。
 - **轮廓**。弹层上角为 32vp，底角贴屏，顶边和两侧保留 1px 高光边。分组卡的顶光在 45% 位置变为透明，分组卡与独立浮控沿用各自的高光边和投影。工作目录网格保持 12vp 间距和边距。卡片内分隔线只出现在相邻两行之间。
 - **状态与遮罩**。按压 10%、悬停 8%，选择为 12% 品牌色膜加勾选或等价语义。禁用前景 38%。现行自绘模态遮罩浅色 40%、深色 45%。单行编辑弹层一行排列输入框、取消和保存，清空等输入动作放在输入框内右侧。
 - **动效与原生表面**。自绘 Sheet 入场 200ms EaseOut、退场 150ms EaseIn、遮罩显隐 150ms。减弱动效优先无位移缩放与短淡变。Orca 光环只用于活动状态，离开或进入后台时停动。HDS 标题栏与 Tabs 保留原生沉浸材质，HDS 标题栏上的浮控只使用第 3 档同档着色，不模糊。菜单、Popup、系统弹窗和原生 `bindSheet` 沿用各自的现行配置。[华为沉浸光感适配](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/arkts-immersive-light-sense-component-adaptation/)
-- **输入框和安全区**。会话和新建会话页由浮动输入胶囊自身承担第 3 档玻璃。全屏输入录音时保留非浮动编辑底板，只在底部操作行显示波形与录音操作。润色期间保留编辑态，提示文字沿用辅助文字样式。输入区与当前栏的键盘避让沿用现行布局。真机验收需同时查看滚动经过胶囊边缘时的过渡，以及分栏全屏输入和键盘收起时的可视高度。
+- **输入框和安全区**。会话和新建会话页由浮动输入胶囊自身承担第 3 档玻璃。全屏输入保留非浮动编辑底板，录音时点按原工具行中的麦克风控制，识别原话显示在正文。润色期间保留编辑态，提示文字沿用辅助文字样式。输入区与当前栏的键盘避让沿用现行布局。真机验收需同时查看滚动经过胶囊边缘时的过渡，以及分栏全屏输入和键盘收起时的可视高度。
 - **共享入口**。档位在 `UiSurfaceTokens.ets` 和 `UiSurfaceModifiers.ets` 定义。同档着色使用 base/dark 颜色资源，页面通过共享组件或修饰器选择材质。会变化的样式直接绑定属性，避免在 `.background(@Builder)` 中捕获首帧值。
 - **子组件的 Builder 与回调**。用捕获父组件 `this` 的箭头函数传递，例如 `leading: (): void => this.headerLeading()`。Builder 也可用 `@LocalBuilder`。普通方法或 `@Builder` 作为组件属性或普通函数的位置参数传递时，都要保留接收者。同组件的 `@Builder` 可以直接用于原生 `bindMenu` 的菜单内容参数。
 
