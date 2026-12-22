@@ -5,6 +5,7 @@ import { recordOrEmpty } from '../tasks/TaskModels';
 import { CardAccount, projectUsageAccount } from './UsageAccounts';
 import { readUsageResetTimes, usageResetProviders } from './UsageResetTimes';
 import { UsageSnapshot, UsageSource, parseUsageSnapshot } from './UsageDashboard';
+import { UsageHistoryRow, readUsageHistoryRows } from './UsageHistory';
 
 export const USAGE_ALL_COMPUTERS_CONCURRENCY = 4;
 const USAGE_SNAPSHOT_CHANNEL = 'device-link:usage-widget:snapshot:v1';
@@ -20,6 +21,12 @@ export class UsageComputerState {
   deviceName: string = '';
   receivedAtMs: number = 0;
   snapshot: UsageSnapshot | null = null;
+}
+
+export class UsageHistoryRequest {
+  sinceDay: string = '';
+  onQuotaRead: () => void = (): void => {};
+  onRows: (deviceId: string, rows: UsageHistoryRow[] | null) => void = (): void => {};
 }
 
 export class UsageComputerPlanSection {
@@ -49,8 +56,6 @@ export class AllComputersUsageView {
   snapshotCount: number = 0;
   planSections: UsageComputerPlanSection[] = [];
   tokenDeviceId: string = '';
-  tokenDeviceName: string = '';
-  tokenSnapshot: UsageSnapshot | null = null;
   balances: UsageBalanceItem[] = [];
   outdatedDevices: UsageComputer[] = [];
   waitingDevices: UsageComputer[] = [];
@@ -235,10 +240,7 @@ export function buildAllComputersUsageView(computers: UsageComputer[],
   }
 
   if (entries.length > 0) {
-    const token = entries.slice().sort(compareTokenCandidate)[0];
-    view.tokenDeviceId = token.deviceId;
-    view.tokenDeviceName = token.deviceName;
-    view.tokenSnapshot = token.snapshot;
+    view.tokenDeviceId = entries.slice().sort(compareTokenCandidate)[0].deviceId;
   }
 
   const accountBalances = new Map<string, UsageAccountBalance>();
@@ -324,6 +326,17 @@ async function readComputerResets(client: DlClient, deviceId: string, snapshot: 
   }, isCurrent);
 }
 
+function readComputerHistory(client: DlClient, deviceId: string, sinceDay: string,
+  isCurrent: () => boolean): Promise<UsageHistoryRow[] | null> {
+  return readUsageHistoryRows(async (channel: string, args: Object[]): Promise<Object | undefined> => {
+    const options = new DlInvokeOptions();
+    options.channel = channel;
+    options.args = args;
+    options.preSend = (): void => { if (!isCurrent()) throw new Error('USAGE_HISTORY_STALE'); };
+    return unwrapInvokeResult(await client.invoke(deviceId, options));
+  }, sinceDay);
+}
+
 async function readComputerUsage(client: DlClient, device: PresenceSnapshot): Promise<UsageComputerState | null> {
   try {
     const options = new DlInvokeOptions();
@@ -350,29 +363,41 @@ async function readComputerUsage(client: DlClient, device: PresenceSnapshot): Pr
 
 export async function readAllComputersUsage(client: DlClient, devices: PresenceSnapshot[], preferred: string,
   isCurrent: () => boolean, onState: (deviceId: string, state: UsageComputerState, complete: boolean) => void,
-  open?: (id: string) => Promise<void>): Promise<void> {
+  open?: (id: string) => Promise<void>, history?: UsageHistoryRequest): Promise<void> {
   const rank = (device: PresenceSnapshot): number =>
     device.deviceId === preferred ? 0 : device.platform === 'darwin' ? 1 : 2;
   const candidates = devices.filter((device: PresenceSnapshot): boolean => isUsageComputer(device) && device.online)
     .sort((a: PresenceSnapshot, b: PresenceSnapshot): number => rank(a) - rank(b));
+  const readQuota = async (device: PresenceSnapshot): Promise<void> => {
+    const state = await readComputerUsage(client, device);
+    if (!isCurrent() || state === null) return;
+    if (state.snapshot !== null && usageResetProviders(state.snapshot).length > 0) {
+      onState(device.deviceId, state, false);
+      await readComputerResets(client, device.deviceId, state.snapshot, isCurrent);
+      if (!isCurrent()) return;
+    }
+    onState(device.deviceId, state, true);
+  };
   let cursor = 0;
+  let quotasLeft = candidates.length;
+  if (quotasLeft === 0) history?.onQuotaRead();
   const worker = async (): Promise<void> => {
     while (cursor < candidates.length) {
       if (!isCurrent()) return;
       const device = candidates[cursor++];
+      let linked = true;
       if (open) {
-        try { await open(device.deviceId); } catch (_) { continue; }
+        try { await open(device.deviceId); } catch (_) { linked = false; }
         if (!isCurrent()) return;
       }
-      const state = await readComputerUsage(client, device);
+      if (linked) await readQuota(device);
       if (!isCurrent()) return;
-      if (state === null) continue;
-      if (state.snapshot !== null && usageResetProviders(state.snapshot).length > 0) {
-        onState(device.deviceId, state, false);
-        await readComputerResets(client, device.deviceId, state.snapshot, isCurrent);
-        if (!isCurrent()) return;
-      }
-      onState(device.deviceId, state, true);
+      quotasLeft--;
+      if (history === undefined) continue;
+      if (quotasLeft === 0) history.onQuotaRead();
+      const rows = linked ? await readComputerHistory(client, device.deviceId, history.sinceDay, isCurrent) : null;
+      if (!isCurrent()) return;
+      history.onRows(device.deviceId, rows);
     }
   };
   const workers: Promise<void>[] = [];

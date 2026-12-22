@@ -825,14 +825,6 @@
       "value": "이미지로 표시할 수 없습니다"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "추정액 없음"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "일부 사용량 추정 불가"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "구독 한도를 모두 써서 credits로 계속해요"
     },
@@ -1877,35 +1869,14 @@
       "value": "사용량 개요"
     },
     {
-      "name": "usage_today",
-      "value": "오늘"
-    },
-    {
       "name": "usage_all_devices",
       "value": "모든 컴퓨터"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "추정 가치"
-    },
-    {
-      "name": "usage_paid",
-      "value": "실제 비용"
-    },
-    {
-      "name": "usage_average",
-      "value": "하루 평균"
     },
     {
       "name": "usage_total",
       "value": "누적 토큰"
     },
-    {"name": "v165_usage_missing", "value": "이 기록의 내역을 확인할 수 없습니다."},
     {"name": "v165_usage_plugin", "value": "플러그인 엔진"},
-    {
-      "name": "usage_other",
-      "value": "기타"
-    },
     {
       "name": "usage_updated",
       "value": "최근 업데이트"
@@ -5260,10 +5231,6 @@
       "value": "일별 토큰 사용량 추이 및 오늘의 비용"
     },
     {
-      "name": "usage_only_device",
-      "value": "%s만"
-    },
-    {
       "name": "usage_stale",
       "value": "데이터가 오래되었습니다"
     },
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "%1$d일 후 초기화"},
     {"name": "card_reset_in_hm", "value": "%1$d시간 %2$d분 후 초기화"},
     {"name": "v167_reset_at", "value": "%1$s 초기화"},
+    {"name": "v167_usage_daily", "value": "최근 30일 일별 토큰"},
+    {"name": "v167_usage_stacked", "value": "모델별 누적"},
+    {"name": "v167_usage_by_agent", "value": "Agent / Harness별"},
+    {"name": "v167_usage_by_model", "value": "모델별"},
+    {"name": "v167_usage_auxiliary", "value": "보조 요청"},
+    {"name": "v167_usage_unread", "value": "다음 컴퓨터의 사용량은 포함되지 않았습니다: %s"},
     {"name": "card_reset_in_h", "value": "%1$d시간 후 초기화"},
     {"name": "card_reset_in_m", "value": "%1$d분 후 초기화"},
-    {"name": "usage_last_week", "value": "최근 7일"},
     {"name": "usage_last_month", "value": "최근 30일"},
-    {"name": "usage_models_hint", "value": "최근 30일간 자주 사용한 모델만 표시하고 나머지는 기타로 묶습니다."},
     {"name": "usage_unused_hint", "value": "현재 속도라면 초기화 시점에 할당량이 남을 수 있습니다."},
     {"name": "usage_window_number", "value": "기간 %d"},
     {"name": "v142_share_picker_name", "value": "%s님의 공유"},

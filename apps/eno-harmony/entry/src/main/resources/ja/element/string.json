@@ -825,14 +825,6 @@
       "value": "画像として表示できません"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "推定額なし"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "一部の利用量は未推定"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "サブスクリプションの枠をすべて使い切ったため、credits で続けます"
     },
@@ -1877,35 +1869,14 @@
       "value": "使用量"
     },
     {
-      "name": "usage_today",
-      "value": "今日"
-    },
-    {
       "name": "usage_all_devices",
       "value": "すべてのコンピュータ"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "推定価値"
-    },
-    {
-      "name": "usage_paid",
-      "value": "実際の費用"
-    },
-    {
-      "name": "usage_average",
-      "value": "1 日平均"
     },
     {
       "name": "usage_total",
       "value": "累計トークン"
     },
-    {"name": "v165_usage_missing", "value": "この記録の内訳は取得できません。"},
     {"name": "v165_usage_plugin", "value": "プラグインエンジン"},
-    {
-      "name": "usage_other",
-      "value": "その他"
-    },
     {
       "name": "usage_updated",
       "value": "最終更新"
@@ -5260,10 +5231,6 @@
       "value": "日ごとのトークン使用量と本日の費用"
     },
     {
-      "name": "usage_only_device",
-      "value": "%s のみ"
-    },
-    {
       "name": "usage_stale",
       "value": "データが古くなっています"
     },
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "%1$d日後リセット"},
     {"name": "card_reset_in_hm", "value": "%1$d時間%2$d分後リセット"},
     {"name": "v167_reset_at", "value": "%1$s リセット"},
+    {"name": "v167_usage_daily", "value": "直近 30 日の日次トークン"},
+    {"name": "v167_usage_stacked", "value": "モデル別の積み上げ"},
+    {"name": "v167_usage_by_agent", "value": "Agent / Harness 別"},
+    {"name": "v167_usage_by_model", "value": "モデル別"},
+    {"name": "v167_usage_auxiliary", "value": "補助リクエスト"},
+    {"name": "v167_usage_unread", "value": "次のパソコンの使用量は含まれていません：%s"},
     {"name": "card_reset_in_h", "value": "%1$d時間後リセット"},
     {"name": "card_reset_in_m", "value": "%1$d分後リセット"},
-    {"name": "usage_last_week", "value": "過去 7 日間"},
     {"name": "usage_last_month", "value": "過去 30 日間"},
-    {"name": "usage_models_hint", "value": "過去 30 日間によく使ったモデルのみを表示し、残りは「その他」にまとめます。"},
     {"name": "usage_unused_hint", "value": "今のペースでは、リセット時に利用枠が残る可能性があります。"},
     {"name": "usage_window_number", "value": "期間 %d"},
     {"name": "v142_share_picker_name", "value": "%s からの共有"},

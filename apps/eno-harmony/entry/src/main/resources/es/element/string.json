@@ -825,14 +825,6 @@
       "value": "No se puede mostrar como imagen"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "Sin estimación"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "Parte del uso sin estimar"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "Se agotó la cuota de todas las suscripciones; se continúa con créditos"
     },
@@ -1877,35 +1869,14 @@
       "value": "Resumen de uso"
     },
     {
-      "name": "usage_today",
-      "value": "Hoy"
-    },
-    {
       "name": "usage_all_devices",
       "value": "Todos los ordenadores"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "Valor estimado"
-    },
-    {
-      "name": "usage_paid",
-      "value": "Costo real"
-    },
-    {
-      "name": "usage_average",
-      "value": "Promedio diario"
     },
     {
       "name": "usage_total",
       "value": "Tokens totales"
     },
-    {"name": "v165_usage_missing", "value": "Los detalles de este registro no están disponibles."},
     {"name": "v165_usage_plugin", "value": "Motor de complemento"},
-    {
-      "name": "usage_other",
-      "value": "Otros"
-    },
     {
       "name": "usage_updated",
       "value": "Última actualización"
@@ -5260,10 +5231,6 @@
       "value": "Tendencia diaria del uso de tokens y coste de hoy"
     },
     {
-      "name": "usage_only_device",
-      "value": "Solo %s"
-    },
-    {
       "name": "usage_stale",
       "value": "Datos desactualizados"
     },
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "Reinicio %1$d d"},
     {"name": "card_reset_in_hm", "value": "Reinicio %1$d h %2$d min"},
     {"name": "v167_reset_at", "value": "Reinicio %1$s"},
+    {"name": "v167_usage_daily", "value": "Tokens diarios (30 días)"},
+    {"name": "v167_usage_stacked", "value": "Apilados por modelo"},
+    {"name": "v167_usage_by_agent", "value": "Por Agent / Harness"},
+    {"name": "v167_usage_by_model", "value": "Por modelo"},
+    {"name": "v167_usage_auxiliary", "value": "Auxiliar"},
+    {"name": "v167_usage_unread", "value": "No se incluye el uso de estas computadoras: %s"},
     {"name": "card_reset_in_h", "value": "Reinicio %1$d h"},
     {"name": "card_reset_in_m", "value": "Reinicio %1$d min"},
-    {"name": "usage_last_week", "value": "Últimos 7 días"},
     {"name": "usage_last_month", "value": "Últimos 30 días"},
-    {"name": "usage_models_hint", "value": "Se muestran los modelos más usados en los últimos 30 días. Los demás se agrupan en «Otros»."},
     {"name": "usage_unused_hint", "value": "A este ritmo, puede quedar cuota al restablecerse el límite."},
     {"name": "usage_window_number", "value": "Periodo %d"},
     {"name": "v142_share_picker_name", "value": "Compartido por %s"},

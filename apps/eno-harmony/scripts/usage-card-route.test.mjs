@@ -44,29 +44,85 @@ for (const warm of [false, true]) for (const key of ['usageCardId', 'ohos.extra.
   })
 }
 
-test('a refresh keeps shown reset times until the new ones are ready and publishes the finished result', async () => {
-  const old = { snapshot: { id: 'old', days: [{ date: '2026-12-15' }] } }
-  const half = { snapshot: { id: 'new', days: [{ date: '2026-12-16' }] } }
-  const seen = [], published = []
-  let panel
-  const read = async (_client, _devices, _preferred, _current, onState) => {
-    onState('a', half, false); seen.push(panel.snapshot.id)
-    onState('b', half, false); seen.push(panel.computerStates.has('b'))
-    onState('a', half, true); seen.push(panel.snapshot.id)
-  }
+function usagePanel(read, names, state) {
   const Panel = Function('AppServices', 'RelayRoute', 'readAllComputersUsage', 'buildAllComputersUsageView', 'usageAccountRows',
-    stripTypeScriptTypes('class Panel {' + ['private async refresh', 'private applyComputerStates'].map(name =>
-      method('components/UsageDashboardPanel', name)).join('\n') + '}') + ';return Panel')(
+    'UsageHistoryRequest', 'usageHistoryDates', 'buildUsageHistory', 'usageHistoryAgents', 'usageHistoryModels',
+    stripTypeScriptTypes('class Panel {' + names.map(name => method('components/UsageDashboardPanel', name)).join('\n') + '}') + ';return Panel')(
     { instance: { auth: { sessionEpoch: 1 }, client: {}, tasks: { usageDevices: [] } } }, { instance: { generation: 1 } }, read,
-    (_computers, states) => ({ tokenSnapshot: states.get('a').snapshot, tokenDeviceName: 'A' }), () => [])
-  panel = Object.assign(new Panel(), { mounted: true, active: true, request: false, generation: 1, computers: [], pickedDay: 0,
-    snapshot: old.snapshot, computerStates: new Map([['a', old]]), syncIdentity() {}, syncComputers() {}, rebuildUsage() {},
-    currentCandidateKey: () => 'a', publishCards: results => published.push([...results.keys()].sort()) })
+    (_computers, states) => ({ ids: [...states.keys()] }), () => [], class {}, () => ['2026-12-20', '2026-12-21'],
+    reads => ({ total: [...reads.values()].flatMap(rows => rows ?? []).reduce((sum, row) => sum + row.tokens, 0) }), () => [], () => [])
+  return Object.assign(new Panel(), { mounted: true, active: true, request: false, generation: 1, computers: [],
+    computerStates: new Map(), historyReads: new Map(), historySettled: false, selectedDay: '', syncIdentity() {}, syncComputers() {},
+    currentCandidateKey: () => 'a', publishCards() {}, applyHistory() {} }, state)
+}
+
+test('a refresh keeps shown reset times until the new ones are ready and publishes cards before history arrives', async () => {
+  const old = { snapshot: { id: 'old' } }, half = { snapshot: { id: 'new' } }
+  const seen = [], order = []
+  let panel
+  const read = async (_client, _devices, _preferred, _current, onState, _open, history) => {
+    onState('a', half, false); seen.push(panel.computerStates.get('a').snapshot.id)
+    onState('b', half, false); seen.push(panel.computerStates.has('b'))
+    onState('a', half, true); seen.push(panel.computerStates.get('a').snapshot.id)
+    history.onQuotaRead()
+    order.push('history')
+  }
+  panel = usagePanel(read, ['private async refresh', 'private applyComputerStates', 'private finishHistory'], {
+    computerStates: new Map([['a', old]]), publishCards: results => order.push([...results.keys()].sort().join()) })
   await panel.refresh()
   assert.deepEqual(seen, ['old', true, 'new'])
-  assert.deepEqual(published, [['a', 'b']])
-  assert.equal(panel.pickedDay, -1)
+  assert.deepEqual(order, ['a,b', 'history'])
   assert.equal(panel.issue, '')
+})
+
+test('history keeps old totals while refreshing, then names every unread computer and drops an expired day', async () => {
+  const rows = tokens => [{ tokens }]
+  const seen = []
+  let panel
+  const read = async (_client, _devices, _preferred, _current, _onState, _open, history) => {
+    seen.push(history.sinceDay, panel.history?.total)
+    history.onRows('a', rows(5)); seen.push(panel.history.total, panel.historyUnread.length)
+    history.onRows('b', null); seen.push(panel.history.total, panel.historyUnread.map(row => row.id).join())
+  }
+  panel = usagePanel(read, ['private async refresh', 'private applyComputerStates', 'private finishHistory',
+    'private applyHistory', 'private selectDay'], { computers: ['a', 'b', 'c'].map(id => ({ id })), selectedDay: '2026-12-19',
+    historyReads: new Map([['a', rows(1)], ['b', rows(10)], ['c', rows(100)]]) })
+  delete panel.applyHistory
+  panel.applyHistory()
+  await panel.refresh()
+  assert.deepEqual(seen, ['2026-12-20', 111, 115, 0, 105, 'b'])
+  assert.equal(panel.history.total, 5)
+  assert.deepEqual(panel.historyUnread.map(row => row.id), ['b', 'c'])
+  assert.equal(panel.selectedDay, '')
+  assert.equal(panel.historyReady, true)
+})
+
+test('computer reads keep quota and history independent, and background reads skip history', async () => {
+  const source = readFileSync(new URL('../entry/src/main/ets/core/usage/AllComputersUsage.ets', import.meta.url), 'utf8')
+  const code = source.slice(source.indexOf('export async function readAllComputersUsage(')).replace('export ', '')
+  const calls = []
+  const read = Function('isUsageComputer', 'readComputerUsage', 'usageResetProviders', 'readComputerResets', 'readComputerHistory',
+    'USAGE_ALL_COMPUTERS_CONCURRENCY', stripTypeScriptTypes(code) + ';return readAllComputersUsage')(
+    () => true, async (_client, device) => device.deviceId === 'quota-fails' ? null : { snapshot: {} }, () => [], async () => {},
+    async (_client, id, since) => { calls.push('rows:' + id + since); return id === 'rows-fail' ? null : [id] }, 4)
+  const devices = ['good', 'quota-fails', 'rows-fail', 'closed'].map(deviceId => ({ deviceId, online: true }))
+    .concat({ deviceId: 'offline', online: false })
+  const quotas = [], history = new Map()
+  let finished = 0
+  const open = async id => { if (id === 'closed') throw Error('closed') }
+  await read({}, devices, '', () => true, id => quotas.push(id), open,
+    { sinceDay: '@day', onQuotaRead: () => finished++, onRows: (id, rows) => history.set(id, rows) })
+  assert.deepEqual(quotas.sort(), ['good', 'rows-fail'])
+  assert.deepEqual(Object.fromEntries(history), { good: ['good'], 'quota-fails': ['quota-fails'], 'rows-fail': null, closed: null })
+  assert.equal(finished, 1)
+  assert.deepEqual(calls.sort(), ['rows:good@day', 'rows:quota-fails@day', 'rows:rows-fail@day'])
+  calls.length = 0
+  await read({}, devices, '', () => true, () => {}, open)
+  assert.deepEqual(calls, [])
+  let current = true
+  await read({}, devices.slice(0, 1), '', () => current, () => { current = false }, open,
+    { sinceDay: '@day', onQuotaRead() {}, onRows: () => assert.fail('late history was kept') })
+  assert.deepEqual(calls, [])
 })
 
 test('the five-hour reset is a local 24-hour clock, blank when unknown and waiting once expired', () => {

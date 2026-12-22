@@ -981,14 +981,6 @@
       "value": "隱藏夥伴任務"
     },
     {
-      "name": "v152_usage_estimate_unavailable",
-      "value": "暫無估值"
-    },
-    {
-      "name": "v152_usage_partial_estimate",
-      "value": "部分用量未估"
-    },
-    {
       "name": "v152_routing_credits_fallback",
       "value": "訂閱之額皆盡，改以 credits 續之"
     },
@@ -2745,39 +2737,14 @@
       "value": "方案剩餘額度"
     },
     {
-      "name": "usage_today",
-      "value": "今日"
-    },
-    {
-      "name": "usage_only_device",
-      "value": "僅 %s"
-    },
-    {
       "name": "usage_all_devices",
       "value": "諸電腦"
-    },
-    {
-      "name": "usage_estimated",
-      "value": "估值"
-    },
-    {
-      "name": "usage_paid",
-      "value": "實費"
-    },
-    {
-      "name": "usage_average",
-      "value": "日均"
     },
     {
       "name": "usage_total",
       "value": "累計 Token"
     },
-    {"name": "v165_usage_missing", "value": "此錄暫無明細。"},
     {"name": "v165_usage_plugin", "value": "法器引擎"},
-    {
-      "name": "usage_other",
-      "value": "其餘"
-    },
     {
       "name": "usage_updated",
       "value": "最近更新"
@@ -7627,11 +7594,15 @@
     {"name": "card_reset_in_d", "value": "%1$d日後重置"},
     {"name": "card_reset_in_hm", "value": "%1$d時%2$d分後重置"},
     {"name": "v167_reset_at", "value": "%1$s 重置"},
+    {"name": "v167_usage_daily", "value": "近三十日每日 token"},
+    {"name": "v167_usage_stacked", "value": "依模型堆疊"},
+    {"name": "v167_usage_by_agent", "value": "依 Agent / Harness"},
+    {"name": "v167_usage_by_model", "value": "依模型"},
+    {"name": "v167_usage_auxiliary", "value": "輔助請求"},
+    {"name": "v167_usage_unread", "value": "下列之機，其用量未計：%s"},
     {"name": "card_reset_in_h", "value": "%1$d時後重置"},
     {"name": "card_reset_in_m", "value": "%1$d分後重置"},
-    {"name": "usage_last_week", "value": "近七日"},
     {"name": "usage_last_month", "value": "近三十日"},
-    {"name": "usage_models_hint", "value": "僅列近三十日常用之模型，餘歸「其他」"},
     {"name": "usage_unused_hint", "value": "依今用量，重置時或有餘數"},
     {"name": "usage_window_number", "value": "視窗 %d"},
     {"name": "v142_share_picker_name", "value": "%s 所分享"},
