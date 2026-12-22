@@ -7642,7 +7642,6 @@
     {"name": "card_reset_in_h", "value": "%1$d時間後リセット"},
     {"name": "card_reset_in_m", "value": "%1$d分後リセット"},
     {"name": "usage_last_month", "value": "過去 30 日間"},
-    {"name": "usage_unused_hint", "value": "今のペースでは、リセット時に利用枠が残る可能性があります。"},
     {"name": "usage_window_number", "value": "期間 %d"},
     {"name": "v142_share_picker_name", "value": "%s からの共有"},
     {"name": "v142_share_picker_offline", "value": "%s · 一時的にオフライン"},

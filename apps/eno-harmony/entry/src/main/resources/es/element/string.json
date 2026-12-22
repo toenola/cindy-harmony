@@ -7642,7 +7642,6 @@
     {"name": "card_reset_in_h", "value": "Reinicio %1$d h"},
     {"name": "card_reset_in_m", "value": "Reinicio %1$d min"},
     {"name": "usage_last_month", "value": "Últimos 30 días"},
-    {"name": "usage_unused_hint", "value": "A este ritmo, puede quedar cuota al restablecerse el límite."},
     {"name": "usage_window_number", "value": "Periodo %d"},
     {"name": "v142_share_picker_name", "value": "Compartido por %s"},
     {"name": "v142_share_picker_offline", "value": "%s · Sin conexión por ahora"},
