@@ -3115,8 +3115,6 @@ struct TaskListPage {
           if (this.moduleRequest !== null) {
             HomeModulePanel({ request: this.moduleRequest, conversationKeyboardInset: this.detailKeyboardInset(),
               conversationBottomInset: this.detailComposerBottomInset(), registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
-              homeGroups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices,
-              homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device), directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
               onClose: this.closeHomeModule,
               onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
               onChooseComputer: (): void => this.openDeviceScopeMenu(),
@@ -3483,13 +3481,6 @@ struct TaskListPage {
     else request.cloudRoomId = group.id;
     this.openDrawerChats(request);
     this.selectGroupDetail(group.deviceId, group.id);
-  }
-
-  private openCompanionDirectory(): void {
-    const request = new HomeModuleRequest();
-    request.kind = 'chat';
-    request.homeDirectory = true;
-    this.openDrawerChats(request);
   }
 
   private openDrawerChats(request: HomeModuleRequest): void {
@@ -3860,9 +3851,6 @@ struct TaskListPage {
       ForEach(this.chatDetailRequest ? [this.chatDetailRequest] : [], (request: HomeModuleRequest) => {
         HomeModulePanel({ request: request, conversationDetail: true, conversationKeyboardInset: this.detailKeyboardInset(),
           conversationBottomInset: this.detailComposerBottomInset(), localCompanions: this.scopedTeammates(),
-          homeGroups: this.visibleGroupMap, groupOnlineDevices: this.groupOnlineDevices,
-          homeHostOnline: (device: string): boolean => this.canOpenDrawerGroupHost(device),
-          directoryKeys: this.companionGroupKeys(), directoryCompanions: this.visibleTeammateByKey,
           registerBack: (handler: (() => boolean) | undefined): void => { this.chatDetailBack = handler; },
           onClose: this.closeChatDetail, passiveGroupRestore: this.groupRestorePending(request),
           onRestoredInteraction: (): void => this.confirmGroupRestore(request.presentationId),

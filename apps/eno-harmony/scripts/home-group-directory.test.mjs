@@ -295,11 +295,11 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   const workspace = readView('pages/chat/ChatWorkspace');
   const view = (name, methods) => stripTypeScriptTypes(`class ${name} {\n${methods.join('\n')}\n}`) +
     `\nreturn new ${name}()`;
-  const drawerMethods = ['openCompanionDirectory', 'openDrawerGroup', 'openDrawerChats', 'cancelDeferredHostedGroupRestore'].map(name => body(page, name));
+  const drawerMethods = ['openDrawerGroup', 'openDrawerChats', 'cancelDeferredHostedGroupRestore'].map(name => body(page, name));
   drawerMethods.push(page.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0]);
   const drawer = Function('HomeModuleRequest', view('Drawer', drawerMethods))(class HomeModuleRequest {});
-  const panelMethods = ['openHomeGroup', 'openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility',
-    'returnToDirectory', 'closeGroup', 'retryGroup', 'hostOpenFailed']
+  const panelMethods = ['openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility',
+    'closeGroup', 'retryGroup', 'hostOpenFailed']
     .map(name => body(chat, name));
   const makePanel = Function(view('Chat', panelMethods));
   const listVisible = Function(view('Workspace', [body(workspace, 'showConversationList')]))().showConversationList;
@@ -326,9 +326,8 @@ test('drawer group detail keeps the list hidden during loading and closes back t
     selectedDevice: drawer.chatDetailRequest.deviceId,
     onCloudVisibility: (_visible, list) => calls.push(['list', list]),
     getUIContext: () => ({ getFocusController: () => ({ clearFocus() {} }) }),
-    homeHostOnline: () => true,
     onGroupSelection() {},
-    openHost: async (id, device) => { calls.push(['host', id, device]); },
+    openHost: async (id, device = drawer.chatDetailRequest.deviceId) => { calls.push(['host', id, device]); },
     releaseHost: () => {},
     onClose: drawer.closeChatDetail,
   });
@@ -344,24 +343,16 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   drawer.closeChatDetail();
   assert.deepEqual([drawer.drawerOpen, drawer.search, drawer.selectedSessionId], [true, 'Build', 'session']);
 
-  drawer.openCompanionDirectory();
-  const directory = panelForRequest();
-  directory.mode = 'home-directory';
-  assert.equal(directory.directGroup(), false);
-  directory.openHomeGroup(group);
-  assert.deepEqual(calls, [['list', false], ['cloud', group.id]]);
-  assert.equal(directory.mode, 'cloud');
-  assert.equal(listVisible.call({ conversationOnly: directory.directGroup(), store }), false);
+  drawer.openDrawerGroup(group);
+  const cloud = panelForRequest();
+  const opening = cloud.openGroupDetail();
+  cloud.syncCloudVisibility();
+  assert.deepEqual(calls, [['cloud', group.id], ['list', false]]);
   room.resolve({ id: group.id });
-  await Promise.resolve();
-  assert.equal(listVisible.call({ conversationOnly: directory.directGroup(), store }), false);
-  assert.equal(directory.groupBack(), true);
-  assert.equal(directory.mode, 'home-directory');
-  assert.equal(directory.directoryGroup, null);
-  assert.equal(store.page, null);
-  assert.equal(drawer.chatDetailRequest.homeDirectory, true);
-  assert.equal(drawer.drawerOpen, false);
-  drawer.closeChatDetail();
+  await opening;
+  assert.equal(listVisible.call({ conversationOnly: cloud.directGroup(), store }), false);
+  cloud.closeGroup();
+  assert.equal(drawer.chatDetailRequest, null);
   assert.equal(drawer.drawerOpen, true);
 
   const hosted = { ...group, deviceId: 'pc' };
@@ -371,27 +362,15 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   hostedDirect.closeGroup();
   assert.equal(drawer.chatDetailRequest, null);
   assert.equal(drawer.drawerOpen, true);
-  drawer.openCompanionDirectory();
-  const hostedDirectory = panelForRequest();
-  hostedDirectory.mode = 'home-directory';
-  hostedDirectory.homeHostOnline = () => false;
-  hostedDirectory.openHomeGroup(hosted);
-  assert.equal(hostedDirectory.mode, 'home-directory');
-  assert.equal(hostedDirectory.directGroup(), false);
-  hostedDirectory.homeHostOnline = () => true;
-  hostedDirectory.openHomeGroup(hosted);
-  assert.equal(hostedDirectory.pendingHostGroup(), true);
-  assert.deepEqual(calls.slice(-2), [['list', false], ['host', group.id, 'pc']]);
-  hostedDirectory.mode = 'host';
-  hostedDirectory.hostOpenFailed('SOURCE_OFFLINE');
-  assert.equal(hostedDirectory.pendingHostGroup(), true);
-  hostedDirectory.retryGroup();
-  assert.equal(hostedDirectory.error, '');
+
+  drawer.openDrawerGroup(hosted);
+  const failedHost = panelForRequest();
+  failedHost.mode = 'host';
+  failedHost.hostOpenFailed('SOURCE_OFFLINE');
+  assert.equal(failedHost.pendingHostGroup(), true);
+  failedHost.retryGroup();
+  assert.equal(failedHost.error, '');
   assert.deepEqual(calls.at(-1), ['host', group.id, 'pc']);
-  hostedDirectory.closeGroup();
-  assert.equal(hostedDirectory.mode, 'home-directory');
-  assert.equal(drawer.chatDetailRequest.homeDirectory, true);
-  assert.equal(drawer.drawerOpen, false);
 
   drawer.closeChatDetail();
   drawer.openDrawerGroup(group);

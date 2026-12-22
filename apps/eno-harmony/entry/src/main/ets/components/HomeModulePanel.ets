@@ -1,5 +1,4 @@
 import { FileMediaPlayer } from './common/FileMediaPlayer';
-import { HomeGroupRow } from '../core/chat/HomeGroupRows';
 import { WorkdirDownload } from '../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { AutomationsPanel } from './AutomationsPanel';
@@ -44,7 +43,6 @@ export class HomeModuleRequest {
   invitation: string = '';
   groupId: string = '';
   cloudRoomId: string = '';
-  homeDirectory: boolean = false;
   passiveGroupRestore: boolean = false;
   presentationId: number = 0;
   restoreDrawer: boolean = false;
@@ -63,11 +61,6 @@ export struct HomeModulePanel {
   @Prop conversationDetail: boolean = false;
   @Prop conversationKeyboardInset: number = 0;
   @Prop conversationBottomInset: number = 0;
-  @Prop groupOnlineDevices: string[] = [];
-  homeHostOnline: (device: string) => boolean = (_device: string): boolean => false;
-  @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
-  @Prop directoryKeys: string[] = [];
-  @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   @Prop @Watch('configure') request: HomeModuleRequest = new HomeModuleRequest();
   registerBack: (handler: (() => boolean) | undefined) => void = () => {};
   onToggleConversationDrawer?: () => void;
@@ -172,7 +165,7 @@ export struct HomeModulePanel {
     try {
       const store = await services.cloudChat.prepare(); if (!current()) return;
       this.cloud = store; this.chatReady = true;
-      if (!this.request.homeDirectory && !this.request.groupId && !this.request.cloudRoomId) await store.loadConversations();
+      if (!this.request.groupId && !this.request.cloudRoomId) await store.loadConversations();
       if (current()) this.revision++;
     } catch (_error) { if (current()) this.error = this.copy('unavailable'); }
   }
@@ -340,9 +333,7 @@ export struct HomeModulePanel {
         initialCreate: this.request.createToken, initialGroupId: this.request.groupId, initialCloudRoomId: this.request.cloudRoomId,
         onToggleConversationDrawer: this.onToggleConversationDrawer, onGroupSelection: this.onGroupSelection,
         passiveGroupRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, onUnavailableRestore: this.onUnavailableRestore,
-        homeDirectory: this.request.homeDirectory, homeGroups: this.homeGroups, directoryKeys: this.directoryKeys,
-        directoryCompanions: this.directoryCompanions, registerBack: this.registerBack,
-        groupOnlineDevices: this.groupOnlineDevices, homeHostOnline: this.homeHostOnline,
+        registerBack: this.registerBack,
         localCompanions: this.localCompanions, onLocalCompanion: this.onLocalCompanion,
         deviceName: (device: string): string => AppServices.instance.tasks.getDeviceName(device),
         canControlDevice: (device: string): boolean => AppServices.instance.tasks.deviceList.some((row): boolean => row.deviceId === device && row.remoteControlEnabled),

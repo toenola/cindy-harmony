@@ -4,8 +4,6 @@ import { ChatJoinRequestsPanel } from './ChatJoinRequestsPanel';
 import { ChatJoinRequestPage, hostedJoinControlAvailable, hostedJoinPolicy } from '../../core/chat/ChatJoinControl';
 import { ChatJoinDecision } from '../../core/chat/ChatModels';
 import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
-import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
-import { ChatConversationList } from './ChatConversationList';
 import { ChatSlowmode } from './ChatSlowmode';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { WallpaperLayer } from '../WallpaperLayer';
@@ -80,16 +78,11 @@ export struct ChatHomePanel {
   @Prop @Watch('receiveInitialInvitation') initialInvitation:string='';
   @Prop initialGroupId:string='';
   @Prop initialCloudRoomId: string = '';
-  @Prop homeDirectory: boolean = false;
   @Prop passiveGroupRestore: boolean = false;
   onToggleConversationDrawer?: () => void;
   onRestoredInteraction: () => void = (): void => {};
   onUnavailableRestore: () => void = (): void => {};
   onGroupSelection: (device: string, group: string) => void = (): void => {};
-  @Prop groupOnlineDevices: string[] = [];
-  @Prop homeGroups: Map<string, HomeGroupRow> = new Map();
-  @Prop directoryKeys: string[] = [];
-  @Prop directoryCompanions: Map<string, TeammateRosterEntry> = new Map();
   /** 首页「+ → 新建群聊」选定电脑后的一次性入口；每次点击递增，0 表示没有。 */
   @Prop @Watch('receiveInitialCreate') initialCreate:number=0;
   @Prop @Watch('reconcile') scopeKey:string='';
@@ -122,7 +115,6 @@ export struct ChatHomePanel {
   @State private hostJoinPolicyError: string = '';
   @State private hostName:string='';
   @State private hostBusy:boolean=false;
-  @State private directoryGroup: HomeGroupRow | null = null;
   private alive:boolean=false;
   private generation:number=0;
   private hostNavigation:number=0;
@@ -147,7 +139,7 @@ export struct ChatHomePanel {
   private offPush:(()=>void)|null=null;
   private closeTail:Promise<void>=Promise.resolve();
   aboutToAppear():void{
-    if (this.homeDirectory || this.directGroup()) this.registerBack((): boolean => this.groupBack());
+    if (this.directGroup()) this.registerBack((): boolean => this.groupBack());
     this.alive=true;this.offCloud=this.cloudStore?.onChanged(():void=>{if(this.alive){this.version++;this.syncCloudVisibility();this.checkCloudRestore();}})??null;
     this.offPush=this.subscribePush?.((device:string,channel:string,payload:Object|undefined):void=>this.push(device,channel,payload))??null;
     this.offStatus = this.subscribeStatus?.((status: string): void => {
@@ -157,7 +149,7 @@ export struct ChatHomePanel {
     });
     this.reconcile();
   }
-  aboutToDisappear():void{if(this.homeDirectory||this.directGroup())this.registerBack(undefined);this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offStatus?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
+  aboutToDisappear():void{if(this.directGroup())this.registerBack(undefined);this.alive=false;this.generation++;this.offCloud?.();this.offPush?.();this.offStatus?.();this.offDirectory?.();this.offHost?.();this.offInvitation?.();this.services?.dispose();this.picker?.dispose();this.directory?.dispose();this.releaseHost();this.onCloudVisibility(false,false);}
   private syncCloudVisibility(): void {
     const cloud = this.mode === 'cloud' && !this.pendingHostGroup();
     this.onCloudVisibility(this.alive && this.foreground && cloud,
@@ -195,9 +187,8 @@ export struct ChatHomePanel {
       this.picker=new ChatAttachmentPicker(context,createChatAuthenticatedRequest(auth,this.chatBaseUrl,live),live);
       this.mode='cloud';this.ready=true;this.error='';this.sourceChanged();
       if (this.directGroup()) await this.openGroupDetail();
-      else if (this.homeDirectory) { this.mode = 'home-directory'; this.syncCloudVisibility(); }
       else{this.receiveInitialInvitation();this.receiveInitialCreate();this.syncCloudVisibility();}
-      if(!this.incomingVisible() && !this.homeDirectory && !this.initialGroupId && !this.initialCloudRoomId)await store.ensureConversations();
+      if(!this.incomingVisible() && !this.initialGroupId && !this.initialCloudRoomId)await store.ensureConversations();
     }catch(e){if(live())this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}
   }
   private incomingVisible():boolean{return this.mode==='invite';}
@@ -259,34 +250,20 @@ export struct ChatHomePanel {
   }
   private async showHostList():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}this.mode='host-list';this.syncCloudVisibility();this.releaseHost();await this.directory?.refresh();}
   private async showCreate():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}try{if(!await this.directory?.probe())throw new Error('UNSUPPORTED_OPERATION');this.mode='create';this.error='';this.syncCloudVisibility();}catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}}
-  homeHostOnline: (device: string) => boolean = (_device: string): boolean => false;
 
   private directGroup(): boolean {
-    return !!(this.initialGroupId || this.initialCloudRoomId || this.directoryGroup);
+    return !!(this.initialGroupId || this.initialCloudRoomId);
   }
 
   private pendingHostGroup(): boolean {
-    return this.mode === 'cloud' && !!(this.initialGroupId || this.directoryGroup?.deviceId);
-  }
-
-  private openHomeGroup(group: HomeGroupRow): void {
-    if (group.deviceId && !this.homeHostOnline(group.deviceId)) return;
-    this.getUIContext().getFocusController().clearFocus();
-    this.directoryGroup = group;
-    this.onGroupSelection(group.deviceId, group.id);
-    this.mode = 'cloud';
-    this.syncCloudVisibility();
-    void this.openGroupDetail();
+    return this.mode === 'cloud' && !!this.initialGroupId;
   }
 
   private async openGroupDetail(): Promise<void> {
-    const group = this.directoryGroup;
-    const id = group?.id ?? (this.initialGroupId || this.initialCloudRoomId);
-    const device = group?.deviceId ?? (this.initialGroupId ? this.selectedDevice : '');
-    if (device) {
-      await this.openHost(id, device);
+    if (this.initialGroupId && this.selectedDevice) {
+      await this.openHost(this.initialGroupId);
     } else {
-      await this.cloudStore?.open(id);
+      await this.cloudStore?.open(this.initialGroupId || this.initialCloudRoomId);
     }
   }
 
@@ -313,20 +290,8 @@ export struct ChatHomePanel {
     else void this.prepare();
   }
 
-  private returnToDirectory(): boolean {
-    if (!this.directoryGroup) return false;
-    this.directoryGroup = null;
-    this.onGroupSelection('', '');
-    this.mode = 'home-directory';
-    this.error = '';
-    this.releaseHost();
-    this.cloudStore?.closePage();
-    this.syncCloudVisibility();
-    return true;
-  }
-
   private closeGroup(): void {
-    if (!this.returnToDirectory()) this.onClose();
+    this.onClose();
   }
 
   private cloudPaneBack?: () => boolean;
@@ -358,7 +323,7 @@ export struct ChatHomePanel {
     }
     if (this.mode === 'cloud' && this.cloudPaneBack?.()) return true;
     if (this.mode === 'host' && this.hostPaneBack?.()) return true;
-    return this.returnToDirectory();
+    return false;
   }
 
   private async openHost(id:string, device: string = this.selectedDevice):Promise<void>{
@@ -467,7 +432,7 @@ export struct ChatHomePanel {
     await host.joinControl('decide-join-request', { 'requestId': id, 'decision': decision });
   }
   private groupHeaderBack(): void {
-    if (this.directoryGroup || !this.onToggleConversationDrawer) this.closeGroup();
+    if (!this.onToggleConversationDrawer) this.closeGroup();
     else this.onToggleConversationDrawer();
   }
   private cloudBack():void{if(this.directGroup())this.groupHeaderBack();else if(this.cloudStore?.page)this.cloudStore.closePage();else this.onClose();}
@@ -603,20 +568,6 @@ export struct ChatHomePanel {
   build(){
     Stack(){
     WallpaperLayer({active:this.foreground})
-    if (this.homeDirectory) {
-      Column() {
-        this.headerBar({
-          title: getContext(this).resourceManager.getStringByNameSync('v165_partners_and_groups'),
-          onBack: this.onClose,
-          backEnabled: true,
-          showCreate: true,
-        })
-        ChatConversationList({ homeDirectory: true, groups: this.homeGroups, groupOnlineDevices: this.groupOnlineDevices, directoryKeys: this.directoryKeys,
-          directoryCompanions: this.directoryCompanions, labels: chatStrings(this.locale), localCompanions: this.localCompanions,
-          onLocalCompanion: this.onLocalCompanion, onOpenHomeGroup: (row: HomeGroupRow): void => this.openHomeGroup(row) }).layoutWeight(1)
-      }.width('100%').height('100%').visibility(this.mode === 'home-directory' ? Visibility.Visible : Visibility.Hidden)
-    }
-    if (this.mode !== 'home-directory') {
     Column(){
       if(!this.inCloudConversation()&&this.mode!=='host'){
         if(this.mode==='invite'){this.headerBar({
@@ -634,7 +585,7 @@ export struct ChatHomePanel {
         })}
 
         else{this.headerBar({
-          title: this.directoryGroup?.title || this.title || chatStrings(this.locale).groups,
+          title: this.title || chatStrings(this.locale).groups,
           onBack: (): void => this.closeGroup(),
           backEnabled: true,
           showCreate: !this.directGroup(),
@@ -689,7 +640,6 @@ export struct ChatHomePanel {
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>{this.getUIContext().getFocusController().clearFocus();this.settingsOpen=true;}}).layoutWeight(1)
       }
     }.width('100%').height('100%')
-    }
     this.groupSettingsOverlay()
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }
