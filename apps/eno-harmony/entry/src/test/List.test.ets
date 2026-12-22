@@ -1,3 +1,4 @@
+import v167ConversationTests from './V167Conversation.test';
 import v166ConversationTests from './V166Conversation.test';
 import v166InvokeSchedulerTests from './V166InvokeScheduler.test';
 import v166ListAndGroupTests from './V166ListAndGroup.test';
@@ -69,6 +70,7 @@ import v133SpeedTests from './V133Speed.test';
 import v133PresentationTests from './V133Presentation.test';
 
 export default function testsuite() {
+  v167ConversationTests();
   v166ListAndGroupTests();
   pushRegistrationTests();
   desktopTests();

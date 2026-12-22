@@ -5,7 +5,10 @@ import { common, wantConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
 import { systemShare } from '@kit.ShareKit';
+import { zlib } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
+import { DeliveredFile, distinctShareNames, FILE_SHARE_BATCH_LIMIT } from '../messages/DeliveredFiles';
 
 function safeFileName(value: string): string {
   const normalized = value.replace(/\\/g, '/');
@@ -40,6 +43,93 @@ async function shareBytes(url: string): Promise<ArrayBuffer> {
   }
   const bytes = new util.Base64Helper().decodeSync(url.slice(comma + 1));
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+const DELIVERY_CACHE_PREFIX = 'cindy-delivery-';
+const DELIVERY_CACHE_AGE_MS = 86_400_000;
+
+function removeDeliveryCache(path: string): void {
+  try {
+    fileIo.rmdirSync(path);
+  } catch (_error) {
+    hilog.warn(0x0000, 'CindyFile', 'Delivery cache cleanup failed');
+  }
+}
+
+export async function shareDeliveredFiles(
+  context: common.UIAbilityContext,
+  files: DeliveredFile[],
+  resolve: (file: DeliveredFile) => Promise<string>,
+  current: () => boolean,
+  onProgress: (index: number) => void,
+): Promise<void> {
+  const check = (): void => {
+    if (!current()) throw new Error('OWNER_CHANGED');
+  };
+  check();
+  const names = distinctShareNames(files);
+  const now = Date.now();
+  for (const name of fileIo.listFileSync(context.cacheDir)) {
+    const match = /^cindy-delivery-(\d+)-[a-f0-9-]{36}$/i.exec(name);
+    if (match && now - Number(match[1]) > DELIVERY_CACHE_AGE_MS) {
+      removeDeliveryCache(context.cacheDir + '/' + name);
+    }
+  }
+  const directory = `${context.cacheDir}/${DELIVERY_CACHE_PREFIX}${now}-${util.generateRandomUUID()}`;
+  fileIo.mkdirSync(directory);
+  let handedOff = false;
+  try {
+    const paths: string[] = [];
+    const staging = directory + '/files';
+    fileIo.mkdirSync(staging);
+    for (let index = 0; index < files.length; index++) {
+      check();
+      onProgress(index);
+      const url = await resolve(files[index]);
+      check();
+      const bytes = await shareBytes(url);
+      check();
+      if (bytes.byteLength === 0) throw new Error('FILE_TRUNCATED');
+      const path = staging + '/' + names[index];
+      const output = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
+      try {
+        if (fileIo.writeSync(output.fd, bytes) !== bytes.byteLength) throw new Error('FILE_TRUNCATED');
+      } finally {
+        fileIo.closeSync(output);
+      }
+      paths.push(path);
+    }
+    const records: systemShare.SharedRecord[] = [];
+    if (files.length > FILE_SHARE_BATCH_LIMIT) {
+      const name = `Cindy-${now}.zip`;
+      const zipPath = directory + '/' + name;
+      await zlib.compressFiles(paths, zipPath, {});
+      records.push({
+        utd: uniformTypeDescriptor.UniformDataType.FILE,
+        uri: fileUri.getUriFromPath(zipPath),
+        title: name,
+      });
+    } else {
+      for (let index = 0; index < paths.length; index++) {
+        records.push({
+          utd: uniformTypeDescriptor.UniformDataType.FILE,
+          uri: fileUri.getUriFromPath(paths[index]),
+          title: names[index],
+        });
+      }
+    }
+    check();
+    const data = new systemShare.SharedData(records[0]);
+    for (let index = 1; index < records.length; index++) data.addRecord(records[index]);
+    const controller = new systemShare.ShareController(data);
+    await controller.show(context, {
+      previewMode: systemShare.SharePreviewMode.DETAIL,
+      selectionMode: records.length > 1 ? systemShare.SelectionMode.BATCH : systemShare.SelectionMode.SINGLE,
+    });
+    handedOff = true;
+  } finally {
+    if (!handedOff) removeDeliveryCache(directory);
+  }
 }
 
 export class RemoteFileService {

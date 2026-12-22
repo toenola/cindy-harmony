@@ -14,6 +14,7 @@ import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { Envelope } from '../device-link/DlProtocol';
 import { readStr, readObj, safeErrorMessage } from '../tasks/TaskModels';
 import { unwrapInvokeResult } from '../tasks/TaskStore';
+import { withdrawnAskDraftText } from './AskUserQuestions';
 
 export const INTERACTION_DECISION_NOT_ACCEPTED: string = 'v132_interaction_not_accepted';
 
@@ -326,6 +327,12 @@ export class InteractionStore {
           copied['withdrawalReason'] = p['withdrawalReason'];
           updated.raw = copied;
           updated.persistId = item.persistId; updated.retainedDraft = true;
+          const draft = this.askDrafts.get(this.requestStateKey(requestId, item.deviceId, item.sessionId));
+          if (draft !== undefined) {
+            draft.customInput = withdrawnAskDraftText(draft.selectedLabels, draft.customInput);
+            draft.selectedLabels = [];
+            draft.showCustomInput = draft.customInput.length > 0;
+          }
           return updated;
         }));
       } else {

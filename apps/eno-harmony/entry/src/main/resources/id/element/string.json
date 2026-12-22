@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "Bagikan / Simpan semua"},
+    {"name": "v167_delivery_show_all", "value": "Lihat semua file"},
+    {"name": "v167_delivery_share", "value": "Ekspor / Bagikan"},
+    {"name": "v167_delivery_share_failed", "value": "Gagal membagikan. Coba lagi."},
+    {"name": "v167_delivery_exporting", "value": "Mengekspor dari komputermu…"},
     {"name": "g1_topics_with_replies", "value": "Balasan baru di %s thread"},
     {"name": "g1_thread_reply", "value": "Balas topik ini…"},
     {"name": "g1_group_draft", "value": "Katakan sesuatu di grup. @ satu Rekan agar hanya dia yang membalas…"},

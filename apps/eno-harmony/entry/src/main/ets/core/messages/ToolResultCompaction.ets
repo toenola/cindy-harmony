@@ -61,3 +61,7 @@ export function toolResultCompactionPreview(content: Object | undefined): string
     ? ''
     : `工具输出已压缩（原始大小 ${formatToolResultCompactionBytes(marker.originalBytes)}）`;
 }
+
+export function hasToolResultDeliveryFields(record: Record<string, Object>): boolean {
+  return Array.isArray(record['xdt_delivered_files']) || Array.isArray(record['xdt_saved_files']);
+}

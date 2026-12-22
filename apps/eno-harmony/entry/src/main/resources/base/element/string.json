@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "全部分享 / 保存"},
+    {"name": "v167_delivery_show_all", "value": "查看全部文件"},
+    {"name": "v167_delivery_share", "value": "导出 / 分享"},
+    {"name": "v167_delivery_share_failed", "value": "分享失败，请重试"},
+    {"name": "v167_delivery_exporting", "value": "正在从电脑导出…"},
     {"name": "g1_topics_with_replies", "value": "%s 个话题有新回复"},
     {"name": "g1_thread_reply", "value": "回复这个话题…"},
     {"name": "g1_group_draft", "value": "在群里说点什么，@ 某位伙伴就只让它回答…"},

@@ -212,7 +212,10 @@ import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel
 import { modelRoutingLabels } from '../components/ModelRoutingCopy';
 import { HarmonyHttp } from '../network/HarmonyHttp';
 import { isTextFileReference, splitFileReferenceLocation } from '../core/files/FileReference';
-import { RemoteFileService, generatedFileTarget, shareFailureKind } from '../core/files/RemoteFileService';
+import { RemoteFileService, generatedFileTarget, shareDeliveredFiles, shareFailureKind } from '../core/files/RemoteFileService';
+import { DeliveredFilesCard } from '../components/task/DeliveredFilesCard';
+import { DeliveredFile } from '../core/messages/DeliveredFiles';
+import { composerFileMimeType } from '../core/attachments/AttachmentFileTypes';
 import { presignGet } from '../core/attachments/AttachmentUpload';
 import {
   RemoteImageRef,
@@ -255,7 +258,8 @@ import {
 } from '../core/interactions/InteractionPresentation';
 import {
   AskQuestionHistoryItem, AskUserFollowUpEntry, AskUserHistoryCard, RecommendedOptionLabel, parseRecommendedOptionLabel,
-  parseAskAnswerItems, askUserFollowUpClientId, buildAskUserFollowUpIndex, formatAsyncQuestionSupplement, presentAskAnswerItem,
+  canSupplementSingleAsk, encodeSingleAskAnswer, parseAskAnswerItems, restoreSingleAskSelection, askUserFollowUpClientId,
+  buildAskUserFollowUpIndex, formatAsyncQuestionSupplement, presentAskAnswerItem,
 } from '../core/interactions/AskUserQuestions';
 import { DlError, DlInvokeOptions } from '../core/device-link/DlClient';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
@@ -1591,8 +1595,10 @@ export struct TaskPageContent {
         const answer = matches[0] || options[index - 1];
         if (!answer) return;
         const draft = this.mutableAskDraft(question);
-        if (!this.askMultiSelect(question)) { draft.selectedLabels = [answer]; draft.customInput = ''; }
-        else if (!draft.selectedLabels.includes(answer)) draft.selectedLabels.push(answer);
+        if (!this.askMultiSelect(question)) {
+          draft.selectedLabels = [answer];
+          if (!this.canSupplementAsk(question)) draft.customInput = '';
+        } else if (!draft.selectedLabels.includes(answer)) draft.selectedLabels.push(answer);
         this.saveAskDraft(question, draft);
         this.onAskAnswerEdited(question);
       }
@@ -6101,7 +6107,7 @@ export struct TaskPageContent {
     }
     if (item.type === 'tool_media') {
       const media = item as RenderToolMediaItem;
-      return `${item.key}:media:${media.images.length}:${JSON.stringify(media.cardIds)}`;
+      return `${item.key}:media:${media.images.length}:${media.files.length}:${JSON.stringify(media.cardIds)}`;
     }
     if (item.type === 'agent_task') {
       const task = item as RenderAgentTaskItem;
@@ -13456,6 +13462,12 @@ export struct TaskPageContent {
   @Builder
   toolMediaBlock(item: RenderToolMediaItem) {
     Column({ space: 6 }) {
+      if (item.files.length > 0) {
+        DeliveredFilesCard({ files: item.files,
+          onOpen: (file: DeliveredFile): void => this.openDeliveredFile(file),
+          onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void): Promise<void> =>
+            this.shareDeliveredFileSelection(files, current, progress) })
+      }
       ForEach(item.cardIds, (id: string) => {
         PluginResultCard({ device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
           navigate: (target: TaskSourceTarget): void => this.openTaskSource(target),
@@ -14711,7 +14723,7 @@ export struct TaskPageContent {
   askUserCard(item: PendingInteraction) {
     Column({ space: 12 }) {
       Row() {
-        Text(item.retainedDraft ? $r('app.string.ask_withdrawn_label') : $r('app.string.ask_waiting_label'))
+        Text(this.askWithdrawn(item) ? $r('app.string.ask_withdrawn_label') : $r('app.string.ask_waiting_label'))
           .fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18)).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_secondary')).layoutWeight(1)
         if (this.askQuestionCount(item) > 1) {
@@ -14721,7 +14733,7 @@ export struct TaskPageContent {
       }.width('100%').flexShrink(0)
       Scroll() {
         Column({ space: 12 }) {
-          if (item.retainedDraft && this.requestStr(item, 'withdrawalReason').length > 0) {
+          if (this.askWithdrawn(item)) {
             Text('原问题已被撤回。发送前会确认原回答状态；只有确认取消后才会作为补充消息发送。')
               .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
           }
@@ -15034,6 +15046,33 @@ export struct TaskPageContent {
     return parts.length > 0 ? parts.join(' · ') : '文件';
   }
 
+  private openDeliveredFile(file: DeliveredFile): void {
+    const mimeType = composerFileMimeType(file.name, '');
+    if (isImageMimeType(mimeType)) {
+      const ref = new RemoteImageRef();
+      ref.url = AppServices.instance.isSharedTaskPeer(this.deviceId)
+        ? file.url : this.normalizeMarkdownImageUrl(file.path);
+      this.openImagePreview(ref, [ref]);
+      return;
+    }
+    void this.openGeneratedFile(file.path, file.title, mimeType, file.url);
+  }
+
+  private async shareDeliveredFileSelection(
+    files: DeliveredFile[], visible: () => boolean, progress: (index: number) => void,
+  ): Promise<void> {
+    const lifecycle = this.pageLifecycleGeneration;
+    const account = AppServices.instance.auth.cacheAccountId;
+    const device = this.deviceId;
+    const session = this.sessionId;
+    const current = (): boolean => visible() && this.isCurrentPageLifecycle(lifecycle)
+      && this.deviceId === device && this.sessionId === session && AppServices.instance.auth.cacheAccountId === account;
+    await shareDeliveredFiles(getContext(this) as common.UIAbilityContext, files,
+      (file: DeliveredFile): Promise<string> => this.resolveDownloadableUrl(
+        AppServices.instance.isSharedTaskPeer(device) ? file.url : this.normalizeMarkdownImageUrl(file.path), '', true, true),
+      current, progress);
+  }
+
   private async openMessageFile(file: RemoteSerializedAttachment): Promise<void> {
     const raw = file.path.length > 0 ? file.path : file.url;
     await this.openGeneratedFile(raw, this.attachmentTitle(file), file.mimeType, file.url);
@@ -15107,7 +15146,8 @@ export struct TaskPageContent {
     const remotePath = this.absoluteRemoteFilePath(raw);
     const textPreviewable = isTextFileReference(remotePath)
       || isTextFileReference(raw) || isTextFileReference(this.filePreviewTitle);
-    const mediaKind = attachmentPreviewKind(this.filePreviewTitle, mimeType);
+    const nameKind = attachmentPreviewKind(this.filePreviewTitle, mimeType);
+    const mediaKind = nameKind === 'file' ? attachmentPreviewKind(remotePath, mimeType) : nameKind;
     const playable = mediaKind === 'video' || mediaKind === 'audio';
     this.filePreviewStatus = textPreviewable || playable ? 'loading' : 'unsupported';
     if (!textPreviewable && !playable) return;
@@ -19546,13 +19586,18 @@ export struct TaskPageContent {
     return typeof v === 'string' ? v : '';
   }
 
+  private askWithdrawn(item: PendingInteraction): boolean {
+    return typeof item.raw['withdrawalReason'] === 'string';
+  }
+
   private askMultiSelect(item: PendingInteraction): boolean {
+    if (this.askWithdrawn(item)) return false;
     const q = this.currentAskQuestion(item);
     return q['multiSelect'] === true;
   }
 
   private askOptionRows(item: PendingInteraction): AskOptionPresentation[] {
-    return askOptionPresentations(this.currentAskQuestion(item));
+    return this.askWithdrawn(item) ? [] : askOptionPresentations(this.currentAskQuestion(item));
   }
 
   private askOptions(item: PendingInteraction): string[] {
@@ -19571,8 +19616,7 @@ export struct TaskPageContent {
   }
 
   private canSupplementAsk(item: PendingInteraction): boolean {
-    return item.raw['delivery'] === 'async' && !item.retainedDraft && !this.askMultiSelect(item)
-      && this.askOptions(item).length > 0 && !this.askHasConstraints(item);
+    return canSupplementSingleAsk(this.currentAskQuestion(item), item.raw['withdrawalReason']);
   }
 
   private toggleAskSelection(item: PendingInteraction, label: string): void {
@@ -19625,7 +19669,7 @@ export struct TaskPageContent {
   }
 
   private askRestrictedChoices(item: PendingInteraction): boolean {
-    return askHasRestrictedChoices(this.currentAskQuestion(item));
+    return !this.askWithdrawn(item) && askHasRestrictedChoices(this.currentAskQuestion(item));
   }
 
   private askHasConstraints(item: PendingInteraction): boolean {
@@ -19649,9 +19693,7 @@ export struct TaskPageContent {
   private answerFromAskDraft(item: PendingInteraction, draft: AskUserDraft): string {
     const custom = draft.customInput.trim();
     if (!this.askMultiSelect(item)) {
-      if (custom && draft.selectedLabels.length && this.canSupplementAsk(item)) return JSON.stringify([draft.selectedLabels[0], custom]);
-      if (custom.length > 0) return custom;
-      return draft.selectedLabels.length > 0 ? draft.selectedLabels[0] : '';
+      return encodeSingleAskAnswer(draft.selectedLabels[0] ?? '', custom, this.canSupplementAsk(item));
     }
     const selected: string[] = [];
     const options = this.askOptions(item);
@@ -19681,6 +19723,11 @@ export struct TaskPageContent {
     draft.showCustomInput = false;
     const answer = draft.answers.get(this.askKeyAt(item, draft.currentIndex)) ?? '';
     if (answer.length === 0) return;
+    if (this.askWithdrawn(item)) {
+      draft.customInput = parseAskAnswerItems(answer, this.askQuestions(item)[draft.currentIndex]).join('\n');
+      draft.showCustomInput = draft.customInput.length > 0;
+      return;
+    }
     const options = this.askOptionsAt(item, draft.currentIndex);
     if (this.askMultiSelectAt(item, draft.currentIndex)) {
       try {
@@ -19698,22 +19745,11 @@ export struct TaskPageContent {
       }
       return;
     }
-    if (item.raw['delivery'] === 'async' && !item.retainedDraft && options.length > 0
-      && !this.askQuestions(item)[draft.currentIndex]['answerConstraints']) {
-      const parts = parseAskAnswerItems(answer, this.askQuestions(item)[draft.currentIndex]);
-      if (parts.length === 2) {
-        draft.selectedLabels = [parts[0]];
-        draft.customInput = parts[1];
-        draft.showCustomInput = true;
-        return;
-      }
-    }
-    if (options.indexOf(answer) >= 0) {
-      draft.selectedLabels = [answer];
-    } else {
-      draft.customInput = answer;
-      draft.showCustomInput = true;
-    }
+    const restored = restoreSingleAskSelection(
+      answer, this.askQuestions(item)[draft.currentIndex], options, item.raw['withdrawalReason']);
+    draft.selectedLabels = restored.selectedLabels;
+    draft.customInput = restored.customInput;
+    draft.showCustomInput = restored.customInput.length > 0;
   }
 
   private askQuestionAt(item: PendingInteraction, index: number): string {

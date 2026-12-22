@@ -26,7 +26,8 @@ import {
   ProcessMediaRef, readFailedImageDelivery, readToolProcessMedia, readToolProcessText,
 } from './ToolProcessMedia';
 import { sanitizeInternalOutput, stripGoalVerdictBlock } from './InternalOutputSanitizer';
-import { parseToolResultCompactionMarker, toolResultCompactionPreview } from './ToolResultCompaction';
+import { hasToolResultDeliveryFields, parseToolResultCompactionMarker, toolResultCompactionPreview } from './ToolResultCompaction';
+import { DeliveredFile, distinctDeliveredFiles, extractTurnFiles } from './DeliveredFiles';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import {
   RenderDiffPayload,
@@ -647,6 +648,7 @@ export class RenderToolMediaItem extends RenderItem {
   tools: RenderToolItem[] = [];
   images: RemoteImageRef[] = [];
   media: RenderMediaPayload[] = [];
+  files: DeliveredFile[] = [];
 }
 
 /** Task / Agent / subagent / collab:* 的独立任务卡。 */
@@ -799,7 +801,9 @@ export function contentPreview(content: Object | undefined): string {
     if (compacted.length > 0) return compacted;
     // Object-form results carry the same explicit process-media envelope as JSON strings.
     // Keep its fields until readToolResult extracts the media and unwraps the text.
-    if (Array.isArray(record['cindy_process_media'])) return sanitizeInternalOutput(JSON.stringify(content));
+    if (Array.isArray(record['cindy_process_media']) || hasToolResultDeliveryFields(record)) {
+      return sanitizeInternalOutput(JSON.stringify(content));
+    }
     const kind = readStr(record, 'kind');
     const type = readStr(record, 'type');
     if (kind === 'thinking' || type === 'thinking') {
@@ -825,6 +829,7 @@ export function contentPreview(content: Object | undefined): string {
 
 /** 解析结果：tool_use 消息的结构化提取。 */
 export class ToolUseInfo {
+  deliveryToolName: string = '';
   hints: ToolPresentationHints = new ToolPresentationHints();
   toolUseId: string = '';
   toolName: string = '';
@@ -847,7 +852,14 @@ export function parseToolUse(message: RemoteMessage): ToolUseInfo {
       info.toolUseId = readStr(record, 'toolUseId');
     }
     info.toolName = readStr(record, 'toolName');
+    info.deliveryToolName = readStr(record, 'mcpToolName') || info.toolName;
     input = readAny(record, 'input');
+    if (info.deliveryToolName === 'cindy_mcp_call_tool') {
+      const gateway = readObj(record, 'input');
+      const server = readStr(gateway, 'server');
+      const tool = readStr(gateway, 'tool');
+      if (server && tool) info.deliveryToolName = `mcp:${server}:${tool}`;
+    }
   }
   // 兼容旧 Harmony live projection 把 input 预先 JSON.stringify 后再塞回 content
   // 的双重编码。结构化字段恢复后，人话摘要才能读取 description/commandActions。
@@ -1867,6 +1879,8 @@ function buildLinearRenderItems(
   const resultByUseId = new Map<string, string>();
   const resultAtByUseId = new Map<string, string>();
   const resultErrorByUseId = new Map<string, boolean>();
+  const filesByResultKey = new Map<string, DeliveredFile[]>();
+  const deliveryToolByUseId = new Map<string, string>();
   const mediaByUseId = new Map<string, RemoteImageRef[]>();
   const richMediaByUseId = new Map<string, RenderMediaPayload[]>();
   const settledUseIds = new Set<string>();
@@ -1892,6 +1906,7 @@ function buildLinearRenderItems(
       if (tool.toolUseId.length > 0) {
         toolNameByUseId.set(tool.toolUseId, tool.toolName);
         toolFailureNameByUseId.set(tool.toolUseId, toolFailureClassificationName(tool));
+        deliveryToolByUseId.set(tool.toolUseId, tool.deliveryToolName);
       }
     }
   }
@@ -1902,7 +1917,10 @@ function buildLinearRenderItems(
     if (useId.length === 0) continue;
     settledUseIds.add(useId);
     resultAtByUseId.set(useId, m.createdAt);
-    const fullResult = readToolResult(`use:${useId}`, contentPreview(m.content));
+    const resultKey = `use:${useId}`;
+    const fullResult = readToolResult(resultKey, contentPreview(m.content));
+    const files = extractTurnFiles(deliveryToolByUseId.get(useId) ?? '', fullResult);
+    if (files.length > 0) filesByResultKey.set(resultKey, files);
     if (toolResultHasError(m, toolFailureNameByUseId.get(useId) ?? '')) resultErrorByUseId.set(useId, true);
     const media = extractToolResultImages(fullResult);
     const richMedia = extractToolResultMedia(fullResult);
@@ -1921,7 +1939,12 @@ function buildLinearRenderItems(
     const useInfo = parseToolUse(use);
     adjacentSettledMessageIds.add(use.id);
     if (toolResultHasError(result, toolFailureClassificationName(useInfo))) adjacentErrorMessageIds.add(use.id);
-    const fullResult = readToolResult(`adjacent:${use.id}`, contentPreview(result.content));
+    const resultKey = `adjacent:${use.id}`;
+    const fullResult = readToolResult(resultKey, contentPreview(result.content));
+    if (toolResultUseId(result).length === 0) {
+      const files = extractTurnFiles(useInfo.deliveryToolName, fullResult);
+      if (files.length > 0) filesByResultKey.set(resultKey, files);
+    }
     const media = extractToolResultImages(fullResult);
     const richMedia = extractToolResultMedia(fullResult);
     if (media.length > 0) adjacentMediaByMessageId.set(use.id, media);
@@ -1932,6 +1955,18 @@ function buildLinearRenderItems(
   }
 
   const turnCards = new Set<string>();
+  let turnFiles: DeliveredFile[] = [];
+  let turnFirstFileKey = '';
+  const flushTurnFiles = (): void => {
+    if (turnFiles.length === 0) return;
+    const item = new RenderToolMediaItem();
+    item.type = 'tool_media';
+    item.key = `turn-end-media-${turnFirstFileKey}`;
+    item.files = distinctDeliveredFiles(turnFiles);
+    items.push(item);
+    turnFiles = [];
+    turnFirstFileKey = '';
+  };
   let pendingTools: RenderToolItem[] = [];
   let pendingToolEndAt = '';
   // 工具仍在流式追加时，必须保持 tool_group 的 key 不变，否则 ArkUI
@@ -1992,6 +2027,7 @@ function buildLinearRenderItems(
     if (role === 'user' && !m.isSyntheticTrigger && readStr(m.agentMeta, 'delivery') !== 'steer') {
       flushTools();
       turnCards.clear();
+      if (isTurnUserBoundary(m)) flushTurnFiles();
     }
 
     if (role === 'tool_use') {
@@ -2070,10 +2106,12 @@ function buildLinearRenderItems(
       item.hints = tool.hints;
       item.inputText = tool.inputText.length > 0 ? summarizeText(tool.inputText) : '';
       item.diff = buildToolDiff(tool.toolName, tool.inputRaw);
+      let delivered: DeliveredFile[] = [];
       if (item.toolUseId.length > 0 && settledUseIds.has(item.toolUseId)) {
         item.resultText = resultByUseId.get(item.toolUseId) ?? '';
         item.hasResult = true;
         item.hasError = resultErrorByUseId.get(item.toolUseId) ?? false;
+        delivered = filesByResultKey.get(`use:${item.toolUseId}`) ?? [];
         item.settledAt = resultAtByUseId.get(item.toolUseId) ?? '';
         item.media = mediaByUseId.get(item.toolUseId) ?? [];
         item.richMedia = richMediaByUseId.get(item.toolUseId) ?? [];
@@ -2083,10 +2121,15 @@ function buildLinearRenderItems(
         item.resultText = adjacentResultByMessageId.get(m.id) ?? '';
         item.hasResult = true;
         item.hasError = adjacentErrorMessageIds.has(m.id);
+        delivered = filesByResultKey.get(`adjacent:${m.id}`) ?? [];
         item.media = adjacentMediaByMessageId.get(m.id) ?? [];
         item.richMedia = adjacentRichMediaByMessageId.get(m.id) ?? [];
         item.processMedia = processMediaByKey.get(`adjacent:${m.id}`) ?? [];
         item.failedImageDeliveryId = failedImageByKey.get(`adjacent:${m.id}`) ?? '';
+      }
+      if (!item.hasError && delivered.length > 0) {
+        if (turnFiles.length === 0) turnFirstFileKey = m.id;
+        for (const file of delivered) turnFiles.push(file);
       }
       if (item.toolName === 'generate_image' && item.richMedia.length === 0 && item.media.length === 0) {
         const generated = item.processMedia.filter((ref: ProcessMediaRef): boolean => ref.kind === 'image');
@@ -2251,6 +2294,7 @@ function buildLinearRenderItems(
     items.push(item);
   }
   flushTools();
+  flushTurnFiles();
   if (renderOrphanTaskUpdates && taskUpdates !== undefined) {
     const seen = new Set<string>();
     taskUpdates.forEach((update: AgentTaskUpdate) => {
