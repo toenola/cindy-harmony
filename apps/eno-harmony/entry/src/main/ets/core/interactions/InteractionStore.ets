@@ -132,6 +132,15 @@ export class InteractionStore {
       !retained.some((saved: PendingInteraction) => saved.requestId === item.requestId)));
   }
 
+  hasKnownPending(sessionId: string, deviceId: string): boolean {
+    return this.pendingByScope.has(interactionScopeKey(deviceId, sessionId));
+  }
+
+  invalidateEmptyPending(sessionId: string, deviceId: string): void {
+    const scope = interactionScopeKey(deviceId, sessionId);
+    if (this.pendingByScope.get(scope)?.length === 0) this.pendingByScope.delete(scope);
+  }
+
   /** 是否有任意待处理交互（仅决定是否显示面板，不等同于 Composer 阻塞）。 */
   hasPending(sessionId: string, deviceId: string = ''): boolean {
     const list = this.pendingByScope.get(interactionScopeKey(deviceId, sessionId));

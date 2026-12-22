@@ -1,3 +1,4 @@
+import { isTaskListSession } from '../core/tasks/TaskOrcaVisibility';
 /**
  * 任务列表展示层纯函数。
  *
@@ -333,10 +334,10 @@ export function projectTaskListEntries(
 }
 
 /** 去掉状态筛选后的可见性：默认只看活跃任务，搜索时可找回归档任务。 */
-export function taskVisibleInTaskList(session: RemoteSession, searchActive: boolean): boolean {
-  if (session.status === 'deleted' || session.orcaRole === 'worker'
+export function taskVisibleInTaskList(session: RemoteSession, includeArchived: boolean, visibleWorker: boolean = false): boolean {
+  if (session.status === 'deleted' || (!isTaskListSession(session) && !visibleWorker)
     || (session.source === 'side-chat' && !session.sideChatPromoted)) return false;
-  return searchActive || session.status === 'active';
+  return session.status === 'active' || (includeArchived && session.status === 'archived');
 }
 
 export function taskDisplayTitle(session: RemoteSession): string {
@@ -491,5 +492,5 @@ export function taskRelativeTime(iso: string, now: number = Date.now()): string 
 }
 
 export function taskVisibleOnHome(session: RemoteSession): boolean {
-  return session.status === 'active' && session.orcaRole !== 'worker';
+  return session.status === 'active' && isTaskListSession(session);
 }

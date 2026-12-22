@@ -223,6 +223,7 @@ export class RemoteSession {
   agentKind: string = '';
   source: string = '';
   orcaRole: string = '';
+  orcaHasPendingQuestion?: boolean;
   orcaRemoteLead: boolean = false;
   orcaLeadSessionId: string = '';
   orcaRemoteLeadDeviceId: string = '';
@@ -335,6 +336,8 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.source = readStr(raw, 'source');
   s.tags = normalizeTaskTags(raw['tags']);
   s.orcaRole = readStr(raw, 'orcaRole');
+  const pendingQuestion = raw['orcaHasPendingQuestion'];
+  if (typeof pendingQuestion === 'boolean') s.orcaHasPendingQuestion = pendingQuestion;
   const remoteLead = readObj(raw, 'orcaRemoteLead');
   s.orcaLeadSessionId = readStr(raw, 'orcaLeadSessionId');
   s.orcaRemoteLeadDeviceId = readStr(remoteLead, 'leadDeviceId');
@@ -342,7 +345,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.orcaRemoteLeadReleased = remoteLead['releasedAt'] !== undefined && remoteLead['releasedAt'] !== null;
   s.canonicalDeviceId = readStr(raw, 'canonicalDeviceId');
   s.orcaRemoteLead = raw['orcaRemoteLead'] === true
-    || (readStr(remoteLead, 'leadDeviceId').length > 0 && readStr(remoteLead, 'leadSessionId').length > 0);
+    || (raw['orcaRemoteLead'] !== null && typeof raw['orcaRemoteLead'] === 'object');
   const companion = readObj(raw, 'companion');
   s.groupSourced = readStr(companion, 'role') === 'group' || raw['groupSourced'] === true;
   s.companionId = readStr(companion, 'id');

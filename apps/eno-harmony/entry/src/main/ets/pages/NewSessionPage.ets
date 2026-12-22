@@ -1,3 +1,4 @@
+import { isTaskListSession } from '../core/tasks/TaskOrcaVisibility';
 import { ComposerAttachmentActions } from '../components/ComposerAttachmentActions';
 import { DrawerGesture } from '../components/common/TaskDrawer';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -1349,7 +1350,7 @@ export struct NewSessionPageContent {
     for (let i = 0; i < sessions.length; i++) {
       const session = sessions[i];
       const path = sessionProjectDirectory(session);
-      if (session.status === 'deleted' || session.workspaceKind === 'dialogue' || path.length === 0) continue;
+      if (!isTaskListSession(session) || session.status === 'deleted' || session.workspaceKind === 'dialogue' || path.length === 0) continue;
       let found = false;
       for (let j = 0; j < out.length; j++) {
         if (out[j].path === path) {

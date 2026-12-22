@@ -1,3 +1,4 @@
+import { isTaskListSession } from './TaskOrcaVisibility';
 /**
  * 任务列表冷启动快照。
  *
@@ -72,6 +73,16 @@ function sessionRecord(session: RemoteSession): Record<string, Object | null> {
   if (session.agentKind.length > 0) out['agentKind'] = truncated(session.agentKind);
   if (session.source.length > 0) out['source'] = truncated(session.source);
   if (session.orcaRole.length > 0) out['orcaRole'] = truncated(session.orcaRole);
+  if (session.orcaHasPendingQuestion !== undefined) out['orcaHasPendingQuestion'] = session.orcaHasPendingQuestion;
+  if (session.orcaLeadSessionId) out['orcaLeadSessionId'] = session.orcaLeadSessionId;
+  if (session.canonicalDeviceId) out['canonicalDeviceId'] = session.canonicalDeviceId;
+  if (session.orcaRemoteLead) {
+    const lead: Record<string, Object> = {
+      'leadDeviceId': session.orcaRemoteLeadDeviceId, 'leadSessionId': session.orcaRemoteLeadSessionId,
+    };
+    if (session.orcaRemoteLeadReleased) lead['releasedAt'] = true;
+    out['orcaRemoteLead'] = lead;
+  }
   if (session.pinnedAt.length > 0) out['pinnedAt'] = session.pinnedAt;
   if (session.userSendAt.length > 0) out['userSendAt'] = session.userSendAt;
   if (session.lastActivityAt.length > 0) out['lastActivityAt'] = session.lastActivityAt;
@@ -112,14 +123,14 @@ function normalizedSessions(input: RemoteSession[], limit: number): RemoteSessio
   for (let i = 0; i < input.length; i++) {
     const session = input[i];
     if (session.id.length === 0
-      || (session.status !== 'active' && session.status !== 'archived')
-      || session.orcaRole === 'worker') continue;
+      || (session.status !== 'active' && session.status !== 'archived')) continue;
     byId.set(session.id, session);
   }
   const sessions: RemoteSession[] = [];
   byId.forEach((session: RemoteSession) => sessions.push(session));
   sessions.sort((left: RemoteSession, right: RemoteSession) =>
-    sessionListActivityAt(right).localeCompare(sessionListActivityAt(left)));
+    Number(isTaskListSession(right)) - Number(isTaskListSession(left))
+    || sessionListActivityAt(right).localeCompare(sessionListActivityAt(left)));
   return sessions.slice(0, limit);
 }
 

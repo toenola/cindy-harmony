@@ -3,7 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { readNum, readObj, readStr } from '../tasks/TaskModels';
 import { VoiceMicrophonePermission } from '../voice/VoiceCapture';
 import { VoiceAudioOwner } from './VoiceAudioOwner';
-import { DuplexAudio } from './DuplexAudio';
+import { DuplexAudio, VoiceCallAudio } from './DuplexAudio';
 import { ReplySegment } from './ReplyReadAloud';
 import { remoteVoiceExitIntent } from './VoiceExitIntent';
 
@@ -51,10 +51,28 @@ export class VoiceState {
 
 export type VoiceRpc = (device: string, request: Record<string, Object>, timeout: number) => Promise<Record<string, Object>>;
 
+const AUDIO_STARTUP_TIMEOUT_MS = 60000;
+
+export class VoiceCallDevices {
+  audio(call: boolean, onInterrupt: () => void): VoiceCallAudio {
+    return new DuplexAudio(call, onInterrupt);
+  }
+
+  requestPermission(context: common.UIAbilityContext | null): Promise<boolean> {
+    return context ? new VoiceMicrophonePermission(context).request() : Promise.resolve(false);
+  }
+
+  schedule(handler: () => void, delay: number): number { return setTimeout(handler, delay); }
+
+  cancel(timer: number): void { clearTimeout(timer); }
+}
+
 class Run {
   id: string = util.generateRandomUUID();
   state: VoiceState = new VoiceState();
-  audio: DuplexAudio;
+  audio: VoiceCallAudio;
+  audioStartupTimer: number = -1;
+  finishAudioStartup?: () => void;
   opened: boolean = false;
   generation: number = 0;
   ping: number = -1;
@@ -66,23 +84,27 @@ class Run {
   sequence: Map<string, number> = new Map();
   sending: boolean = false;
   pending: Uint8Array = new Uint8Array(0);
-  constructor(target: VoiceTarget, message: string, interrupt: () => void) {
+  constructor(target: VoiceTarget, message: string, devices: VoiceCallDevices, interrupt: () => void) {
     this.state.target = target;
     this.state.messageId = message;
     this.state.phase = message ? 'reading' : 'starting';
-    this.audio = new DuplexAudio(!message, interrupt);
+    this.audio = devices.audio(!message, interrupt);
   }
 }
 
 export class VoiceCallController {
   private rpc: VoiceRpc;
+  private devices: VoiceCallDevices;
   private active?: Run;
   private listeners: Set<(state: VoiceState) => void> = new Set();
   private codec = new util.Base64Helper();
   private question?: (text: string) => void;
   state = new VoiceState();
 
-  constructor(rpc: VoiceRpc) { this.rpc = rpc; }
+  constructor(rpc: VoiceRpc, devices: VoiceCallDevices = new VoiceCallDevices()) {
+    this.rpc = rpc;
+    this.devices = devices;
+  }
 
   subscribe(listener: (state: VoiceState) => void): () => void {
     this.listeners.add(listener);
@@ -111,7 +133,7 @@ export class VoiceCallController {
   private async begin(target: VoiceTarget, message: string): Promise<Run | undefined> {
     if (this.active && !this.active.state.messageId) return undefined;
     const previous = this.end();
-    const run = new Run(target, message, (): void => {
+    const run = new Run(target, message, this.devices, (): void => {
       if (run === this.active) this.background();
     });
     if (!VoiceAudioOwner.acquire(run)) {
@@ -125,11 +147,11 @@ export class VoiceCallController {
     return run === this.active ? run : undefined;
   }
 
-  async start(target: VoiceTarget, context: common.UIAbilityContext): Promise<void> {
+  async start(target: VoiceTarget, context: common.UIAbilityContext | null): Promise<void> {
     const run = await this.begin(target, '');
     if (!run) return;
     try {
-      const allowed = await new VoiceMicrophonePermission(context).request();
+      const allowed = await this.devices.requestPermission(context);
       if (run !== this.active) return;
       if (!allowed) { this.fail(run, $r('app.string.sys_mic')); return; }
       const result = await this.send(run, 'start', this.scope(target, 'start'));
@@ -137,15 +159,28 @@ export class VoiceCallController {
       run.opened = true;
       run.generation = readNum(result, 'inputGeneration', 0);
       run.state.model = readStr(result, 'modelName');
-      await run.audio.start((data: ArrayBuffer): void => this.capture(run, data));
-      if (run !== this.active) return;
-      run.state.phase = 'listening';
-      run.state.started = Date.now();
       this.heartbeat(run);
-      this.emit();
-      if (this.question) this.control(run, 'set-question', { 'pending': true });
-      else if (result['openingGreeting'] === true) this.control(run, 'play-opening-greeting');
+      const cancelled = new Promise<void>((resolve) => { run.finishAudioStartup = (): void => resolve(); });
+      run.audioStartupTimer = this.devices.schedule((): void => {
+        this.fail(run, $r('app.string.sys_mic_failed'));
+      }, AUDIO_STARTUP_TIMEOUT_MS);
+      await Promise.race([this.startAudio(run, result), cancelled]);
     } catch (_) { this.fail(run, run.opened ? $r('app.string.sys_mic_failed') : $r('app.string.sys_call_failed')); }
+    finally {
+      this.devices.cancel(run.audioStartupTimer);
+      run.finishAudioStartup = undefined;
+    }
+  }
+
+  private async startAudio(run: Run, result: Record<string, Object>): Promise<void> {
+    await run.audio.start((data: ArrayBuffer): void => this.capture(run, data));
+    if (run !== this.active) return;
+    run.state.phase = 'listening';
+    run.state.started = Date.now();
+    this.emit();
+    if (run !== this.active) return;
+    if (this.question) this.control(run, 'set-question', { 'pending': true });
+    else if (result['openingGreeting'] === true) this.control(run, 'play-opening-greeting');
   }
 
   private capture(run: Run, data: ArrayBuffer): void {
@@ -171,7 +206,7 @@ export class VoiceCallController {
   }
 
   private heartbeat(run: Run): void {
-    run.ping = setTimeout(async (): Promise<void> => {
+    run.ping = this.devices.schedule(async (): Promise<void> => {
       if (run !== this.active) return;
       try {
         await this.send(run, 'ping');
@@ -349,7 +384,9 @@ export class VoiceCallController {
     const run = this.active;
     this.active = undefined;
     if (run) {
-      clearTimeout(run.ping);
+      this.devices.cancel(run.ping);
+      this.devices.cancel(run.audioStartupTimer);
+      run.finishAudioStartup?.();
       clearTimeout(run.deadline);
       clearInterval(run.farewell);
       run.audio.close();

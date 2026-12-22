@@ -14,6 +14,7 @@ export class VoiceMicrophonePermission implements VoicePermission {
 
 export class VoiceCapture {
   private device?: audio.AudioCapturer
+  private started: boolean = false
   private closed: boolean = false
 
   async start(onFrame: (pcm: ArrayBuffer) => void, interrupted?: () => void): Promise<void> {
@@ -27,6 +28,11 @@ export class VoiceCapture {
       capturerInfo: { source: interrupted ? audio.SourceType.SOURCE_TYPE_VOICE_COMMUNICATION : audio.SourceType.SOURCE_TYPE_MIC, capturerFlags: 0 }
     }
     const device = await audio.createAudioCapturer(options)
+    if (this.closed) {
+      await device.release()
+      throw new Error('cancelled')
+    }
+    this.device = device
     if (interrupted) device.on('audioInterrupt', (event: audio.InterruptEvent): void => {
       if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_PAUSE ||
         event.hintType === audio.InterruptHint.INTERRUPT_HINT_STOP) interrupted()
@@ -42,9 +48,9 @@ export class VoiceCapture {
       })
       await device.start()
       if (this.closed) throw new Error('cancelled')
-      this.device = device
+      this.started = true
     } catch (error) {
-      try { await device.release() } finally { device.off('readData'); device.off('stateChange') }
+      await this.close()
       throw new Error('capture')
     }
   }
@@ -55,7 +61,7 @@ export class VoiceCapture {
     this.device = undefined
     if (!device) return
     try {
-      await device.stop()
+      if (this.started) await device.stop()
     } finally {
       try { await device.release() } finally { device.off('readData'); device.off('stateChange') }
     }
