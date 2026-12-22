@@ -426,7 +426,7 @@ test('collaboration icon activity follows live and completed worker updates on t
   return store.slice(i,store.indexOf('\n  }',i)+4);
  }).join('\n');
  const keys=store.slice(store.indexOf('function liveActivityKeyPrefix('),store.indexOf('function liveActivityKeySuffix('));
- const Store=Function(stripTypeScriptTypes(keys+'class Store{'+methods+'}')+';return Store;')();
+ const Store=Function('isTaskListSession',stripTypeScriptTypes(keys+'class Store{'+methods+'}')+';return Store;')(()=>true);
  const tasks=Object.assign(new Store(),{orcaTeamActivity:new Map(),orcaWorkerActivityHosts:new Set(),
   findSessionById:()=>({id:'lead',status:'active',orcaRole:'lead'}),getLiveActivity:()=>null});
  const Detail=Function('AppServices',stripTypeScriptTypes('class Detail{'+extract('syncWorkerActivity')+'}')+

@@ -1,5 +1,3 @@
-import { url } from '@kit.ArkTS';
-
 export const FILE_SHARE_BATCH_LIMIT = 20;
 
 export type FileDelivery = 'explicit' | 'saved' | 'document';
@@ -28,8 +26,13 @@ function absoluteToolFilePath(link: string): string {
       return path;
     }
   } else {
-    const query = /^xdt-file:\/\/[^?#]*\?([^#]*)/.exec(link);
-    path = query ? new url.URLParams(query[1]).get('path') ?? '' : '';
+    const query = /^xdt-file:\/\/[^?#]*\?(?:[^#]*&)?path=([^&#]*)/.exec(link);
+    if (!query) return '';
+    try {
+      path = decodeURIComponent(query[1].replace(/\+/g, ' '));
+    } catch (_error) {
+      return '';
+    }
   }
   return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) ? path : '';
 }
