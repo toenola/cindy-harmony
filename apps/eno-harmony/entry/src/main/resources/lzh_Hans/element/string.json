@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "尽享或存"},
+    {"name": "v167_delivery_show_all", "value": "观诸文卷"},
+    {"name": "v167_delivery_share", "value": "输出 / 分享"},
+    {"name": "v167_delivery_share_failed", "value": "分享未成，请再试"},
+    {"name": "v167_delivery_exporting", "value": "方自机输出…"},
     {"name": "g1_topics_with_replies", "value": "%s 话题有新覆"},
     {"name": "g1_thread_reply", "value": "覆此话题…"},
     {"name": "g1_group_draft", "value": "群贤毕至，君且开言；@ 某同伴，则唯彼作答…"},

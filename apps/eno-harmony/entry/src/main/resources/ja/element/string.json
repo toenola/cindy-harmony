@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "すべて共有・保存"},
+    {"name": "v167_delivery_show_all", "value": "すべてのファイルを表示"},
+    {"name": "v167_delivery_share", "value": "書き出し / 共有"},
+    {"name": "v167_delivery_share_failed", "value": "共有に失敗しました。もう一度お試しください。"},
+    {"name": "v167_delivery_exporting", "value": "パソコンから書き出し中…"},
     {"name": "g1_topics_with_replies", "value": "%s 件のスレッドに新しい返信"},
     {"name": "g1_thread_reply", "value": "このスレッドに返信…"},
     {"name": "g1_group_draft", "value": "グループに話しかけましょう。@ で仲間を指名すると、その仲間だけが返信します…"},

@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "Partilhar / Guardar tudo"},
+    {"name": "v167_delivery_show_all", "value": "Ver todos os ficheiros"},
+    {"name": "v167_delivery_share", "value": "Exportar / Partilhar"},
+    {"name": "v167_delivery_share_failed", "value": "A partilha falhou. Tente novamente."},
+    {"name": "v167_delivery_exporting", "value": "A exportar do seu computador…"},
     {"name": "g1_topics_with_replies", "value": "Novas respostas em %s tópicos"},
     {"name": "g1_thread_reply", "value": "Responder a este tópico…"},
     {"name": "g1_group_draft", "value": "Diga algo ao grupo. Mencione um amigo com @ para que só ele responda…"},

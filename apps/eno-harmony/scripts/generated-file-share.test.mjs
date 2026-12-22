@@ -5,10 +5,13 @@ import { stripTypeScriptTypes } from 'node:module'
 import { test } from 'node:test'
 
 const source = readFileSync(new URL('../entry/src/main/ets/core/files/RemoteFileService.ets', import.meta.url), 'utf8')
+const fileProjection = readFileSync(new URL('../entry/src/main/ets/core/messages/DeliveredFiles.ets', import.meta.url), 'utf8')
+const clean = text => text.replace(/^import .*;$/gm, '').replaceAll('export ', '')
 const loadService = new Function(
   'fileIo', 'fileUri', 'util', 'HarmonyHttp', 'systemShare', 'uniformTypeDescriptor',
-  stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
-  '\nreturn { RemoteFileService, generatedFileTarget, shareFailureKind }'
+  'zlib', 'hilog',
+  stripTypeScriptTypes(clean(fileProjection) + '\n' + clean(source), { mode: 'transform' }) +
+  '\nreturn { RemoteFileService, generatedFileTarget, shareFailureKind, shareDeliveredFiles }'
 )
 
 function fixture() {
@@ -18,6 +21,9 @@ function fixture() {
     openSync(path) { observed.path = path; return { fd: 1 } },
     writeSync(fd, data) { observed.bytes = Buffer.from(data); return data.byteLength },
     closeSync() {},
+    listFileSync() { return [] },
+    mkdirSync() {},
+    rmdirSync(path) { observed.cleaned = path },
   }
   class Base64Helper {
     decodeSync(value) { return Uint8Array.from(Buffer.from(value, 'base64')) }
@@ -30,13 +36,25 @@ function fixture() {
   }
   class ShareController {
     on() {}
-    async show() { observed.shared = true }
+    constructor(data) { this.data = data }
+    async show(_context, options) {
+      observed.shared = true
+      observed.records = this.data.records
+      observed.mode = options.selectionMode
+    }
   }
   const systemShare = {
-    SharePreviewMode: { DETAIL: 1 }, SelectionMode: { SINGLE: 1 }, SharedData: class {}, ShareController,
+    SharePreviewMode: { DETAIL: 1 }, SelectionMode: { SINGLE: 1, BATCH: 2 },
+    SharedData: class {
+      constructor(record) { this.records = [record] }
+      addRecord(record) { this.records.push(record) }
+    },
+    ShareController,
   }
-  const service = loadService(fileIo, { getUriFromPath: path => path }, { Base64Helper }, Http,
-    systemShare, { UniformDataType: { FILE: 1 } })
+  const service = loadService(fileIo, { getUriFromPath: path => path },
+    { Base64Helper, generateRandomUUID: () => '00000000-0000-0000-0000-000000000000' },
+    Http, systemShare, { UniformDataType: { FILE: 1 } },
+    { async compressFiles(paths) { observed.compressed = paths } }, { warn() {} })
   return { observed, ...service }
 }
 
@@ -67,3 +85,36 @@ for (const route of routes) {
     assert.equal(observed.shared, true)
   })
 }
+
+test('delivered files share one batch with distinct local names', async () => {
+  const { observed, shareDeliveredFiles } = fixture()
+  const progress = []
+  await shareDeliveredFiles({ cacheDir: '/cache' }, [{ name: 'a.pdf' }, { name: 'A.pdf' }],
+    async () => 'https://example.invalid/file', () => true, index => progress.push(index))
+  assert.equal(observed.mode, 2)
+  assert.deepEqual(observed.records.map(record => record.title), ['a.pdf', 'A (2).pdf'])
+  assert.deepEqual(progress, [0, 1])
+  assert.equal(observed.httpRequests, 2)
+})
+
+test('a delivery exceeding the ShareKit batch limit hands off a single ZIP', async () => {
+  const { observed, shareDeliveredFiles } = fixture()
+  const files = Array.from({ length: 21 }, (_, index) => ({ name: `file-${index}.txt` }))
+  await shareDeliveredFiles({ cacheDir: '/cache' }, files,
+    async () => 'data:text/plain;base64,AQI=', () => true, () => {})
+  assert.equal(observed.mode, 1)
+  assert.equal(observed.compressed.length, files.length)
+  assert.equal(observed.records.length, 1)
+  assert.match(observed.records[0].uri, /\.zip$/)
+})
+
+test('a failure stops the delivery before opening ShareKit and removes its staging directory', async () => {
+  const { observed, shareDeliveredFiles } = fixture()
+  const files = [{ name: 'first.pdf' }, { name: 'unavailable.pdf' }, { name: 'last.pdf' }]
+  await assert.rejects(shareDeliveredFiles({ cacheDir: '/cache' }, files,
+    async file => file.name === 'unavailable.pdf' ? '' : 'https://example.invalid/file',
+    () => true, () => {}), /INVALID_MEDIA_RESPONSE/)
+  assert.equal(observed.shared, false)
+  assert.equal(observed.httpRequests, 1)
+  assert.match(observed.cleaned, /^\/cache\/cindy-delivery-/)
+})

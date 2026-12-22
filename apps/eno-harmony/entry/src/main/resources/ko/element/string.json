@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "모두 공유 / 저장"},
+    {"name": "v167_delivery_show_all", "value": "모든 파일 보기"},
+    {"name": "v167_delivery_share", "value": "내보내기 / 공유"},
+    {"name": "v167_delivery_share_failed", "value": "공유에 실패했습니다. 다시 시도하세요."},
+    {"name": "v167_delivery_exporting", "value": "컴퓨터에서 내보내는 중…"},
     {"name": "g1_topics_with_replies", "value": "스레드 %s개에 새 답글"},
     {"name": "g1_thread_reply", "value": "이 스레드에 답글 쓰기…"},
     {"name": "g1_group_draft", "value": "그룹에 말을 걸어 보세요. @로 동반자를 지정하면 그 동반자만 답합니다…"},

@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "Share / Save All"},
+    {"name": "v167_delivery_show_all", "value": "Show All Files"},
+    {"name": "v167_delivery_share", "value": "Export / Share"},
+    {"name": "v167_delivery_share_failed", "value": "Sharing failed. Try again."},
+    {"name": "v167_delivery_exporting", "value": "Exporting from your computer…"},
     {"name": "g1_topics_with_replies", "value": "New replies in %s threads"},
     {"name": "g1_thread_reply", "value": "Reply to this thread…"},
     {"name": "g1_group_draft", "value": "Say something to the group. @ a buddy to have only them reply…"},

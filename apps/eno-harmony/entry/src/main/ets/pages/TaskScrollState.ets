@@ -301,7 +301,7 @@ export function messageListItemPresentationState(item: RenderItem): string {
   }
   if (item.type === 'tool_media') {
     const media = item as RenderToolMediaItem;
-    return 'media:' + textRevision(JSON.stringify([media.cardIds, media.images, media.media]));
+    return 'media:' + textRevision(JSON.stringify([media.cardIds, media.images, media.media, media.files]));
   }
   if (item.type === 'tool_group') {
     const group = item as RenderToolGroupItem;

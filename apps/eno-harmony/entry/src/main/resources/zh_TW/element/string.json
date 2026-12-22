@@ -1,5 +1,10 @@
 {
   "string": [
+    {"name": "v167_delivery_share_all", "value": "全部分享 / 儲存"},
+    {"name": "v167_delivery_show_all", "value": "查看所有檔案"},
+    {"name": "v167_delivery_share", "value": "匯出 / 分享"},
+    {"name": "v167_delivery_share_failed", "value": "分享失敗，請重試"},
+    {"name": "v167_delivery_exporting", "value": "正在從電腦匯出…"},
     {"name": "g1_topics_with_replies", "value": "%s 個話題有新回覆"},
     {"name": "g1_thread_reply", "value": "回覆這個話題…"},
     {"name": "g1_group_draft", "value": "在群聊裡說點什麼，@ 某位夥伴就只讓它回答…"},

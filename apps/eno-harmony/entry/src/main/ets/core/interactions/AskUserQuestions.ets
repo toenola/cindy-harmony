@@ -173,6 +173,51 @@ export function presentAskAnswerItem(answer: string, question: Record<string, Ob
     : parseRecommendedOptionLabel(answer, option['recommended'] === true);
 }
 
+export function canSupplementSingleAsk(
+  question: Record<string, Object>, withdrawalReason: Object | undefined,
+): boolean {
+  return typeof withdrawalReason !== 'string' && question['multiSelect'] !== true
+    && !question['answerConstraints'] && rawOptions(question).some(
+      (option: Record<string, Object>): boolean => readText(option, 'label').trim().length > 0);
+}
+
+export function encodeSingleAskAnswer(label: string, input: string, supplement: boolean): string {
+  const custom = input.trim();
+  return supplement && label.length > 0 && custom.length > 0
+    ? JSON.stringify([label, custom]) : custom || label;
+}
+
+export function withdrawnAskDraftText(selectedLabels: string[], customInput: string): string {
+  const parts = selectedLabels.filter((label: string): boolean => label !== customInput.trim());
+  if (customInput.length > 0) parts.push(customInput);
+  return parts.join('\n');
+}
+
+export class SingleAskSelection {
+  selectedLabels: string[] = [];
+  customInput: string = '';
+}
+
+export function restoreSingleAskSelection(
+  answer: string, question: Record<string, Object>, options: string[], withdrawalReason: Object | undefined,
+): SingleAskSelection {
+  const selection = new SingleAskSelection();
+  if (canSupplementSingleAsk(question, withdrawalReason)) {
+    const parts = parseAskAnswerItems(answer, question);
+    if (parts.length === 2) {
+      selection.selectedLabels = [parts[0]];
+      selection.customInput = parts[1];
+      return selection;
+    }
+  }
+  if (options.includes(answer)) {
+    selection.selectedLabels = [answer];
+  } else {
+    selection.customInput = answer;
+  }
+  return selection;
+}
+
 /** 单选答案本身可能是 JSON；只有「选项 + 补充」的二元组才拆成两项。 */
 export function parseAskAnswerItems(answer: string, question: Record<string, Object>): string[] {
   const trimmed = answer.trim();
@@ -187,8 +232,10 @@ export function parseAskAnswerItems(answer: string, question: Record<string, Obj
   const items = parsed as Object[];
   const options = rawOptions(question);
   if (question['multiSelect'] !== true && options.length > 0) {
-    const offered = (value: Object): boolean =>
-      options.some((option: Record<string, Object>) => option['label'] === value);
+    const offered = (value: Object): boolean => options.some((option: Record<string, Object>): boolean => {
+      const label = readText(option, 'label');
+      return label === value || (!question['answerConstraints'] && label.trim() === value);
+    });
     if (offered(answer) || items.length !== 2 || !offered(items[0])) return [answer];
   }
   return items.map((value: Object) => `${value}`).filter((value: string) => value.trim().length > 0);
