@@ -4144,10 +4144,12 @@ struct TaskListPage {
       this.teammateAddMenu()
       Row({ space: UI_SPACE_INLINE }) {
         Text(String(this.companionGroupKeys().length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
-        SymbolGlyph($r('sys.symbol.chevron_forward')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
+        SymbolGlyph(this.teammateCompact ? $r('sys.symbol.chevron_forward') : $r('sys.symbol.chevron_down'))
+          .fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
       }.constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN })
-        .justifyContent(FlexAlign.End).focusable(true).accessibilityText($r('app.string.v165_partners_and_groups'))
-        .onClick(() => this.openCompanionDirectory())
+        .justifyContent(FlexAlign.End).focusable(true)
+        .accessibilityText(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
+        .onClick(() => this.toggleTeammateView())
     }
     .width('100%')
     .constraintSize({ minHeight: DRAWER_GROUP_MIN_HEIGHT })
