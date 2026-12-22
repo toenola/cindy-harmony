@@ -1,7 +1,5 @@
 /** Mobile UsageDashboard / usageWidgetSync projection. Read-only desktop snapshot, no vendor calls. */
-import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
-import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { readNum, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 
 export class UsageWindow {
@@ -42,15 +40,7 @@ function parseUsageDetail(value: Object | undefined): UsageDetail | null {
   return detail.title || detail.plan || detail.windows.length > 0 ? detail : null;
 }
 
-export class UsageQuotaTab {
-  id: string = '';
-  label: string = '';
-  sources: UsageSource[] = [];
-}
 export class UsageSource {
-  sourceId: string = '';
-  title: string = '';
-  children: UsageSource[] = [];
   id: string = '';
   kind: string = '';
   name: string = '';
@@ -67,6 +57,8 @@ export class UsageSource {
   emphasized: boolean = false;
   when: string = '';
   resetsAtMs: number = 0;
+  fiveHourResetAt: number = 0;
+  weekResetAt: number = 0;
   stale: boolean = false;
   unusedAtReset: boolean = false;
   detail: UsageDetail | null = null;
@@ -88,9 +80,6 @@ export class UsageModelTotal {
 }
 export class UsageSnapshot {
   otherModels: UsageModelTotal[] = [];
-  routing: UsageQuotaTab[] = [];
-  defaultScope: string = '';
-  allModelsLabel: string = '';
   generatedAtMs: number = 0;
   updatedAtMs: number = 0;
   moneySymbol: string = '';
@@ -125,7 +114,7 @@ function numbers(value: Object | undefined, signed: boolean = false): number[] {
   return (value as Object[]).slice(0, 65).map((item: Object): number =>
     typeof item === 'number' && Number.isFinite(item as number) ? (signed ? item as number : nonnegative(item as number)) : 0);
 }
-function parseUsageSources(values: Object | undefined, depth: number = 0): UsageSource[] {
+function parseUsageSources(values: Object | undefined): UsageSource[] {
   const sources: UsageSource[] = [];
   if (!Array.isArray(values)) return sources;
   (values as Object[]).slice(0, 64).forEach((value: Object): void => {
@@ -144,9 +133,6 @@ function parseUsageSources(values: Object | undefined, depth: number = 0): Usage
     item.stale = raw['stale'] === true;
     item.unusedAtReset = raw['unusedAtReset'] === true;
     item.detail = parseUsageDetail(raw['detail']);
-    item.title = readStr(raw, 'title');
-    item.sourceId = readStr(raw, 'sourceId');
-    if (depth < 4 && Array.isArray(raw['children'])) item.children = parseUsageSources(raw['children'], depth + 1);
     sources.push(item);
   });
   return sources;
@@ -164,42 +150,6 @@ function parseOtherModels(value: Object | undefined): UsageModelTotal[] {
   return rows;
 }
 
-function routeExcluded(source: UsageSource, excluded: Set<string>): boolean {
-  return excluded.has(source.sourceId) || source.children.some((child: UsageSource): boolean => routeExcluded(child, excluded));
-}
-
-function visibleRoutes(sources: UsageSource[], smart: boolean, excluded: Set<string>): UsageSource[] {
-  const visible: UsageSource[] = [];
-  for (const source of sources) {
-    if (source.kind !== 'subscription') continue;
-    if (!routeExcluded(source, excluded)) visible.push(source);
-    else if (!smart && !source.sourceId) visible.push(...visibleRoutes(source.children, false, excluded));
-  }
-  return visible;
-}
-
-export function usageQuotaTabs(snapshot: UsageSnapshot, accounts: UsageSource[]): UsageQuotaTab[] {
-  const tabs: UsageQuotaTab[] = [];
-  if (snapshot.routing.length === 0) return tabs;
-  const retained = new Set<string>(accounts.map((source: UsageSource): string => source.id));
-  const excluded = new Set<string>();
-  for (const source of snapshot.sources) {
-    if (source.kind === 'subscription' && !retained.has(source.id)) excluded.add(source.id);
-  }
-  for (const scope of snapshot.routing) {
-    const tab = new UsageQuotaTab();
-    tab.id = scope.id; tab.label = scope.label;
-    tab.sources = visibleRoutes(scope.sources, tab.id === 'routes', excluded);
-    if (tab.sources.length > 0) tabs.push(tab);
-  }
-  if (snapshot.allModelsLabel && accounts.length > 0) {
-    const all = new UsageQuotaTab();
-    all.id = 'all'; all.label = snapshot.allModelsLabel; all.sources = accounts;
-    tabs.push(all);
-  }
-  return tabs;
-}
-
 export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | null {
   const root = recordOrEmpty(value);
   const usage = readObj(root, 'usage');
@@ -214,17 +164,6 @@ export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | n
   out.strings = readObj(root, 'strings');
   out.sources = parseUsageSources(root['sources']);
   out.otherModels = parseOtherModels(usage['otherModelTokens']);
-  const routing = readObj(root, 'routing');
-  out.defaultScope = readStr(routing, 'defaultScope');
-  out.allModelsLabel = readStr(routing, 'allModelsLabel');
-  if (Array.isArray(routing['scopes'])) {
-    for (const value of routing['scopes'] as Object[]) {
-      const scope = recordOrEmpty(value), tab = new UsageQuotaTab();
-      tab.id = readStr(scope, 'id'); tab.label = readStr(scope, 'label');
-      tab.sources = parseUsageSources(scope['sources']);
-      if (tab.id && tab.label && tab.sources.length) out.routing.push(tab);
-    }
-  }
   if (Array.isArray(usage['models'])) {
     out.models = (usage['models'] as Object[]).slice(0, 64).map((model: Object): string =>
       readStr(recordOrEmpty(model), 'name'));
@@ -382,12 +321,6 @@ export function usageResetLabel(source: UsageSource, strings: Record<string, Obj
   const duration = template.replace('{{d}}', String(d)).replace('{{h}}', String(h)).replace('{{m}}', String(m));
   return readStr(strings, 'resetsIn').replace('{{duration}}', duration) || duration;
 }
-export class UsageReadResult {
-  snapshot: UsageSnapshot | null = null;
-  deviceId: string = '';
-  deviceName: string = '';
-  issue: string = 'unavailable';
-}
 export function usageCandidates(devices: PresenceSnapshot[], preferred: string, pinned: string = ''): PresenceSnapshot[] {
   const rank = (device: PresenceSnapshot): number =>
     device.deviceId === preferred ? 0 : device.platform === 'darwin' ? 1 : 2;
@@ -395,36 +328,4 @@ export function usageCandidates(devices: PresenceSnapshot[], preferred: string, 
     && (device.platform === 'darwin' || device.platform === 'win32' || device.platform === 'linux')
     && (!pinned || device.deviceId === pinned))
     .sort((a: PresenceSnapshot, b: PresenceSnapshot): number => rank(a) - rank(b));
-}
-/** Sequential fallback only until one computer answers; no polling or broadcast fan-out. */
-export async function readUsageDashboard(client: DlClient, devices: PresenceSnapshot[], preferred: string,
-  isCurrent: () => boolean, pinned: string = '', open?: (id: string) => Promise<void>): Promise<UsageReadResult> {
-  const result = new UsageReadResult();
-  const candidates = usageCandidates(devices, preferred, pinned);
-  if (!candidates.length) { result.issue = 'offline'; return result; }
-  let tooOld = 0;
-  for (const device of candidates) {
-    if (!isCurrent()) return result;
-    try {
-      if (open) await open(device.deviceId);
-      if (!isCurrent()) return result;
-      const options = new DlInvokeOptions();
-      options.channel = 'device-link:usage-widget:snapshot:v1'; options.args = [];
-      const envelope = await client.invoke(device.deviceId, options);
-      if (!isCurrent()) return result;
-      const raw = recordOrEmpty(unwrapInvokeResult(envelope));
-      const snapshot = raw['ok'] === true ? parseUsageSnapshot(raw['snapshot']) : null;
-      if (snapshot !== null) {
-        result.snapshot = snapshot; result.deviceId = device.deviceId;
-        result.deviceName = device.selfName || device.deviceName; result.issue = ''; return result;
-      }
-    } catch (error) {
-      if (String(error).includes('CHANNEL_NOT_ALLOWED')) tooOld++;
-    }
-  }
-  if (tooOld === candidates.length) {
-    result.issue = 'unsupported';
-    result.deviceId = candidates[0].deviceId;
-  }
-  return result;
 }

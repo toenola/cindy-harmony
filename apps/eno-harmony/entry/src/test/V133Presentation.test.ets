@@ -1,6 +1,6 @@
 import { AppConfig } from '../main/ets/AppConfig';
 import { builtinEngineMarkKey } from '../main/ets/components/BuiltinEngineMark';
-import { parseUsageSnapshot, usageChartSeries, usageQuotaTabs, usageSeries, usageSum, usageResetLabel, usageCandidates, usageRangeStart, usageTotals, UsageDay, UsageSeries } from '../main/ets/core/usage/UsageDashboard';
+import { parseUsageSnapshot, usageChartSeries, usageSeries, usageSum, usageResetLabel, usageCandidates, usageRangeStart, usageTotals, UsageDay, UsageSeries } from '../main/ets/core/usage/UsageDashboard';
 import { PresenceSnapshot } from '../main/ets/core/device-link/DlProtocol';
 import { describe, expect, it } from '@ohos/hypium';
 import {
@@ -110,20 +110,6 @@ export default function v133PresentationTest(): void {
       expect(day.total).assertEqual(3);
       expect(day.details[1].name).assertEqual('Missing');
       expect(day.details[1].tokens).assertEqual(2);
-    });
-    it('keeps_desktop_route_values_and_excludes_duplicate_shared_accounts', 0, () => {
-      const snapshot = parseUsageSnapshot(presentationRecord(
-        '{"version":1,"sources":[{"id":"a","kind":"subscription"},{"id":"b","kind":"subscription"}],'
-        + '"routing":{"defaultScope":"routes","allModelsLabel":"All","scopes":[{"id":"routes","label":"Auto","sources":['
-        + '{"id":"route","kind":"subscription","value":"71","children":[{"id":"leaf","kind":"subscription","sourceId":"b"}]}]}]},'
-        + '"usage":{"days":[],"daily":[]}}'));
-      if (snapshot === null) { expect(false).assertTrue(); return; }
-      const tabs = usageQuotaTabs(snapshot, snapshot.sources);
-      expect(tabs[0].sources[0].value).assertEqual('71');
-      expect(tabs[0].sources[0].children[0].sourceId).assertEqual('b');
-      const filtered = usageQuotaTabs(snapshot, [snapshot.sources[0]]);
-      expect(filtered.length).assertEqual(1);
-      expect(filtered[0].id).assertEqual('all');
     });
     it('usage_chart_and_legend_keep_all_named_buckets_and_other', 0, () => {
       const raw = presentationRecord('{"version":1,"sources":[{"id":"a","kind":"subscription","fill":2,"value":"80","resetsAtMs":3600000,"when":"old"}],"strings":{"durationShort.hours":"{{h}}h","resetsIn":"Resets in {{duration}}"},"usage":{"days":["2026-11-26"],"models":[{"name":"A"},{"name":"B"},{"name":"C"},{"name":"D"}],"daily":[{"tokens":[100,50,0],"models":[0,0,0,0,0],"modelTokens":[50,40,30,20,10]}]}}');

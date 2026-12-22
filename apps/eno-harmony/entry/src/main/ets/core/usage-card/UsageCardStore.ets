@@ -1,21 +1,10 @@
 import { buildAllComputersUsageView, UsageComputerState } from '../usage/AllComputersUsage';
+import { CardAccount, isAgyOtherPool, projectUsageAccount, shortAccountName } from '../usage/UsageAccounts';
 import { UsageSnapshot, UsageDay, UsageSource, usageCompact, usageSum, usageTotals } from '../usage/UsageDashboard';
 import { recordOrEmpty } from '../tasks/TaskModels';
 // Two 20-minute work cycles cover the 30-minute system cache refresh.
 const CARD_STALE_MS = 40 * 60 * 1000;
 
-export class CardAccount {
-  logo: string = '';
-  shortName: string = '';
-  fiveHour: number = -1;
-  week: number = -1;
-  weekOnly: boolean = false;
-  observedAt?: number;
-  fiveHourResetAt: number = 0;
-  weekResetAt: number = 0;
-  id: string = ''; name: string = ''; value: string = ''; reset: string = ''; fill: number = 0;
-  resetsAt: number = 0; resetMinutes?: number;
-}
 export class UsageCardData {
   publishedAt: number = 0;
   daily: boolean = false;
@@ -61,63 +50,13 @@ function localCardDay(now: number): string {
   return String(date.getFullYear()) + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 }
 
-function shortAccountName(name: string): string {
-  const chars: string[] = [];
-  for (let i = 0; i < name.length; i++) {
-    const width = (name.codePointAt(i) ?? 0) > 0xffff ? 2 : 1;
-    chars.push(name.slice(i, i + width));
-    i += width - 1;
-  }
-  return chars.length > 12 ? chars.slice(0, 6).join('') + '…' + chars.slice(-5).join('') : name;
-}
-
-function cardPeriod(label: string, requireGemini: boolean): string {
-  let period = label.trim().replace(/ *[0-9]+%$/, '').replace(/^Sisa /, '').replace(/(剩余|剩餘|所余|所餘|の残り| 남음| left| übrig| restantes?| restant)$/, '').trim();
-  const gemini = /^Gemini(?: Models)? · /i;
-  if (requireGemini && !gemini.test(period)) return '';
-  period = period.replace(gemini, '');
-  if (/^(5h|5-hour|5 *(小时|小時|时|時|時間|시간|Stunden|horas|jam|heures))$/i.test(period)) return 'five';
-  if (/^(7d|week|周限|週限|每周|每週|本周|本週|是周|是週|今週|이번 주|Weekly|Wöchentlich|Semanal|Minggu ini|Hebdomadaire)$/i.test(period)) return 'week';
-  return '';
-}
-
-function isAgy(source: UsageSource): boolean {
-  const brand = /(?:^| · )(Antigravity|Google Gemini)(?: · |$)/i;
-  return /(?:^|:)acp-plugin:(?:_root__|_ns__[a-z0-9-]+__)?(?:agy|agy-acp|agy-plugin|cindy-antigravity-acp|cindy-antigravity-plugin|antigravity):(?:agy|antigravity)(?:~[^:]+)?(?::account:[^:]+)?$/i.test(source.id)
-    || ((source.id.includes('acp-plugin:') || source.id.startsWith('share:'))
-      && (brand.test(source.name) || brand.test(source.detail?.title ?? '')));
-}
-
 export function projectUsageCard(snapshot: UsageSnapshot, device: string, name: string): UsageCardData {
   const data = new UsageCardData(); data.deviceId = device; data.deviceName = name.slice(0, 120);
   data.status = 'snapshot'; data.updatedAt = snapshot.updatedAtMs || snapshot.generatedAtMs;
   for (const source of snapshot.sources) {
-    const detail = source.detail;
-    if (source.kind !== 'subscription' || source.stale || !detail) continue;
-    const agy = isAgy(source);
-    const geminiPool = /(?:^| · )Gemini(?: Models)?$/i.test(detail.plan);
-    if (agy && /Claude|GPT/i.test(detail.plan)) continue;
-    const requireGemini = agy && !geminiPool;
-    const row = new CardAccount();
-    for (const window of detail.windows) {
-      const period = cardPeriod(window.label, requireGemini);
-      if (period === 'five') row.fiveHour = Math.round(100 * window.fraction);
-      if (period === 'week') row.week = Math.round(100 * window.fraction);
-    }
+    if (source.kind !== 'subscription' || source.stale || !source.detail || isAgyOtherPool(source)) continue;
+    const row = projectUsageAccount(source);
     if (row.fiveHour < 0 && row.week < 0) continue;
-    row.id = source.id;
-    row.name = source.name;
-    row.logo = agy ? 'agy' : source.logo;
-    row.shortName = shortAccountName(row.name);
-    if (!source.reserve && source.unit === '%') {
-      row.value = source.value + '%'; row.fill = Math.round(100 * source.fill);
-    }
-    row.weekOnly = detail.ringCount === 1 && row.week >= 0;
-    const primary = cardPeriod(detail.bigCaption, requireGemini);
-    row.resetsAt = source.resetsAtMs;
-    row.reset = source.when.slice(0, 100);
-    if (row.weekOnly || (primary === 'week' && row.week >= 0)) row.weekResetAt = row.resetsAt;
-    else if (row.fiveHour >= 0 && (detail.ringCount === 1 || primary === 'five')) row.fiveHourResetAt = row.resetsAt;
     data.accounts.push(row);
   }
   const days = snapshot.days.slice(-7);

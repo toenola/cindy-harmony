@@ -1,4 +1,4 @@
-import { CardAccount } from '../core/usage-card/UsageCardStore';
+import { CardAccount } from '../core/usage/UsageAccounts';
 
 const MINUTE_MS = 60000;
 const PRIORITY_LOW = 1;
@@ -191,6 +191,11 @@ export function cardClock(ms: number): string {
   return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
 }
 
+export function cardResetClock(resetAt: number, now: number): ResourceStr {
+  if (!resetAt || resetAt <= 0) return '';
+  return resetAt <= now ? $r('app.string.card_reset_wait') : cardClock(resetAt);
+}
+
 export function cardLocalDate(ms: number): string {
   const date = new Date(ms);
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
@@ -329,10 +334,12 @@ struct PeriodLabel {
 struct PeriodReset {
   @Prop resetAt: number = 0;
   @Prop now: number = 0;
+  @Prop clock: boolean = false;
   @Prop textSize: number = 10;
 
   build() {
-    Text(cardResetLabel(this.resetAt, this.now)).fontSize(this.textSize).fontColor($r('app.color.card_reset_text'))
+    Text(this.clock ? cardResetClock(this.resetAt, this.now) : cardResetLabel(this.resetAt, this.now))
+      .fontSize(this.textSize).fontColor($r('app.color.card_reset_text'))
       .maxLines(1).maxFontSize(this.textSize).minFontSize(LABEL_FLOOR).heightAdaptivePolicy(FIT)
       .textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.End).width('100%')
   }
@@ -464,7 +471,8 @@ struct LargePeriod {
       PeriodLabel({ week: this.week, labelSize: 11 })
       CardPercent({ value: this.week ? this.account.week : this.account.fiveHour, numberSize: this.numberSize,
         fixedWidth: false })
-      PeriodReset({ resetAt: this.week ? this.account.weekResetAt : this.account.fiveHourResetAt, now: this.now })
+      PeriodReset({ resetAt: this.week ? this.account.weekResetAt : this.account.fiveHourResetAt, now: this.now,
+        clock: !this.week })
         .layoutWeight(1)
     }.width('100%').alignItems(VerticalAlign.Bottom)
   }

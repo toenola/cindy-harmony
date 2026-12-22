@@ -1,5 +1,6 @@
 import { AppServices } from '../core/AppServices';
-import { CardAccount, UsageCardInstance } from '../core/usage-card/UsageCardStore';
+import { CardAccount } from '../core/usage/UsageAccounts';
+import { UsageCardInstance } from '../core/usage-card/UsageCardStore';
 import { uiToast } from './common/UiOverlay';
 
 @Component

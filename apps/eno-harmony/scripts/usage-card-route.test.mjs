@@ -44,28 +44,40 @@ for (const warm of [false, true]) for (const key of ['usageCardId', 'ohos.extra.
   })
 }
 
-test('direct computer switch resets detail, day and plugin state even for matching dates', () => {
-  const body = ['selectScope', 'applyComputerStates', 'clearPluginQuota'].map(name =>
-    method('components/UsageDashboardPanel', 'private ' + name)).join('\n')
-  const Panel = Function('AppServices', 'RelayRoute', 'buildAllComputersUsageView', 'USAGE_ALL_SCOPE',
-    stripTypeScriptTypes('class Panel {' + body + '}') + ';return Panel')(
-    { instance: { auth: { sessionEpoch: 1 }, appInForeground: false } }, { instance: { generation: 1 } },
-    () => ({ tokenSnapshot: null }), 'all')
-  const panel = Object.assign(new Panel(), {
-    currentScope() { return this.selectedScope }, rebuildUsage() {}, selectedScope: 'a', computers: [],
-    computerStates: new Map(['a', 'b'].map(id => [id, { snapshot: { days: [{ date: '2026-12-15' }], id } }])),
-    pluginReadGeneration: 1, pluginDeviceId: 'a', pluginQuotaRows: [{}], snapshot: { days: [{ date: '2026-12-15' }] },
-    issue: 'unavailable', pickedDay: 0, expandedQuota: 'local', modelKey: 'm', quotaResetPopupId: 'local', quotaWarningId: 'local'
-  })
-  panel.selectScope('b')
-  assert.equal(panel.snapshot.id, 'b')
+test('a refresh keeps shown reset times until the new ones are ready and publishes the finished result', async () => {
+  const old = { snapshot: { id: 'old', days: [{ date: '2026-12-15' }] } }
+  const half = { snapshot: { id: 'new', days: [{ date: '2026-12-16' }] } }
+  const seen = [], published = []
+  let panel
+  const read = async (_client, _devices, _preferred, _current, onState) => {
+    onState('a', half, false); seen.push(panel.snapshot.id)
+    onState('b', half, false); seen.push(panel.computerStates.has('b'))
+    onState('a', half, true); seen.push(panel.snapshot.id)
+  }
+  const Panel = Function('AppServices', 'RelayRoute', 'readAllComputersUsage', 'buildAllComputersUsageView', 'usageAccountRows',
+    stripTypeScriptTypes('class Panel {' + ['private async refresh', 'private applyComputerStates'].map(name =>
+      method('components/UsageDashboardPanel', name)).join('\n') + '}') + ';return Panel')(
+    { instance: { auth: { sessionEpoch: 1 }, client: {}, tasks: { usageDevices: [] } } }, { instance: { generation: 1 } }, read,
+    (_computers, states) => ({ tokenSnapshot: states.get('a').snapshot, tokenDeviceName: 'A' }), () => [])
+  panel = Object.assign(new Panel(), { mounted: true, active: true, request: false, generation: 1, computers: [], pickedDay: 0,
+    snapshot: old.snapshot, computerStates: new Map([['a', old]]), syncIdentity() {}, syncComputers() {}, rebuildUsage() {},
+    currentCandidateKey: () => 'a', publishCards: results => published.push([...results.keys()].sort()) })
+  await panel.refresh()
+  assert.deepEqual(seen, ['old', true, 'new'])
+  assert.deepEqual(published, [['a', 'b']])
   assert.equal(panel.pickedDay, -1)
   assert.equal(panel.issue, '')
-  assert.equal(panel.pluginReadGeneration, 2)
-  assert.deepEqual(panel.pluginQuotaRows, [])
-  assert.equal(panel.expandedQuota + panel.modelKey + panel.quotaResetPopupId + panel.quotaWarningId, '')
-  panel.selectScope('a')
-  assert.equal(panel.snapshot.id, 'a')
+})
+
+test('the five-hour reset is a local 24-hour clock, blank when unknown and waiting once expired', () => {
+  const source = readFileSync(new URL('../entry/src/main/ets/usageformextension/UsageCardViews.ets', import.meta.url), 'utf8')
+  const pick = name => { const at = source.indexOf('function ' + name + '('); return source.slice(at, source.indexOf('\n}', at) + 2) }
+  const clock = Function('$r', stripTypeScriptTypes(pick('cardClock') + '\n' + pick('cardResetClock')) + ';return cardResetClock')(key => key)
+  const at = new Date(2026, 11, 22, 14, 35).getTime(), early = new Date(2026, 11, 23, 0, 5).getTime()
+  assert.equal(clock(at, at - 1), '14:35')
+  assert.equal(clock(early, at), '00:05')
+  assert.equal(clock(0, at), '')
+  assert.equal(clock(at, at), 'app.string.card_reset_wait')
 })
 
 test('pending and rejected card sync leave the overview usable and only current success refreshes settings', async () => {
@@ -93,33 +105,4 @@ test('pending and rejected card sync leave the overview usable and only current 
   panel.publishCards(results, 1, 0, () => true)
   await Promise.resolve()
   assert.equal(panel.cardRevision, 1)
-})
-
-test('single-computer quota grid replaces the whole captured snapshot on switch and refresh', () => {
-  const card = method('components/UsageDashboardPanel', 'quotaCard')
-  const start = card.indexOf('ForEach([this.data()]')
-  assert.notEqual(start, -1, 'the grid needs an observed outer key, before the by-value builder call')
-  const grid = card.slice(start, card.indexOf('ForEach(this.pluginQuotaRows', start)).trim()
-  let lastKey, mounted, mounts = 0
-  const render = Function('ForEach', stripTypeScriptTypes(grid))
-  const panel = {
-    currentScope() { return this.scope }, data() { return this.snapshot }, accounts(owner) { return owner.sources },
-    quotaGrid(rows, owner, prefix) { mounted = { rows, owner, prefix }; mounts++ }
-  }
-  function draw(scope, values, generatedAtMs = 1) {
-    panel.scope = scope
-    panel.snapshot = { generatedAtMs, updatedAtMs: 1, sources: values.map((value, id) => ({ kind: 'subscription', id, value })) }
-    render.call(panel, (items, build, key) => {
-      const next = key(items[0])
-      if (lastKey !== next) build(items[0])
-      lastKey = next
-    })
-    assert.deepEqual(mounted.rows.map(row => row.value), values)
-    assert.equal(mounted.prefix, scope + ':')
-  }
-  draw('C', [76]); draw('A', [76, 88, 81, 76]); draw('B', [51, 42, 33, 24])
-  draw('B', [52, 42, 33, 24], 2)
-  assert.equal(mounted.owner, panel.snapshot)
-  draw('B', [52, 42, 33, 24], 2); draw('C', [76])
-  assert.equal(mounts, 5)
 })
