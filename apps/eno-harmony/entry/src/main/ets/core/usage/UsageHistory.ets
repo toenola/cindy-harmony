@@ -81,6 +81,8 @@ function titledVariant(value: string): string {
 
 export function usageModelName(raw: string): string {
   const id = usageModelId(raw);
+  const slash = id.lastIndexOf('/');
+  if (slash > 0 && slash < id.length - 1) return usageModelName(id.slice(slash + 1)) + ' · ' + id.slice(0, slash);
   const claude = id.match(/^claude-(opus|sonnet|haiku|fable|mythos)(?:-(\d+)(?:-(\d+))?)?/);
   if (claude !== null) {
     const version = claude[2] ? ' ' + claude[2] + (claude[3] ? '.' + claude[3] : '') : '';

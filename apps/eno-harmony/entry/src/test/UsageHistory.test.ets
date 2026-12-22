@@ -100,6 +100,7 @@ export default function usageHistoryTests(): void {
       expect(usageModelName('gpt-5.1-codex-max')).assertEqual('GPT-5.1 Codex Max');
       expect(usageModelName('deepseek/deepseek-v4-pro')).assertEqual('DeepSeek V4 Pro');
       expect(usageModelName('codex-auto-review')).assertEqual('codex-auto-review');
+      expect(usageModelName('sub2api/gpt-6.2-sol')).assertEqual('GPT-6.2 Sol · sub2api');
     });
 
     it('places_one_round_reference_line_below_the_highest_bar', 0, () => {
