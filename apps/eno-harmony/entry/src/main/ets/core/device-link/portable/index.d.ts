@@ -35,7 +35,12 @@ export interface PortableHost {
   identityRefused?(reason: string): void;
   relayConnected?(): void;
 }
+export interface PeerSnapshot {
+  path: 'direct' | 'relay';
+  rttMs: number | null;
+}
 export interface Connection {
+  peerSnapshot(deviceId: string): PeerSnapshot | null;
   send(text: string, beforeSend?: () => void): void;
   watchRead(deviceId: string, channel: string): (() => void) | undefined;
   direct(device: string, bytes: Uint8Array, name: string, mime: string, sha: string,

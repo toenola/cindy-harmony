@@ -156,6 +156,10 @@ export async function connect(configText, host) {
     socket.on('error', ()=>host.error());
     return {
       watchRead: directReads.watchRead,
+      peerSnapshot(deviceId) {
+        const snapshot = closed ? null : socket.peerSnapshot(deviceId, 'passive');
+        return snapshot ? { path: snapshot.path, rttMs: snapshot.rttMs } : null;
+      },
       send(text, beforeSend) {
         guard();
         if (!beforeSend) return socket.send(text);

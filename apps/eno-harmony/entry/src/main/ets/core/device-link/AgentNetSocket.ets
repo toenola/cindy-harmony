@@ -5,7 +5,7 @@ import { webSocket, http, connection } from '@kit.NetworkKit';
 import { util, url } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { connect, Connection, PortableHost, WireCallbacks, WireSocket } from './portable/index';
+import { connect, Connection, PeerSnapshot, PortableHost, WireCallbacks, WireSocket } from './portable/index';
 import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
 import { AgentNetEngine, AgentNetEngineOptions } from './AgentNetEngine';
@@ -409,6 +409,11 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
   watchRead(deviceId: string, channel: string): (() => void) | undefined {
     return this.connection?.watchRead(deviceId, channel);
   }
+
+  peerSnapshot(deviceId: string): PeerSnapshot | null {
+    return this.active ? this.connection?.peerSnapshot(deviceId) ?? null : null;
+  }
+
   async apiRequest(method: string, path: string, body: string = ''): Promise<string> {
     this.check();
     if (!this.connection) throw new Error('AGENT_NET_NOT_CONNECTED');

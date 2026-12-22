@@ -1,9 +1,10 @@
-import { util, url } from '@kit.ArkTS';
+import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppConfig } from '../../AppConfig';
 import { HarmonyHttp, HttpResponseData } from '../../network/HarmonyHttp';
 import { readStr, readObj, readNum, recordOrEmpty } from '../tasks/TaskModels';
-import { accountOffers, accountBoard, editAccountBoard, installUrlParser } from './portable/index';
+import { accountOffers, accountBoard, editAccountBoard } from './portable/index';
+import { installPlatformUrl } from './PlatformUrl';
 import { AgentNetEngine, AgentNetEngineOptions } from './AgentNetEngine';
 import { base64Url, engineCall } from './AgentNetPairing';
 import { parseRelayJoinLink } from './RelayJoinLink';
@@ -33,23 +34,7 @@ export class RelayAccountDirectory {
   private refresh: (() => Promise<string | null>) | undefined;
   constructor(token: () => Promise<string | null>, guard: () => void, refresh?: () => Promise<string | null>) {
     this.token = token; this.guard = guard; this.refresh = refresh;
-    installUrlParser((value: string): string => {
-      const parsed = url.URL.parseURL(value);
-      const properties: Record<string, string> = {
-        'protocol': parsed.protocol, 'hostname': parsed.hostname, 'host': parsed.host,
-        'username': parsed.username, 'password': parsed.password, 'search': parsed.search,
-        'hash': parsed.hash, 'pathname': parsed.pathname, 'href': parsed.href,
-      };
-      return JSON.stringify(properties);
-    }, (value: string): string => {
-      const params = new url.URLParams(value);
-      const fields: Record<string, string> = {};
-      for (const key of ['u', 'c', 'o', 's', 'a', 'r', 'g', 'h', 'n']) {
-        const field = params.get(key);
-        if (field !== null) fields[key] = field;
-      }
-      return JSON.stringify(fields);
-    });
+    installPlatformUrl();
   }
 
   async offers(): Promise<RelayAccountOffer[]> {

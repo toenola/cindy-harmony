@@ -4,11 +4,30 @@ export { suspendMobilePeerUpdateVerification, saveMobilePeerUpdatePolicy } from 
 import { canProbeMobilePeerUpdate, probeMobilePeerUpdate, probeMobilePeerUpdates, startMobilePeerUpdate, peerAppUpdateStore } from '../../../mobile/src/device-link/peerAppUpdateStore';
 import { createPluginManagementClient } from '../../../mobile/src/plugins/pluginManagementClient';
 import { pluginMarketRequest, pluginMarketMatchesFilter, pluginMarketSourceUnverified, pluginMarketTools } from '../../../mobile/src/plugins/pluginMarketCatalog';
+export { pluginMarketFilterCount, pluginMarketOrigin, pluginMarketPublisher, pluginMarketAuthor, pluginMarketIconUri } from '../../../mobile/src/plugins/pluginMarketCatalog';
+import { pluginMarketCategory } from '../../../../packages/maker-shared/src/pluginMarketCategories';
+export { pluginMarketCategories } from '../../../../packages/maker-shared/src/pluginMarketCategories';
+export { devicePlatform, signalBars } from '../../../mobile/src/device-link/deviceManagementConnection';
 import { pluginApprovalToken, pluginNeedsUiApproval, marketItemMatchesPlugin, samePluginMarketSourceIdentity } from '../../../mobile/src/plugins/pluginManagementTypes';
 import { isSharedTaskPeer, isProviderSharePeer } from './link';
 import { isCindyApp, isMobilePlatform } from '../../../../packages/maker-shared/src/deviceList';
+import { isCloudDeviceId } from '../../../../packages/device-link/src/cloudDeviceId';
+import { isDevicePresetIcon, resolveAutoDevicePreset } from '../../../../packages/maker-shared/src/deviceIcons';
 export { DEVICE_PRESET_ICON_IDS } from '../../../../packages/maker-shared/src/deviceIcons';
+import { giftCardAmountArtForLayout, type GiftCardAmountLayout } from '../../../../packages/maker-shared/src/giftCardAmount';
+export { bundledGiftCardAmountLayout, giftCardAmountLabel } from '../../../../packages/maker-shared/src/giftCardAmount';
 export { giftCardCodeFromInput, projectGiftCardPreview, projectGiftCardRedemption, giftCardFailureForError } from '../../../../packages/maker-shared/src/giftCard';
+export function giftCardAmountPath(layout:GiftCardAmountLayout|null,label:string) {
+  const art=layout&&giftCardAmountArtForLayout(layout,label);
+  if(!art)return null;
+  const [left,baseline,scale]=art.transform.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+  const commands=art.glyphs.map(({d,x})=>d.replace(/([MLHVQZ])([^MLHVQZ]*)/g,(_,name:string,body:string)=>
+    name+(body.match(/-?\d+(?:\.\d+)?/g)??[]).map((raw,index)=>{
+      const vertical=name==='V'||(name!=='H'&&index%2===1);
+      return (vertical?baseline+Number(raw)*scale:left+(Number(raw)+x)*scale).toFixed(2);
+    }).join(' '))).join(' ');
+  return {fill:art.fill,commands};
+}
 let scope='';
 const pending = new Map<string, ReturnType<typeof createSession>>();
 export function owner(id:string) {
@@ -46,6 +65,14 @@ export function computer(row:any) {
     && isCindyApp(row.app) && !isMobilePlatform(row.platform)
     && row.platform !== 'harmonyos' && row.platform !== 'harmony';
 }
+const PLATFORM_ICONS:Record<string,string>={darwin:'apple',ios:'apple',win32:'windows',linux:'linux',android:'android',harmonyos:'smartphone',harmony:'smartphone'};
+export function deviceIconId(row:any,custom:string) {
+  if(isDevicePresetIcon(custom))return custom;
+  const platform=(row.platform??'').toLowerCase();
+  return resolveAutoDevicePreset({platform,isMobile:isMobilePlatform(platform)||platform==='harmony',
+    isCloudHost:isCloudDeviceId(row.deviceId),modelLabel:row.modelLabel,osVersion:row.osVersion,cpuLabel:row.cpuLabel,
+    name:row.name,app:row.app})??PLATFORM_ICONS[platform]??'desktop';
+}
 export function updatable(row:any) { return canProbeMobilePeerUpdate(row,computer(row)); }
 export function watchUpdates(cb:()=>void) { return peerAppUpdateStore.subscribe(cb); }
 export function updatePolicy(id:string) { return peerAppUpdateStore.getSnapshot().policies.get(id); }
@@ -65,6 +92,7 @@ export async function machine(invoke:any,id:string,force:boolean) {
 }
 import { createPluginManagementController } from '../../../mobile/src/plugins/pluginManagementController';
 
+const MAX_EMPTY_CHAIN=3;
 function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,changed:()=>void,t:Localize) {
 
   const client=createPluginManagementClient({deviceId:id,invoke:(...args)=>invoke(...args),isCurrent:()=>current()});
@@ -91,17 +119,29 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
         cancel:ctl.canCancelNow(),message:consentText(c,t),consent:s.outcome==='confirmation'&&c ? JSON.stringify(c):'',
         rows:ghosts().map(g=>({id:g.instanceKey,approval:pluginApprovalToken(g),approved:g.approval.state==='approved',
           settingsPage:s.snapshot?.settingsPage===true,name:g.manifest.name,version:g.manifest.version,
+          description:g.manifest.description??'',author:g.manifest.author??'',iconDataUrl:g.iconDataUrl??'',
           enabled:g.enabled,builtin:!!g.builtin,ui:!!s.snapshot?.uiCapabilityApproval&&pluginNeedsUiApproval(g)}))};
     },
     async refresh(){await ctl.refresh(); if(ctl.getState().snapshot) paged=await client.catalogPaging()},
-    async catalog(filter:string,query:string,cursor:string){
+    async counts(){
+      return paged?(await client.catalog({scope:'all',limit:1,counts:true})).counts:null;
+    },
+    async catalog(filter:string,query:string,cursor:string,category:string){
       const spec=pluginMarketRequest(filter,query);
-      const page=paged?await client.catalog({...spec,query,cursor:cursor||null}):ctl.getState().snapshot?.market;
-      if(!page) throw Error('NO_MARKET');
-      const items=page.items.filter(i=>pluginMarketMatchesFilter(i,filter) && (paged ||
-        ((spec.scope==='all'||(spec.scope==='custom'?i.sourceType!=='server':i.scope===spec.scope)) &&
-        [i.name,i.description,i.author,i.ghostId].join(' ').toLowerCase().includes(query.trim().toLowerCase()))));
-      return {items,cursor:page.nextCursor||'',error:page.unavailableReason||page.organizationAccessError||''};
+      const items:any[]=[];
+      for(let chain=0;;chain++){
+        const page=paged?await client.catalog({...spec,query,cursor:cursor||null}):ctl.getState().snapshot?.market;
+        if(!page) throw Error('NO_MARKET');
+        const fresh=page.items.filter(i=>pluginMarketMatchesFilter(i,filter) && (paged ||
+          ((spec.scope==='all'||(spec.scope==='custom'?i.sourceType!=='server':i.scope===spec.scope)) &&
+          [i.name,i.description,i.author,i.ghostId].join(' ').toLowerCase().includes(query.trim().toLowerCase()))))
+          .map(i=>({...i,category:pluginMarketCategory(i)}));
+        items.push(...fresh);
+        cursor=paged?page.nextCursor||'':'';
+        const contributed=fresh.some(i=>category==='all'||i.category===category);
+        if(!cursor||contributed||chain>=MAX_EMPTY_CHAIN||(category==='all'&&filter!=='official'&&filter!=='community'))
+          return {items,cursor,error:page.unavailableReason||page.organizationAccessError||''};
+      }
     },
     async select(item:any){
       const row=await client.detail(item.pluginId);
@@ -109,9 +149,8 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       const match=ghosts().find(g=>marketItemMatchesPlugin(row,g));
       if((row.installState==='not-installed')!==!match)throw Error('PLUGIN_INSTALL_CHANGED');
       detail=row; installed=match;
-      return [row.name+' · '+row.version,row.description,t('source')+'  '+(row.sourceMarketName||row.sourceType),
-        row.sourceIdentity?.repository, ...pluginMarketTools(row.manifest).map(t=>t.name+'  '+t.description),
-        row.manifest.permissions?t('permissions_label')+'  '+JSON.stringify(row.manifest.permissions):''].filter(Boolean).join('\n');
+      return {item:{...row,category:pluginMarketCategory(row)},unverified:pluginMarketSourceUnverified(row),
+        repository:row.sourceIdentity?.kind==='git'?row.sourceIdentity.repository:'',tools:pluginMarketTools(row.manifest)};
     },
     async install(){
       active();

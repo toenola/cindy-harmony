@@ -11366,7 +11366,9 @@ var BILLING_CODES = [
   "organization_spend_limit_exceeded",
   "project_spend_limit_exceeded",
   "organization_usage_limit_exceeded",
-  "insufficient_quota"
+  "insufficient_quota",
+  "budget_exceeded",
+  "insufficient_balance_error"
 ];
 var billingCodes = new Set(BILLING_CODES);
 function redactCredentialHeaderFields(input) {
@@ -11647,6 +11649,10 @@ async function connect(configText, host) {
     socket.on("error", () => host.error());
     return {
       watchRead: directReads.watchRead,
+      peerSnapshot(deviceId) {
+        const snapshot = closed ? null : socket.peerSnapshot(deviceId, "passive");
+        return snapshot ? { path: snapshot.path, rttMs: snapshot.rttMs } : null;
+      },
       send(text2, beforeSend) {
         guard();
         if (!beforeSend) return socket.send(text2);

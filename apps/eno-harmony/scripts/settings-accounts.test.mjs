@@ -14,7 +14,7 @@ function methods(path, names) {
 }
 
 const categories = read('core/settings/SettingsCategories.ets').replace(/^export /gm, '');
-const navigation = methods('pages/SettingsPage.ets', ['settingsSplit', 'openCategory', 'activeScreen', 'onBackPress']);
+const navigation = methods('pages/SettingsPage.ets', ['settingsSplit', 'openCategory', 'activeScreen', 'onBackPress', 'hostedPaneShown', 'closeHostedPane', 'resizeSettings']);
 const Settings = Function(stripTypeScriptTypes(categories + 'class Settings {' + navigation + '}') + '\nreturn Settings;')();
 
 function openAccounts(pageWidth) {
@@ -47,6 +47,36 @@ test('narrow account detail survives unfolding and folding, then back returns to
   page.activeScreen();
   assert.equal(page.view, 'home');
 });
+
+for (const category of ['devices', 'plugins', 'giftCard']) {
+  test(category + ' keeps its pane and inner page across folding, and back leaves the inner page first', () => {
+    let inner = true;
+    const page = Object.assign(new Settings(), {
+      pageWidth: 800, screen: 'main', category: 'notifications', usageFormId: '', usageOverlayFormId: '',
+      hostedPaneBacks: { [category]: () => { const handled = inner; inner = false; return handled; } },
+      hostedScreen() { this.view = (this.settingsSplit() ? 'right:' : 'page:') + this.category; },
+      mainScreen() { this.view = 'home'; },
+    });
+    const view = () => { page.activeScreen(); return page.view; };
+    page.openCategory(category);
+    assert.equal(view(), 'right:' + category);
+    page.resizeSettings(390);
+    assert.equal(view(), 'page:' + category);
+    page.resizeSettings(800);
+    assert.equal(view(), 'right:' + category);
+    page.resizeSettings(390);
+    assert.equal(inner, true);
+    assert.equal(page.onBackPress(), true);
+    assert.equal(view(), 'page:' + category);
+    assert.equal(page.onBackPress(), true);
+    assert.equal(view(), 'home');
+    page.resizeSettings(800);
+    page.openCategory(category);
+    assert.equal(page.onBackPress(), false);
+    page.closeHostedPane();
+    assert.equal(page.category, 'usage');
+  });
+}
 
 test('account list shows local rows before refresh and a cancelled running-task warning leaves them intact', async () => {
   const refresh = Promise.withResolvers();
@@ -120,7 +150,7 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const services={consumeUsageCardTarget:()=>({formId:'123'})}
   const calls=[]
   const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
-  const src=methods('pages/SettingsPage.ets',['resizeSettings','onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
+  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
   const Page=Function('AppServices','router',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router)
   const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
   page.onPageShow()

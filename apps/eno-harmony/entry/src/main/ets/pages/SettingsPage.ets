@@ -1,6 +1,9 @@
 import { AccountAvatar } from '../components/auth/AccountAvatar';
 import { UsageDashboardPanel } from '../components/UsageDashboardPanel';
 import { SettingsHeader } from '../components/common/SettingsHeader';
+import { DeviceManagementPanel } from '../components/devices/DeviceManagementPanel';
+import { GiftCardPanel } from '../components/gift-card/GiftCardPanel';
+import { PluginMarketPanel } from '../components/plugin-market/PluginMarketPanel';
 import { WallpaperControl } from '../components/WallpaperLayer';
 import { AppIconChoice } from '../components/auth/AppIconChoice';
 import { UserBubblePanel, UserBubbleEditor } from '../components/auth/UserBubblePanel';
@@ -21,8 +24,9 @@ import { UiActionButton, UiActionKind, UiIconButton } from '../components/common
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { PromptRecommendationSettings } from '../components/PromptRecommendationPanel';
 import { RelaySettingsPanel } from '../components/RelaySettingsPanel';
-import { SETTINGS_CATEGORIES, SETTINGS_SIDEBAR_WIDTH, settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
-  settingsCategoryOwnsScroll, settingsSplitLayout } from '../core/settings/SettingsCategories';
+import { SETTINGS_CATEGORIES, SETTINGS_SERVICE_CATEGORIES, SETTINGS_SIDEBAR_WIDTH, settingsCategoryHostsPane,
+  settingsCategoryOwnsScroll, settingsCategoryScreen, settingsCategoryTitleKey, settingsInitialCategory, settingsReturnsToCategory,
+  settingsScreenAfterResize, settingsSplitLayout } from '../core/settings/SettingsCategories';
 /**
  * 设置页：按 Mobile 的信息架构呈现账号、版本、通知、设备、调试与法律信息。
  *
@@ -245,6 +249,7 @@ struct SettingsPage {
   }
 
   onPageShow(): void {
+    this.pageVisible = true;
     this.usageReceiver = (formId: string): void => {
       this.bubbleOpen = false;
       const split = this.settingsSplit();
@@ -260,6 +265,8 @@ struct SettingsPage {
     };
     AppServices.instance.visibleUsageSettings = this.usageReceiver;
   }
+
+  onPageHide(): void { this.pageVisible = false; }
 
   private openDirectUsage(formId: string): void {
     this.usageFormId = formId;
@@ -963,7 +970,7 @@ struct SettingsPage {
     this.usageFormId = '';
     this.category = category;
     if (this.settingsSplit()) return;
-    this.screen = settingsCategoryOwnsScroll(category) ? 'provider_shares' : 'category';
+    this.screen = settingsCategoryScreen(category);
   }
 
   @Builder
@@ -994,12 +1001,10 @@ struct SettingsPage {
       this.accountHeader()
       UiCard({ inset: 0, outlined: true }) {
         this.categoryRow('accounts')
-        this.settingsDivider()
-        UiListRow({ label: $r('app.string.acct_devices_management_title'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/DevicePage' }); } })
-        this.settingsDivider()
-        UiListRow({ label: $r('app.string.acct_plugins'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/PluginPage' }); } })
-        this.settingsDivider()
-        UiListRow({ label: $r('app.string.acct_giftCard_action'), showChevron: true, onRowClick: () => { void router.pushUrl({ url: 'pages/GiftCardPage' }); } })
+        ForEach(SETTINGS_SERVICE_CATEGORIES, (category: string) => {
+          this.settingsDivider()
+          this.categoryRow(category)
+        }, (category: string) => category)
       }
 
       UiCard({ inset: 0, outlined: true }) {
@@ -1097,6 +1102,44 @@ struct SettingsPage {
     .width(SETTINGS_SIDEBAR_WIDTH)
     .height('100%')
     Divider().vertical(true).color($r('app.color.border'))
+  }
+
+  private hostedPaneShown(): boolean {
+    return settingsCategoryHostsPane(this.category) &&
+      (this.screen === 'category' || (this.screen === 'main' && this.settingsSplit()));
+  }
+
+  private closeHostedPane(): void {
+    if (this.settingsSplit()) this.openCategory(settingsInitialCategory(false));
+    else this.screen = 'main';
+  }
+
+  @Builder
+  private hostedPane() {
+    if (this.category === 'devices') {
+      DeviceManagementPanel({ paneVisible: this.pageVisible && !this.usageOverlayFormId, backHidden: this.settingsSplit(),
+        onClose: (): void => this.closeHostedPane(),
+        registerBack: (handler: () => boolean): void => { this.hostedPaneBacks['devices'] = handler; } })
+    } else if (this.category === 'plugins') {
+      PluginMarketPanel({ paneVisible: this.pageVisible && !this.usageOverlayFormId, backHidden: this.settingsSplit(),
+        onClose: (): void => this.closeHostedPane(),
+        registerBack: (handler: () => boolean): void => { this.hostedPaneBacks['plugins'] = handler; } })
+    } else {
+      GiftCardPanel({ backHidden: this.settingsSplit(), onClose: (): void => this.closeHostedPane(),
+        registerBack: (handler: () => boolean): void => { this.hostedPaneBacks['giftCard'] = handler; } })
+    }
+  }
+
+  @Builder
+  private hostedScreen() {
+    Row() {
+      if (this.settingsSplit()) { this.settingsSidebar() }
+      Column() { this.hostedPane() }.layoutWeight(1).height('100%')
+    }
+    .width('100%')
+    .height('100%')
+    .alignItems(VerticalAlign.Top)
+    .backgroundColor($r('app.color.bg_page'))
   }
 
   @Builder
@@ -1398,10 +1441,13 @@ struct SettingsPage {
   }
 
   @State private bubbleOpen: boolean = false;
+  @State private pageVisible: boolean = false;
+  private hostedPaneBacks: Record<string, () => boolean> = {};
 
   onBackPress(): boolean {
     if (this.usageOverlayFormId) { this.leaveUsage(); return true; }
     if (this.bubbleOpen) { this.bubbleOpen = false; return true; }
+    if (this.hostedPaneShown() && this.hostedPaneBacks[this.category]?.()) return true;
     if (this.screen === 'main' && this.settingsSplit() && settingsCategoryOwnsScroll(this.category)) {
       return this.providerShareBack?.() ?? false;
     }
@@ -1449,6 +1495,8 @@ struct SettingsPage {
 
   private resizeSettings(width: number): void {
     if (width <= 0 || width === this.pageWidth) return;
+    const measured = this.pageWidth > 0;
+    const wasSplit = this.settingsSplit();
     this.pageWidth = width;
     if (this.settingsSplit()) {
       if (this.usageOverlayFormId && (this.screen === 'main' || this.screen === 'category')) {
@@ -1462,12 +1510,16 @@ struct SettingsPage {
       this.foldedUsageCategory = '';
       this.usageOverlayFormId = this.usageFormId;
       this.usageFormId = '';
+      return;
     }
+    if (measured) this.screen = settingsScreenAfterResize(wasSplit, this.settingsSplit(), this.screen, this.category);
   }
 
   @Builder
   private activeScreen() {
-    if (this.screen === 'category' && !this.settingsSplit()) {
+    if (this.hostedPaneShown()) {
+      this.hostedScreen();
+    } else if (this.screen === 'category' && !this.settingsSplit()) {
       if (this.category === 'usage') { this.usagePanel(this.usageFormId) } else { this.categoryScreen(); }
     } else if (this.screen === 'provider_shares') {
       this.providerSharesPanel(false)

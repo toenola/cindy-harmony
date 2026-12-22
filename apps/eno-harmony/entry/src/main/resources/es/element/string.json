@@ -1,5 +1,132 @@
 {
   "string": [
+    {"name": "v167_dev_connected", "value": "Conectado"},
+    {"name": "v167_dev_busy", "value": "Ocupado"},
+    {"name": "v167_dev_connection", "value": "Conexión"},
+    {"name": "v167_dev_encrypted", "value": "Cifrado de extremo a extremo"},
+    {"name": "v167_dev_latency", "value": "Latencia"},
+    {"name": "v167_dev_pending", "value": "Ruta desconocida"},
+    {"name": "v167_dev_system", "value": "Sistema"},
+    {"name": "v167_dev_specs", "value": "Configuración"},
+    {"name": "v167_dev_cloud", "value": "Ordenador en la nube"},
+    {"name": "v167_dev_live", "value": "Estado en vivo"},
+    {"name": "v167_dev_memory", "value": "Memoria"},
+    {"name": "v167_dev_disk", "value": "Disco"},
+    {"name": "v167_dev_cores", "value": "%1$s núcleos"},
+    {"name": "v167_dev_memory_value", "value": "%1$s libres / %2$s"},
+    {"name": "v167_dev_disk_value", "value": "%1$s libres / %2$s"},
+    {"name": "v167_dev_active", "value": "En uso"},
+    {"name": "v167_dev_idle_minutes", "value": "Inactivo %1$s min"},
+    {"name": "v167_dev_idle_hours", "value": "Inactivo %1$s h"},
+    {"name": "v167_dev_tasks", "value": "%1$s en ejecución"},
+    {"name": "v167_dev_tasks_none", "value": "Inactivo"},
+    {"name": "v167_dev_seen_unknown", "value": "Última conexión desconocida"},
+    {"name": "v167_dev_seen_now", "value": "En línea hace un momento"},
+    {"name": "v167_dev_seen_minutes_one", "value": "En línea hace %1$s minuto"},
+    {"name": "v167_dev_seen_minutes_other", "value": "En línea hace %1$s minutos"},
+    {"name": "v167_dev_seen_hours_one", "value": "En línea hace %1$s hora"},
+    {"name": "v167_dev_seen_hours_other", "value": "En línea hace %1$s horas"},
+    {"name": "v167_dev_seen_days_one", "value": "En línea hace %1$s día"},
+    {"name": "v167_dev_seen_days_other", "value": "En línea hace %1$s días"},
+    {"name": "v167_dev_seen_date", "value": "Última conexión: %1$s"},
+    {"name": "v167_dev_self", "value": "Este dispositivo"},
+    {"name": "v167_dev_remote_off", "value": "Habilitar el control remoto en la configuración de la computadora"},
+    {"name": "v167_dev_icon_change", "value": "Cambiar icono"},
+    {"name": "v167_dev_update_section", "value": "Actualización de Cindy"},
+    {"name": "v167_dev_actions", "value": "Acciones rápidas"},
+    {"name": "v167_dev_icon_cindy", "value": "Cindy Cloud"},
+    {"name": "v167_dev_icon_macbook", "value": "MacBook"},
+    {"name": "v167_dev_icon_mac_studio", "value": "Mac Studio"},
+    {"name": "v167_dev_icon_mac_mini", "value": "Mac mini"},
+    {"name": "v167_dev_icon_imac", "value": "iMac"},
+    {"name": "v167_dev_icon_mac_pro", "value": "Mac Pro"},
+    {"name": "v167_dev_icon_laptop", "value": "Portátil"},
+    {"name": "v167_dev_icon_desktop", "value": "Escritorio"},
+    {"name": "v167_dev_icon_pc_case", "value": "Estación de trabajo"},
+    {"name": "v167_dev_icon_mini_pc", "value": "Mini PC"},
+    {"name": "v167_dev_icon_server", "value": "Servidor"},
+    {"name": "v167_dev_icon_nas", "value": "NAS"},
+    {"name": "v167_dev_icon_cloud", "value": "Nube"},
+    {"name": "v167_dev_icon_handheld", "value": "Consola portátil"},
+    {"name": "v167_dev_icon_smartphone", "value": "Teléfono"},
+    {"name": "v167_dev_icon_tablet", "value": "Tableta"},
+    {"name": "v167_dev_icon_terminal", "value": "Terminal"},
+    {"name": "v167_dev_icon_apple", "value": "Apple"},
+    {"name": "v167_dev_icon_windows", "value": "Windows"},
+    {"name": "v167_dev_icon_linux", "value": "Linux"},
+    {"name": "v167_dev_icon_android", "value": "Android"},
+    {"name": "v167_dev_icon_ubuntu", "value": "Ubuntu"},
+    {"name": "v167_dev_icon_debian", "value": "Debian"},
+    {"name": "v167_dev_icon_arch", "value": "Arch Linux"},
+    {"name": "v167_dev_icon_fedora", "value": "Fedora"},
+    {"name": "v167_dev_icon_nixos", "value": "NixOS"},
+    {"name": "v167_dev_icon_alpine", "value": "Alpine Linux"},
+    {"name": "v167_dev_icon_raspberry_pi", "value": "Raspberry Pi"},
+    {"name": "v167_dev_icon_docker", "value": "Docker"},
+    {"name": "v167_dev_icon_home", "value": "Casa"},
+    {"name": "v167_dev_icon_building", "value": "Oficina"},
+    {"name": "v167_dev_icon_briefcase", "value": "Trabajo"},
+    {"name": "v167_dev_icon_globe", "value": "Región remota"},
+    {"name": "v167_dev_icon_sparkles", "value": "Principal"},
+    {"name": "v167_dev_icon_rocket", "value": "Compilación y publicación"},
+    {"name": "v167_dev_icon_wrench", "value": "Desarrollo"},
+    {"name": "v167_dev_icon_shield", "value": "Seguro"},
+    {"name": "v167_dev_icon_bot", "value": "Equipo de IA"},
+    {"name": "v167_dev_icon_gamepad", "value": "Dispositivo de pruebas"},
+    {"name": "v167_plug_market", "value": "Mercado de complementos"},
+    {"name": "v167_plug_filter", "value": "Filtrar complementos por origen"},
+    {"name": "v167_plug_disabled", "value": "Desactivado"},
+    {"name": "v167_plug_cat_label", "value": "Filtrar plugins por categoría"},
+    {"name": "v167_plug_cat_all", "value": "Todas las categorías"},
+    {"name": "v167_plug_cat_productivity", "value": "Productividad"},
+    {"name": "v167_plug_cat_communication", "value": "Comunicación"},
+    {"name": "v167_plug_cat_creative", "value": "Creatividad"},
+    {"name": "v167_plug_cat_knowledge", "value": "Búsqueda y conocimiento"},
+    {"name": "v167_plug_cat_development", "value": "Desarrollo"},
+    {"name": "v167_plug_cat_assistant", "value": "Asistentes de IA"},
+    {"name": "v167_plug_cat_lifestyle", "value": "Estilo de vida"},
+    {"name": "v167_plug_cat_other", "value": "Otros"},
+    {"name": "v167_plug_by_official", "value": "Publicado y mantenido por Cindy"},
+    {"name": "v167_plug_by_community", "value": "Publicado y mantenido por desarrolladores de la comunidad"},
+    {"name": "v167_plug_by_organization", "value": "Compartido por tu organización con los miembros autorizados"},
+    {"name": "v167_plug_by_custom", "value": "De un mercado Git o de una carpeta local que añadiste"},
+    {"name": "v167_plug_conflict", "value": "Ya hay un complemento con el mismo identificador en este ordenador. Resuélvelo en el ordenador."},
+    {"name": "v167_plug_unverified", "value": "Este ordenador no ha indicado el repositorio de este mercado personalizado, así que no se puede instalar desde el teléfono. Primero actualiza Cindy en ese ordenador y actualiza este mercado; si sigue sin funcionar, instala directamente en el ordenador."},
+    {"name": "v167_plug_community", "value": "Este complemento lo desarrollan y mantienen miembros de la comunidad. Cindy ha revisado esta versión, pero no puede garantizar que sea seguro en todas las situaciones de uso."},
+    {"name": "v167_plug_security", "value": "Instalación y permisos"},
+    {"name": "v167_plug_security_body", "value": "Al tocar Instalar, el ordenador descarga y comprueba el paquete y luego te muestra los permisos que necesita para que los confirmes. No se instala nada antes de tu confirmación. Una vez instalado, se activa automáticamente y puedes desactivarlo o desinstalarlo cuando quieras."},
+    {"name": "v167_plug_install_to", "value": "Instalar en %1$s"},
+    {"name": "v167_plug_already", "value": "Este complemento ya está instalado en este ordenador."},
+    {"name": "v167_plug_all_loaded", "value": "Se muestran los %1$s complementos"},
+    {"name": "v167_plug_tools", "value": "Herramientas"},
+    {"name": "v167_plug_show_all", "value": "Mostrar todo"},
+    {"name": "v167_plug_show_less", "value": "Mostrar menos"},
+    {"name": "v167_plug_details", "value": "Detalles"},
+    {"name": "v167_plug_version", "value": "Versión"},
+    {"name": "v167_plug_author", "value": "Autor"},
+    {"name": "v167_plug_identifier", "value": "Identificador"},
+    {"name": "v167_gift_hint", "value": "Introduce el código de 16 caracteres o pega el enlace de una tarjeta de regalo."},
+    {"name": "v167_gift_label", "value": "Código de canje"},
+    {"name": "v167_gift_card", "value": "Tarjeta de regalo de Cindy, %1$s"},
+    {"name": "v167_gift_confirm", "value": "¿Canjear esta tarjeta de regalo?"},
+    {"name": "v167_gift_validity", "value": "Validez"},
+    {"name": "v167_gift_days_one", "value": "%1$s día tras el canje"},
+    {"name": "v167_gift_days_other", "value": "%1$s días tras el canje"},
+    {"name": "v167_gift_claim_by", "value": "Canjear antes del"},
+    {"name": "v167_gift_destination", "value": "Se añade a"},
+    {"name": "v167_gift_promotional", "value": "Saldo promocional"},
+    {"name": "v167_gift_purchased", "value": "Saldo de recargas"},
+    {"name": "v167_gift_permanent", "value": "No caduca"},
+    {"name": "v167_gift_done", "value": "%1$s añadidos"},
+    {"name": "v167_gift_done_promotional", "value": "Se añadió a tu Saldo promocional."},
+    {"name": "v167_gift_done_purchased", "value": "Se añadió a tu Saldo de recargas. No caduca."},
+    {"name": "v167_gift_pending", "value": "Tarjeta de regalo canjeada"},
+    {"name": "v167_gift_pending_promotional", "value": "%1$s se están añadiendo y aparecerán en breve en tu Saldo promocional. No hace falta que la canjees de nuevo."},
+    {"name": "v167_gift_pending_purchased", "value": "Se está añadiendo %1$s y aparecerá en breve en tu Saldo de recargas. No hace falta canjearla de nuevo."},
+    {"name": "v167_gift_already", "value": "Ya canjeaste esta tarjeta de regalo."},
+    {"name": "v167_gift_finish", "value": "Listo"},
+    {"name": "v167_gift_sender", "value": "De"},
+    {"name": "v167_gift_message", "value": "Mensaje"},
     {"name": "v167_delivery_share_all", "value": "Compartir / Guardar todo"},
     {"name": "v167_delivery_show_all", "value": "Mostrar todos los archivos"},
     {"name": "v167_delivery_share", "value": "Exportar / Compartir"},
@@ -3120,10 +3247,6 @@
       "value": "Código de 6 dígitos"
     },
     {
-      "name": "acct_settings_projectInfo_saveName",
-      "value": "Guardar nombre"
-    },
-    {
       "name": "acct_giftCard_action",
       "value": "Canjear tarjeta de regalo"
     },
@@ -3134,10 +3257,6 @@
     {
       "name": "acct_devices_management_liveStatus_refreshShort",
       "value": "Actualizar"
-    },
-    {
-      "name": "acct_cloud_cloudSettings_instance_refresh",
-      "value": "Actualizar estado"
     },
     {
       "name": "acct_plugins_market_loadMore",
@@ -3168,20 +3287,12 @@
       "value": "Instalados"
     },
     {
-      "name": "acct_common_skillhub_unifiedDetail_market",
-      "value": "Mercado"
-    },
-    {
       "name": "acct_settings_qrLogin_scanTitle",
       "value": "Escanear para entrar"
     },
     {
       "name": "acct_interaction_permission_deny",
       "value": "Denegar"
-    },
-    {
-      "name": "acct_devices_list_menu_search",
-      "value": "Buscar"
     },
     {
       "name": "acct_plugins_search",
@@ -3260,10 +3371,6 @@
       "value": "Atrás"
     },
     {
-      "name": "acct_common_skillhub_detail_back_market",
-      "value": "Volver al mercado"
-    },
-    {
       "name": "acct_remoteDesktop_title",
       "value": "Escritorio remoto"
     },
@@ -3332,16 +3439,8 @@
       "value": "Eliminar dispositivo"
     },
     {
-      "name": "acct_list",
-      "value": "Volver a dispositivos"
-    },
-    {
       "name": "acct_empty",
       "value": "Sin dispositivos"
-    },
-    {
-      "name": "acct_refresh_list",
-      "value": "Actualizar lista"
     },
     {
       "name": "acct_permit",
@@ -6437,32 +6536,12 @@
       "value": "No se puede consultar el estado por ahora"
     },
     {
-      "name": "v160_device_cores",
-      "value": "CPU: %s núcleos"
-    },
-    {
-      "name": "v160_device_memory",
-      "value": "Memoria disponible  "
-    },
-    {
-      "name": "v160_device_disk",
-      "value": "Espacio disponible en disco  "
-    },
-    {
-      "name": "v160_device_idle",
-      "value": "Inactivo desde hace %s s"
-    },
-    {
       "name": "v160_device_battery",
       "value": "Batería"
     },
     {
       "name": "v160_device_power",
       "value": "Conectado"
-    },
-    {
-      "name": "v160_device_running",
-      "value": "Tareas en ejecución  "
     },
     {
       "name": "v160_device_missing",
@@ -6543,10 +6622,6 @@
     {
       "name": "v160_device_auto",
       "value": "Automático"
-    },
-    {
-      "name": "v160_device_self",
-      "value": "（Este dispositivo）"
     },
     {
       "name": "v160_plugin_all",
@@ -6667,10 +6742,6 @@
     {
       "name": "v160_plugin_unverified",
       "value": "No se puede verificar el origen"
-    },
-    {
-      "name": "v160_plugin_available",
-      "value": "Actualización disponible"
     },
     {
       "name": "v160_plugin_installed",
@@ -6931,34 +7002,6 @@
     {
       "name": "v160_giftcard_error",
       "value": "Error en la solicitud. Inténtalo de nuevo."
-    },
-    {
-      "name": "v160_giftcard_bonus",
-      "value": " Cuota de regalo"
-    },
-    {
-      "name": "v160_giftcard_paid",
-      "value": " Comprar cuota"
-    },
-    {
-      "name": "v160_giftcard_from",
-      "value": "De "
-    },
-    {
-      "name": "v160_giftcard_valid",
-      "value": "Válido durante %s días"
-    },
-    {
-      "name": "v160_giftcard_deadline",
-      "value": "Canjear antes del "
-    },
-    {
-      "name": "v160_giftcard_pending",
-      "value": "Canjeado, pendiente de acreditación"
-    },
-    {
-      "name": "v160_giftcard_done",
-      "value": "Canjeado"
     },
     {
       "name": "v160_giftcard_expires",
@@ -7547,10 +7590,6 @@
     {
       "name": "v160_plugin_removed_label",
       "value": "Eliminado"
-    },
-    {
-      "name": "v160_plugin_permissions_label",
-      "value": "Permisos"
     },
     {"name": "card_reset_wait", "value": "Esperando el restablecimiento"},
     {"name": "card_reset_minutes", "value": "Se restablece en %1$d min"},

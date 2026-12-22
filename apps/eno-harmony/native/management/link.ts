@@ -1,3 +1,4 @@
+export { isCloudDeviceId } from '../../../../packages/device-link/src/cloudDeviceId';
 export * from '../../../../packages/device-link/src/peerAppUpdate';
 export * from '../../../../packages/device-link/src/machineStatus';
 export * from '../../../../packages/device-link/src/sharedTaskPeer';

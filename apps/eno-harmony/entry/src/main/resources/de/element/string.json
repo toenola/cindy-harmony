@@ -1,5 +1,132 @@
 {
   "string": [
+    {"name": "v167_dev_connected", "value": "Verbunden"},
+    {"name": "v167_dev_busy", "value": "Beschäftigt"},
+    {"name": "v167_dev_connection", "value": "Verbindung"},
+    {"name": "v167_dev_encrypted", "value": "Ende-zu-Ende-verschlüsselt"},
+    {"name": "v167_dev_latency", "value": "Latenz"},
+    {"name": "v167_dev_pending", "value": "Pfad unbekannt"},
+    {"name": "v167_dev_system", "value": "System"},
+    {"name": "v167_dev_specs", "value": "Konfiguration"},
+    {"name": "v167_dev_cloud", "value": "Cloud-Computer"},
+    {"name": "v167_dev_live", "value": "Live-Status"},
+    {"name": "v167_dev_memory", "value": "Arbeitsspeicher"},
+    {"name": "v167_dev_disk", "value": "Speicher"},
+    {"name": "v167_dev_cores", "value": "%1$s Kerne"},
+    {"name": "v167_dev_memory_value", "value": "%1$s frei / %2$s"},
+    {"name": "v167_dev_disk_value", "value": "%1$s frei / %2$s"},
+    {"name": "v167_dev_active", "value": "Aktiv"},
+    {"name": "v167_dev_idle_minutes", "value": "%1$s Min. inaktiv"},
+    {"name": "v167_dev_idle_hours", "value": "%1$s Std. inaktiv"},
+    {"name": "v167_dev_tasks", "value": "%1$s aktiv"},
+    {"name": "v167_dev_tasks_none", "value": "Bereit"},
+    {"name": "v167_dev_seen_unknown", "value": "Letzter Onlinezeitpunkt unbekannt"},
+    {"name": "v167_dev_seen_now", "value": "Gerade eben online"},
+    {"name": "v167_dev_seen_minutes_one", "value": "Vor %1$s Minute online"},
+    {"name": "v167_dev_seen_minutes_other", "value": "Vor %1$s Minuten online"},
+    {"name": "v167_dev_seen_hours_one", "value": "Vor %1$s Stunde online"},
+    {"name": "v167_dev_seen_hours_other", "value": "Vor %1$s Stunden online"},
+    {"name": "v167_dev_seen_days_one", "value": "Vor %1$s Tag online"},
+    {"name": "v167_dev_seen_days_other", "value": "Vor %1$s Tagen online"},
+    {"name": "v167_dev_seen_date", "value": "Zuletzt online: %1$s"},
+    {"name": "v167_dev_self", "value": "Dieses Gerät"},
+    {"name": "v167_dev_remote_off", "value": "Aktiviere die Fernsteuerung in den Einstellungen des Computers"},
+    {"name": "v167_dev_icon_change", "value": "Symbol ändern"},
+    {"name": "v167_dev_update_section", "value": "Cindy-Update"},
+    {"name": "v167_dev_actions", "value": "Schnellaktionen"},
+    {"name": "v167_dev_icon_cindy", "value": "Cindy Cloud"},
+    {"name": "v167_dev_icon_macbook", "value": "MacBook"},
+    {"name": "v167_dev_icon_mac_studio", "value": "Mac Studio"},
+    {"name": "v167_dev_icon_mac_mini", "value": "Mac mini"},
+    {"name": "v167_dev_icon_imac", "value": "iMac"},
+    {"name": "v167_dev_icon_mac_pro", "value": "Mac Pro"},
+    {"name": "v167_dev_icon_laptop", "value": "Laptop"},
+    {"name": "v167_dev_icon_desktop", "value": "Desktop"},
+    {"name": "v167_dev_icon_pc_case", "value": "Workstation"},
+    {"name": "v167_dev_icon_mini_pc", "value": "Mini-PC"},
+    {"name": "v167_dev_icon_server", "value": "Server"},
+    {"name": "v167_dev_icon_nas", "value": "NAS"},
+    {"name": "v167_dev_icon_cloud", "value": "Cloud"},
+    {"name": "v167_dev_icon_handheld", "value": "Handheld"},
+    {"name": "v167_dev_icon_smartphone", "value": "Smartphone"},
+    {"name": "v167_dev_icon_tablet", "value": "Tablet"},
+    {"name": "v167_dev_icon_terminal", "value": "Terminal"},
+    {"name": "v167_dev_icon_apple", "value": "Apple"},
+    {"name": "v167_dev_icon_windows", "value": "Windows"},
+    {"name": "v167_dev_icon_linux", "value": "Linux"},
+    {"name": "v167_dev_icon_android", "value": "Android"},
+    {"name": "v167_dev_icon_ubuntu", "value": "Ubuntu"},
+    {"name": "v167_dev_icon_debian", "value": "Debian"},
+    {"name": "v167_dev_icon_arch", "value": "Arch Linux"},
+    {"name": "v167_dev_icon_fedora", "value": "Fedora"},
+    {"name": "v167_dev_icon_nixos", "value": "NixOS"},
+    {"name": "v167_dev_icon_alpine", "value": "Alpine Linux"},
+    {"name": "v167_dev_icon_raspberry_pi", "value": "Raspberry Pi"},
+    {"name": "v167_dev_icon_docker", "value": "Docker"},
+    {"name": "v167_dev_icon_home", "value": "Zuhause"},
+    {"name": "v167_dev_icon_building", "value": "Büro"},
+    {"name": "v167_dev_icon_briefcase", "value": "Arbeit"},
+    {"name": "v167_dev_icon_globe", "value": "Entfernte Region"},
+    {"name": "v167_dev_icon_sparkles", "value": "Hauptgerät"},
+    {"name": "v167_dev_icon_rocket", "value": "Build & Release"},
+    {"name": "v167_dev_icon_wrench", "value": "Entwicklung"},
+    {"name": "v167_dev_icon_shield", "value": "Geschützt"},
+    {"name": "v167_dev_icon_bot", "value": "KI-Rechner"},
+    {"name": "v167_dev_icon_gamepad", "value": "Testgerät"},
+    {"name": "v167_plug_market", "value": "Plugin-Marktplatz"},
+    {"name": "v167_plug_filter", "value": "Plugins nach Quelle filtern"},
+    {"name": "v167_plug_disabled", "value": "Deaktiviert"},
+    {"name": "v167_plug_cat_label", "value": "Plugins nach Kategorie filtern"},
+    {"name": "v167_plug_cat_all", "value": "Alle Kategorien"},
+    {"name": "v167_plug_cat_productivity", "value": "Produktivität"},
+    {"name": "v167_plug_cat_communication", "value": "Kommunikation"},
+    {"name": "v167_plug_cat_creative", "value": "Kreativität"},
+    {"name": "v167_plug_cat_knowledge", "value": "Suche & Wissen"},
+    {"name": "v167_plug_cat_development", "value": "Entwicklung"},
+    {"name": "v167_plug_cat_assistant", "value": "KI-Assistenten"},
+    {"name": "v167_plug_cat_lifestyle", "value": "Freizeit"},
+    {"name": "v167_plug_cat_other", "value": "Sonstige"},
+    {"name": "v167_plug_by_official", "value": "Von Cindy veröffentlicht und gepflegt"},
+    {"name": "v167_plug_by_community", "value": "Von Community-Entwicklern veröffentlicht und gepflegt"},
+    {"name": "v167_plug_by_organization", "value": "Von deiner Organisation mit berechtigten Mitgliedern geteilt"},
+    {"name": "v167_plug_by_custom", "value": "Aus einem hinzugefügten Git- oder lokalen Ordner-Marktplatz"},
+    {"name": "v167_plug_conflict", "value": "Auf diesem Computer ist bereits ein Plugin mit derselben Kennung installiert. Kläre das am Computer."},
+    {"name": "v167_plug_unverified", "value": "Dieser Computer hat das Repository dieses benutzerdefinierten Marktplatzes nicht angegeben. Installieren vom Handy ist daher nicht möglich. Aktualisiere zuerst Cindy auf diesem Computer und dann den Marktplatz; hilft das nicht, installiere direkt am Computer."},
+    {"name": "v167_plug_community", "value": "Dieses Plugin wird von Mitgliedern der Community entwickelt und gepflegt. Cindy hat diese Version geprüft, kann die Sicherheit des Plugins aber nicht in jeder Nutzungssituation garantieren."},
+    {"name": "v167_plug_security", "value": "Installation und Berechtigungen"},
+    {"name": "v167_plug_security_body", "value": "Nach dem Tippen auf Installieren lädt der Computer das Paket herunter, prüft es und zeigt dir die benötigten Berechtigungen zur Bestätigung. Vor deiner Bestätigung wird nichts installiert. Danach ist das Plugin automatisch aktiviert und lässt sich jederzeit deaktivieren oder deinstallieren."},
+    {"name": "v167_plug_install_to", "value": "Installieren auf %1$s"},
+    {"name": "v167_plug_already", "value": "Dieses Plugin ist auf diesem Computer bereits installiert."},
+    {"name": "v167_plug_all_loaded", "value": "Alle %1$s Plugins angezeigt"},
+    {"name": "v167_plug_tools", "value": "Tools"},
+    {"name": "v167_plug_show_all", "value": "Alle anzeigen"},
+    {"name": "v167_plug_show_less", "value": "Weniger anzeigen"},
+    {"name": "v167_plug_details", "value": "Details"},
+    {"name": "v167_plug_version", "value": "Version"},
+    {"name": "v167_plug_author", "value": "Autor"},
+    {"name": "v167_plug_identifier", "value": "Kennung"},
+    {"name": "v167_gift_hint", "value": "Gib den 16-stelligen Code ein oder füge den Link einer Geschenkkarte ein."},
+    {"name": "v167_gift_label", "value": "Einlösecode"},
+    {"name": "v167_gift_card", "value": "Cindy-Geschenkkarte über %1$s"},
+    {"name": "v167_gift_confirm", "value": "Diese Geschenkkarte einlösen?"},
+    {"name": "v167_gift_validity", "value": "Gültigkeit"},
+    {"name": "v167_gift_days_one", "value": "%1$s Tag nach dem Einlösen"},
+    {"name": "v167_gift_days_other", "value": "%1$s Tage nach dem Einlösen"},
+    {"name": "v167_gift_claim_by", "value": "Einlösen bis"},
+    {"name": "v167_gift_destination", "value": "Gutgeschrieben auf"},
+    {"name": "v167_gift_promotional", "value": "Aktionsguthaben"},
+    {"name": "v167_gift_purchased", "value": "Aufladeguthaben"},
+    {"name": "v167_gift_permanent", "value": "Unbegrenzt gültig"},
+    {"name": "v167_gift_done", "value": "%1$s gutgeschrieben"},
+    {"name": "v167_gift_done_promotional", "value": "Deinem Aktionsguthaben gutgeschrieben."},
+    {"name": "v167_gift_done_purchased", "value": "Deinem Aufladeguthaben gutgeschrieben. Es verfällt nie."},
+    {"name": "v167_gift_pending", "value": "Geschenkkarte eingelöst"},
+    {"name": "v167_gift_pending_promotional", "value": "%1$s werden gerade gutgeschrieben und erscheinen in Kürze in deinem Aktionsguthaben. Du musst die Karte nicht erneut einlösen."},
+    {"name": "v167_gift_pending_purchased", "value": "%1$s wird gutgeschrieben und erscheint gleich in deinem Aufladeguthaben. Du musst die Karte nicht erneut einlösen."},
+    {"name": "v167_gift_already", "value": "Du hast diese Geschenkkarte bereits eingelöst."},
+    {"name": "v167_gift_finish", "value": "Fertig"},
+    {"name": "v167_gift_sender", "value": "Von"},
+    {"name": "v167_gift_message", "value": "Nachricht"},
     {"name": "v167_delivery_share_all", "value": "Alle teilen / sichern"},
     {"name": "v167_delivery_show_all", "value": "Alle Dateien anzeigen"},
     {"name": "v167_delivery_share", "value": "Exportieren / Teilen"},
@@ -3120,10 +3247,6 @@
       "value": "6-stelliger Code"
     },
     {
-      "name": "acct_settings_projectInfo_saveName",
-      "value": "Name speichern"
-    },
-    {
       "name": "acct_giftCard_action",
       "value": "Geschenkkarte einlösen"
     },
@@ -3134,10 +3257,6 @@
     {
       "name": "acct_devices_management_liveStatus_refreshShort",
       "value": "Aktualisieren"
-    },
-    {
-      "name": "acct_cloud_cloudSettings_instance_refresh",
-      "value": "Status neu laden"
     },
     {
       "name": "acct_plugins_market_loadMore",
@@ -3168,20 +3287,12 @@
       "value": "Installiert"
     },
     {
-      "name": "acct_common_skillhub_unifiedDetail_market",
-      "value": "Marktplatz"
-    },
-    {
       "name": "acct_settings_qrLogin_scanTitle",
       "value": "Zum Anmelden scannen"
     },
     {
       "name": "acct_interaction_permission_deny",
       "value": "Ablehnen"
-    },
-    {
-      "name": "acct_devices_list_menu_search",
-      "value": "Suchen"
     },
     {
       "name": "acct_plugins_search",
@@ -3260,10 +3371,6 @@
       "value": "Zurück"
     },
     {
-      "name": "acct_common_skillhub_detail_back_market",
-      "value": "Zurück zum Marktplatz"
-    },
-    {
       "name": "acct_remoteDesktop_title",
       "value": "Remotedesktop"
     },
@@ -3332,16 +3439,8 @@
       "value": "Gerät entfernen"
     },
     {
-      "name": "acct_list",
-      "value": "Zurück zu Geräten"
-    },
-    {
       "name": "acct_empty",
       "value": "Keine Geräte"
-    },
-    {
-      "name": "acct_refresh_list",
-      "value": "Liste aktualisieren"
     },
     {
       "name": "acct_permit",
@@ -6437,32 +6536,12 @@
       "value": "Status derzeit nicht abrufbar"
     },
     {
-      "name": "v160_device_cores",
-      "value": "CPU: %s Kerne"
-    },
-    {
-      "name": "v160_device_memory",
-      "value": "Verfügbarer Arbeitsspeicher  "
-    },
-    {
-      "name": "v160_device_disk",
-      "value": "Verfügbarer Festplattenspeicher  "
-    },
-    {
-      "name": "v160_device_idle",
-      "value": "Seit %s Sek. inaktiv"
-    },
-    {
       "name": "v160_device_battery",
       "value": "Akkubetrieb"
     },
     {
       "name": "v160_device_power",
       "value": "Netzbetrieb"
-    },
-    {
-      "name": "v160_device_running",
-      "value": "Laufende Aufgaben  "
     },
     {
       "name": "v160_device_missing",
@@ -6543,10 +6622,6 @@
     {
       "name": "v160_device_auto",
       "value": "Automatisch"
-    },
-    {
-      "name": "v160_device_self",
-      "value": "（Dieses Gerät）"
     },
     {
       "name": "v160_plugin_all",
@@ -6667,10 +6742,6 @@
     {
       "name": "v160_plugin_unverified",
       "value": "Quelle kann nicht überprüft werden"
-    },
-    {
-      "name": "v160_plugin_available",
-      "value": "Update verfügbar"
     },
     {
       "name": "v160_plugin_installed",
@@ -6931,34 +7002,6 @@
     {
       "name": "v160_giftcard_error",
       "value": "Anfrage fehlgeschlagen. Bitte versuchen Sie es erneut."
-    },
-    {
-      "name": "v160_giftcard_bonus",
-      "value": " Geschenktes Kontingent"
-    },
-    {
-      "name": "v160_giftcard_paid",
-      "value": " Kontingent kaufen"
-    },
-    {
-      "name": "v160_giftcard_from",
-      "value": "Von "
-    },
-    {
-      "name": "v160_giftcard_valid",
-      "value": "Gültig für %s Tage"
-    },
-    {
-      "name": "v160_giftcard_deadline",
-      "value": "Einlösen bis "
-    },
-    {
-      "name": "v160_giftcard_pending",
-      "value": "Eingelöst, Gutschrift ausstehend"
-    },
-    {
-      "name": "v160_giftcard_done",
-      "value": "Eingelöst"
     },
     {
       "name": "v160_giftcard_expires",
@@ -7547,10 +7590,6 @@
     {
       "name": "v160_plugin_removed_label",
       "value": "Entfernt"
-    },
-    {
-      "name": "v160_plugin_permissions_label",
-      "value": "Berechtigungen"
     },
     {"name": "card_reset_wait", "value": "Warten auf Zurücksetzung"},
     {"name": "card_reset_minutes", "value": "Zurücksetzung in %1$d Min."},

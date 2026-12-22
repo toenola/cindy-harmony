@@ -1,5 +1,132 @@
 {
   "string": [
+    {"name": "v167_dev_connected", "value": "Terhubung"},
+    {"name": "v167_dev_busy", "value": "Sibuk"},
+    {"name": "v167_dev_connection", "value": "Metode koneksi"},
+    {"name": "v167_dev_encrypted", "value": "Terenkripsi end-to-end"},
+    {"name": "v167_dev_latency", "value": "Latensi"},
+    {"name": "v167_dev_pending", "value": "Jalur belum diketahui"},
+    {"name": "v167_dev_system", "value": "Sistem"},
+    {"name": "v167_dev_specs", "value": "Spesifikasi"},
+    {"name": "v167_dev_cloud", "value": "Host cloud"},
+    {"name": "v167_dev_live", "value": "Status terkini"},
+    {"name": "v167_dev_memory", "value": "Memori"},
+    {"name": "v167_dev_disk", "value": "Disk"},
+    {"name": "v167_dev_cores", "value": "%1$s inti"},
+    {"name": "v167_dev_memory_value", "value": "%1$s tersedia / %2$s"},
+    {"name": "v167_dev_disk_value", "value": "%1$s tersedia / %2$s"},
+    {"name": "v167_dev_active", "value": "Aktif sekarang"},
+    {"name": "v167_dev_idle_minutes", "value": "Tidak aktif %1$s mnt"},
+    {"name": "v167_dev_idle_hours", "value": "Tidak aktif %1$s jam"},
+    {"name": "v167_dev_tasks", "value": "%1$s berjalan"},
+    {"name": "v167_dev_tasks_none", "value": "Tidak aktif"},
+    {"name": "v167_dev_seen_unknown", "value": "Waktu online terakhir tidak diketahui"},
+    {"name": "v167_dev_seen_now", "value": "Baru saja online"},
+    {"name": "v167_dev_seen_minutes_one", "value": "Online %1$s menit lalu"},
+    {"name": "v167_dev_seen_minutes_other", "value": "Online %1$s menit lalu"},
+    {"name": "v167_dev_seen_hours_one", "value": "Online %1$s jam lalu"},
+    {"name": "v167_dev_seen_hours_other", "value": "Online %1$s jam lalu"},
+    {"name": "v167_dev_seen_days_one", "value": "Online %1$s hari lalu"},
+    {"name": "v167_dev_seen_days_other", "value": "Online %1$s hari lalu"},
+    {"name": "v167_dev_seen_date", "value": "Terakhir online %1$s"},
+    {"name": "v167_dev_self", "value": "Perangkat ini"},
+    {"name": "v167_dev_remote_off", "value": "Aktifkan kontrol jarak jauh di pengaturan komputer"},
+    {"name": "v167_dev_icon_change", "value": "Ganti ikon"},
+    {"name": "v167_dev_update_section", "value": "Pembaruan Cindy"},
+    {"name": "v167_dev_actions", "value": "Tindakan cepat"},
+    {"name": "v167_dev_icon_cindy", "value": "Cindy Cloud"},
+    {"name": "v167_dev_icon_macbook", "value": "MacBook"},
+    {"name": "v167_dev_icon_mac_studio", "value": "Mac Studio"},
+    {"name": "v167_dev_icon_mac_mini", "value": "Mac mini"},
+    {"name": "v167_dev_icon_imac", "value": "iMac"},
+    {"name": "v167_dev_icon_mac_pro", "value": "Mac Pro"},
+    {"name": "v167_dev_icon_laptop", "value": "Laptop"},
+    {"name": "v167_dev_icon_desktop", "value": "Desktop"},
+    {"name": "v167_dev_icon_pc_case", "value": "Workstation"},
+    {"name": "v167_dev_icon_mini_pc", "value": "Mini PC"},
+    {"name": "v167_dev_icon_server", "value": "Server"},
+    {"name": "v167_dev_icon_nas", "value": "NAS"},
+    {"name": "v167_dev_icon_cloud", "value": "Cloud"},
+    {"name": "v167_dev_icon_handheld", "value": "Perangkat genggam"},
+    {"name": "v167_dev_icon_smartphone", "value": "Ponsel"},
+    {"name": "v167_dev_icon_tablet", "value": "Tablet"},
+    {"name": "v167_dev_icon_terminal", "value": "Terminal"},
+    {"name": "v167_dev_icon_apple", "value": "Apple"},
+    {"name": "v167_dev_icon_windows", "value": "Windows"},
+    {"name": "v167_dev_icon_linux", "value": "Linux"},
+    {"name": "v167_dev_icon_android", "value": "Android"},
+    {"name": "v167_dev_icon_ubuntu", "value": "Ubuntu"},
+    {"name": "v167_dev_icon_debian", "value": "Debian"},
+    {"name": "v167_dev_icon_arch", "value": "Arch Linux"},
+    {"name": "v167_dev_icon_fedora", "value": "Fedora"},
+    {"name": "v167_dev_icon_nixos", "value": "NixOS"},
+    {"name": "v167_dev_icon_alpine", "value": "Alpine Linux"},
+    {"name": "v167_dev_icon_raspberry_pi", "value": "Raspberry Pi"},
+    {"name": "v167_dev_icon_docker", "value": "Docker"},
+    {"name": "v167_dev_icon_home", "value": "Rumah"},
+    {"name": "v167_dev_icon_building", "value": "Kantor"},
+    {"name": "v167_dev_icon_briefcase", "value": "Kerja"},
+    {"name": "v167_dev_icon_globe", "value": "Wilayah jarak jauh"},
+    {"name": "v167_dev_icon_sparkles", "value": "Utama"},
+    {"name": "v167_dev_icon_rocket", "value": "Build & rilis"},
+    {"name": "v167_dev_icon_wrench", "value": "Pengembangan"},
+    {"name": "v167_dev_icon_shield", "value": "Aman"},
+    {"name": "v167_dev_icon_bot", "value": "Komputer AI"},
+    {"name": "v167_dev_icon_gamepad", "value": "Perangkat uji"},
+    {"name": "v167_plug_market", "value": "Pasar Plugin"},
+    {"name": "v167_plug_filter", "value": "Filter Plugin berdasarkan sumber"},
+    {"name": "v167_plug_disabled", "value": "Nonaktif"},
+    {"name": "v167_plug_cat_label", "value": "Filter plugin menurut kategori"},
+    {"name": "v167_plug_cat_all", "value": "Semua kategori"},
+    {"name": "v167_plug_cat_productivity", "value": "Produktivitas"},
+    {"name": "v167_plug_cat_communication", "value": "Komunikasi"},
+    {"name": "v167_plug_cat_creative", "value": "Kreasi"},
+    {"name": "v167_plug_cat_knowledge", "value": "Pencarian & pengetahuan"},
+    {"name": "v167_plug_cat_development", "value": "Pengembangan"},
+    {"name": "v167_plug_cat_assistant", "value": "Asisten AI"},
+    {"name": "v167_plug_cat_lifestyle", "value": "Gaya hidup"},
+    {"name": "v167_plug_cat_other", "value": "Lainnya"},
+    {"name": "v167_plug_by_official", "value": "Diterbitkan dan dikelola oleh Cindy"},
+    {"name": "v167_plug_by_community", "value": "Diterbitkan dan dikelola oleh pengembang komunitas"},
+    {"name": "v167_plug_by_organization", "value": "Dibagikan oleh organisasi kamu kepada anggota yang berwenang"},
+    {"name": "v167_plug_by_custom", "value": "Dari marketplace Git atau folder lokal yang kamu tambahkan"},
+    {"name": "v167_plug_conflict", "value": "Komputer ini sudah memiliki Plugin dengan ID yang sama. Selesaikan konflik ini di komputer tersebut."},
+    {"name": "v167_plug_unverified", "value": "Komputer ini tidak membagikan repositori untuk marketplace khusus ini, jadi Plugin tidak dapat dipasang dari ponsel kamu. Perbarui Cindy di komputer itu dan muat ulang marketplace ini terlebih dahulu; jika masih belum berhasil, pasang di komputer."},
+    {"name": "v167_plug_community", "value": "Plugin ini dibuat dan dipelihara oleh pengembang komunitas. Cindy telah meninjau versi ini, tetapi tidak dapat menjamin keamanannya dalam setiap situasi."},
+    {"name": "v167_plug_security", "value": "Instalasi dan izin"},
+    {"name": "v167_plug_security_body", "value": "Setelah kamu mengetuk Pasang, komputer akan mengunduh dan memeriksa paket, lalu menampilkan daftar izin yang diperlukan untuk kamu konfirmasi. Tidak ada yang dipasang sebelum kamu mengonfirmasi. Setelah terpasang, Plugin akan diaktifkan secara otomatis, dan kamu bisa menonaktifkan atau menghapusnya kapan saja."},
+    {"name": "v167_plug_install_to", "value": "Instal ke %1$s"},
+    {"name": "v167_plug_already", "value": "Plugin ini sudah terpasang di komputer ini."},
+    {"name": "v167_plug_all_loaded", "value": "Semua %1$s Plugin ditampilkan"},
+    {"name": "v167_plug_tools", "value": "Alat"},
+    {"name": "v167_plug_show_all", "value": "Tampilkan semua"},
+    {"name": "v167_plug_show_less", "value": "Ciutkan"},
+    {"name": "v167_plug_details", "value": "Detail"},
+    {"name": "v167_plug_version", "value": "Versi"},
+    {"name": "v167_plug_author", "value": "Pembuat"},
+    {"name": "v167_plug_identifier", "value": "ID"},
+    {"name": "v167_gift_hint", "value": "Masukkan kode penukaran 16 digit, atau tempel tautan kartu hadiah."},
+    {"name": "v167_gift_label", "value": "Kode penukaran"},
+    {"name": "v167_gift_card", "value": "Kartu hadiah Cindy, %1$s"},
+    {"name": "v167_gift_confirm", "value": "Klaim kartu hadiah ini?"},
+    {"name": "v167_gift_validity", "value": "Masa berlaku"},
+    {"name": "v167_gift_days_one", "value": "Berlaku %1$s hari setelah diklaim"},
+    {"name": "v167_gift_days_other", "value": "Berlaku %1$s hari setelah diklaim"},
+    {"name": "v167_gift_claim_by", "value": "Batas klaim"},
+    {"name": "v167_gift_destination", "value": "Disimpan ke"},
+    {"name": "v167_gift_promotional", "value": "Saldo bonus"},
+    {"name": "v167_gift_purchased", "value": "Saldo Isi Ulang"},
+    {"name": "v167_gift_permanent", "value": "Tidak pernah kedaluwarsa"},
+    {"name": "v167_gift_done", "value": "%1$s sudah masuk"},
+    {"name": "v167_gift_done_promotional", "value": "Sudah disimpan ke saldo bonus."},
+    {"name": "v167_gift_done_purchased", "value": "Ditambahkan ke Saldo Isi Ulang kamu. Tidak pernah kedaluwarsa."},
+    {"name": "v167_gift_pending", "value": "Kartu hadiah sudah diklaim"},
+    {"name": "v167_gift_pending_promotional", "value": "%1$s sedang diproses masuk dan akan muncul di saldo bonus nanti; tidak perlu mengklaim lagi."},
+    {"name": "v167_gift_pending_purchased", "value": "%1$s sedang ditambahkan dan akan segera muncul di Saldo Isi Ulang kamu. Kamu tidak perlu menukarkannya lagi."},
+    {"name": "v167_gift_already", "value": "Kamu sudah mengklaim kartu hadiah ini."},
+    {"name": "v167_gift_finish", "value": "Selesai"},
+    {"name": "v167_gift_sender", "value": "Dari"},
+    {"name": "v167_gift_message", "value": "Pesan"},
     {"name": "v167_delivery_share_all", "value": "Bagikan / Simpan semua"},
     {"name": "v167_delivery_show_all", "value": "Lihat semua file"},
     {"name": "v167_delivery_share", "value": "Ekspor / Bagikan"},
@@ -3120,10 +3247,6 @@
       "value": "Kode 6 digit"
     },
     {
-      "name": "acct_settings_projectInfo_saveName",
-      "value": "Simpan nama"
-    },
-    {
       "name": "acct_giftCard_action",
       "value": "Tukarkan kartu hadiah"
     },
@@ -3134,10 +3257,6 @@
     {
       "name": "acct_devices_management_liveStatus_refreshShort",
       "value": "Segarkan"
-    },
-    {
-      "name": "acct_cloud_cloudSettings_instance_refresh",
-      "value": "Segarkan status"
     },
     {
       "name": "acct_plugins_market_loadMore",
@@ -3168,20 +3287,12 @@
       "value": "Terpasang"
     },
     {
-      "name": "acct_common_skillhub_unifiedDetail_market",
-      "value": "Marketplace"
-    },
-    {
       "name": "acct_settings_qrLogin_scanTitle",
       "value": "Pindai untuk masuk"
     },
     {
       "name": "acct_interaction_permission_deny",
       "value": "tolak"
-    },
-    {
-      "name": "acct_devices_list_menu_search",
-      "value": "Cari"
     },
     {
       "name": "acct_plugins_search",
@@ -3260,10 +3371,6 @@
       "value": "Kembali"
     },
     {
-      "name": "acct_common_skillhub_detail_back_market",
-      "value": "Kembali ke Marketplace"
-    },
-    {
       "name": "acct_remoteDesktop_title",
       "value": "Desktop jarak jauh"
     },
@@ -3332,16 +3439,8 @@
       "value": "Hapus perangkat"
     },
     {
-      "name": "acct_list",
-      "value": "Kembali ke perangkat"
-    },
-    {
       "name": "acct_empty",
       "value": "Belum ada perangkat"
-    },
-    {
-      "name": "acct_refresh_list",
-      "value": "Muat ulang daftar"
     },
     {
       "name": "acct_permit",
@@ -6437,32 +6536,12 @@
       "value": "Tidak dapat membaca status untuk sementara"
     },
     {
-      "name": "v160_device_cores",
-      "value": "CPU %s inti"
-    },
-    {
-      "name": "v160_device_memory",
-      "value": "Memori tersedia  "
-    },
-    {
-      "name": "v160_device_disk",
-      "value": "Ruang disk tersedia  "
-    },
-    {
-      "name": "v160_device_idle",
-      "value": "Menganggur %s detik"
-    },
-    {
       "name": "v160_device_battery",
       "value": "Baterai"
     },
     {
       "name": "v160_device_power",
       "value": "Terhubung ke listrik"
-    },
-    {
-      "name": "v160_device_running",
-      "value": "Tugas berjalan  "
     },
     {
       "name": "v160_device_missing",
@@ -6543,10 +6622,6 @@
     {
       "name": "v160_device_auto",
       "value": "Otomatis"
-    },
-    {
-      "name": "v160_device_self",
-      "value": "（Perangkat ini）"
     },
     {
       "name": "v160_plugin_all",
@@ -6667,10 +6742,6 @@
     {
       "name": "v160_plugin_unverified",
       "value": "Tidak dapat memverifikasi sumber"
-    },
-    {
-      "name": "v160_plugin_available",
-      "value": "Pembaruan tersedia"
     },
     {
       "name": "v160_plugin_installed",
@@ -6931,34 +7002,6 @@
     {
       "name": "v160_giftcard_error",
       "value": "Permintaan gagal, coba lagi"
-    },
-    {
-      "name": "v160_giftcard_bonus",
-      "value": " Kuota hadiah"
-    },
-    {
-      "name": "v160_giftcard_paid",
-      "value": " Beli kuota"
-    },
-    {
-      "name": "v160_giftcard_from",
-      "value": "Dari "
-    },
-    {
-      "name": "v160_giftcard_valid",
-      "value": "Berlaku selama %s hari"
-    },
-    {
-      "name": "v160_giftcard_deadline",
-      "value": "Batas klaim "
-    },
-    {
-      "name": "v160_giftcard_pending",
-      "value": "Diklaim, menunggu kredit"
-    },
-    {
-      "name": "v160_giftcard_done",
-      "value": "Diklaim"
     },
     {
       "name": "v160_giftcard_expires",
@@ -7547,10 +7590,6 @@
     {
       "name": "v160_plugin_removed_label",
       "value": "Dihapus"
-    },
-    {
-      "name": "v160_plugin_permissions_label",
-      "value": "Izin"
     },
     {"name": "card_reset_wait", "value": "Menunggu pengaturan ulang"},
     {"name": "card_reset_minutes", "value": "Diatur ulang dalam %1$d menit"},
