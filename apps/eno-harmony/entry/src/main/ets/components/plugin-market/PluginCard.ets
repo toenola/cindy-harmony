@@ -7,6 +7,7 @@ export class PluginCardFace {
   name: string = '';
   official: string = '';
   time: string = '';
+  computer: string = '';
   intro: string = '';
   action: string = '';
   status: string = '';
@@ -44,6 +45,12 @@ export struct PluginCard {
   }
 
   @Builder
+  private computer() {
+    Text(this.face.computer).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
+      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+  }
+
+  @Builder
   private trailing() {
     if (this.face.action) {
       Text(this.face.action).fontSize(UI_FONT_ACTION_SMALL).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
@@ -71,6 +78,7 @@ export struct PluginCard {
             this.marks()
           }.width('100%')
           if (this.face.intro) { this.intro() }
+          if (this.face.computer) { this.computer() }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         this.trailing()
       }.width('100%').padding(UI_SPACE_GROUP).focusable(false).accessibilityLevel('no-hide-descendants')
@@ -84,7 +92,10 @@ export struct PluginCard {
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         }.width('100%')
         Row({ space: UI_SPACE_INLINE }) {
-          Column() { this.intro() }.layoutWeight(1)
+          Column({ space: UI_SPACE_TIGHT }) {
+            if (this.face.intro) { this.intro() }
+            if (this.face.computer) { this.computer() }
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           this.trailing()
         }.width('100%')
       }.width('100%').padding(UI_SPACE_GROUP).focusable(false).accessibilityLevel('no-hide-descendants')
@@ -97,7 +108,7 @@ export struct PluginCard {
       .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTENT)
       .borderWidth(1).borderColor($r('app.color.border'))
       .accessibilityLevel('yes')
-      .accessibilityText([this.face.name, this.face.official, this.face.time, this.face.intro, this.face.action, this.face.status]
+      .accessibilityText([this.face.name, this.face.official, this.face.time, this.face.intro, this.face.computer, this.face.action, this.face.status]
         .filter((part: string): boolean => !!part).join(' · '))
       .onClick(() => this.onOpen())
   }

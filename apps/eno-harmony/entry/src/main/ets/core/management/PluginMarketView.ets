@@ -24,10 +24,12 @@ export function manageableHosts(rows: ManagedDevice[]): ManagedDevice[] {
   return rows.filter((row: ManagedDevice): boolean => computer(row));
 }
 
-export function initialPluginHost(rows: ManagedDevice[], requested: string, chosen: string): ManagedDevice | undefined {
-  return (chosen ? rows.find((row: ManagedDevice): boolean => row.deviceId === chosen) : undefined) ??
-    (requested ? rows.find((row: ManagedDevice): boolean => row.deviceId === requested) : undefined) ??
-    rows.find((row: ManagedDevice): boolean => row.online && row.remoteControlEnabled) ?? rows[0];
+export function pluginMarketTarget(rows: ManagedDevice[], installed: string, chosen: string, remembered: string): string {
+  const explicit = installed || chosen;
+  if (explicit && rows.some((row: ManagedDevice): boolean => row.deviceId === explicit)) return explicit;
+  const preferred = rows.find((row: ManagedDevice): boolean => row.online && row.deviceId === remembered);
+  return preferred?.deviceId ?? rows.find((row: ManagedDevice): boolean => row.online)?.deviceId ??
+    rows.find((row: ManagedDevice): boolean => row.deviceId === remembered)?.deviceId ?? rows[0]?.deviceId ?? '';
 }
 
 export function marketFilter(filterIndex: number, query: string): string {

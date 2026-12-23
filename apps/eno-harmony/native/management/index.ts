@@ -96,8 +96,13 @@ const MAX_EMPTY_CHAIN=3;
 function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,changed:()=>void,t:Localize) {
 
   const client=createPluginManagementClient({deviceId:id,invoke:(...args)=>invoke(...args),isCurrent:()=>current()});
-  const ctl=createPluginManagementController(client,{onChange:()=>changed(),createOperationId:uuid});
-  let detail:any, installed:any, paged=false;
+  const ctl=createPluginManagementController(client,{
+    onChange:()=>changed(),createOperationId:uuid,snapshotRead:'installed'
+  });
+  let detail:any, installed:any, paging:Promise<boolean>|undefined;
+  let snapshot:ReturnType<typeof ctl.getState>['snapshot'], snapshotRevision=0, detailRead=0;
+  let legacyMarket:ReturnType<typeof client.snapshot>|undefined;
+  const readPaging=()=>paging??=(client.catalogPaging().catch(error=>{paging=undefined;throw error}));
   const ghosts=()=>ctl.getState().snapshot?.ghosts??[];
   const active=()=> {if(!client.isCurrent()) throw Error('PLUGIN_MANAGEMENT_STALE')};
   function verify(a:any,b:any){
@@ -115,22 +120,34 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
     },
     state(){
       const s=ctl.getState(), c=s.receipt?.consent;
+      if (s.snapshot!==snapshot) {
+        snapshot=s.snapshot;
+        if(snapshot) snapshotRevision++;
+        legacyMarket=undefined;
+      }
       return {busy:s.busy,open:ctl.hasOpenOperation(),outcome:s.outcome,error:s.errorCode,capability:s.capability,
-        cancel:ctl.canCancelNow(),message:consentText(c,t),consent:s.outcome==='confirmation'&&c ? JSON.stringify(c):'',
+        snapshotRevision,hasSnapshot:!!snapshot,finalReadback:s.finalReadback??'',cancel:ctl.canCancelNow(),message:consentText(c,t),consent:s.outcome==='confirmation'&&c ? JSON.stringify(c):'',
         rows:ghosts().map(g=>({id:g.instanceKey,approval:pluginApprovalToken(g),approved:g.approval.state==='approved',
           settingsPage:s.snapshot?.settingsPage===true,name:g.manifest.name,version:g.manifest.version,
           description:g.manifest.description??'',author:g.manifest.author??'',iconDataUrl:g.iconDataUrl??'',
           enabled:g.enabled,builtin:!!g.builtin,ui:!!s.snapshot?.uiCapabilityApproval&&pluginNeedsUiApproval(g)}))};
     },
-    async refresh(){await ctl.refresh(); if(ctl.getState().snapshot) paged=await client.catalogPaging()},
-    async counts(){
-      return paged?(await client.catalog({scope:'all',limit:1,counts:true})).counts:null;
+    async refresh(){await ctl.refresh()},
+    async counts(query:string=''){
+      return ctl.getState().snapshot&&await readPaging()?(await client.catalog({scope:'all',query,limit:1,counts:true})).counts:null;
     },
-    async catalog(filter:string,query:string,cursor:string,category:string){
+    async catalog(filter:string,query:string,cursor:string,category:string,force=false){
       const spec=pluginMarketRequest(filter,query);
+      const paged=ctl.getState().snapshot&&await readPaging();
+      if(!paged&&(force||!legacyMarket)){
+        const request=client.snapshot();
+        legacyMarket=request;
+        void request.catch(()=>{if(legacyMarket===request)legacyMarket=undefined});
+      }
+      const legacy=paged?undefined:(await legacyMarket)?.market;
       const items:any[]=[];
       for(let chain=0;;chain++){
-        const page=paged?await client.catalog({...spec,query,cursor:cursor||null}):ctl.getState().snapshot?.market;
+        const page=paged?await client.catalog({...spec,query,cursor:cursor||null}):legacy;
         if(!page) throw Error('NO_MARKET');
         const fresh=page.items.filter(i=>pluginMarketMatchesFilter(i,filter) && (paged ||
           ((spec.scope==='all'||(spec.scope==='custom'?i.sourceType!=='server':i.scope===spec.scope)) &&
@@ -144,7 +161,10 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       }
     },
     async select(item:any){
-      const row=await client.detail(item.pluginId);
+      const read=++detailRead;
+      detail=undefined;installed=undefined;
+      const row=await client.detail(item.pluginId,()=>read===detailRead);
+      if(read!==detailRead)throw Error('PLUGIN_MANAGEMENT_STALE');
       verify(item,row);
       const match=ghosts().find(g=>marketItemMatchesPlugin(row,g));
       if((row.installState==='not-installed')!==!match)throw Error('PLUGIN_INSTALL_CHANGED');
@@ -156,6 +176,11 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       active();
       if(!detail || pluginMarketSourceUnverified(detail))throw Error('PLUGIN_SOURCE_UNVERIFIED');
       await ctl.install(detail,installed);
+    },
+    showConsent(key:string){
+      const state=ctl.getState(), consent=state.receipt?.consent;
+      if(state.outcome==='confirmation'&&consent&&key===JSON.stringify(consent))ctl.markConsentShown(consent.requestId);
+      return ctl.canCancelNow();
     },
     async act(kind:string,key:string){
       active();

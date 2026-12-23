@@ -23,6 +23,8 @@ export struct PluginDetailView {
   @Prop detail: PluginDetail | null = null;
   @Prop hostName: string = '';
   @Prop loading: boolean = false;
+  @Prop loadFailed: boolean = false;
+  @Prop installReady: boolean = false;
   onInstall: () => void = () => {};
   onRetry: () => void = () => {};
   @State private toolsExpanded: boolean = false;
@@ -108,7 +110,7 @@ export struct PluginDetailView {
         }.width('100%')
         if (this.state() === MarketItemState.Install || this.state() === MarketItemState.Update) {
           UiActionButton({ label: this.copy(this.state() === MarketItemState.Update ? 'v160_plugin_update' : 'v160_plugin_install'),
-            kind: UiActionKind.Primary, actionEnabled: this.detail !== null && !this.detail.unverified && !this.loading,
+            kind: UiActionKind.Primary, actionEnabled: this.installReady && this.detail !== null && !this.detail.unverified,
             onAction: () => this.onInstall() }).width('100%')
         }
         this.note(this.stateNote())
@@ -157,9 +159,9 @@ export struct PluginDetailView {
   build() {
     Column({ space: UI_SPACE_GROUP }) {
       this.hero()
-      if (this.loading) {
+      if (this.loading && !this.detail) {
         LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).alignSelf(ItemAlign.Center)
-      } else if (!this.detail) {
+      } else if (this.loadFailed || (!this.detail && !this.loading)) {
         UiActionButton({ label: $r('app.string.acct_mcpApps_retry'), onAction: () => this.onRetry() })
       }
       if (this.item.description || pluginMarketOrigin(this.item)) { this.introduction() }

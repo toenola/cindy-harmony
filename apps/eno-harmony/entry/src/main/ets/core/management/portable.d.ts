@@ -54,14 +54,15 @@ export function pluginMarketOrigin(item:MarketItem):string|null;
 export function pluginMarketPublisher(item:MarketItem):string|null;
 export function pluginMarketAuthor(item:MarketItem):string|null;
 export function pluginMarketIconUri(item:MarketItem,field?:string):string|undefined;
-export interface PluginState {message:string;busy:boolean;open:boolean;outcome:string;error:string;capability:string;cancel:boolean;consent:string;rows:PluginRow[]}
+export interface PluginState {message:string;busy:boolean;open:boolean;outcome:string;error:string;capability:string;snapshotRevision:number;hasSnapshot:boolean;finalReadback:string;cancel:boolean;consent:string;rows:PluginRow[]}
 export interface PluginSession {
   state():PluginState;
   refresh():Promise<void>;
-  counts():Promise<MarketCounts|null>;
-  catalog(filter:string,query:string,cursor:string,category:string):Promise<MarketPage>;
+  counts(query?:string):Promise<MarketCounts|null>;
+  catalog(filter:string,query:string,cursor:string,category:string,force?:boolean):Promise<MarketPage>;
   select(item:MarketItem):Promise<PluginDetail>;
   install():Promise<void>;
+  showConsent(key:string):boolean;
   act(kind:string,key:string):Promise<void>;
   leave():void;
   dispose():void;

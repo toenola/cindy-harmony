@@ -58,6 +58,9 @@ import { LocalAttachmentPreviews } from './attachments/LocalAttachmentPreviews';
 
 import { common, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { Directory } from './management/Directory';
+import { PluginDisplayCache } from './management/PluginDisplayCache';
+import { PluginWorkspace, PluginWorkspacePorts } from './management/PluginWorkspace';
 import { AppConfig } from '../AppConfig';
 import { HarmonyWsAdapter } from '../network/HarmonyWsAdapter';
 import { HarmonyHttp, HttpResponseData } from '../network/HarmonyHttp';
@@ -226,6 +229,41 @@ export class AppServices {
     });
   readonly readingAppearance: ReadingAppearance = new ReadingAppearance();
   private readonly settingsStore: SecureStore = new SecureStore();
+  private readonly pluginDisplay = new PluginDisplayCache();
+  private plugins?: PluginWorkspace;
+
+  async pluginWorkspace(): Promise<PluginWorkspace | undefined> {
+    if (this.plugins?.current()) return this.plugins;
+    const account = this.auth.cacheAccountId;
+    const epoch = this.auth.sessionEpoch;
+    if (!account || !this.auth.isLoggedIn || this.auth.endingSession) return undefined;
+    try { await RelayRoute.instance.prepare(account); }
+    catch (_) { return undefined; }
+    if (epoch !== this.auth.sessionEpoch || this.auth.endingSession) return undefined;
+    if (this.plugins?.current()) return this.plugins;
+    this.plugins?.dispose();
+    const owner = this.catalogOwnerScope;
+    const scope = RelayRoute.instance.cacheScope(account);
+    const ports: PluginWorkspacePorts = {
+      current: (): boolean => !this.auth.endingSession && this.catalogOwnerScope === owner,
+      online: (): boolean => this.client.getStatus() === 'online',
+      foreground: (): boolean => this.appInForeground,
+      uuid: (): string => util.generateRandomUUID(),
+      changedPlugins: (device: string): void => this.pluginEngines.invalidate(device),
+      cacheFailure: (): void => this.logPluginCacheFailure()
+    };
+    this.plugins = new PluginWorkspace(this.pluginDisplay, new Directory(), scope, account, ports);
+    return this.plugins;
+  }
+
+  private pluginCacheWarningAt: number = Number.NEGATIVE_INFINITY;
+
+  private logPluginCacheFailure(): void {
+    const now = Date.now();
+    if (now - this.pluginCacheWarningAt < 30000) return;
+    this.pluginCacheWarningAt = now;
+    hilog.warn(DOMAIN, TAG, 'plugin display cache unavailable');
+  }
   readonly onboarding: OnboardingStore = new OnboardingStore(this.settingsStore);
   readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore,
     (): string => harmonyV12String(this.sharedContext ?? undefined, 'v165_group_untitled_attachment') || 'Attachment');
@@ -497,6 +535,9 @@ export class AppServices {
     });
     this.auth.beforeSessionEnd = (): Promise<void> => this.taskCompletionPush.bridge.leave();
     this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
+      this.plugins?.dispose();
+      this.plugins = undefined;
+      const pluginDisplayCleared = switching ? Promise.resolve() : this.pluginDisplay.clear().catch((): void => this.logPluginCacheFailure());
       this.client.stop();
       if (!switching) await this.composerAttachmentDrafts.clearAll();
       this.accountClientsRestored = true;
@@ -542,6 +583,7 @@ export class AppServices {
       await this.taskListSnapshot.clear();
       await this.homeGroupSnapshot.clear();
       await teammateDisplayCleared;
+      await pluginDisplayCleared;
       this.taskProjectOrder.clearAll();
       this.taskProjectAliases.clearAll();
       this.remoteAgentCatalogs.clearAll();
@@ -1079,6 +1121,7 @@ export class AppServices {
       this.modelDisplayNames.init(context),
       this.taskListSnapshot.init(context),
       this.teammateDisplayCache.init(context),
+      this.pluginDisplay.init(context).catch((): void => this.logPluginCacheFailure()),
       this.taskCompletionPushPreference.init(context),
       this.voiceDictionary.init(context),
       getVoiceHistoryStore().init(context),
@@ -1654,6 +1697,7 @@ export class AppServices {
     this.lastForegroundAt = Date.now();
     const resumed = !this.appInForeground;
     this.appInForeground = true;
+    this.plugins?.refreshChanged();
     if (this.auth.isLoggedIn) {
       this.client.connectNow('foreground', true, true);
       if (this.parallelLegacy.getStatus() !== 'stopped') this.parallelLegacy.connectNow('foreground', true, true);
@@ -1813,6 +1857,7 @@ export class AppServices {
         // relay 重连后旧 topic registry 已失效；让下一次 online 重新订阅。
         // link-open 也是连接级状态，不能沿用旧 socket 上的已建立标记。
         this.linkGeneration += 1;
+        void this.plugins?.linkClosed();
         this.tasks.clearConnectionDeviceEvidence();
         this.tasks.clearOrcaWorkerActivityHosts();
         this.tasks.clearOrcaTeamActivity();
@@ -1844,6 +1889,7 @@ export class AppServices {
           this.inputQueue.invalidateActiveAuthorities();
         }
       }
+      if (status === 'online') void this.plugins?.linkOnline();
       for (const l of this.statusListeners) {
         l(status);
       }
@@ -1854,6 +1900,7 @@ export class AppServices {
       this.linkOperations.delete(deviceId);
       this.linkedDevices.delete(deviceId);
       this.teammateDisplayCache.linkClosed(deviceId);
+      void this.plugins?.linkClosed(deviceId, reason);
       this.tasks.setOrcaWorkerActivityHost(deviceId, false);
       this.tasks.clearOrcaTeamActivity(deviceId);
       this.queuePresence.delete(deviceId);
@@ -1894,6 +1941,7 @@ export class AppServices {
     };
     events.onPresence = (snap: PresenceSnapshot) => {
       this.tasks.handlePresence(snap);
+      this.plugins?.presence(snap);
       if (!snap.online || !snap.remoteControlEnabled) this.tasks.clearOrcaTeamActivity(snap.deviceId);
       if (snap.remoteControlKnown && !snap.remoteControlEnabled) {
         this.invalidateUsageDevice(snap.deviceId);
@@ -2131,6 +2179,8 @@ export class AppServices {
     const accountEpoch = this.auth.sessionEpoch;
     const switchingAccount = previousAccountId.length > 0 && previousAccountId !== accountId;
     if (switchingAccount) {
+      this.plugins?.dispose();
+      this.plugins = undefined;
       this.taskAccountTransition.begin(accountEpoch);
       this.teammateDisplayEpoch = -1;
       // hello-ack 发现账号变化时未必经过 SettingsPage.logout；清理所有带
@@ -2248,6 +2298,7 @@ export class AppServices {
       }
       case 'maker:remote-resources:changed':
         this.teammateRoster.changed(deviceId, payload);
+        this.plugins?.resourceChanged(deviceId, payload);
         break;
       case PROJECT_ALIASES_CHANGED:
         this.taskProjectAliases.refresh(deviceId);

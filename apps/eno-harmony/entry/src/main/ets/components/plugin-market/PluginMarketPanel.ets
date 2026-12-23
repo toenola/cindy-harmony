@@ -1,31 +1,28 @@
 import { intl } from '@kit.LocalizationKit';
-import { SymbolGlyphModifier } from '@kit.ArkUI';
-import { util } from '@kit.ArkTS';
 import { AppConfig } from '../../AppConfig';
 import { AppServices } from '../../core/AppServices';
 import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
-import { Directory, ManagedDevice } from '../../core/management/Directory';
-import { countedLabel, initialPluginHost, manageableHosts, marketCategory, marketFilter, marketFilterLabel, MarketItemState,
-  marketItemsInCategory, marketItemState, marketShowsCategories, pluginGrid, PLUGIN_SCOPES,
-  publishedDaysAgo } from '../../core/management/PluginMarketView';
-import { MarketCounts, MarketItem, pluginMarketCategories, PluginDetail, pluginMarketFilterCount, pluginMarketIconUri,
-  pluginMarketOrigin, PluginRow, pluginSession, PluginSession, PluginState } from '../../core/management/portable';
+import { Directory } from '../../core/management/Directory';
+import { PluginMarketQuery } from '../../core/management/PluginMarketCache';
+import { countedLabel, marketCategory, marketFilter, marketFilterLabel, MarketItemState, marketItemsInCategory, marketItemState,
+  marketShowsCategories, pluginGrid, PLUGIN_SCOPES, publishedDaysAgo } from '../../core/management/PluginMarketView';
+import { PluginHostView, PluginWorkspace } from '../../core/management/PluginWorkspace';
+import { MarketCounts, MarketItem, MarketPage, pluginMarketCategories, PluginDetail, pluginMarketFilterCount,
+  pluginMarketIconUri, pluginMarketOrigin, PluginRow } from '../../core/management/portable';
 import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE,
   UI_SPACE_PAGE, UI_SPACE_SECTION, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { PluginSettingsSheet } from '../PluginSettingsSheet';
 import { SettingsHeader } from '../common/SettingsHeader';
-import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
-import { UiCard } from '../common/UiList';
-import { uiConfirm, uiConfirmCopy, uiMenuOptions, uiSheetOptions } from '../common/UiOverlay';
-import { UiSegmented } from '../common/UiSegmented';
+import { UiActionButton, UiIconButton } from '../common/UiActions';
+import { uiConfirm, uiConfirmCopy, uiSheetOptions } from '../common/UiOverlay';
 import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { PluginCard, PluginCardFace } from './PluginCard';
 import { PluginDetailView } from './PluginDetailView';
+import { PluginInstalledCards } from './PluginInstalledCards';
+import { PluginOperationCards } from './PluginOperationCards';
+import { PluginComputerToolbar } from './PluginComputerToolbar';
 
-const PHASE: Record<string, string> = { 'unknown': 'v160_plugin_unknown', 'running': 'v160_plugin_running',
-  'confirmation': 'v160_plugin_confirmation', 'failed': 'v160_plugin_failed', 'succeeded': 'v160_plugin_success', 'cancelled': 'v160_plugin_cancelled' };
 const SEARCH_DEBOUNCE_MS = 300;
-const TOOLBAR_ROW_MIN_WIDTH = 480;
 const CLASSICAL_SUFFIX = '-x-lzh';
 
 @Component
@@ -36,14 +33,16 @@ export struct PluginMarketPanel {
   onClose: () => void = () => {};
   registerBack: (handler: () => boolean) => void = () => {};
   @StorageProp('cindySystemFontSizeScale') fontScale: number = 1;
-  @State private devices: ManagedDevice[] = [];
+  @State private hosts: PluginHostView[] = [];
   @State private host: string = '';
+  @State private marketDevice: string = '';
   @State private busy: boolean = false;
   @State private searching: boolean = false;
+  @State private refreshing: boolean = false;
   @State private error: string = '';
-  @State private snapshot: PluginState | null = null;
+  @State private directoryFailed: boolean = false;
+  @State private directoryShown: boolean = false;
   @State private counts: MarketCounts | null = null;
-  @State private menuPlugin: string = '';
   @State private market: boolean = false;
   @State private loaded: boolean = false;
   @State private items: MarketItem[] = [];
@@ -53,33 +52,113 @@ export struct PluginMarketPanel {
   @State private category: string = 'all';
   @State private target: MarketItem | null = null;
   @State private detail: PluginDetail | null = null;
+  @State private detailKey: string = '';
+  @State private detailLoading: boolean = false;
+  @State private detailFailed: boolean = false;
   @State private settingsOpen: boolean = false;
   @State private settingsRow: PluginRow | undefined = undefined;
+  @State private settingsDevice: string = '';
   @State private paneExtent: number = 0;
-  private directory: Directory = new Directory();
-  private session?: PluginSession;
-  private mounted: boolean = false;
-  private chosenHost: string = '';
+  private workspace?: PluginWorkspace;
+  private marketChoice: string = '';
+  private marketPinned: string = '';
   private searchTicket: number = 0;
   private detailTicket: number = 0;
+  private refreshTicket: number = 0;
+  private ownerTicket: number = 0;
   private searchTimer: number = -1;
   private ownerOff?: () => void;
+  private workspaceOff?: () => void;
 
   aboutToAppear(): void {
-    this.mounted = true;
+    this.host = this.initialDeviceId;
     this.registerBack(() => this.goBack());
-    this.ownerOff = Directory.observe(() => this.refreshOwner());
-    void this.loadDirectory();
+    this.ownerOff = Directory.observe(() => { void this.syncOwner(); });
+    this.onPaneVisible();
   }
 
-  aboutToDisappear(): void {
-    this.mounted = false;
+  aboutToDisappear(): void { this.ownerOff?.(); this.detach(); }
+
+  private onPaneVisible(): void {
+    if (this.paneVisible) void this.syncOwner();
+    else this.detach();
+  }
+
+  private detach(): void {
+    this.workspaceOff?.();
+    this.workspaceOff = undefined;
+    this.ownerTicket += 1;
+    this.refreshTicket += 1;
+    this.searchTicket += 1;
+    this.detailTicket += 1;
     clearTimeout(this.searchTimer);
-    this.ownerOff?.();
-    this.session?.leave();
+    this.busy = false;
+    this.refreshing = false;
+    this.searching = false;
+    this.detailLoading = false;
   }
 
-  private onPaneVisible(): void { if (this.paneVisible) this.refreshOwner(); }
+  private changeWorkspace(workspace: PluginWorkspace | undefined): void {
+    this.detach();
+    this.workspace = workspace;
+    this.host = this.initialDeviceId;
+    this.marketChoice = '';
+    this.marketPinned = '';
+    this.marketDevice = '';
+    this.closeDetail();
+    this.settingsOpen = false;
+    this.settingsRow = undefined;
+    this.applyMarket(undefined);
+    this.syncWorkspace('');
+  }
+
+  private async syncOwner(): Promise<void> {
+    if (!this.paneVisible || (this.workspaceOff && this.workspace?.current())) return;
+    if (this.workspace && !this.workspace.current()) this.changeWorkspace(undefined);
+    const ticket = ++this.ownerTicket;
+    const workspace = await AppServices.instance.pluginWorkspace();
+    if (ticket !== this.ownerTicket || !this.paneVisible) return;
+    if (this.workspace !== workspace) this.changeWorkspace(workspace);
+    if (!this.workspaceOff && workspace) {
+      this.workspaceOff = workspace.watch((changedOn: string, expiredOn: string): void => this.syncWorkspace(changedOn, expiredOn),
+        (key: string, count?: string): string => count === undefined ? this.copy('v160_plugin_' + key) : this.copy('v160_plugin_' + key, count));
+      this.syncWorkspace('');
+      void this.reload(false);
+      if (this.target) void this.openItem(this.target);
+    } else if (!workspace) {
+      this.syncWorkspace('');
+      this.directoryFailed = true;
+    }
+  }
+
+  private syncWorkspace(changedOn: string, expiredOn: string = ''): void {
+    const previous = this.marketDevice;
+    const wasLive = this.marketHost()?.live === true;
+    this.hosts = this.workspace?.views() ?? [];
+    this.directoryShown = this.workspace?.hasDirectory() === true;
+    this.directoryFailed = this.workspace?.directoryFailed === true;
+    this.refreshing = this.workspace?.reading() === true;
+    this.marketDevice = this.workspace?.marketTarget(this.host, this.marketChoice, this.marketPinned) ?? '';
+    if (this.marketChoice && this.marketChoice !== this.marketDevice) this.marketChoice = '';
+    if (this.market && !this.host && !this.marketChoice && this.marketDevice) this.marketPinned = this.marketDevice;
+    this.counts = this.workspace?.market.count(this.marketQuery()) ?? null;
+    if (this.target && (previous !== this.marketDevice || changedOn === this.marketDevice)) {
+      this.closeDetail();
+    }
+    if (changedOn && changedOn === this.marketDevice) {
+      this.market = false;
+      this.marketChoice = '';
+      this.marketPinned = '';
+      this.showCachedMarket();
+    } else if (this.market && expiredOn && expiredOn === this.marketDevice) {
+      if (this.target) void this.openItem(this.target);
+      else void this.search(false);
+    } else if (this.market && previous !== this.marketDevice && !this.busy) {
+      void this.search(false);
+    } else if (this.market && !wasLive && this.marketHost()?.live && !this.searching && !this.busy) {
+      void this.search(false);
+    }
+  }
 
   private copy(name: string, ...args: string[]): string {
     return harmonyV12String(this.getUIContext().getHostContext(), name, ...args);
@@ -95,102 +174,82 @@ export struct PluginMarketPanel {
     this.detailTicket += 1;
     this.target = null;
     this.detail = null;
+    this.detailKey = '';
+    this.detailLoading = false;
+    this.detailFailed = false;
     this.error = '';
   }
 
-  private refreshOwner(): void {
-    if (!this.mounted || this.directory.current()) return;
-    if (!this.directory.sameAccount()) { this.onClose(); return; }
-    this.directory = new Directory();
-    this.devices = [];
-    this.leaveHost();
-    void this.loadDirectory();
+  private installedHosts(): PluginHostView[] {
+    return this.host ? this.hosts.filter((entry: PluginHostView): boolean => entry.device.deviceId === this.host) : this.hosts;
   }
 
-  private leaveHost(): void {
-    this.session?.leave();
-    this.session = undefined;
-    this.host = '';
-    this.snapshot = null;
-    this.settingsOpen = false;
-    this.settingsRow = undefined;
-    this.target = null;
-    this.detail = null;
-    this.market = false;
-    this.busy = false;
-    this.resetMarket();
+  private marketHost(): PluginHostView | undefined {
+    return this.hosts.find((entry: PluginHostView): boolean => entry.device.deviceId === this.marketDevice);
   }
 
-  private resetMarket(): void {
-    clearTimeout(this.searchTimer);
-    this.searchTicket += 1;
-    this.searching = false;
-    this.loaded = false;
-    this.items = [];
-    this.cursor = '';
-    this.counts = null;
+  private installedCount(): number | undefined {
+    let count = 0;
+    let hasRows = false;
+    for (const entry of this.installedHosts()) {
+      if (entry.rows !== undefined) {
+        hasRows = true;
+        count += entry.rows.length;
+      }
+    }
+    return hasRows ? count : undefined;
   }
 
-  private async loadDirectory(): Promise<void> {
-    const directory = this.directory;
+  private installedNotice(): string {
+    const entries = this.installedHosts();
+    if (entries.length === 1 && entries[0].issue && !this.directoryFailed) return this.copy(entries[0].issue);
+    if (!this.directoryFailed && !entries.some((entry: PluginHostView): boolean => !!entry.issue)) return '';
+    if (!this.directoryShown) return this.copy('v160_plugin_directory');
+    return this.copy(this.installedCount() === undefined ? 'v167_plug_list_failed' : 'v167_plug_list_unavailable');
+  }
+
+  private async reload(force: boolean): Promise<void> {
+    const workspace = this.workspace;
+    if (!workspace) return;
+    const ticket = ++this.refreshTicket;
     this.busy = true;
     this.error = '';
     try {
-      const rows = manageableHosts(await directory.list());
-      if (!this.mounted) return;
-      this.devices = rows;
-      const row = initialPluginHost(rows, this.initialDeviceId, this.chosenHost);
-      if (row) await this.openHost(row);
-    } catch (_) { if (directory.current()) this.error = this.copy('v160_plugin_directory'); }
-    finally { if (directory.current()) this.busy = false; }
+      await workspace.loadDirectory();
+      if (workspace !== this.workspace || ticket !== this.refreshTicket || !workspace.current()) return;
+      if (this.host && !this.directoryFailed && this.installedHosts().length === 0) this.host = '';
+      this.syncWorkspace('');
+      if (this.market && this.marketDevice) await this.search(false, force);
+      else await this.readInstalled(force);
+    } finally { if (ticket === this.refreshTicket) this.busy = false; }
   }
 
-  private async openHost(row: ManagedDevice): Promise<void> {
-    this.leaveHost();
-    this.error = '';
-    this.host = row.deviceId;
-    if (!row.online || !row.remoteControlEnabled) return;
-    const directory = this.directory;
-    this.session = pluginSession(row.deviceId, directory.invoke,
-      () => this.mounted && directory.current() && this.host === row.deviceId,
-      () => util.generateRandomUUID(), () => this.changed(), (key: string, count?: string): string =>
-        count === undefined ? this.copy('v160_plugin_' + key) : this.copy('v160_plugin_' + key, count));
-    this.changed();
-    if (!this.session.state().open) await this.run('refresh');
+  private async readInstalled(force: boolean): Promise<void> {
+    const devices = this.host ? [this.host] : this.installedHosts().map((entry: PluginHostView): string => entry.device.deviceId);
+    await this.workspace?.refresh(devices, force, true, !this.host);
   }
 
-  private hostRow(): ManagedDevice | undefined {
-    return this.devices.find((row: ManagedDevice): boolean => row.deviceId === this.host);
+  private chooseComputer(index: number): void {
+    const offset = this.hosts.length > 1 ? 1 : 0;
+    const device = this.hosts[index - offset]?.device.deviceId ?? '';
+    if (device === this.host) return;
+    this.host = device;
+    this.marketChoice = '';
+    this.marketPinned = '';
+    this.settingsOpen = false;
+    this.closeDetail();
+    const previous = this.marketDevice;
+    this.syncWorkspace('');
+    if (!this.market) void this.readInstalled(false);
+    else if (previous === this.marketDevice && this.marketDevice) void this.search(false);
   }
 
-  private hostNotice(): string {
-    const row = this.hostRow();
-    if (!row || this.snapshot) return '';
-    if (!row.online) return this.copy('v160_plugin_offline');
-    return row.remoteControlEnabled ? '' : this.copy('v160_plugin_denied');
-  }
-
-  private changed(): void {
-    if (!this.mounted || !this.session || !this.directory.current()) return;
-    const prior = this.snapshot?.outcome;
-    this.snapshot = this.session.state();
-    if (this.snapshot.outcome === 'succeeded' && prior !== 'succeeded') {
-      AppServices.instance.pluginEngines.invalidate(this.host);
-      this.target = null;
-      this.detail = null;
-      this.market = false;
-      this.resetMarket();
-      void this.loadCounts();
-    }
-  }
-
-  private async loadCounts(): Promise<void> {
-    const session = this.session;
-    if (!session) return;
-    let counts: MarketCounts | null = null;
-    try { counts = await session.counts(); }
-    catch (_) {}
-    if (session === this.session) this.counts = counts;
+  private chooseMarketComputer(index: number): void {
+    const device = this.hosts[index]?.device.deviceId;
+    if (!device) return;
+    this.marketChoice = device;
+    this.workspace?.prefer(device);
+    this.syncWorkspace('');
   }
 
   private activeFilter(): string { return marketFilter(this.filterIndex, this.query); }
@@ -199,37 +258,61 @@ export struct PluginMarketPanel {
 
   private shownItems(): MarketItem[] { return marketItemsInCategory(this.items, this.shownCategory()); }
 
-  private async search(more: boolean): Promise<void> {
-    const session = this.session;
-    if (!session || !this.mounted) return;
+  private marketQuery(): PluginMarketQuery {
+    return new PluginMarketQuery(this.marketDevice, this.activeFilter(), this.query.trim(), this.shownCategory());
+  }
+
+  private applyMarket(page: MarketPage | undefined): void {
+    this.items = page?.items ?? [];
+    this.cursor = page?.cursor ?? '';
+    this.loaded = page !== undefined;
+  }
+
+  private showCachedMarket(): void {
+    const query = this.marketQuery();
+    this.applyMarket(this.workspace?.market.list(query));
+    this.counts = this.workspace?.market.count(query) ?? null;
+  }
+
+  private async search(more: boolean, force: boolean = false): Promise<void> {
+    const workspace = this.workspace;
+    if (!workspace || !this.marketDevice) return;
     clearTimeout(this.searchTimer);
-    this.searchTicket += 1;
-    const ticket = this.searchTicket;
-    this.searching = true;
+    const ticket = ++this.searchTicket;
+    const query = this.marketQuery();
+    const current = (): boolean => this.workspace === workspace && workspace.current() && ticket === this.searchTicket;
     this.error = '';
-    if (!more) {
-      this.items = [];
-      this.cursor = '';
-    }
+    this.showCachedMarket();
+    this.searching = true;
     try {
-      const page = await session.catalog(this.activeFilter(), this.query.trim(), this.cursor, this.shownCategory());
-      if (ticket !== this.searchTicket) return;
-      this.items = this.items.concat(page.items);
-      this.cursor = page.cursor;
-      this.loaded = true;
-      if (page.error) this.error = this.copy('v160_plugin_partial');
-    } catch (_) { if (ticket === this.searchTicket) this.error = this.copy('v160_plugin_error'); }
-    finally { if (ticket === this.searchTicket) this.searching = false; }
+      await workspace.refresh([query.deviceId], force, true);
+      if (!current()) return;
+      const counts = workspace.counts(query, force).then((): void => {
+        if (current()) this.counts = workspace.market.count(query);
+      }).catch((): void => {});
+      const page = await workspace.catalog(query, more, force);
+      if (current()) {
+        this.applyMarket(page);
+        if (page?.error) this.error = this.copy('v160_plugin_partial');
+      }
+      await counts;
+    } catch (_) { if (current()) this.error = this.copy('v160_plugin_error'); }
+    finally { if (current()) this.searching = false; }
   }
 
   private queueSearch(value: string): void {
     if (value === this.query) return;
     this.query = value;
+    this.searchTicket += 1;
+    this.searching = true;
+    this.error = '';
+    this.showCachedMarket();
     clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(() => { void this.search(false); }, SEARCH_DEBOUNCE_MS);
   }
 
   private chooseCategory(category: string): void {
+    if (category === this.category) return;
     this.category = category;
     if (!this.searching && this.cursor && !this.shownItems().length) void this.search(true);
   }
@@ -237,33 +320,55 @@ export struct PluginMarketPanel {
   private chooseTab(index: number): void {
     this.error = '';
     this.market = index === 1;
-    if (!this.market) void this.run('refresh');
-    else if (!this.loaded && !this.searching) void this.search(false);
+    if (this.market) {
+      const previous = this.marketDevice;
+      this.syncWorkspace('');
+      if (previous === this.marketDevice && this.marketDevice) void this.search(false);
+    } else {
+      this.marketChoice = '';
+      this.marketPinned = '';
+      this.searchTicket += 1;
+      this.searching = false;
+      clearTimeout(this.searchTimer);
+      void this.readInstalled(false);
+    }
   }
 
   private async openItem(item: MarketItem): Promise<void> {
-    const session = this.session;
-    if (!session || this.busy) return;
+    const workspace = this.workspace;
+    if (!workspace) return;
+    const query = this.marketQuery();
+    const key = query.detailKey(item);
     this.target = item;
-    this.detail = null;
+    this.detailKey = key;
+    this.detail = workspace.market.detail(key) ?? null;
     this.error = '';
-    this.detailTicket += 1;
-    const ticket = this.detailTicket;
+    this.detailFailed = false;
+    this.detailLoading = true;
+    const ticket = ++this.detailTicket;
     try {
-      const detail = await session.select(item);
-      if (session === this.session && ticket === this.detailTicket) this.detail = detail;
+      await workspace.refresh([query.deviceId], false);
+      if (ticket !== this.detailTicket) return;
+      const detail = await workspace.select(query, item);
+      if (ticket === this.detailTicket && workspace.current()) {
+        if (detail) this.detail = detail;
+        else this.detailFailed = true;
+      }
     } catch (failure) {
-      if (session === this.session && ticket === this.detailTicket) this.error = this.failureText(failure as Error);
-    }
+      if (ticket === this.detailTicket && workspace.current()) {
+        this.detailFailed = true;
+        this.error = this.failureText(failure as Error);
+      }
+    } finally { if (ticket === this.detailTicket) this.detailLoading = false; }
   }
 
   private failureText(failure: Error): string {
     return this.copy(failure.message.includes('CHANGED') ? 'v160_plugin_changed' : 'v160_plugin_error');
   }
 
-  private async confirmed(kind: string, id: string): Promise<boolean> {
+  private async confirmed(kind: string, id: string, plugin: string, computer: string): Promise<boolean> {
     if (kind === 'remove') {
-      return uiConfirm(this.getUIContext(), uiConfirmCopy(this.copy('v160_plugin_remove'), this.copy('v160_plugin_confirm', id),
+      return uiConfirm(this.getUIContext(), uiConfirmCopy(this.copy('v160_plugin_remove'), this.copy('v167_plug_uninstall_confirm', plugin, computer),
         this.copy('v160_plugin_uninstall'), this.copy('v160_plugin_cancel')));
     }
     if (kind === 'yes' && id.includes('"runningEngineTurnCount"')) {
@@ -273,36 +378,58 @@ export struct PluginMarketPanel {
     return true;
   }
 
-  private async run(kind: string, id: string = ''): Promise<void> {
-    const session = this.session;
-    if (!session || !this.mounted) return;
-    this.busy = true;
+  private async run(device: string, kind: string, id: string): Promise<void> {
+    const workspace = this.workspace;
+    if (!workspace) return;
+    const row = workspace.liveRow(device, id);
+    if (kind === 'settings') {
+      if (!row?.enabled) return;
+      this.settingsRow = row;
+      this.settingsDevice = device;
+      this.settingsOpen = true;
+      return;
+    }
     this.error = '';
     try {
-      if (kind === 'refresh') {
-        await session.refresh();
-        if (session === this.session) void this.loadCounts();
-      } else if (kind === 'install') await session.install();
-      else if (await this.confirmed(kind, id) && session === this.session) await session.act(kind, id);
-    } catch (failure) {
-      if (session === this.session) this.error = this.failureText(failure as Error);
-    } finally {
-      if (session === this.session) {
-        this.busy = false;
-        this.changed();
+      const computer = this.hosts.find((entry: PluginHostView): boolean => entry.device.deviceId === device)?.device.name ?? '';
+      if (kind === 'remove' && !row) throw new Error('PLUGIN_CHANGED');
+      if (await this.confirmed(kind, id, row?.name ?? '', computer)) {
+        if (workspace !== this.workspace || !this.paneVisible) throw new Error('PLUGIN_CHANGED');
+        if (kind === 'install') this.closeDetail();
+        await workspace.act(device, kind, id, row?.approval ?? '');
       }
+    } catch (failure) {
+      if (workspace === this.workspace && workspace.current()) this.error = this.failureText(failure as Error);
     }
   }
 
-  private refresh(): void {
-    if (!this.session) void this.loadDirectory();
-    else if (this.market) {
-      void this.loadCounts();
-      void this.search(false);
-    } else void this.run('refresh');
+  private settingsValid(device: string, row: PluginRow): boolean {
+    return this.settingsOpen && this.settingsDevice === device && this.settingsRow?.id === row.id &&
+      this.workspace?.settingsValid(device, row.id, row.approval) === true;
   }
 
-  private working(): boolean { return this.busy || this.snapshot?.busy === true; }
+  private refresh(): void {
+    if (!this.workspace) void this.syncOwner();
+    else void this.reload(true);
+  }
+
+  private working(): boolean { return this.busy || this.searching || this.refreshing; }
+
+  private installReady(): boolean {
+    return this.marketHost()?.live === true && !this.detailLoading &&
+      this.workspace?.validatedDetail(this.marketDevice, this.detailKey) === true;
+  }
+
+  @Builder
+  private quiet(content: () => ResourceStr) {
+    Text(content()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
+      .textAlign(TextAlign.Center).padding({ top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+  }
+
+  @Builder
+  private progress() {
+    LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).alignSelf(ItemAlign.Center)
+  }
 
   private timeLabel(publishedAt: string): string {
     const days = publishedDaysAgo(publishedAt, Date.now());
@@ -327,124 +454,6 @@ export struct PluginMarketPanel {
       default: face.status = this.copy('v160_plugin_unverified'); face.attention = true;
     }
     return face;
-  }
-
-  private installedFace(row: PluginRow): PluginCardFace {
-    const face = new PluginCardFace();
-    face.name = row.name;
-    face.time = row.version;
-    face.intro = row.description || row.author;
-    face.icons = row.iconDataUrl ? [row.iconDataUrl] : [];
-    face.attention = row.ui;
-    face.status = row.ui ? this.copy('v160_plugin_confirmation') : row.enabled ? '' : this.copy('v167_plug_disabled');
-    return face;
-  }
-
-  @Builder
-  private pluginMenu(row: PluginRow) {
-    Menu() {
-      MenuItemGroup() {
-        if (row.enabled) {
-          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.gearshape')), content: $r('app.string.v160_task_plugin') })
-            .enabled(!this.working())
-            .onClick(() => { this.settingsRow = row; this.settingsOpen = true; })
-        }
-        MenuItem({ symbolStartIcon: new SymbolGlyphModifier(row.enabled ? $r('sys.symbol.xmark') : $r('sys.symbol.play')),
-          content: row.enabled ? $r('app.string.v160_plugin_disable') : $r('app.string.v160_plugin_enable') })
-          .enabled(!this.working())
-          .onClick(() => { void this.run(row.enabled ? 'disable' : 'enable', row.id); })
-      }
-      if (row.ui) {
-        MenuItemGroup() {
-          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.checkmark')), content: $r('app.string.acct_permit') })
-            .enabled(!this.working()).onClick(() => { void this.run('approve', row.id); })
-          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.clock')), content: $r('app.string.acct_later') })
-            .enabled(!this.working()).onClick(() => { void this.run('defer', row.id); })
-        }
-      }
-      if (!row.builtin) {
-        MenuItemGroup() {
-          MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')), content: $r('app.string.acct_plugins_management_uninstall') })
-            .enabled(!this.working()).contentFontColor($r('app.color.danger')).onClick(() => { void this.run('remove', row.id); })
-        }
-      }
-    }
-  }
-
-  @Builder
-  private quiet(content: () => ResourceStr) {
-    Text(content()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
-      .textAlign(TextAlign.Center).padding({ top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
-  }
-
-  @Builder
-  private progress() {
-    LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).alignSelf(ItemAlign.Center)
-  }
-
-  @Builder
-  private hostPicker() {
-    Select(this.devices.map((row: ManagedDevice): SelectOption => ({ value: row.name + (row.online ? '' : this.copy('v160_plugin_suffix')) })))
-      .selected(this.devices.findIndex((row: ManagedDevice): boolean => row.deviceId === this.host))
-      .value(this.hostRow()?.name || this.copy('v160_plugin_select'))
-      .enabled(!this.working() && !this.snapshot?.open)
-      .accessibilityText(this.copy('v160_plugin_select') + ' · ' + (this.hostRow()?.name ?? ''))
-      .onSelect((index: number) => {
-        const row = this.devices[index];
-        if (!row || row.deviceId === this.host) return;
-        this.chosenHost = row.deviceId;
-        void this.openHost(row);
-      })
-  }
-
-  @Builder
-  private tabs() {
-    UiSegmented({ labels: [countedLabel(this.copy('acct_plugins_installed'), this.snapshot?.rows.length),
-      countedLabel(this.copy('v167_plug_market'), pluginMarketFilterCount(this.counts, 'all'))],
-      selectedIndex: this.market ? 1 : 0, onSelectionChange: (index: number) => {
-        if (index !== (this.market ? 1 : 0)) this.chooseTab(index);
-      } })
-  }
-
-  private tabsShown(): boolean { return this.snapshot?.capability === 'supported' && !this.snapshot.open; }
-
-  @Builder
-  private hostToolbar() {
-    if (this.paneExtent >= TOOLBAR_ROW_MIN_WIDTH * this.fontScale) {
-      Row({ space: UI_SPACE_GROUP }) {
-        Row() {
-          if (this.tabsShown()) { this.tabs() }
-        }.layoutWeight(1)
-        Row() { this.hostPicker() }.constraintSize({ maxWidth: '40%' })
-      }.width('100%')
-    } else {
-      Row({ space: UI_SPACE_GROUP }) {
-        Text($r('app.string.sys_computer')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-          .layoutWeight(1).padding({ left: UI_SPACE_TIGHT })
-        Row() { this.hostPicker() }.constraintSize({ maxWidth: '70%' })
-      }.width('100%')
-      if (this.tabsShown()) { Row() { this.tabs() }.width('100%') }
-    }
-  }
-
-  @Builder
-  private installedList() {
-    if (!this.snapshot!.rows.length) {
-      this.quiet(() => $r('app.string.acct_session_common_pluginsEmpty'))
-    } else {
-      GridRow({ columns: pluginGrid(this.paneExtent, this.fontScale, UI_SPACE_GROUP, UI_SPACE_PAGE).columns, gutter: UI_SPACE_GROUP }) {
-        ForEach(this.snapshot!.rows, (row: PluginRow) => {
-          GridCol({ span: 1 }) {
-            Column() {
-              PluginCard({ face: this.installedFace(row), menuShown: true,
-                roomy: pluginGrid(this.paneExtent, this.fontScale, UI_SPACE_GROUP, UI_SPACE_PAGE).roomy,
-                onOpen: () => { this.menuPlugin = row.id; } })
-            }.width('100%')
-            .bindMenu(this.menuPlugin === row.id, this.pluginMenu(row), uiMenuOptions(() => { this.menuPlugin = ''; }, Placement.BottomRight))
-          }
-        }, (row: PluginRow, index: number): string => JSON.stringify([row, index]))
-      }.width('100%')
-    }
   }
 
   @Builder
@@ -506,94 +515,68 @@ export struct PluginMarketPanel {
             roomy: pluginGrid(this.paneExtent, this.fontScale, UI_SPACE_GROUP, UI_SPACE_PAGE).roomy,
             onOpen: () => { void this.openItem(item); } })
         }
-      }, (item: MarketItem, index: number): string => JSON.stringify([item.pluginId, item.releaseId, item.installState, index]))
+      }, (item: MarketItem, index: number): string => JSON.stringify([this.marketDevice, item.pluginId, item.releaseId, item.installState, index]))
     }.width('100%')
-    if (this.searching) { this.progress() }
-    else if (this.cursor) {
+    if (this.searching && !this.loaded) { this.progress() }
+    else if (!this.searching && this.cursor) {
       UiActionButton({ label: $r('app.string.acct_plugins_market_loadMore'), onAction: () => { void this.search(true); } })
         .alignSelf(ItemAlign.Center)
-    } else if (!this.loaded) {
+    } else if (!this.searching && !this.loaded) {
       UiActionButton({ label: $r('app.string.acct_mcpApps_retry'), onAction: () => { void this.search(false); } })
         .alignSelf(ItemAlign.Center)
-    } else if (this.shownItems().length) {
+    } else if (!this.searching && this.shownItems().length) {
       this.quiet(() => this.copy('v167_plug_all_loaded', String(this.shownItems().length)))
-    } else { this.quiet(() => $r('app.string.acct_no_plugins')) }
+    } else if (!this.searching) { this.quiet(() => $r('app.string.acct_no_plugins')) }
+  }
+
+
+  private operations(): PluginHostView[] {
+    return this.installedHosts().filter((entry: PluginHostView): boolean => entry.operation?.open === true ||
+      (entry.operation !== undefined && entry.operation.outcome !== 'idle'));
   }
 
   @Builder
-  private operation() {
-    UiCard({ outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        Text(this.copy(PHASE[this.snapshot!.outcome])).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).width('100%')
-        if (this.snapshot!.consent) {
-          Text(this.snapshot!.message).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).width('100%')
-          Row({ space: UI_SPACE_INLINE }) {
-            UiActionButton({ label: $r('app.string.acct_interaction_permission_deny'), actionEnabled: !this.working(),
-              onAction: () => { void this.run('no', this.snapshot!.consent); } }).layoutWeight(1)
-            UiActionButton({ label: $r('app.string.acct_common_providerShare_manage_reshare_approve'), kind: UiActionKind.Primary,
-              actionEnabled: !this.working(), onAction: () => { void this.run('yes', this.snapshot!.consent); } }).layoutWeight(1)
-          }.width('100%')
-        }
-        Flex({ wrap: FlexWrap.Wrap }) {
-          UiActionButton({ label: $r('app.string.acct_status'), compact: true, actionEnabled: !this.working(),
-            onAction: () => { void this.run('query'); } })
-          if (this.snapshot!.cancel) {
-            UiActionButton({ label: $r('app.string.acct_common_settings_providers_llamacpp_cancel'), compact: true,
-              actionEnabled: !this.working(), onAction: () => { void this.run('cancel'); } })
-          }
-        }.width('100%')
-      }.width('100%')
+  private content() {
+    if (this.operations().length) {
+      PluginOperationCards({ hosts: this.operations(),
+        onConsentShown: (device: string, consent: string): void => this.workspace?.showConsent(device, consent),
+        onAction: (device: string, kind: string, id: string): void => { void this.run(device, kind, id); } })
     }
-  }
-
-  @Builder
-  private notices() {
-    if (this.error) { Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')).width('100%') }
-    if (this.snapshot?.error) {
-      Text(this.copy('v160_plugin_host_error') + this.snapshot!.error).fontSize(UI_FONT_SECONDARY)
-        .fontColor($r('app.color.danger')).width('100%')
-    }
-    if (this.snapshot && !this.snapshot.open && this.snapshot.outcome !== 'idle') {
-      Text(this.copy(PHASE[this.snapshot.outcome])).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
-    }
-  }
-
-  @Builder
-  private hostContent() {
-    if (this.hostNotice()) {
-      UiCard({ outlined: true }) {
-        Column({ space: UI_SPACE_INLINE }) {
-          Text(this.hostNotice()).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).width('100%')
-          UiActionButton({ label: $r('app.string.acct_mcpApps_retry'), actionEnabled: !this.working(), onAction: () => this.refresh() })
-        }.width('100%').alignItems(HorizontalAlign.Start)
+    if (this.market && this.hosts.length) {
+      if (this.marketHost()?.issue) { this.quiet(() => this.copy(this.marketHost()!.issue)) }
+      if (this.loaded || this.marketHost()?.live || this.searching) { this.marketList() }
+    } else {
+      if (this.installedNotice()) { this.quiet(() => this.installedNotice()) }
+      if (this.installedCount() === undefined && this.working() && (!this.directoryShown || this.hosts.length > 0) && !this.operations().length) { this.progress() }
+      if (this.hosts.length) {
+        PluginInstalledCards({ hosts: this.installedHosts(), showComputer: !this.host && this.hosts.length > 1,
+          paneExtent: this.paneExtent, fontScale: this.fontScale, showEmpty: this.installedCount() === 0,
+          onAction: (device: string, kind: string, id: string): void => { void this.run(device, kind, id); } })
+      } else if ((!this.working() || this.directoryShown) && !this.directoryFailed) {
+        this.quiet(() => $r('app.string.acct_no_host'))
       }
-    } else if (this.snapshot) {
-      if (this.snapshot.open) { this.operation() }
-      else if (this.snapshot.capability === 'supported') {
-        if (this.market) { this.marketList() } else { this.installedList() }
-      } else if (!this.working()) {
-        this.quiet(() => this.copy(this.snapshot!.capability === 'unsupported' ? 'v160_plugin_upgrade' : 'v160_plugin_load'))
-      }
-    } else if (!this.devices.length && !this.busy) {
-      this.quiet(() => $r('app.string.acct_no_host'))
-      UiActionButton({ label: $r('app.string.acct_mcpApps_retry'), onAction: () => { void this.loadDirectory(); } })
-        .alignSelf(ItemAlign.Center)
     }
   }
 
   @Builder
   private settingsBody() {
-    if (this.settingsRow) {
-      PluginSettingsSheet({ device: this.host, plugin: this.settingsRow.id, approval: this.settingsRow.approval,
-        approved: this.settingsRow.approved, settingsPage: this.settingsRow.settingsPage,
-        valid: () => this.mounted && this.directory.current() && this.settingsOpen && !this.snapshot?.open
-          && !!this.snapshot?.rows.some((row: PluginRow) => row.id === this.settingsRow?.id && row.enabled
-            && row.approval === this.settingsRow?.approval) })
-    }
+    if (this.settingsRow) { this.pluginSettings(this.settingsDevice, this.settingsRow) }
   }
 
-  private detailShown(): boolean { return this.target !== null && !this.snapshot?.open; }
+  @Builder
+  private pluginSettings(device: string, row: PluginRow) {
+    PluginSettingsSheet({ device: device, plugin: row.id, approval: row.approval,
+      approved: row.approved, settingsPage: row.settingsPage, valid: () => this.settingsValid(device, row) })
+  }
+
+  @Builder
+  private errorText() {
+    if (this.error) {
+      Text(this.error).fontSize(UI_FONT_SECONDARY)
+        .fontColor(this.market && (this.loaded || this.detail) ? $r('app.color.text_secondary') : $r('app.color.danger'))
+        .width('100%')
+    }
+  }
 
   build() {
     Column() {
@@ -601,27 +584,35 @@ export struct PluginMarketPanel {
         backHidden: this.backHidden && !this.target, goBack: () => { if (!this.goBack()) this.onClose(); } }) {
         if (!this.target) {
           UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: this.copy('acct_devices_management_liveStatus_refreshShort'),
-            loading: this.working(), actionEnabled: !this.snapshot?.open, onAction: () => this.refresh() })
+            loading: this.working(), onAction: () => this.refresh() })
         }
       }
       Stack({ alignContent: Alignment.Top }) {
         Scroll() {
           Column({ space: UI_SPACE_GROUP }) {
-            if (this.devices.length) { this.hostToolbar() }
-            this.notices()
-            if (this.working() && !this.market) { this.progress() }
-            this.hostContent()
+            if (this.hosts.length) {
+              PluginComputerToolbar({ hosts: this.hosts, host: this.host, marketDevice: this.marketDevice, market: this.market,
+                paneExtent: this.paneExtent, fontScale: this.fontScale,
+                labels: [countedLabel(this.copy('acct_plugins_installed'), this.installedCount()),
+                  countedLabel(this.copy('v167_plug_market'), pluginMarketFilterCount(this.counts, 'all'))],
+                onComputer: (index: number): void => this.chooseComputer(index),
+                onMarketComputer: (index: number): void => this.chooseMarketComputer(index),
+                onTab: (index: number): void => this.chooseTab(index) })
+            }
+            this.errorText()
+            this.content()
           }.width('100%').alignItems(HorizontalAlign.Start)
           .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_SECTION })
         }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Auto)
-        .visibility(this.detailShown() ? Visibility.Hidden : Visibility.Visible)
-        if (this.detailShown()) {
+        .visibility(this.target ? Visibility.Hidden : Visibility.Visible)
+        if (this.target) {
           Scroll() {
             Column({ space: UI_SPACE_GROUP }) {
-              this.notices()
-              PluginDetailView({ item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.hostRow()?.name ?? '',
-                loading: this.working() || (!this.detail && !this.error),
-                onInstall: () => { void this.run('install'); }, onRetry: () => { void this.openItem(this.target!); } })
+              this.errorText()
+              PluginDetailView({ item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',
+                loading: this.detailLoading, loadFailed: this.detailFailed, installReady: this.installReady(),
+                onInstall: () => { void this.run(this.marketDevice, 'install', this.detailKey); },
+                onRetry: () => { if (this.target) void this.openItem(this.target); } })
             }.width('100%')
             .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_SECTION })
           }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Auto)

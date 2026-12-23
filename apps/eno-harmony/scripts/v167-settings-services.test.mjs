@@ -62,19 +62,19 @@ test('last seen picks minutes, hours, days and then a date', () => {
   assert.equal(devices.deviceSeen(0, now).key, 'v167_dev_seen_unknown')
 })
 
-test('the plugin page always starts on a computer', () => {
+test('the market uses the selected computer, then the remembered online computer, then the first online computer', () => {
   const asleep = row({ deviceId: 'asleep', online: false })
   const locked = row({ deviceId: 'locked', remoteControlEnabled: false })
   const ready = row({ deviceId: 'ready' })
   const other = row({ deviceId: 'other' })
-  const pick = (rows, requested = '', chosen = '') => plugins.initialPluginHost(rows, requested, chosen)?.deviceId
-  assert.equal(pick([asleep, locked, ready, other]), 'ready')
-  assert.equal(pick([asleep, locked]), 'asleep')
-  assert.equal(pick([asleep, ready, other], 'asleep'), 'asleep')
-  assert.equal(pick([ready, other], 'gone'), 'ready')
-  assert.equal(pick([ready, other], 'ready', 'other'), 'other')
-  assert.equal(pick([ready, asleep], '', 'other'), 'ready')
-  assert.equal(pick([]), undefined)
+  const pick = (rows, installed = '', chosen = '', remembered = '') => plugins.pluginMarketTarget(rows, installed, chosen, remembered)
+  assert.equal(pick([asleep, locked, ready]), 'locked')
+  assert.equal(pick([asleep, ready, other], '', '', 'other'), 'other')
+  assert.equal(pick([asleep, ready, other], '', '', 'asleep'), 'ready')
+  assert.equal(pick([asleep, ready, other], 'asleep', 'other'), 'asleep')
+  assert.equal(pick([asleep, ready, other], '', 'other'), 'other')
+  assert.equal(pick([asleep], '', '', 'gone'), 'asleep')
+  assert.equal(pick([]), '')
 })
 
 test('a missing market count stays blank instead of showing zero', () => {
