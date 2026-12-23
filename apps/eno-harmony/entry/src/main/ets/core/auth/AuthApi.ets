@@ -41,6 +41,7 @@ export class LoginOutcome {
   bindType: string = '';
   bindTicket: string = '';
   loginTicket: string = '';
+  newAccount: boolean = false;
 }
 
 export class AccountDeletionAvailability {

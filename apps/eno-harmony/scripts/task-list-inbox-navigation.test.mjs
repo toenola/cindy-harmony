@@ -454,44 +454,20 @@ test('first online event restores a cache miss only before Hello interaction or 
   }
 })
 
-function splashHarness(read,icon='',reduced=false,start=true) {
-  const phases=[],changes=[]
+function splashHarness(read) {
+  const phases=[]
   const timers=new Map()
   const gateCode=read('components/common/StartupSplash').split('@Component')[0].replace(/^import .*$/gm,'').replace(/^export /gm,'')
   const tokens=read('components/common/UiSurfaceTokens').match(/const UI_MOTION_\w+_MS = \d+;/g).join('\n')
-  const gate=Function('AppStorage','setTimeout','clearTimeout','Date',stripTypeScriptTypes(tokens+gateCode)+';return coldStartup')(
-    {setOrCreate:(key,value)=>key==='cindyColdStartup'?phases.push(value):changes.push(value)},
-    (fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id),{now:()=>10})
-  if(start) gate.start(reduced)
-  if(icon!==null) gate.iconLoaded(icon)
-  return {gate,phases,timers,changes}
+  const gate=Function('AppStorage','setTimeout','clearTimeout',stripTypeScriptTypes(tokens+gateCode)+';return coldStartup')(
+    {setOrCreate:(_key,value)=>phases.push(value)},(fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id))
+  return {gate,phases,timers}
 }
-
-test('startup waits for icon crossfade and hold, uses reduced motion, and caps a missing icon',()=>{
-  const {read}=homeStartup()
-  for(const reduced of [false,true]) {
-    const {gate,phases,timers,changes}=splashHarness(read,'cat',reduced)
-    gate.release()
-    assert.deepEqual(changes,['cat'])
-    assert.equal(gate.iconMs,reduced?80:150)
-    timers.get(reduced?80:350)()
-    assert.deepEqual(phases,['waiting','fading'])
-    timers.get(reduced?80:200)()
-    assert.equal(phases.at(-1),'done')
-  }
-  const pending=splashHarness(read,null)
-  pending.timers.get(1000)()
-  assert.deepEqual(pending.changes,[true])
-  pending.gate.release()
-  pending.timers.get(1000)()
-  pending.gate.iconLoaded('cat')
-  assert.deepEqual(pending.changes,[true])
-  assert.equal(pending.phases.at(-1),'fading')
-})
 
 test('cold splash covers offline cached history until layout and the bottom sentinel, then fades only once',async()=>{
   const {page,app,prefs,read}=homeStartup()
   const {gate,phases,timers}=splashHarness(read)
+  gate.start()
   app.client.getStatus=()=> 'stopped'
   prefs.rememberView('user','B','last')
   await page.restoreLastView()
@@ -507,8 +483,8 @@ test('cold splash covers offline cached history until layout and the bottom sent
   view.visibleEndIndex=1
   view.reportStartupPosition()
   assert.deepEqual(phases,['waiting','fading'])
-  assert.deepEqual([...timers.keys()],[200])
-  timers.get(200)()
+  assert.deepEqual([...timers.keys()],[220])
+  timers.get(220)()
   gate.start()
   assert.deepEqual(phases,['waiting','fading','done'])
 })
@@ -516,6 +492,7 @@ test('cold splash covers offline cached history until layout and the bottom sent
 test('cold splash releases on Hello layout without a saved visit or an online connection',async()=>{
   const {page,app,read}=homeStartup()
   const {gate,phases}=splashHarness(read)
+  gate.start()
   app.client.getStatus=()=> 'stopped'
   const layout=source.slice(source.indexOf('  draftContent(')).match(/\.onAreaChange\(\(_old: Area, area: Area\) => \{([\s\S]*?)\n      }\)/)[1]
   const render=Function('coldStartup','area',layout).bind(page,gate)
@@ -527,36 +504,17 @@ test('cold splash releases on Hello layout without a saved visit or an online co
   assert.deepEqual(phases,['waiting','fading'])
 })
 
-test('cold splash times out across routes and signed-out startup goes directly to login',async()=>{
-  const {read}=homeStartup()
-  const slow=splashHarness(read)
-  slow.timers.get(2000)()
-  slow.timers.get(200)()
-  slow.gate.release()
-  assert.deepEqual(slow.phases,['waiting','fading','done'])
-  const {gate,phases,timers}=splashHarness(read)
-  const bootstrap=read('pages/Index').match(/  private async bootstrap[\s\S]*?\n  }/)[0]
-  const routes=[]
-  const Index=Function('getContext','coldStartup','AppServices','router',stripTypeScriptTypes('class Index {'+bootstrap+'}')+';return Index')(
-    ()=>null,gate,{instance:{init(){},auth:{restoreSession:async()=>false},accountClientsReady(){}}},{replaceUrl:r=>routes.push(r.url)})
-  const index=Object.assign(new Index(),{bootError:''})
-  await index.bootstrap()
-  assert.deepEqual(routes,['pages/LoginPage'])
-  assert.deepEqual(phases,['waiting','done'])
-  assert.equal(timers.size,0)
-})
-
 test('a failed accessibility lookup still starts the splash deadline and failed startup can retry',async()=>{
   const {read}=homeStartup()
-  const {gate,timers}=splashHarness(read,null,false,false)
+  const {gate,timers}=splashHarness(read)
   const indexSource=read('pages/Index')
   const methods=indexSource.slice(indexSource.indexOf('  aboutToAppear()'),indexSource.indexOf('  pageTransition()'))
   let resolveInit
   let fail=true
   const routes=[]
-  const Index=Function('accessibility','readAppIcons','CURRENT_APP_ICON','AppStorage','coldStartup','AppServices','getContext','harmonyV12String','router',
+  const Index=Function('accessibility','coldStartup','AppServices','getContext','harmonyV12String','router',
     stripTypeScriptTypes('class Index {'+methods+'}')+';return Index')(
-    {isAnimationReduceEnabledSync(){throw Error('unavailable')}},()=>Promise.resolve(),'icon',{get:()=>''},gate,
+    {isAnimationReduceEnabledSync(){throw Error('unavailable')}},gate,
     {instance:{init(){return fail? Promise.reject(Error('startup')):new Promise(resolve=>{resolveInit=resolve})},auth:{restoreSession:async()=>false},accountClientsReady(){}}},
     ()=>null,()=> 'Failed',{replaceUrl:route=>routes.push(route)})
   const page=Object.assign(new Index(),{phase:'waiting',bootError:''})
@@ -633,6 +591,7 @@ test('only a complete device directory can invalidate the restored computer',asy
 test('authenticated cold startup hands off between opaque pages before the home splash fades', async () => {
   const {read} = homeStartup()
   const {gate, phases} = splashHarness(read)
+  gate.start()
   const index = read('pages/Index')
   const bootstrap = index.slice(index.indexOf('  private async bootstrap'), index.indexOf('  onBackPress'))
   const exit = index.slice(index.indexOf('  pageTransition()'), index.indexOf('  build()'))
@@ -642,7 +601,7 @@ test('authenticated cold startup hands off between opaque pages before the home 
   let params
   const router = { replaceUrl(route) { assert.equal(route.url, 'pages/TaskListPage'); params = route.params }, getParams: () => params }
   const services = { instance: { init() {}, auth: { restoreSession: async () => true }, accountClientsReady() {},
-    restoreTaskListSnapshot() {}, client: { start() {} } } }
+    restoreTaskListSnapshot() {}, landingPage: async () => 'pages/TaskListPage', client: { start() {} } } }
   const factory = stripTypeScriptTypes('class Index {' + bootstrap + exit + '} class Home {' + enter + '}')
   const { boot, home } = Function('getContext', 'coldStartup', 'AppServices', 'router', 'PageTransitionExit', 'PageTransitionEnter', 'RouteType',
     factory + ';return {boot: Object.assign(new Index(), { bootError: "" }), home: new Home()}')(

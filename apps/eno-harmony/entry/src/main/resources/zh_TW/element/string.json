@@ -2201,6 +2201,24 @@
     {"name": "v166_desktop_direct_failed", "value": "視訊直連失敗，已進入截圖模式。"},
     {"name": "v166_desktop_switch_auto", "value": "切換為自動"},
     {"name": "v166_desktop_privacy_hint", "value": "連線前先遮住被控電腦的所有螢幕。在被控電腦上連按兩次 Esc 即可中斷連線。"},
-    {"name": "v166_desktop_privacy_active", "value": "隱私螢幕已開啟。在被控電腦上連按兩次 Esc 即可中斷連線。"}
+    {"name": "v166_desktop_privacy_active", "value": "隱私螢幕已開啟。在被控電腦上連按兩次 Esc 即可中斷連線。"},
+    {"name": "v167_onboarding_welcome_title", "value": "你好，我是 Cindy"},
+    {"name": "v167_onboarding_welcome_text", "value": "我在你的電腦上動手，\n寫程式、改檔案，把事做完。"},
+    {"name": "v167_onboarding_team_title", "value": "一個不夠，我來帶隊"},
+    {"name": "v167_onboarding_team_text", "value": "調研、美術、開發、驗收，\n幾位搭檔同時開工，我來把關。"},
+    {"name": "v167_onboarding_remote_title", "value": "人走開，工作不停"},
+    {"name": "v167_onboarding_remote_text", "value": "手機上看進度、拍板，\n需要時還能直接遙控電腦。"},
+    {"name": "v167_onboarding_game_title", "value": "從一款遊戲開始"},
+    {"name": "v167_onboarding_game_text", "value": "試著對我說：\n「做個黑貓跑酷小遊戲，傳給我試玩。」"},
+    {"name": "v167_onboarding_theme_light", "value": "切換為淺色"},
+    {"name": "v167_onboarding_theme_dark", "value": "切換為深色"},
+    {"name": "v167_onboarding_skip", "value": "略過"},
+    {"name": "v167_onboarding_pages", "value": "切換頁面"},
+    {"name": "v167_onboarding_page", "value": "第 %1$s 頁：%2$s"},
+    {"name": "v167_onboarding_next", "value": "繼續"},
+    {"name": "v167_onboarding_start", "value": "開始使用"},
+    {"name": "v167_onboarding_demo", "value": "看自動演示"},
+    {"name": "v167_onboarding_stop_demo", "value": "停止演示"},
+    {"name": "v167_onboarding_replay", "value": "重看引導"}
   ]
 }

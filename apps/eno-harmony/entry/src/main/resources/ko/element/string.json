@@ -7663,6 +7663,24 @@
     {"name": "v166_desktop_direct_failed", "value": "영상 직접 연결에 실패해 스크린샷 모드로 전환했습니다."},
     {"name": "v166_desktop_switch_auto", "value": "자동으로 전환"},
     {"name": "v166_desktop_privacy_hint", "value": "연결 전에 원격 컴퓨터의 모든 화면을 가립니다. 원격 컴퓨터에서 Esc 키를 두 번 누르면 연결이 끊어집니다."},
-    {"name": "v166_desktop_privacy_active", "value": "프라이버시 화면이 켜져 있습니다. 원격 컴퓨터에서 Esc 키를 두 번 누르면 연결이 끊어집니다."}
+    {"name": "v166_desktop_privacy_active", "value": "프라이버시 화면이 켜져 있습니다. 원격 컴퓨터에서 Esc 키를 두 번 누르면 연결이 끊어집니다."},
+    {"name": "v167_onboarding_welcome_title", "value": "안녕하세요, Cindy예요"},
+    {"name": "v167_onboarding_welcome_text", "value": "사용자의 컴퓨터에서 직접 작업하며\n코드를 쓰고 파일을 고쳐 일을 끝냅니다."},
+    {"name": "v167_onboarding_team_title", "value": "혼자로 부족하면 팀을 이끌게요"},
+    {"name": "v167_onboarding_team_text", "value": "조사, 아트, 개발, 검수를 동시에 진행하고\n전체는 제가 챙깁니다."},
+    {"name": "v167_onboarding_remote_title", "value": "자리를 비워도 작업은 계속돼요"},
+    {"name": "v167_onboarding_remote_text", "value": "휴대폰에서 진행 상황을 보고 결정하세요.\n필요하면 컴퓨터를 직접 제어할 수도 있어요."},
+    {"name": "v167_onboarding_game_title", "value": "게임 하나로 시작해 보세요"},
+    {"name": "v167_onboarding_game_text", "value": "이렇게 말해 보세요:\n“검은 고양이 파쿠르 게임을 만들어서 해볼 수 있게 보내 줘.”"},
+    {"name": "v167_onboarding_theme_light", "value": "라이트 모드로 전환"},
+    {"name": "v167_onboarding_theme_dark", "value": "다크 모드로 전환"},
+    {"name": "v167_onboarding_skip", "value": "건너뛰기"},
+    {"name": "v167_onboarding_pages", "value": "페이지 전환"},
+    {"name": "v167_onboarding_page", "value": "%1$s페이지: %2$s"},
+    {"name": "v167_onboarding_next", "value": "계속"},
+    {"name": "v167_onboarding_start", "value": "시작하기"},
+    {"name": "v167_onboarding_demo", "value": "자동 데모 보기"},
+    {"name": "v167_onboarding_stop_demo", "value": "데모 중지"},
+    {"name": "v167_onboarding_replay", "value": "소개 다시 보기"}
   ]
 }

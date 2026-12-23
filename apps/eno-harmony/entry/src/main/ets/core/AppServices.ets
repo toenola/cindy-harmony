@@ -94,6 +94,7 @@ import { TaskCompletionPushPreferenceStore } from './notifications/TaskCompletio
 import { TaskCompletionPushService } from './notifications/TaskCompletionPushService';
 import { VoiceDictionaryStore, parseVoiceDictionarySnapshot } from './messages/VoiceDictionaryStore';
 import { SecureStore } from './storage/SecureStore';
+import { OnboardingStore } from './onboarding/OnboardingStore';
 import { ModelRoutingPort, ModelRoutingStore } from './model-routing/ModelRoutingStore';
 import { CloudChatRuntime } from './CloudChatRuntime';
 import { createHarmonyUsageCardStore } from './usage-card/HarmonyUsageCards';
@@ -225,6 +226,7 @@ export class AppServices {
     });
   readonly readingAppearance: ReadingAppearance = new ReadingAppearance();
   private readonly settingsStore: SecureStore = new SecureStore();
+  readonly onboarding: OnboardingStore = new OnboardingStore(this.settingsStore);
   readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore,
     (): string => harmonyV12String(this.sharedContext ?? undefined, 'v165_group_untitled_attachment') || 'Attachment');
   usageCards: UsageCardStore | null = null;
@@ -618,6 +620,11 @@ export class AppServices {
     const value = this.loginUri;
     this.loginUri = '';
     return Date.now() < this.loginExpiry ? value : '';
+  }
+
+  async landingPage(): Promise<string> {
+    const invited = this.pendingRelayLink.length > 0 || this.pendingModuleInvitation?.kind === 'shared';
+    return !invited && await this.onboarding.eligible(this.auth.activeMembership) ? 'pages/OnboardingPage' : 'pages/TaskListPage';
   }
 
   hasGiftUri(): boolean { return !!this.giftUri; }

@@ -7663,6 +7663,24 @@
     {"name": "v166_desktop_direct_failed", "value": "Falha no vídeo direto. Modo de captura de tela ativado."},
     {"name": "v166_desktop_switch_auto", "value": "Mudar para automático"},
     {"name": "v166_desktop_privacy_hint", "value": "Oculta todas as telas do computador remoto antes da conexão. Pressione Esc duas vezes no computador remoto para desconectar."},
-    {"name": "v166_desktop_privacy_active", "value": "A tela de privacidade está ativa. Pressione Esc duas vezes no computador remoto para desconectar."}
+    {"name": "v166_desktop_privacy_active", "value": "A tela de privacidade está ativa. Pressione Esc duas vezes no computador remoto para desconectar."},
+    {"name": "v167_onboarding_welcome_title", "value": "Olá, eu sou a Cindy"},
+    {"name": "v167_onboarding_welcome_text", "value": "Trabalho direto no seu computador:\nescrevo código, altero arquivos e concluo o trabalho."},
+    {"name": "v167_onboarding_team_title", "value": "Um só não basta? Eu trago uma equipe"},
+    {"name": "v167_onboarding_team_text", "value": "Pesquisa, arte, desenvolvimento e testes avançam em paralelo.\nEu coordeno tudo."},
+    {"name": "v167_onboarding_remote_title", "value": "Pode sair, o trabalho continua"},
+    {"name": "v167_onboarding_remote_text", "value": "Acompanhe o progresso e decida pelo celular,\ne controle o computador quando precisar."},
+    {"name": "v167_onboarding_game_title", "value": "Comece com um jogo"},
+    {"name": "v167_onboarding_game_text", "value": "Experimente dizer:\n“Crie um jogo de parkour com um gato preto e me envie para testar.”"},
+    {"name": "v167_onboarding_theme_light", "value": "Mudar para o modo claro"},
+    {"name": "v167_onboarding_theme_dark", "value": "Mudar para o modo escuro"},
+    {"name": "v167_onboarding_skip", "value": "Pular"},
+    {"name": "v167_onboarding_pages", "value": "Mudar de página"},
+    {"name": "v167_onboarding_page", "value": "Página %1$s: %2$s"},
+    {"name": "v167_onboarding_next", "value": "Continuar"},
+    {"name": "v167_onboarding_start", "value": "Começar"},
+    {"name": "v167_onboarding_demo", "value": "Ver demonstração"},
+    {"name": "v167_onboarding_stop_demo", "value": "Parar demonstração"},
+    {"name": "v167_onboarding_replay", "value": "Rever a introdução"}
   ]
 }

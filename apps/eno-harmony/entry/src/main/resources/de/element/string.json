@@ -7663,6 +7663,24 @@
     {"name": "v166_desktop_direct_failed", "value": "Direkte Videoverbindung fehlgeschlagen. Bildschirmfotos sind aktiv."},
     {"name": "v166_desktop_switch_auto", "value": "Auf Automatisch umstellen"},
     {"name": "v166_desktop_privacy_hint", "value": "Vor dem Verbinden werden alle Bildschirme des entfernten Computers verdeckt. Zum Trennen am entfernten Computer zweimal Esc drücken."},
-    {"name": "v166_desktop_privacy_active", "value": "Der Sichtschutz ist aktiv. Zum Trennen am entfernten Computer zweimal Esc drücken."}
+    {"name": "v166_desktop_privacy_active", "value": "Der Sichtschutz ist aktiv. Zum Trennen am entfernten Computer zweimal Esc drücken."},
+    {"name": "v167_onboarding_welcome_title", "value": "Hallo, ich bin Cindy"},
+    {"name": "v167_onboarding_welcome_text", "value": "Ich arbeite direkt auf deinem Computer,\nschreibe Code, ändere Dateien und bringe die Arbeit zu Ende."},
+    {"name": "v167_onboarding_team_title", "value": "Einer reicht nicht? Ich bringe ein Team mit"},
+    {"name": "v167_onboarding_team_text", "value": "Recherche, Grafik, Entwicklung und Prüfung laufen parallel.\nIch halte alles zusammen."},
+    {"name": "v167_onboarding_remote_title", "value": "Geh ruhig weg, die Arbeit läuft weiter"},
+    {"name": "v167_onboarding_remote_text", "value": "Verfolge den Fortschritt und entscheide am Smartphone.\nBei Bedarf steuerst du deinen Computer direkt."},
+    {"name": "v167_onboarding_game_title", "value": "Beginne mit einem Spiel"},
+    {"name": "v167_onboarding_game_text", "value": "Sag zum Beispiel:\n„Bau ein Parkour-Spiel mit einer schwarzen Katze und schick es mir zum Testen.“"},
+    {"name": "v167_onboarding_theme_light", "value": "Zum hellen Modus wechseln"},
+    {"name": "v167_onboarding_theme_dark", "value": "Zum dunklen Modus wechseln"},
+    {"name": "v167_onboarding_skip", "value": "Überspringen"},
+    {"name": "v167_onboarding_pages", "value": "Seite wechseln"},
+    {"name": "v167_onboarding_page", "value": "Seite %1$s: %2$s"},
+    {"name": "v167_onboarding_next", "value": "Weiter"},
+    {"name": "v167_onboarding_start", "value": "Loslegen"},
+    {"name": "v167_onboarding_demo", "value": "Demo abspielen"},
+    {"name": "v167_onboarding_stop_demo", "value": "Demo stoppen"},
+    {"name": "v167_onboarding_replay", "value": "Einführung erneut ansehen"}
   ]
 }

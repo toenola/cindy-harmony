@@ -7663,6 +7663,24 @@
     {"name": "v166_desktop_direct_failed", "value": "映像を直接接続できないため、スクリーンショットモードに切り替えました。"},
     {"name": "v166_desktop_switch_auto", "value": "自動に切り替える"},
     {"name": "v166_desktop_privacy_hint", "value": "接続前に接続先のパソコンの全画面を覆います。接続先のパソコンで Esc キーを 2 回押すと切断できます。"},
-    {"name": "v166_desktop_privacy_active", "value": "プライバシースクリーンがオンです。接続先のパソコンで Esc キーを 2 回押すと切断できます。"}
+    {"name": "v166_desktop_privacy_active", "value": "プライバシースクリーンがオンです。接続先のパソコンで Esc キーを 2 回押すと切断できます。"},
+    {"name": "v167_onboarding_welcome_title", "value": "こんにちは、Cindy です"},
+    {"name": "v167_onboarding_welcome_text", "value": "あなたのパソコンで直接作業し、\nコードを書き、ファイルを直し、仕事を仕上げます。"},
+    {"name": "v167_onboarding_team_title", "value": "ひとりで足りなければ、チームで"},
+    {"name": "v167_onboarding_team_text", "value": "調査、アート、開発、検証を同時に進め、\n全体は私がまとめます。"},
+    {"name": "v167_onboarding_remote_title", "value": "席を離れても、作業は続く"},
+    {"name": "v167_onboarding_remote_text", "value": "スマートフォンで進み具合を確認して判断。\n必要ならパソコンを直接操作できます。"},
+    {"name": "v167_onboarding_game_title", "value": "まずはゲームをひとつ"},
+    {"name": "v167_onboarding_game_text", "value": "こう話しかけてみてください：\n「黒猫のパルクールゲームを作って、遊べる形で送って。」"},
+    {"name": "v167_onboarding_theme_light", "value": "ライトモードに切り替え"},
+    {"name": "v167_onboarding_theme_dark", "value": "ダークモードに切り替え"},
+    {"name": "v167_onboarding_skip", "value": "スキップ"},
+    {"name": "v167_onboarding_pages", "value": "ページを切り替え"},
+    {"name": "v167_onboarding_page", "value": "%1$s ページ：%2$s"},
+    {"name": "v167_onboarding_next", "value": "続ける"},
+    {"name": "v167_onboarding_start", "value": "使ってみる"},
+    {"name": "v167_onboarding_demo", "value": "自動デモを見る"},
+    {"name": "v167_onboarding_stop_demo", "value": "デモを止める"},
+    {"name": "v167_onboarding_replay", "value": "紹介をもう一度見る"}
   ]
 }

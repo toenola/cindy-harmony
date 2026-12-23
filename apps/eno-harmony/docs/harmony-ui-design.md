@@ -40,7 +40,7 @@
 | 设计问题 | 依据 |
 | --- | --- |
 | 怎么呈现 | 鸿蒙官方设计规范。颜色、字号、圆角、间距、图标、标题栏、列表、弹层、按钮和动效优先使用 HDS/ArkUI 系统能力。普通页面及权限/模型/电脑选择面板标题靠左。会话详情（含伙伴会话）标题组在所在栏居中。对称留位放不下标题时，标题在两侧按钮之间居中，超出可用宽度时单行省略。 |
-| 呈现什么 | [Cindy DESIGN](../../../docs/design-rules/DESIGN.md) 决定产品叫法、信息结构、入口与危险操作语义。Cindy 品牌只用于 Logo、应用图标与启动页，品牌深褐 `#241C18`、米白 `#FAECDD`、橙点 `#DF582D` 不作界面强调色。 |
+| 呈现什么 | [Cindy DESIGN](../../../docs/design-rules/DESIGN.md) 决定产品叫法、信息结构、入口与危险操作语义。Cindy 品牌只用于 Logo、应用图标、启动页、登录页与首次引导，品牌深褐 `#241C18`、米白 `#FAECDD`、橙点 `#DF582D` 不作界面强调色。开屏固定显示 Cindy 人物和字标，不跟随用户选择的应用图标，也不用红底；系统启动窗口、开屏和登录页同色，始终跟随当前主题。 |
 | 如何工作 | [Mobile 行为对齐](./mobile-alignment.md) 和对应 iOS/Mobile 源码决定状态及交互。去掉会话字号 0.84 倍缩放，改用跟随系统字号的角色字阶，不照搬 iOS 的视觉。 |
 | 大屏怎么增强 | 鸿蒙自有规则决定三栏、分隔条拖到底全幅、协同展开和伙伴紧凑态。保留已认可的增强，按窗口可用区域、折痕和外设能力实现。 |
 
@@ -68,7 +68,10 @@
 
 | app 色或内容角色 | 固定值或回退 | 原因 |
 | --- | --- | --- |
-| `start_window_background` | `#FAECDD / #241C18` | 启动窗口属于品牌面，橙点限品牌资产使用 |
+| `start_window_background` | `#EDEDED / #1F1F1E` | 系统启动窗口、开屏和登录页共用，取自 iOS 登录页底色。系统启动窗口的图标是透明占位图，避免与应用内的人物重影 |
+| `startup_spinner / startup_spinner_track` | `#2A2828 / #EEEEEE`、`#2E2A2828 / #2ED4D4D4` | 开屏转圈与轨道，取自 iOS |
+| `onboarding_glow / onboarding_dot_active` | `#609BD4`、`#DF0C27`，深浅相同 | 仅限首次引导的海报光圈和当前页圆点 |
+| `onboarding_dot` | `#EAEAE6 / #2A2A2A` | 首次引导的其余圆点 |
 | `overlay / task_list_overlay` | `#66262626 / #73000000`、`#59262626 / #73000000` | 旧自绘遮罩，后续迁原生弹层遮罩，不按相近颜色改透明度 |
 | `message_action_surface / chat_header_surface` | `#F6F6F6 / #803B3B3B`、`#E6F8F8F6 / #CC1F1F1E` | 旧动作层和半透明标题底；页迁移时改系统材质而非冒充不透明卡色 |
 | `composer_hairline / chat_fab_border` | `#59D7D7D4 / #593C3C3A` | 状态胶囊细边 |

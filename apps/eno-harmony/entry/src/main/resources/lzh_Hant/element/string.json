@@ -7663,6 +7663,24 @@
     {"name": "v166_desktop_direct_failed", "value": "直連傳影未成，暫以截圖示之。"},
     {"name": "v166_desktop_switch_auto", "value": "改為自動"},
     {"name": "v166_desktop_privacy_hint", "value": "先蔽彼機諸屏，乃連。於彼機連按 Esc 兩次，即斷連。"},
-    {"name": "v166_desktop_privacy_active", "value": "諸屏已蔽。於彼機連按 Esc 兩次，即斷連。"}
+    {"name": "v166_desktop_privacy_active", "value": "諸屏已蔽。於彼機連按 Esc 兩次，即斷連。"},
+    {"name": "v167_onboarding_welcome_title", "value": "幸會，吾乃 Cindy"},
+    {"name": "v167_onboarding_welcome_text", "value": "吾於君之電腦親力為之，\n撰碼、改文，事畢方休。"},
+    {"name": "v167_onboarding_team_title", "value": "一人不足，吾率眾而來"},
+    {"name": "v167_onboarding_team_text", "value": "考究、繪事、營造、校驗，\n諸友並作，吾總其成。"},
+    {"name": "v167_onboarding_remote_title", "value": "君且去，事不輟"},
+    {"name": "v167_onboarding_remote_text", "value": "掌中可觀進退、可定行止，\n有需則徑御電腦。"},
+    {"name": "v167_onboarding_game_title", "value": "自一遊戲始"},
+    {"name": "v167_onboarding_game_text", "value": "試語吾曰：\n「作黑貓疾走之戲，付吾試玩。」"},
+    {"name": "v167_onboarding_theme_light", "value": "易為淺色"},
+    {"name": "v167_onboarding_theme_dark", "value": "易為深色"},
+    {"name": "v167_onboarding_skip", "value": "略過"},
+    {"name": "v167_onboarding_pages", "value": "易頁"},
+    {"name": "v167_onboarding_page", "value": "第 %1$s 頁：%2$s"},
+    {"name": "v167_onboarding_next", "value": "續"},
+    {"name": "v167_onboarding_start", "value": "啟用"},
+    {"name": "v167_onboarding_demo", "value": "觀自演"},
+    {"name": "v167_onboarding_stop_demo", "value": "止演"},
+    {"name": "v167_onboarding_replay", "value": "重觀引導"}
   ]
 }

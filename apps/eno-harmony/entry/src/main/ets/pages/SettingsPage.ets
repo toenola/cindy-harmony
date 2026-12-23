@@ -919,6 +919,9 @@ struct SettingsPage {
         onRowClick: () => this.openExternal(legalLink(false)),
       })
       this.settingsDivider()
+      UiListRow({ label: $r('app.string.v167_onboarding_replay'), showChevron: true,
+        onRowClick: (): void => { void router.pushUrl({ url: 'pages/OnboardingPage', params: { replay: true } }); } })
+      this.settingsDivider()
       UiListRow({ label: $r('app.string.v151_official_feedback'),
         detail: $r('app.string.v151_official_feedback_hint'), showChevron: true,
         onRowClick: (): void => this.openOfficialFeedback() })

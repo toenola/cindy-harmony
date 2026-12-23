@@ -12,10 +12,11 @@ export async function enterAccount(epoch: number): Promise<void> {
   const auth = AppServices.instance.auth;
   if (!auth.isLoggedIn || auth.endingSession || auth.sessionEpoch !== epoch) return;
   await AppServices.instance.restoreTaskListSnapshot();
+  const landing = await AppServices.instance.landingPage();
   if (!auth.isLoggedIn || auth.endingSession || auth.sessionEpoch !== epoch) return;
   AppServices.instance.client.start();
   router.clear();
-  await router.replaceUrl({ url: 'pages/TaskListPage' });
+  await router.replaceUrl({ url: landing });
 }
 
 function runningTasks(): boolean {

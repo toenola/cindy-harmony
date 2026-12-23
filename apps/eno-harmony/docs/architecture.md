@@ -123,8 +123,9 @@ entry/src/main/ets/
 
 | 文件 | 当前职责 |
 |---|---|
-| `Index.ets` | 冷启动入口：初始化 `AppServices`、恢复登录态，进入登录页或任务列表 |
-| `LoginPage.ets` | 手机验证码登录 |
+| `Index.ets` | 冷启动入口：初始化 `AppServices`、恢复登录态，进入登录页、首次引导或任务列表 |
+| `LoginPage.ets` | 登录，冷启动时衔接开屏人物 |
+| `OnboardingPage.ets` | 新账号首次登录后的 4 页引导，也可从设置重看 |
 | `TaskListPage.ets` | 主页面：设备范围、项目 / 沟通 / 用量 Tab（自动化归入沟通）、搜索、排序、折叠、任务操作和宽屏分栏 |
 | `TaskListPresentation.ets` | 任务分类、标题、项目名、时间和排序等纯展示逻辑 |
 | `TaskSplitLayout.ets` | 按窗口与安全区尺寸判断分栏，并计算列表宽度和拖拽范围 |

@@ -7663,6 +7663,24 @@
     {"name": "v166_desktop_direct_failed", "value": "Video langsung gagal. Mode tangkapan layar aktif."},
     {"name": "v166_desktop_switch_auto", "value": "Beralih ke Otomatis"},
     {"name": "v166_desktop_privacy_hint", "value": "Menutupi semua layar komputer jarak jauh sebelum terhubung. Tekan Esc dua kali di komputer tersebut untuk memutuskan koneksi."},
-    {"name": "v166_desktop_privacy_active", "value": "Layar privasi aktif. Tekan Esc dua kali di komputer tersebut untuk memutuskan koneksi."}
+    {"name": "v166_desktop_privacy_active", "value": "Layar privasi aktif. Tekan Esc dua kali di komputer tersebut untuk memutuskan koneksi."},
+    {"name": "v167_onboarding_welcome_title", "value": "Halo, saya Cindy"},
+    {"name": "v167_onboarding_welcome_text", "value": "Saya bekerja langsung di komputer Anda,\nmenulis kode, mengubah file, dan menuntaskan pekerjaan."},
+    {"name": "v167_onboarding_team_title", "value": "Satu tidak cukup, saya membawa tim"},
+    {"name": "v167_onboarding_team_text", "value": "Riset, seni, pengembangan, dan pengujian berjalan bersamaan.\nSaya menjaga semuanya tetap selaras."},
+    {"name": "v167_onboarding_remote_title", "value": "Tinggalkan saja, pekerjaan tetap berjalan"},
+    {"name": "v167_onboarding_remote_text", "value": "Pantau progres dan ambil keputusan dari ponsel,\nlalu kendalikan komputer saat diperlukan."},
+    {"name": "v167_onboarding_game_title", "value": "Mulai dari sebuah gim"},
+    {"name": "v167_onboarding_game_text", "value": "Coba katakan:\n“Buat gim parkour kucing hitam dan kirimkan versi yang bisa saya mainkan.”"},
+    {"name": "v167_onboarding_theme_light", "value": "Beralih ke mode terang"},
+    {"name": "v167_onboarding_theme_dark", "value": "Beralih ke mode gelap"},
+    {"name": "v167_onboarding_skip", "value": "Lewati"},
+    {"name": "v167_onboarding_pages", "value": "Ganti halaman"},
+    {"name": "v167_onboarding_page", "value": "Halaman %1$s: %2$s"},
+    {"name": "v167_onboarding_next", "value": "Lanjutkan"},
+    {"name": "v167_onboarding_start", "value": "Mulai"},
+    {"name": "v167_onboarding_demo", "value": "Putar demo"},
+    {"name": "v167_onboarding_stop_demo", "value": "Hentikan demo"},
+    {"name": "v167_onboarding_replay", "value": "Lihat lagi pengenalan"}
   ]
 }

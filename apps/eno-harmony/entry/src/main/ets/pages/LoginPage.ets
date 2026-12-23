@@ -1,5 +1,7 @@
-import { coldStartup } from '../components/common/StartupSplash';
-import { UI_CURVE_ENTER } from '../components/common/UiSurfaceTokens';
+import { coldStartup, STARTUP_PHASE } from '../components/common/StartupSplash';
+import { HANDOFF_PANEL_CURVE, HANDOFF_PANEL_OFFSET, UI_MOTION_FEEDBACK_MS, UI_MOTION_HANDOFF_PANEL_MS } from '../components/common/UiSurfaceTokens';
+import { handoffCurve, LoginBrandPhase, LoginBrandStage } from '../components/auth/LoginBrandStage';
+import { LoginSurface, LoginViewport, resolveLoginSurface } from '../components/auth/LoginStage';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { decodeLogin, QrLogin } from '../core/auth/QrLogin';
@@ -12,7 +14,7 @@ import { LoginFlow, legalLink, loginIdentifier, phoneDigits } from '../core/auth
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { AccountDeletionStatus, AuthApiError, LoginMember, LoginOutcome } from '../core/auth/AuthApi';
-import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTAINER, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, uiFontSize,
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTAINER, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_SECTION, UI_TOUCH_TARGET_MIN, uiFontSize,
   uiLineHeight } from '../components/UiKit';
 import { UiActionButton, UiSheetPrimaryButton } from '../components/common/UiActions';
 import { GlassListDivider } from '../components/common/GlassListDivider';
@@ -28,10 +30,16 @@ struct LoginPage {
 
   pageTransition() {
     if (this.coldSplashHandoff()) {
-      PageTransitionEnter({ type: RouteType.Push, duration: coldStartup.fadeMs, curve: UI_CURVE_ENTER }).opacity(0)
+      PageTransitionEnter({ type: RouteType.Push, duration: 0 }).opacity(1)
     }
   }
 
+  private handoff: boolean = false;
+  @StorageProp(STARTUP_PHASE) private splashPhase: string = 'done';
+  @State private viewportWidth: number = LoginViewport.width;
+  @State private viewportHeight: number = LoginViewport.height;
+  @State private panelOpacity: number = 1;
+  @State private panelLift: number = 0;
   @State contact: string = '';
   @State code: string = '';
   @State codeSent: boolean = false;
@@ -57,6 +65,11 @@ struct LoginPage {
   private deletionPollInFlight: boolean = false;
 
   aboutToAppear(): void {
+    this.handoff = this.coldSplashHandoff();
+    if (this.handoff) {
+      this.panelOpacity = 0;
+      this.panelLift = coldStartup.reduced ? 0 : HANDOFF_PANEL_OFFSET;
+    }
     this.active = true;
     this.adding = AppServices.instance.auth.isLoggedIn;
     this.unsubscribe = AppServices.instance.onDeepLink(() => this.openLoginLink());
@@ -282,7 +295,9 @@ struct LoginPage {
       if (next.status === 'ok') {
         this.activating = true;
         await auth.acceptLogin(next, epoch);
-        await enterAccount(auth.sessionEpoch);
+        const entered = auth.sessionEpoch;
+        if (next.newAccount) await AppServices.instance.onboarding.markEligible(next.membershipId);
+        await enterAccount(entered);
       } else if (['select_account', 'signup_required', 'binding_required'].includes(next.status)) {
         this.previous = next;
         this.code = '';
@@ -339,128 +354,162 @@ struct LoginPage {
     }
   }
 
+  private surface(): LoginSurface {
+    return resolveLoginSurface(this.viewportWidth, this.viewportHeight);
+  }
+
+  private playHandoff(): void {
+    if (!this.handoff) return;
+    const surface = this.surface();
+    coldStartup.settle(coldStartup.reduced ? UI_MOTION_FEEDBACK_MS * 2 : surface.handoffMs());
+    this.getUIContext().animateTo({
+      duration: coldStartup.reduced ? UI_MOTION_FEEDBACK_MS : UI_MOTION_HANDOFF_PANEL_MS,
+      delay: coldStartup.reduced ? UI_MOTION_FEEDBACK_MS : surface.panelDelayMs(),
+      curve: handoffCurve(HANDOFF_PANEL_CURVE),
+    }, () => {
+      this.panelOpacity = 1;
+      this.panelLift = 0;
+    });
+  }
+
   @Builder
   private captchaSheet() {
     LoginCaptcha({ kind: this.kind, finish: (value: string) => this.endChallenge(value) })
   }
 
-  build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      // 与 MobileLoginHandoffStage 同源的登录立绘，作为品牌层置于表单后方。
-      Image($r('app.media.mobile_login_hero_3x'))
-        .width('100%')
-        .height('48%')
-        .objectFit(ImageFit.Contain)
-        .position({ x: 0, y: 12 })
-
-      Scroll() {
-      Column({ space: 16 }) {
-        Image($r('app.media.login_wordmark'))
-          .width(160)
-          .height(55)
-          .objectFit(ImageFit.Contain)
-        Image($r('app.media.login_slogan'))
-          .width(150)
-          .height(43)
-          .objectFit(ImageFit.Contain)
-
-        if (this.accountDeletionStatus !== null) {
-          Column({ space: 7 }) {
-            Text(this.accountDeletionStatusTitle())
-              .fontSize(uiFontSize(15))
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-            Text(this.accountDeletionStatusDetail())
-              .fontSize(uiFontSize(12))
-              .lineHeight(uiLineHeight(17))
-              .fontColor($r('app.color.text_secondary'))
-            if (this.accountDeletionStatus.status === 'completed') {
-              UiActionButton({ label: $r('app.string.acct_devices_list_a11y_close'), onAction: () => this.dismissAccountDeletionStatus() })
-            }
-          }
-          .width('85%')
-          .constraintSize({ maxWidth: 540 })
-          .padding(16)
-          .backgroundColor($r('app.color.bg_card'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .borderRadius(UI_RADIUS_CONTAINER)
+  @Builder
+  private deletionNotice() {
+    if (this.accountDeletionStatus !== null) {
+      Column({ space: 7 }) {
+        Text(this.accountDeletionStatusTitle())
+          .fontSize(uiFontSize(15))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+        Text(this.accountDeletionStatusDetail())
+          .fontSize(uiFontSize(12))
+          .lineHeight(uiLineHeight(17))
+          .fontColor($r('app.color.text_secondary'))
+        if (this.accountDeletionStatus.status === 'completed') {
+          UiActionButton({ label: $r('app.string.acct_devices_list_a11y_close'), onAction: () => this.dismissAccountDeletionStatus() })
         }
-
-        Column({ space: UI_SPACE_PAGE }) {
-          if (this.waiting) {
-            Text(harmonyV12String(getContext(this), 'v160_login_qr_wait', this.waiting)).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-            UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), actionEnabled: !this.activating, onAction: () => this.qr?.cancel() })
-          } else if (!this.kind) {
-            if (this.submitting) {
-              LoadingProgress().width(32).height(32)
-            } else {
-              UiSheetPrimaryButton({ label: $r('app.string.acct_mcpApps_retry'), onAction: () => { void this.loadMethods(); } })
-            }
-          } else if (this.previous.status === 'select_account') {
-            Text($r('app.string.acct_choose')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).width('100%')
-            UiCard({ inset: 0, outlined: true }) {
-              ForEach(this.previous.accounts, (row: LoginMember, index: number) => {
-                if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
-                UiListRow({ label: row.displayName || row.email, detail: row.orgName ? row.orgName : undefined, showChevron: true,
-                  rowEnabled: !this.submitting, onRowClick: () => { void this.submitCode(row.id); } })
-              }, (row: LoginMember, index: number): string => index + ':' + JSON.stringify(row))
-            }
-          } else if (this.previous.status === 'signup_required') {
-            Text(harmonyV12String(getContext(this), 'v160_login_signup', this.previous.targetMasked)).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-            UiSheetPrimaryButton({ label: $r('app.string.acct_signup'), actionEnabled: !this.submitting, onAction: () => { void this.submitCode(); } })
-          } else if (!this.codeSent) {
-            if (this.previous.status === 'binding_required') {
-              Text(this.kind === 'phone' ? $r('app.string.acct_bind_phone') : $r('app.string.acct_bind_email')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-            }
-            TextInput({ placeholder: this.kind === 'phone' ? $r('app.string.acct_phone') : $r('app.string.acct_email'), text: this.contact })
-              .type(this.kind === 'phone' ? InputType.PhoneNumber : InputType.Email).enabled(!this.submitting).height(UI_TOUCH_TARGET_MIN)
-              .onChange((v: string) => { this.contact = this.kind === 'phone' ? phoneDigits(v) : v; })
-            UiSheetPrimaryButton({ label: $r('app.string.acct_send'), actionEnabled: !this.submitting && !!loginIdentifier(this.kind, this.contact),
-              onAction: () => { void this.sendCode(); } })
-            Row() {
-              Checkbox().select(this.accepted).onChange((v: boolean) => this.accept(v))
-              Text() {
-                Span(harmonyV12String(getContext(this), 'v160_login_consent'))
-                Span(harmonyV12String(getContext(this), 'v160_login_terms')).fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(false))
-                Span(harmonyV12String(getContext(this), 'v160_login_and'))
-                Span(harmonyV12String(getContext(this), 'v160_login_privacy')).fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(true))
-              }.fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-            }.enabled(!this.submitting)
-          } else {
-            Text(harmonyV12String(getContext(this), 'v160_login_sent', this.contact)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-            Row({ space: UI_SPACE_INLINE }) {
-              TextInput({ placeholder: $r('app.string.acct_common_settings_contactChange_codePlaceholder'), text: this.code }).type(InputType.Number).maxLength(6)
-                .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1).height(UI_TOUCH_TARGET_MIN)
-              UiActionButton({ label: this.countdown ? this.countdown + 's' : $r('app.string.acct_resend'),
-                actionEnabled: !this.submitting && !this.countdown, onAction: () => { void this.sendCode(); } })
-            }
-            UiSheetPrimaryButton({ label: this.previous.status === 'binding_required' ? $r('app.string.acct_bind') : $r('app.string.acct_login'),
-              actionEnabled: !this.submitting && this.code.length === 6, onAction: () => { void this.submitCode(); } })
-          }
-          if (!this.waiting && !this.previous.status && !this.codeSent && canIUse('SystemCapability.Multimedia.Camera.Core')) {
-            UiActionButton({ label: $r('app.string.acct_settings_qrLogin_scanTitle'), actionEnabled: !this.submitting, onAction: () => { void this.scan(); } })
-          }
-          if (this.error) {
-            Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger'))
-          }
-          if (this.codeSent || this.previous.status) {
-            UiActionButton({ label: $r('app.string.acct_devices_companionImport_back'), actionEnabled: !this.submitting, onAction: () => this.goBack() })
-          } else if (this.adding) {
-            UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), actionEnabled: !this.activating, onAction: () => router.back() })
-          }
-        }
-        .width('85%')
-        .constraintSize({ maxWidth: 540 })
-        .margin({ top: 32 })
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .padding({ top: 136, left: 16, right: 16, bottom: 24 })
-      }.width('100%').height('100%')
+      .padding(16)
+      .backgroundColor($r('app.color.bg_card'))
+      .border({ width: 1, color: $r('app.color.border') })
+      .borderRadius(UI_RADIUS_CONTAINER)
+    }
+  }
+
+  @Builder
+  private loginPanel() {
+    UiCard({ outlined: true }) {
+      Column({ space: UI_SPACE_PAGE }) {
+        if (this.waiting) {
+          Text(harmonyV12String(getContext(this), 'v160_login_qr_wait', this.waiting)).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+          UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), actionEnabled: !this.activating, onAction: () => this.qr?.cancel() })
+        } else if (!this.kind) {
+          if (this.submitting) {
+            LoadingProgress().width(32).height(32)
+          } else {
+            UiSheetPrimaryButton({ label: $r('app.string.acct_mcpApps_retry'), onAction: () => { void this.loadMethods(); } })
+          }
+        } else if (this.previous.status === 'select_account') {
+          Text($r('app.string.acct_choose')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).width('100%')
+          Column() {
+            ForEach(this.previous.accounts, (row: LoginMember, index: number) => {
+              if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+              UiListRow({ label: row.displayName || row.email, detail: row.orgName ? row.orgName : undefined, showChevron: true,
+                rowEnabled: !this.submitting, onRowClick: () => { void this.submitCode(row.id); } })
+            }, (row: LoginMember, index: number): string => index + ':' + JSON.stringify(row))
+          }
+        } else if (this.previous.status === 'signup_required') {
+          Text(harmonyV12String(getContext(this), 'v160_login_signup', this.previous.targetMasked)).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+          UiSheetPrimaryButton({ label: $r('app.string.acct_signup'), actionEnabled: !this.submitting, onAction: () => { void this.submitCode(); } })
+        } else if (!this.codeSent) {
+          if (this.previous.status === 'binding_required') {
+            Text(this.kind === 'phone' ? $r('app.string.acct_bind_phone') : $r('app.string.acct_bind_email')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+          }
+          TextInput({ placeholder: this.kind === 'phone' ? $r('app.string.acct_phone') : $r('app.string.acct_email'), text: this.contact })
+            .type(this.kind === 'phone' ? InputType.PhoneNumber : InputType.Email).enabled(!this.submitting).height(UI_TOUCH_TARGET_MIN)
+            .onChange((v: string) => { this.contact = this.kind === 'phone' ? phoneDigits(v) : v; })
+          UiSheetPrimaryButton({ label: $r('app.string.acct_send'), actionEnabled: !this.submitting && !!loginIdentifier(this.kind, this.contact),
+            onAction: () => { void this.sendCode(); } })
+          Row() {
+            Checkbox().select(this.accepted).onChange((v: boolean) => this.accept(v))
+            Text() {
+              Span(harmonyV12String(getContext(this), 'v160_login_consent'))
+              Span(harmonyV12String(getContext(this), 'v160_login_terms')).fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(false))
+              Span(harmonyV12String(getContext(this), 'v160_login_and'))
+              Span(harmonyV12String(getContext(this), 'v160_login_privacy')).fontColor($r('sys.color.ohos_id_color_emphasize')).onClick(() => this.openLegal(true))
+            }.fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          }.enabled(!this.submitting)
+        } else {
+          Text(harmonyV12String(getContext(this), 'v160_login_sent', this.contact)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          Row({ space: UI_SPACE_INLINE }) {
+            TextInput({ placeholder: $r('app.string.acct_common_settings_contactChange_codePlaceholder'), text: this.code }).type(InputType.Number).maxLength(6)
+              .enabled(!this.submitting).onChange((v: string) => { this.code = v.replace(/\D/g, ''); }).layoutWeight(1).height(UI_TOUCH_TARGET_MIN)
+            UiActionButton({ label: this.countdown ? this.countdown + 's' : $r('app.string.acct_resend'),
+              actionEnabled: !this.submitting && !this.countdown, onAction: () => { void this.sendCode(); } })
+          }
+          UiSheetPrimaryButton({ label: this.previous.status === 'binding_required' ? $r('app.string.acct_bind') : $r('app.string.acct_login'),
+            actionEnabled: !this.submitting && this.code.length === 6, onAction: () => { void this.submitCode(); } })
+        }
+        if (!this.waiting && !this.previous.status && !this.codeSent && canIUse('SystemCapability.Multimedia.Camera.Core')) {
+          UiActionButton({ label: $r('app.string.acct_settings_qrLogin_scanTitle'), actionEnabled: !this.submitting, onAction: () => { void this.scan(); } })
+        }
+        if (this.error) {
+          Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger'))
+        }
+        if (this.codeSent || this.previous.status) {
+          UiActionButton({ label: $r('app.string.acct_devices_companionImport_back'), actionEnabled: !this.submitting, onAction: () => this.goBack() })
+        } else if (this.adding) {
+          UiActionButton({ label: $r('app.string.acct_automations_actions_cancel'), actionEnabled: !this.activating, onAction: () => router.back() })
+        }
+      }
+      .width('100%')
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column().width('100%').height('100%').backgroundColor($r('app.color.start_window_background'))
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
+      Scroll() {
+        Stack({ alignContent: Alignment.TopStart }) {
+          LoginBrandStage({ viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight,
+            phase: this.handoff ? LoginBrandPhase.Handoff : LoginBrandPhase.Final, reduced: coldStartup.reduced })
+            .height(this.viewportHeight)
+          Column({ space: UI_SPACE_PAGE }) {
+            this.deletionNotice()
+            this.loginPanel()
+          }
+          .width(this.surface().loginWidth())
+          .constraintSize({ maxWidth: 540 })
+          .margin({ left: this.surface().loginLeft(), top: this.surface().loginTop(), bottom: UI_SPACE_SECTION })
+          .opacity(this.panelOpacity)
+          .accessibilityLevel(this.splashPhase === 'handoff' ? 'no-hide-descendants' : 'auto')
+          .translate({ y: this.panelLift * this.surface().scale })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .align(Alignment.TopStart)
+      .scrollBar(BarState.Off)
+      if (this.splashPhase === 'handoff') {
+        Column().width('100%').height('100%').hitTestBehavior(HitTestMode.Block)
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.bg_page'))
+    .backgroundColor($r('app.color.start_window_background'))
+    .onAreaChange((_old: Area, area: Area) => {
+      LoginViewport.update(area);
+      this.viewportWidth = LoginViewport.width;
+      this.viewportHeight = LoginViewport.height;
+    })
+    .onAppear(() => this.playHandoff())
     .bindSheet($$this.challengeOpen, this.captchaSheet(), uiSheetOptions(harmonyV12String(getContext(this), 'v160_login_verify'), () => this.endChallenge('')))
   }
 }

@@ -48,10 +48,14 @@ export class LoginFlow {
   private api: AuthApi;
   private required: string[] = [];
   private passport: LoginOutcome | undefined;
+  private newAccount: boolean = false;
 
   constructor(api: AuthApi = new AuthApi()) { this.api = api; }
 
-  reset(): void { this.passport = undefined; }
+  reset(): void {
+    this.passport = undefined;
+    this.newAccount = false;
+  }
 
   async initialize(): Promise<string> {
     const providers = await this.api.providers();
@@ -85,6 +89,7 @@ export class LoginFlow {
     let next: LoginOutcome;
     if (previous.status === 'signup_required') {
       next = await this.api.outcome('signup', { 'signupTicket': previous.signupTicket, 'deviceId': device });
+      this.newAccount = true;
     } else if (previous.status === 'select_account') {
       next = await this.api.outcome('select-account', { 'loginTicket': previous.loginTicket, 'accountId': selected, 'deviceId': device });
     } else if (previous.status === 'binding_required') {
@@ -92,6 +97,7 @@ export class LoginFlow {
       input[previous.bindType] = identifier;
       next = await this.api.outcome('binding/verify', input);
     } else {
+      this.newAccount = false;
       next = await this.api.verifyCode(kind, identifier, code, device);
     }
     if (next.status === 'select_account') this.passport = next;
@@ -102,6 +108,7 @@ export class LoginFlow {
       }
       next.accounts = this.passport.accounts;
     }
+    next.newAccount = this.newAccount;
     return next;
   }
 

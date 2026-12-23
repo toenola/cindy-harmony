@@ -1,8 +1,6 @@
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
-import { CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { accessibility } from '@kit.AccessibilityKit';
-import { UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { UI_ICON_SIZE_STANDARD } from '../components/UiKit';
@@ -11,7 +9,6 @@ import { UI_ICON_SIZE_STANDARD } from '../components/UiKit';
 @Component
 struct Index {
   @StorageProp(STARTUP_PHASE) phase: string = 'idle';
-  @State openingLogin: boolean = false;
   @State retrying: boolean = false;
   @State bootError: string = '';
 
@@ -19,8 +16,6 @@ struct Index {
     let reduced = false;
     try { reduced = accessibility.isAnimationReduceEnabledSync(); } catch (_) {}
     coldStartup.start(reduced);
-    void readAppIcons().then(() => coldStartup.iconLoaded(AppStorage.get<string>(CURRENT_APP_ICON) ?? ''))
-      .catch(() => coldStartup.iconLoaded(''));
     this.bootstrap();
   }
 
@@ -33,11 +28,12 @@ struct Index {
       await AppServices.instance.accountClientsReady();
       if (restored) {
         await AppServices.instance.restoreTaskListSnapshot();
+        const landing = await AppServices.instance.landingPage();
         AppServices.instance.client.start();
-        router.replaceUrl({ url: 'pages/TaskListPage', params: { coldSplash: true } });
+        await router.replaceUrl({ url: landing, params: { coldSplash: true } });
       } else {
-        this.openingLogin = this.phase === 'waiting';
-        coldStartup.release(() => { router.replaceUrl({ url: 'pages/LoginPage', params: { coldSplash: this.openingLogin } }); });
+        const handoff = coldStartup.handOff();
+        await router.replaceUrl({ url: 'pages/LoginPage', params: { coldSplash: handoff } });
       }
     } catch (e) {
       coldStartup.finish();
@@ -48,23 +44,19 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    return this.retrying || this.phase === 'waiting' || this.phase === 'fading';
+    return this.retrying || this.phase === 'waiting' || this.phase === 'fading' || this.phase === 'handoff';
   }
 
   pageTransition() {
-    if (this.openingLogin) {
-      PageTransitionExit({ type: RouteType.Push, duration: coldStartup.fadeMs, curve: UI_CURVE_EXIT }).opacity(0)
-    } else {
-      PageTransitionExit({ type: RouteType.Push, duration: 0 }).opacity(1)
-    }
+    PageTransitionExit({ type: RouteType.Push, duration: 0 }).opacity(1)
   }
 
   build() {
     Stack() {
-      if (this.phase === 'done' && !this.openingLogin && !this.bootError && !this.retrying) {
+      if (this.phase === 'done' && !this.bootError && !this.retrying) {
         LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD).color($r('app.color.text_secondary'))
       } else {
-        StartupSplash({ error: this.bootError, retrying: this.retrying, retry: () => { void this.bootstrap(); } })
+        StartupSplash({ error: this.bootError, retry: () => { void this.bootstrap(); } })
       }
     }.width('100%').height('100%').backgroundColor($r('app.color.start_window_background'))
   }

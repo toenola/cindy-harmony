@@ -50,9 +50,17 @@ export const DRAWER_GLASS_LEVEL = GlassLevel.Thick;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
 export const UI_MOTION_REVEAL_MS = 150;
-export const UI_SPLASH_ICON_PX = 256;
 export const UI_MOTION_LAYOUT_MS = 200;
 export const UI_MOTION_BUSY_CYCLE_MS = 1000;
+export const UI_MOTION_SPLASH_FADE_MS = 220;
+export const UI_MOTION_HANDOFF_SPINNER_MS = 200;
+export const UI_MOTION_HANDOFF_DELAY_MS = 300;
+export const UI_MOTION_HANDOFF_MOVE_MS = 650;
+export const UI_MOTION_HANDOFF_PANEL_MS = 420;
+export const UI_MOTION_HANDOFF_SLOGAN_DELAY_MS = 100;
+export const UI_MOTION_HANDOFF_SLOGAN_MS = 500;
+export const UI_MOTION_HANDOFF_SETTLE_MS = 60;
+export const UI_MOTION_ONBOARDING_DEMO_MS = 1900;
 export const UI_MOTION_INSTANT = UI_MOTION_FEEDBACK_MS;
 export const UI_MOTION_FAST = UI_MOTION_REVEAL_MS;
 export const UI_MOTION_BASE = UI_MOTION_LAYOUT_MS;
@@ -61,6 +69,14 @@ export const UI_MOTION_SPINNER_CYCLE = UI_MOTION_BUSY_CYCLE_MS;
 export const UI_CURVE_ENTER: Curve = Curve.EaseOut;
 export const UI_CURVE_EXIT: Curve = Curve.EaseIn;
 export const UI_CURVE_MOVE: Curve = Curve.EaseInOut;
+export const HANDOFF_BRAND_CURVE: number[] = [0.33, 0, 0.18, 1];
+export const HANDOFF_PANEL_CURVE: number[] = [0.35, 0.1, 0.25, 1];
+export const HANDOFF_SLOGAN_CURVE: number[] = [0.55, 0.06, 0.38, 0.96];
+export const HANDOFF_PANEL_OFFSET = 20;
+export const ONBOARDING_SPRING_MASS = 0.78;
+export const ONBOARDING_SPRING_STIFFNESS = 210;
+export const ONBOARDING_SPRING_DAMPING = 24;
+export const ONBOARDING_GLOW_OPACITY = 0.62;
 
 
 export const WALLPAPER_GRID_BREAKPOINT = '480vp';

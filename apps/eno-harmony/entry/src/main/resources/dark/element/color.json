@@ -19,7 +19,27 @@
     },
     {
       "name": "start_window_background",
-      "value": "#241C18"
+      "value": "#1F1F1E"
+    },
+    {
+      "name": "startup_spinner",
+      "value": "#EEEEEE"
+    },
+    {
+      "name": "startup_spinner_track",
+      "value": "#2ED4D4D4"
+    },
+    {
+      "name": "onboarding_glow",
+      "value": "#609BD4"
+    },
+    {
+      "name": "onboarding_dot",
+      "value": "#2A2A2A"
+    },
+    {
+      "name": "onboarding_dot_active",
+      "value": "#DF0C27"
     },
     {
       "name": "text_primary",

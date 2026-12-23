@@ -52,20 +52,42 @@ export struct UiActionButton {
 @Component
 export struct UiSheetPrimaryButton {
   @Require @Prop label: ResourceStr = '';
+  @Prop trailingGlyph: Resource | undefined = undefined;
   @Prop actionEnabled: boolean = true;
   onAction: () => void = () => {};
 
   build() {
-    Button(this.label, { type: ButtonType.Capsule })
+    if (this.trailingGlyph !== undefined) {
+      Button({ type: ButtonType.Capsule }) {
+        Row({ space: UI_SPACE_INLINE }) {
+          Text(this.label)
+            .fontSize(UI_FONT_ACTION)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.chat_cta_text'))
+          SymbolGlyph(this.trailingGlyph)
+            .fontSize(UI_ICON_SIZE_COMPACT)
+            .fontColor([$r('app.color.chat_cta_text')])
+            .accessibilityLevel('no')
+        }
+      }
       .width('100%')
-      .height(50)
-      .fontSize(UI_FONT_ACTION)
-      .fontWeight(FontWeight.Medium)
-      .fontColor($r('app.color.chat_cta_text'))
+      .height(SHEET_PRIMARY_ACTION_HEIGHT)
       .backgroundColor($r('app.color.chat_cta'))
       .enabled(this.actionEnabled)
-      .opacity(this.actionEnabled ? 1 : 0.45)
+      .opacity(this.actionEnabled ? 1 : SHEET_DISABLED_OPACITY)
       .onClick(() => this.onAction())
+    } else {
+      Button(this.label, { type: ButtonType.Capsule })
+        .width('100%')
+        .height(50)
+        .fontSize(UI_FONT_ACTION)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.chat_cta_text'))
+        .backgroundColor($r('app.color.chat_cta'))
+        .enabled(this.actionEnabled)
+        .opacity(this.actionEnabled ? 1 : 0.45)
+        .onClick(() => this.onAction())
+    }
   }
 }
 

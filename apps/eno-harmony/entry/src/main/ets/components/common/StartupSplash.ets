@@ -1,25 +1,20 @@
-import { appIconResource } from '../auth/AppIconChoice';
-import { UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_SECTION } from '../UiKit';
+import { LoginBrandPhase, LoginBrandStage } from '../auth/LoginBrandStage';
+import { LoginStageBox, LoginViewport, resolveLoginSurface } from '../auth/LoginStage';
+import { UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { UiActionButton, UiActionKind } from './UiActions';
-import { UI_CURVE_EXIT, UI_CURVE_MOVE, UI_MOTION_BUSY_CYCLE_MS, UI_MOTION_FEEDBACK_MS, UI_MOTION_LAYOUT_MS, UI_MOTION_REVEAL_MS, UI_SPLASH_ICON_PX } from './UiSurfaceTokens';
+import { UI_CURVE_EXIT, UI_MOTION_FEEDBACK_MS, UI_MOTION_SPLASH_FADE_MS } from './UiSurfaceTokens';
 
 export const STARTUP_PHASE = 'cindyColdStartup';
-const STARTUP_ICON = 'coldStartupIcon';
-const STARTUP_BUSY = 'coldStartupBusy';
 const STARTUP_LIMIT_MS = 2000;
+const STARTUP_ERROR_WIDTH = 320;
+const STARTUP_ERROR_HEIGHT = 120;
 
 export class StartupGate {
   private phase: string = 'idle';
   private deadline: number = -1;
-  private busy: number = -1;
   private wait: number = -1;
-  private ready: boolean = false;
-  private iconResolved: boolean = false;
-  private iconUntil: number = 0;
-  private login?: () => void;
-  private reduced: boolean = false;
-  fadeMs: number = UI_MOTION_LAYOUT_MS;
-  iconMs: number = UI_MOTION_REVEAL_MS;
+  reduced: boolean = false;
+  fadeMs: number = UI_MOTION_SPLASH_FADE_MS;
 
   private change(phase: string): void {
     this.phase = phase;
@@ -29,61 +24,41 @@ export class StartupGate {
   start(reduced: boolean = false): void {
     if (this.phase !== 'idle') return;
     this.reduced = reduced;
-    if (reduced) this.fadeMs = this.iconMs = UI_MOTION_FEEDBACK_MS;
+    if (reduced) this.fadeMs = UI_MOTION_FEEDBACK_MS;
     this.change('waiting');
-    this.busy = setTimeout(() => AppStorage.setOrCreate(STARTUP_BUSY, true), UI_MOTION_BUSY_CYCLE_MS);
     this.deadline = setTimeout(() => this.fade(), STARTUP_LIMIT_MS);
   }
 
-  iconLoaded(name: string): void {
-    if (this.phase !== 'waiting') return;
-    this.iconResolved = true;
-    if (name) {
-      AppStorage.setOrCreate(STARTUP_ICON, name);
-      this.iconUntil = Date.now() + this.iconMs + (this.reduced ? 0 : UI_MOTION_LAYOUT_MS);
-    }
-    if (this.ready) this.scheduleFade();
+  release(): void {
+    if (this.phase === 'waiting') this.fade();
   }
 
-  release(login?: () => void): void {
-    if (this.phase !== 'waiting') {
-      login?.();
-      return;
-    }
-    if (this.ready) return;
-    this.ready = true;
-    this.login = login;
-    this.scheduleFade();
+  handOff(): boolean {
+    if (this.phase !== 'waiting') return false;
+    this.cancelTimers();
+    this.change('handoff');
+    return true;
   }
 
-  private scheduleFade(): void {
-    clearTimeout(this.wait);
-    const delay = this.iconResolved ? this.iconUntil - Date.now() : UI_MOTION_BUSY_CYCLE_MS;
-    if (delay <= 0) this.fade();
-    else this.wait = setTimeout(() => this.fade(), delay);
+  settle(durationMs: number): void {
+    if (this.phase !== 'handoff') return;
+    this.cancelTimers();
+    this.wait = setTimeout(() => this.finish(), durationMs);
   }
 
   private fade(): void {
-    if (this.login) {
-      const open = this.login;
-      this.finish();
-      open();
-    } else {
-      this.cancelTimers();
-      this.change('fading');
-      this.wait = setTimeout(() => this.finish(), this.fadeMs);
-    }
+    this.cancelTimers();
+    this.change('fading');
+    this.wait = setTimeout(() => this.finish(), this.fadeMs);
   }
 
   private cancelTimers(): void {
     clearTimeout(this.wait);
     clearTimeout(this.deadline);
-    clearTimeout(this.busy);
   }
 
   finish(): void {
     this.cancelTimers();
-    this.login = undefined;
     this.change('done');
   }
 }
@@ -92,33 +67,43 @@ export const coldStartup = new StartupGate();
 
 @Component
 export struct StartupSplash {
-  @StorageProp(STARTUP_ICON) icon: string = '';
-  @StorageProp(STARTUP_BUSY) busy: boolean = false;
   @StorageProp(STARTUP_PHASE) phase: string = 'idle';
-  @Prop retrying: boolean = false;
+  @State private viewportWidth: number = LoginViewport.width;
+  @State private viewportHeight: number = LoginViewport.height;
   @Prop error: string = '';
   retry: () => void = (): void => {};
 
+  private errorFrame(): LoginStageBox {
+    const surface = resolveLoginSurface(this.viewportWidth, this.viewportHeight);
+    const spinner = surface.place(surface.spinner);
+    const width = Math.min(STARTUP_ERROR_WIDTH, this.viewportWidth - UI_SPACE_PAGE * 2);
+    const left = Math.max(UI_SPACE_PAGE, Math.min(this.viewportWidth - UI_SPACE_PAGE - width, spinner.x + (spinner.w - width) / 2));
+    return { x: left, y: Math.min(spinner.y, this.viewportHeight - STARTUP_ERROR_HEIGHT), w: width, h: STARTUP_ERROR_HEIGHT };
+  }
+
   build() {
-    Stack() {
-      Image($r('app.media.mobile_splash_icon')).width(UI_SPLASH_ICON_PX + 'px').height(UI_SPLASH_ICON_PX + 'px')
-        .opacity(this.icon ? 0 : 1).animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
-      Image(appIconResource(this.icon)).width(UI_SPLASH_ICON_PX + 'px').height(UI_SPLASH_ICON_PX + 'px')
-        .borderRadius(this.getUIContext().px2vp(UI_SPLASH_ICON_PX) / 4).opacity(this.icon ? 1 : 0)
-        .animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
-      Column({ space: UI_SPACE_GROUP }) {
-        if (this.error) {
-          Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column().width('100%').height('100%').backgroundColor($r('app.color.start_window_background'))
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
+      LoginBrandStage({ viewportWidth: this.viewportWidth, viewportHeight: this.viewportHeight, busy: !this.error })
+      if (this.error) {
+        Column({ space: UI_SPACE_GROUP }) {
+          Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center)
           UiActionButton({ label: $r('app.string.v160_action_retry'), kind: UiActionKind.Primary, onAction: this.retry })
-        } else {
-          LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD).color($r('app.color.text_secondary'))
-            .opacity(this.busy || this.retrying ? 1 : 0).animation({ duration: coldStartup.iconMs, curve: UI_CURVE_MOVE })
         }
-      }.position({ x: '50%', y: '50%' }).markAnchor({ x: '50%' }).offset({ y: this.getUIContext().px2vp(UI_SPLASH_ICON_PX) / 2 + UI_SPACE_SECTION })
-    }.width('100%').height('100%').backgroundColor($r('app.color.start_window_background'))
-      .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
-      .hitTestBehavior(this.error ? HitTestMode.Default : HitTestMode.Block)
-      .opacity(this.phase === 'fading' ? 0 : 1)
-      .animation({ duration: coldStartup.fadeMs, curve: UI_CURVE_EXIT })
+        .width(this.errorFrame().w)
+        .position({ x: this.errorFrame().x, y: this.errorFrame().y })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .onAreaChange((_old: Area, area: Area) => {
+      LoginViewport.update(area);
+      this.viewportWidth = LoginViewport.width;
+      this.viewportHeight = LoginViewport.height;
+    })
+    .hitTestBehavior(this.error ? HitTestMode.Default : HitTestMode.Block)
+    .opacity(this.phase === 'fading' ? 0 : 1)
+    .animation({ duration: coldStartup.fadeMs, curve: UI_CURVE_EXIT })
   }
 }
