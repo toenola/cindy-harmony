@@ -27,7 +27,8 @@ import { searchedPluginModels } from '../core/plugin-engines/PluginEngines';
 import { readTaskDetail } from '../core/tasks/TaskDetails';
 import { ownBubble, bubbleColors } from '../core/settings/UserBubble';
 import { BubbleColors } from '../core/settings/display';
-import { OrcaMemberSheet } from '../components/task/OrcaMemberSheet';
+import { OrcaTeamSheet } from '../components/task/OrcaTeamSheet';
+import { orcaListedMember, orcaMemberNames, orcaTeamMembers, orcaWorkerStatusKey } from '../core/tasks/OrcaTeam';
 import { VoiceCallEntry, VoiceCallHistoryCard } from '../components/VoiceCallPanel';
 import { VoiceTarget, VoiceState, VoiceRecord } from '../core/voice-call/VoiceCallController';
 import { TaskTagDots, TaskTagShortcuts } from '../components/TaskTagsPanel';
@@ -64,7 +65,7 @@ import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
 import { glassTint, GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
-import { orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
+import { orcaCatalogModelName, orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, truncateSideChatQuote } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
@@ -94,7 +95,8 @@ import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
 import { PermissionRequestCard } from '../components/PermissionRequestCard';
-import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
+import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../components/common/PaneSheetScroll';
+import { paneSheetNodeId, UiPaneSheet } from '../components/common/UiPaneSheet';
 import { ComposerAttachmentDraft } from '../core/attachments/ComposerAttachmentDraftStore';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { UiInlineError } from '../components/common/UiStatus';
@@ -178,7 +180,7 @@ import { ModelQuotaBar } from '../components/model-picker/ModelQuotaBar';
 import { WorkRhythmBar, WorkRhythmOverview } from '../components/task/WorkRhythmBar';
 import { WorkRhythmPresentation, projectWorkRhythm } from '../core/messages/WorkRhythmPresentation';
 import { WorkRhythmCountView, encodeWorkRhythm, workRhythmCountViews } from '../core/messages/WorkRhythmEncoding';
-import { uiSheetOptions, uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
+import { UI_SHEET_NESTED_SCROLL, UI_SHEET_SELF_SCROLL, uiMenuOptions, uiOverlayTrace, uiOverlayBuildId, uiConfirm, uiConfirmCopy, uiToast, UiSheetActionRow } from '../components/common/UiOverlay';
 import {
   BlurStrategy,
   HdsNavigation,
@@ -612,7 +614,14 @@ const QUEUE_BANNER_ACTION_VISUAL_HEIGHT: number = 30;
 const QUEUE_BANNER_ACTION_TOUCH_INSET: number =
   (QUEUE_INLINE_ACTION_MIN_TOUCH_HEIGHT - QUEUE_BANNER_ACTION_VISUAL_HEIGHT) / 2;
 
+class TeamAddTarget {
+  deviceId: string = '';
+  name: string = '';
+}
+
 class WorkerSheetBinding {
+  team?: TeamAddTarget;
+  addedNotice: string = '';
   ownerDevice: string = '';
   isLead: boolean = false;
   options: ComposerModelOption[] = [];
@@ -638,6 +647,8 @@ struct BoundWorkerSheet {
       loadRemembered: this.binding.loadRemembered, loadPermission: this.binding.loadPermission,
       submit: this.binding.submit, remember: this.binding.remember, onClose: this.binding.close,
       onCreated: (_sessionId: string): void => { this.binding.close(); },
+      teamMode: this.binding.team !== undefined, teamDevice: this.binding.team?.deviceId ?? '',
+      teamDeviceName: this.binding.team?.name ?? '', addedNotice: this.binding.addedNotice,
     })
   }
 }
@@ -840,7 +851,7 @@ export struct TaskPageContent {
   @Prop @Watch('onVoicePaneIdentityChanged') paneSessionId: string = '';
   @Prop sideChatIds: string[] = [];
   @Prop panelOpen: boolean = false;
-  @Prop fullScreenInput: boolean = false;
+  @Prop @Watch('fullScreenInputChanged') fullScreenInput: boolean = false;
   onOpenFullScreen?: () => void;
   onFullScreenSent?: () => void;
   onBackgroundTasks?: (lists: BackgroundTaskLists) => void;
@@ -873,6 +884,14 @@ export struct TaskPageContent {
   @BuilderParam collabHeader: () => void = emptyCollabHeader;
   @Prop dispatchWorkers: OrcaWorker[] = [];
   onOpenDispatchWorker: (id: string) => void = (_id: string): void => {};
+  @Prop workerLoadState: string = '';
+  onReloadWorkers: () => void = (): void => {};
+  onOpenTeamWorker: (worker: OrcaWorker, model: boolean) => boolean = (_worker: OrcaWorker, _model: boolean): boolean => false;
+  @State private teamOpen: boolean = false;
+  @State private teamInEditor: boolean = false;
+  @State private teamCloseSignal: number = 0;
+  @State private teamAddTarget: TeamAddTarget | undefined = undefined;
+  private modelPickerRequested: boolean = false;
   @State private expandedDispatchReplies: string[] = [];
   @State private memoryEntry: MemoryEntryTarget | undefined = undefined;
   @State private teammateSettingsBackSignal: number = 0;
@@ -1259,6 +1278,96 @@ export struct TaskPageContent {
       ? bubbleColors(this.bubblePreference, this.bubbleMode) : null;
   }
 
+  private teamAvailable(): boolean {
+    const session = this.session();
+    return session !== undefined && !AppServices.instance.isSharedTaskPeer(this.deviceId)
+      && (session.orcaRole === 'lead' || (!!session.orcaLeadSessionId && !session.orcaRemoteLead));
+  }
+
+  private teamPillCount(): number {
+    const session = this.session();
+    return !this.collabEmbedded && this.teamAvailable() && session?.orcaRole === 'lead' && session.status === 'active'
+      ? orcaTeamMembers(this.dispatchWorkers).length : -1;
+  }
+
+  private syncTeam(): void {
+    const session = this.session();
+    if (session === undefined) return;
+    if (session.orcaRole !== 'lead') AppServices.instance.orca.teamEnded(this.deviceId, this.sessionId);
+    if (this.workerCreateOpen && this.teamAddTarget !== undefined && session.orcaRole !== 'lead') {
+      this.closeTeam();
+      uiToast(this.getUIContext(), this.v12String('v167_team_ended'));
+    } else if (this.teamOpen && !this.teamAvailable()) this.closeTeam();
+  }
+
+  settleShownCreations(): void {
+    const added = AppServices.instance.orca.settleCreations(this.deviceId, this.sessionId, AppServices.instance.auth.sessionEpoch,
+      this.dispatchWorkers);
+    this.workerAddedNotice = added.length === 0 ? '' : this.v12String('v167_team_add_before', orcaMemberNames(added,
+      orcaTeamMembers(this.dispatchWorkers), (key: string, ...args: Array<string | number>): string => this.v12String(key, ...args)));
+  }
+
+  private openTeam(inEditor: boolean = false): void {
+    this.teamAddTarget = undefined;
+    this.teamInEditor = inEditor;
+    this.teamOpen = true;
+  }
+
+  private closeTeam(): void {
+    this.teamOpen = false;
+    this.teamInEditor = false;
+    if (this.teamAddTarget !== undefined) this.workerCreateOpen = false;
+    this.teamAddTarget = undefined;
+  }
+
+  private fullScreenInputChanged(): void {
+    if (!this.fullScreenInput && this.teamInEditor) this.closeTeam();
+  }
+
+  private memberModelNames(): string[] {
+    if (this.memberModelSource !== this.pickerCatalogPayload) {
+      this.memberModelSource = this.pickerCatalogPayload;
+      this.memberModelCache.clear();
+    }
+    return this.dispatchWorkers.map((worker: OrcaWorker): string => {
+      const key = JSON.stringify([worker.agentKind, worker.providerId, worker.modelId]);
+      const known = this.memberModelCache.get(key);
+      if (known !== undefined) return known;
+      const name = orcaCatalogModelName(this.pickerCatalogPayload, worker.agentKind, worker.providerId, worker.modelId);
+      this.memberModelCache.set(key, name);
+      return name;
+    });
+  }
+
+  private addTeamMember(deviceId: string, name: string): void {
+    const target = new TeamAddTarget();
+    target.deviceId = deviceId;
+    target.name = name;
+    this.settleShownCreations();
+    this.teamAddTarget = target;
+    this.workerCreateOpen = true;
+  }
+
+  private openTeamMember(worker: OrcaWorker, model: boolean): void {
+    if (this.session()?.orcaRole === 'lead') {
+      if (this.onOpenTeamWorker(worker, model)) this.closeTeam();
+      return;
+    }
+    this.closeTeam();
+    if (model) this.requestModelPicker();
+  }
+
+  requestModelPicker(): void {
+    this.modelPickerRequested = true;
+    this.onComposerToolbarReady();
+  }
+
+  private onComposerToolbarReady(): void {
+    if (!this.modelPickerRequested || !this.composerToolbarReady) return;
+    this.modelPickerRequested = false;
+    this.openComposerControlPopup('model');
+  }
+
   private closeUsageDetails(): void {
     this.usageDetailsOpen = false;
     this.costMessage = undefined;
@@ -1278,8 +1387,6 @@ export struct TaskPageContent {
   private modelPickerScroller: Scroller = new Scroller();
   private modelPickerTop: number = 0;
   private modelPickerHeight: number = 0;
-  @State private modelPickerHeaderExtent: number = 0;
-  @State private modelPickerContentExtent: number = 0;
   private modelPickerPositionPending: boolean = false;
   private modelPickerUserMoved: boolean = false;
   private selectedModelArea: Area | null = null;
@@ -1299,6 +1406,7 @@ export struct TaskPageContent {
   @State @Watch('onAccountUsageMenuChanged') sessionActionOpen: boolean = false;
   @State sourceBadgeSheetOpen: boolean = false;
   @State workerCreateOpen: boolean = false;
+  @State private workerAddedNotice: string = '';
   onWorkerSheetCatalogChanged: () => void = (): void => {};
   @State questionNavigatorOpen: boolean = false;
   @State private questionIndexPage: QuestionIndexPage | null = null;
@@ -1359,7 +1467,7 @@ export struct TaskPageContent {
   private selectedLearnRoute: string = '';
   @State planModeSupported: boolean = false;
   @State planModeEnabled: boolean = false;
-  @State composerToolbarReady: boolean = false;
+  @State @Watch('onComposerToolbarReady') composerToolbarReady: boolean = false;
   @State permissionOptions: ComposerChoiceOption[] = [];
   @State modelOptions: ComposerModelOption[] = [];
   @State private routingSnapshot: ModelRoutingSnapshot = new ModelRoutingSnapshot();
@@ -1446,6 +1554,8 @@ export struct TaskPageContent {
   /** Ask User 草稿的页面级响应式快照；Store 的普通 Map 本身不会触发 ArkUI 局部重绘。 */
   @State private minimizedAskId: string = '';
   @State private askSheetHeight: number = 0;
+  @State private askHeadingHeight: number = 0;
+  @State private askSwitcherHeight: number = 0;
   @State askDraftSnapshots: Map<string, AskUserDraft> = new Map();
   @State issueDraftSnapshots: Map<string, IssueConfirmDraft> = new Map();
   @State issueEditingRequestId: string = '';
@@ -1623,6 +1733,8 @@ export struct TaskPageContent {
     if (!this.paneActive) {
       this.focusFullScreenInput = false;
       this.closeUsageDetails();
+      this.closeTeam();
+      this.modelPickerRequested = false;
       this.leaveCallTarget();
       this.closeQuestionNavigator();
       this.closeQuestionReading();
@@ -1752,6 +1864,7 @@ export struct TaskPageContent {
     const accountKey = JSON.stringify([AppServices.instance.auth.cacheAccountId, AppServices.instance.auth.sessionEpoch]);
     if (this.presentationAccountKey !== accountKey) {
       this.closeUsageDetails();
+      this.closeTeam();
       this.presentationAccountKey = accountKey;
       this.expandedOrcaCards = [];
       this.messageActionItemKey = '';
@@ -2108,6 +2221,7 @@ export struct TaskPageContent {
     this.leavingForCreationEdit = false;
     this.sideChatClosed = false; this.sideChatPending = false;
     this.workerCreateOpen = false;
+    this.closeTeam();
     this.closeQuestionNavigator();
     this.closeQuestionReading();
     this.questionFocusAtTop = false;
@@ -2229,6 +2343,7 @@ export struct TaskPageContent {
       this.syncSafetyRetry();
       this.syncSessionTitle();
       this.syncTeammate();
+      this.syncTeam();
       this.syncMessagePresentationSources();
       this.deviceDisabled = this.checkDeviceDisabled();
       if (this.memoryEntry !== undefined) this.syncMemoryEntryOnline();
@@ -3430,6 +3545,8 @@ export struct TaskPageContent {
   @State private pickerModelSearch: string = '';
   @State private pickerDetails: ComposerModelOption | null = null;
   @State private pickerCatalogPayload: Object | undefined = undefined;
+  private memberModelSource: Object | undefined = undefined;
+  private readonly memberModelCache: Map<string, string> = new Map();
   @State private pickerFavoriteItems: Object[] = [];
   @State private pickerFavoritesReady: boolean = false;
   @State private pickerFavoritesBusy: boolean = false;
@@ -6883,51 +7000,49 @@ export struct TaskPageContent {
               .fontColor($r('app.color.text_secondary'))
               .width('100%')
           }
-          // 预览用已生成的真实文件，与最终分享内容完全一致。
-          Scroll() {
-            Column({ space: 8 }) {
-              ForEach(this.shareRenderedFiles, (file: ShareImageFile) => {
-                Image(file.uri)
-                  .width('100%')
-                  .objectFit(ImageFit.Contain)
-                  .borderRadius(UI_RADIUS_CONTROL)
-                  .border({ width: 1, color: $r('app.color.border') })
-              }, (file: ShareImageFile) => file.path)
-            }
-            .width('100%')
-          }
-          .constraintSize({ maxHeight: 360 })
-          .scrollBar(BarState.Off)
+          Column({ space: 8 }) {
+            ForEach(this.shareRenderedFiles, (file: ShareImageFile) => {
+              Image(file.uri)
+                .width('100%')
+                .objectFit(ImageFit.Contain)
+                .borderRadius(UI_RADIUS_CONTROL)
+                .border({ width: 1, color: $r('app.color.border') })
+            }, (file: ShareImageFile) => file.path)
+          }.width('100%')
         }
-
-        Row({ space: 8 }) {
-          this.interactionSecondaryButton({
-            label: this.v12String('v12_share_cancel'),
-            danger: true,
-            action: () => this.cancelConversationShare(),
-            enabled: true,
-            askFooter: false,
-          })
-          Row().layoutWeight(1)
-          if (this.shareStage === SHARE_STAGE_FAILED) {
-            this.interactionPrimaryButton({
-              label: this.v12String('v12_share_retry'),
-              action: () => void this.shareConversationAsImage(),
-              enabled: true,
-            })
-          } else if (this.shareStage === SHARE_STAGE_PREVIEW) {
-            this.interactionPrimaryButton({
-              label: this.v12String('v12_share'),
-              action: () => void this.confirmConversationShare(),
-              enabled: true,
-            })
-          }
-        }
-        .width('100%')
       }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  shareOverlayFooter() {
+    Row({ space: 8 }) {
+      this.interactionSecondaryButton({
+        label: this.v12String('v12_share_cancel'),
+        danger: true,
+        action: () => this.cancelConversationShare(),
+        enabled: true,
+        askFooter: false,
+      })
+      Row().layoutWeight(1)
+      if (this.shareStage === SHARE_STAGE_FAILED) {
+        this.interactionPrimaryButton({
+          label: this.v12String('v12_share_retry'),
+          action: () => void this.shareConversationAsImage(),
+          enabled: true,
+        })
+      } else if (this.shareStage === SHARE_STAGE_PREVIEW) {
+        this.interactionPrimaryButton({
+          label: this.v12String('v12_share'),
+          action: () => void this.confirmConversationShare(),
+          enabled: true,
+        })
+      }
+    }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
-    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 16, right: 16, bottom: 16 })
   }
 
   private cancelConversationShare(): void {
@@ -8885,7 +9000,7 @@ export struct TaskPageContent {
       onEditorViewportHeight: (height: number): void => { this.composerEditorViewport = height; },
     })
     .bindSheet($$this.contextSheetOpen, this.contextSheet(),
-      conversationContextSheetOptions((): void => this.restoreComposerFocusAfterSheetDisappear()))
+      conversationContextSheetOptions((): void => this.restoreComposerFocusAfterSheetDisappear(), true))
     .width('100%')
     .height('100%')
     .backgroundColor(this.isEmbedded() ? Color.Transparent : this.paneSurface)
@@ -9557,8 +9672,8 @@ export struct TaskPageContent {
   }
 
   @Builder
-  teammateSettingsBody() {
-    TeammateSettingsPanel({ deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
+  teammateSettingsBody(scroll: PaneSheetScrollConnection) {
+    TeammateSettingsPanel({ sheetScroll: scroll, deviceId: this.deviceId, sessionId: this.sessionId, deviceDisabled: this.deviceDisabled,
         homeBot: this.isCloudHome ? this.cloudHomeBot : '',
         onHomeArrived: (row: TeammateRosterEntry) => this.openCompanionResourceAfterSettings(row.deviceId, row.session.id),
         wallKey: this.taskWallKey,
@@ -9588,6 +9703,8 @@ export struct TaskPageContent {
       && !!session.workingDir && session.orcaRole !== 'worker' && !AppServices.instance.isSharedTaskPeer(this.deviceId);
   }
 
+  private readonly usageSheetScroller: Scroller = new Scroller();
+
   private showUsageDetails(message?: RemoteMessage, section: string = ''): void {
     this.taskDetailSection = section;
     this.usageScope = this.presentationScope();
@@ -9596,19 +9713,18 @@ export struct TaskPageContent {
   }
 
   @Builder
-  usageDetailsView() {
+  usageDetailsView(scroll: PaneSheetScrollConnection) {
     if (this.taskDetailSection === 'v160_pr_links') {
-      Scroll() {
+      Scroll(this.usageSheetScroller) {
         SessionPrLinks({ deviceId: this.deviceId, sessionId: this.sessionId, readOnly: this.session()?.source === 'review' })
+          .onSizeChange(() => scroll.measure())
       }.width('100%').height('100%').align(Alignment.Top)
-    } else if (this.taskDetailSection === 'v160_task_members') {
-      OrcaMemberSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(),
-        closePanel: () => this.closeUsageDetails() })
+          .attributeModifier(paneSheetScroll(scroll, this.usageSheetScroller))
     } else if (this.taskDetailSection === 'v160_task_dirs') {
-      SessionExtraDirs({ device: this.deviceId, session: this.session() ?? new RemoteSession() })
+      SessionExtraDirs({ sheetScroll: scroll, device: this.deviceId, session: this.session() ?? new RemoteSession() })
     } else if (this.taskDetailSection === 'v160_task_codex_reset') {
       if (this.resetProvider()) {
-        Scroll() {
+        Scroll(this.usageSheetScroller) {
           CodexResetPanel({ deviceId: this.deviceId, sessionId: this.sessionId, providerId: this.resetProvider(),
             onLimits: (raw: Record<string, Object>): void => {
               const session = this.session();
@@ -9618,11 +9734,13 @@ export struct TaskPageContent {
                     ? this.sessionMenuQuotaDuration(Number(args[0])) : this.v12String(key, ...args),
                   (resetAt: number): string => this.sessionMenuResetTime(resetAt));
               }
-            } })
-        }.width('100%').height('100%').align(Alignment.Top).padding(16)
+            } }).onSizeChange(() => scroll.measure())
+        }.width('100%').height('100%').align(Alignment.Top)
+          .attributeModifier(paneSheetScroll(scroll, this.usageSheetScroller)).padding(16)
       }
     } else {
       TaskUsageDetails({
+        sheetScroll: scroll,
         device: this.deviceId,
         session: this.session() ?? new RemoteSession(),
         cost: this.costMessage !== undefined,
@@ -9638,10 +9756,10 @@ export struct TaskPageContent {
     Menu() {
       MenuItemGroup({ header: this.sessionMenuHeader() }) {
         if (!AppServices.instance.isSharedTaskPeer(this.deviceId)) {
-          if (this.session()?.orcaRole === 'lead' || (this.session()?.orcaLeadSessionId && !this.session()?.orcaRemoteLead)) {
+          if (this.teamAvailable()) {
             this.sessionMenuItem(this.taskCopy('v160_task_members'), $r('sys.symbol.person_badge_plus'), false, () => {
               this.closeSessionActions();
-              this.showUsageDetails(undefined, 'v160_task_members');
+              this.openTeam();
             })
           }
           this.sessionMenuItem($r('app.string.v160_pr_links'), $r('sys.symbol.link'), false, () => {
@@ -9898,48 +10016,52 @@ export struct TaskPageContent {
       onGenerate: (): void => { void this.generateSessionRename(); } })
   }
 
-  /** 移到项目：列表类底部表单（MEDIUM / LARGE 两档）。 */
+  @State private projectPathFocused: boolean = false;
+  private readonly projectPathInputId: string = paneSheetNodeId();
+
   @Builder
   sessionProjectSheet() {
-    Scroll() {
-      Column({ space: 8 }) {
-        Text('选择电脑上的项目，或输入目标目录。运行中的任务不能迁移。')
-          .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
-        if (this.sessionActionProjectLoading) {
-          Text('正在读取项目…').fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
-        }
-        if (this.sessionActionProjectError.length > 0) {
-          Text(this.sessionActionProjectError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
-        }
-        if (this.sessionActionProjectSupported) {
-          ModelProviderGroupHeading({ title: this.v12String('task_detail_move') })
-          GlassCard() {
-            this.sessionActionOption('移出项目，作为普通任务', $r('sys.symbol.folder'), false,
-              () => void this.moveSessionProject(null))
-            ForEach(this.sessionActionProjects, (path: string) => {
-              GlassListDivider()
-              this.sessionActionOption(path, $r('sys.symbol.folder'), false,
-                () => void this.moveSessionProject(path))
-            }, (path: string) => path)
-          }
-        }
-        TextInput({ text: this.sessionActionProjectPath, placeholder: '其他项目目录' })
-          .width('100%')
-          .onChange((value: string) => this.sessionActionProjectPath = value)
-          .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
-          .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode))).padding(10)
-        Button(this.sessionActionBusy ? '迁移中…' : '移到此目录')
-          .width('100%').height(44).fontSize(uiFontSize(14))
-          .fontColor($r('app.color.chat_cta_text')).backgroundColor($r('app.color.chat_cta'))
-          .borderRadius(UI_RADIUS_PILL)
-          .enabled(this.sessionActionProjectSupported && !this.sessionActionBusy && !this.sessionActionProjectLoading
-            && this.sessionActionProjectPath.trim().length > 0)
-          .onClick(() => void this.moveSessionProject(this.sessionActionProjectPath.trim()))
+    Column({ space: 8 }) {
+      Text('选择电脑上的项目，或输入目标目录。运行中的任务不能迁移。')
+        .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+      if (this.sessionActionProjectLoading) {
+        Text('正在读取项目…').fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
       }
-      .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      if (this.sessionActionProjectError.length > 0) {
+        Text(this.sessionActionProjectError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger'))
+      }
+      if (this.sessionActionProjectSupported) {
+        ModelProviderGroupHeading({ title: this.v12String('task_detail_move') })
+        GlassCard() {
+          this.sessionActionOption('移出项目，作为普通任务', $r('sys.symbol.folder'), false,
+            () => void this.moveSessionProject(null))
+          ForEach(this.sessionActionProjects, (path: string) => {
+            GlassListDivider()
+            this.sessionActionOption(path, $r('sys.symbol.folder'), false,
+              () => void this.moveSessionProject(path))
+          }, (path: string) => path)
+        }
+      }
+      TextInput({ text: this.sessionActionProjectPath, placeholder: '其他项目目录' })
+        .width('100%').id(this.projectPathInputId).onFocus(() => { this.projectPathFocused = true; })
+        .onBlur(() => { this.projectPathFocused = false; })
+        .onChange((value: string) => this.sessionActionProjectPath = value)
+        .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
+        .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode))).padding(10)
+
     }
     .width('100%')
+    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+  }
+
+  @Builder
+  private sessionProjectFooter() {
+    Column() {
+      UiActionButton({ label: this.sessionActionBusy ? '迁移中…' : '移到此目录', kind: UiActionKind.Primary,
+        actionEnabled: this.sessionActionProjectSupported && !this.sessionActionBusy && !this.sessionActionProjectLoading
+          && this.sessionActionProjectPath.trim().length > 0,
+        onAction: (): void => { void this.moveSessionProject(this.sessionActionProjectPath.trim()); } })
+    }.width('100%').padding({ left: 16, right: 16, bottom: 16 })
   }
 
   @State private sideChatBusy: boolean = false;
@@ -10076,6 +10198,7 @@ export struct TaskPageContent {
     if (this.usageDetailsOpen) return 'usage';
     if (this.memoryEntry !== undefined) return 'memory-entry';
     if (this.workerCreateOpen) return 'worker-create';
+    if (this.teamOpen && this.teamAvailable()) return 'team';
     if (this.questionNavigatorOpen) return 'questions';
     if (this.homeDeviceOpen) return 'home-device';
     if (this.sessionRenameMode) return 'rename';
@@ -10102,6 +10225,7 @@ export struct TaskPageContent {
       case 'memory-entry': this.memoryEntryCloseSignal += 1; break;
       case 'home-device': this.homeDeviceOpen = false; break;
       case 'worker-create': this.workerCreateOpen = false; break;
+      case 'team': this.teamCloseSignal += 1; break;
       case 'usage': this.closeUsageDetails(); break;
       case 'questions': this.closeQuestionNavigator(); break;
       case 'rename': this.sessionRenameMode = false; break;
@@ -10447,8 +10571,9 @@ export struct TaskPageContent {
   }
 
   @Builder
-  questionNavigatorBody() {
+  questionNavigatorBody(scroll: PaneSheetScrollConnection) {
     QuestionNavigatorSheet({
+      sheetScroll: scroll,
       questions: this.visibleQuestionEntries(),
       currentClientId: this.currentQuestionId(),
       mixedSources: questionSourcesMixed(this.indexedQuestionEntries()),
@@ -10464,9 +10589,9 @@ export struct TaskPageContent {
     })
   }
 
-  private workerEntry(): OrcaWorkerEntry | undefined {
+  private workerEntry(teamOnly: boolean = false): OrcaWorkerEntry | undefined {
     const session = this.session();
-    return session === undefined ? undefined : orcaWorkerEntry(session, session.agentKind);
+    return session === undefined ? undefined : orcaWorkerEntry(session, session.agentKind, teamOnly);
   }
 
   canOpenWorkerSheet(): boolean {
@@ -10476,6 +10601,9 @@ export struct TaskPageContent {
   openWorkerCreate(): void {
     if (workerSheetTarget(false, this.canOpenWorkerSheet()) !== 'lead') return;
     this.sessionActionOpen = false;
+    this.settleShownCreations();
+    this.teamAddTarget = undefined;
+    this.teamInEditor = false;
     this.workerCreateOpen = true;
   }
 
@@ -10506,29 +10634,18 @@ export struct TaskPageContent {
     return choice;
   }
 
-  private workerCreateScope(): () => boolean {
-    const lifecycle = this.pageLifecycleGeneration;
-    const device = this.deviceId;
-    const sessionId = this.sessionId;
-    return (): boolean => this.isCurrentPageLifecycle(lifecycle) && this.deviceId === device && this.sessionId === sessionId;
-  }
-
-  private async submitWorker(draft: OrcaWorkerDraft, current: () => boolean = this.workerCreateScope()): Promise<string> {
-    const entry = this.workerEntry();
+  private async submitWorker(draft: OrcaWorkerDraft, teamOnly: boolean, current: () => boolean): Promise<string> {
+    const entry = this.workerEntry(teamOnly);
     if (entry === undefined) throw new Error('ORCA_CREATE_UNAVAILABLE');
     const services = AppServices.instance;
     if (!current()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
-    let labels: string[] = [];
-    if (entry.isLead) {
-      const workers = await services.orca.list(this.deviceId, this.sessionId, services.auth.sessionEpoch);
-      labels = workers.map((worker: OrcaWorker): string => worker.displayName);
-    }
-    if (!current()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
-    return services.orca.createWorker(this.deviceId, entry, draft, labels, current);
+    return services.orca.createWorker(this.deviceId, entry, draft, services.auth.sessionEpoch, current);
   }
 
-  workerSheetBinding(close: () => void, active?: () => boolean): WorkerSheetBinding {
+  workerSheetBinding(close: () => void, active?: () => boolean, team?: TeamAddTarget): WorkerSheetBinding {
     const result = new WorkerSheetBinding();
+    result.team = team;
+    result.addedNotice = this.workerAddedNotice;
     const device = this.deviceId;
     const sessionId = this.sessionId;
     const generation = this.pageLifecycleGeneration;
@@ -10537,7 +10654,8 @@ export struct TaskPageContent {
     const current = (): boolean => generation === this.pageLifecycleGeneration && !this.leavingDetailPage
       && this.deviceId === device && this.sessionId === sessionId &&
       epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
-      && (active === undefined ? this.paneActive : active());
+      && (active === undefined ? this.paneActive : active())
+      && (team === undefined || this.session()?.orcaRole === 'lead');
     result.ownerDevice = this.session()?.remoteHostId || AppServices.instance.isSharedTaskPeer(device) ? '' : device;
     result.isLead = this.workerEntry()?.isLead ?? false;
     result.leadChoice = this.workerLeadChoice();
@@ -10546,7 +10664,7 @@ export struct TaskPageContent {
     result.leadAgent = this.session()?.agentKind ?? '';
     result.loadRemembered = (): Promise<OrcaWorkerModelChoice | null> => AppServices.instance.orca.readRememberedWorker(device, current);
     result.loadPermission = (): Promise<Object | undefined> => AppServices.instance.orca.readWorkerPermission(device, current);
-    result.submit = (draft: OrcaWorkerDraft): Promise<string> => this.submitWorker(draft, current);
+    result.submit = (draft: OrcaWorkerDraft): Promise<string> => this.submitWorker(draft, team !== undefined, current);
     result.remember = (draft: OrcaWorkerDraft): Promise<void> =>
       AppServices.instance.orca.rememberCreatedWorker(device, draft, result.leadAgent, current);
     result.close = close;
@@ -10565,13 +10683,13 @@ export struct TaskPageContent {
   sessionPaneSheets() {
     if (this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'ask_user_question'
       && this.activeInteractionRequestId !== this.minimizedAskId) {
-      UiPaneSheet({ ownHeader: true, scrollBody: false, detent: UiPaneSheetDetent.Medium, canExpand: true,
+      UiPaneSheet({ ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.minimizedAskId = this.activeInteractionRequestId; },
-        content: (): void => { this.askDrawerContent(); } })
+        nestedContent: (scroll: PaneSheetScrollConnection): void => { this.askDrawerContent(scroll); } })
     } else if (this.usageDetailsOpen) {
       UiPaneSheet({ heading: this.taskDetailSection ? this.taskCopy(this.taskDetailSection) : (this.costMessage ? this.taskCopy('v160_task_cost') : this.taskCopy('v160_task_context')),
-        detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false, keyboardInset: this.paneKeyboardInset,
-        onRequestClose: () => this.closeUsageDetails(), content: (): void => { this.usageDetailsView(); } })
+        scrollBody: false, keyboardInset: this.paneKeyboardInset,
+        onRequestClose: () => this.closeUsageDetails(), nestedContent: (scroll: PaneSheetScrollConnection): void => { this.usageDetailsView(scroll); } })
         .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.memoryEntry !== undefined) {
       MakerMemoryEntrySheet({ target: this.memoryEntry, closeSignal: this.memoryEntryCloseSignal,
@@ -10584,29 +10702,31 @@ export struct TaskPageContent {
         .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet() === 'composer') {
       if (!this.fullScreenInput) { this.composerControlsSheet() }
-    } else if (this.activePaneSheet() === 'worker-create') {
-      BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }),
-        keyboardInset: this.paneKeyboardInset })
+    } else if (this.activePaneSheet() === 'worker-create' || this.activePaneSheet() === 'team') {
+      if (!this.teamInEditor) { this.teamPaneSheet() }
     } else if (this.activePaneSheet() === 'teammate') {
-      UiPaneSheet({ ownHeader: true, scrollBody: false, detent: UiPaneSheetDetent.Medium, canExpand: true,
+      UiPaneSheet({ ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         onDismissed: () => this.finishCompanionSettingsClose(),
-        content: (): void => { this.teammateSettingsBody(); } })
+        nestedContent: (scroll: PaneSheetScrollConnection): void => { this.teammateSettingsBody(scroll); } })
       .onAppear(() => this.clearFocusForPaneSheet())
+    } else if (this.activePaneSheet() === 'share') {
+      UiPaneSheet({ heading: this.paneSheetTitle(), hasFooter: true, keyboardInset: this.paneKeyboardInset,
+        onRequestClose: () => this.closePaneSheet(),
+        content: (): void => { this.shareOverlayLayer(); },
+        footer: (): void => { this.shareOverlayFooter(); } })
+        .onAppear(() => this.clearFocusForPaneSheet())
     } else if (this.activePaneSheet().length > 0) {
       UiPaneSheet({ heading: this.paneSheetTitle(), showHeaderClose: this.activePaneSheet() !== 'rename',
         alignToKeyboardTop: this.activePaneSheet() === 'rename',
-        detent: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
-          || this.activePaneSheet() === 'subagent'
-          || this.activePaneSheet() === 'questions'
-          ? UiPaneSheetDetent.Medium : UiPaneSheetDetent.Content,
-        canExpand: this.activePaneSheet() === 'project' || this.activePaneSheet() === 'tree'
-          || this.activePaneSheet() === 'subagent'
-          || this.activePaneSheet() === 'questions',
-        scrollBody: this.activePaneSheet() !== 'project' && this.activePaneSheet() !== 'questions',
+        scrollBody: this.activePaneSheet() !== 'questions' && this.activePaneSheet() !== 'tree',
+        hasFooter: this.activePaneSheet() === 'project',
+        focusedInputId: this.activePaneSheet() === 'project' && this.projectPathFocused ? this.projectPathInputId : '',
+        footer: (): void => { this.sessionProjectFooter(); },
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.closePaneSheet(),
         onDismissed: (): void => this.finishCompanionSettingsClose(),
-        content: (): void => { this.paneSheetContent(); } })
+        content: (): void => { this.paneSheetContent(); },
+        nestedContent: (scroll: PaneSheetScrollConnection): void => { this.nestedPaneSheetContent(scroll); } })
       .onAppear(() => {
         if (this.activePaneSheet() !== 'rename') this.clearFocusForPaneSheet();
       })
@@ -10614,24 +10734,41 @@ export struct TaskPageContent {
   }
 
   @Builder
+  teamPaneSheet() {
+    if (this.activePaneSheet() === 'worker-create') {
+      BoundWorkerSheet({ binding: this.workerSheetBinding((): void => { this.workerCreateOpen = false; }, undefined,
+        this.teamAddTarget), keyboardInset: this.paneKeyboardInset })
+    } else if (this.activePaneSheet() === 'team') {
+      OrcaTeamSheet({ device: this.deviceId, session: this.session() ?? new RemoteSession(), workers: this.dispatchWorkers,
+        modelNames: this.memberModelNames(), loadState: this.workerLoadState, onReload: (): void => this.onReloadWorkers(),
+        leadModel: this.currentModelLabel(), leadEffort: this.currentModelEffortLabel(),
+        ownerDevice: this.session()?.remoteHostId ? '' : this.deviceId, canAdd: this.canOpenWorkerSheet(),
+        keyboardInset: this.paneKeyboardInset, closeSignal: this.teamCloseSignal,
+        onClose: (): void => this.closeTeam(),
+        onOpenMember: (worker: OrcaWorker, model: boolean): void => this.openTeamMember(worker, model),
+        onAddMember: (deviceId: string, name: string): void => this.addTeamMember(deviceId, name) })
+        .onAppear(() => this.clearFocusForPaneSheet())
+    }
+  }
+
+  @Builder
   composerControlsSheet() {
     if (this.composerPermissionPopupOpen) {
-      UiPaneSheet({ heading: $r('app.string.composer_picker_permission'), detent: UiPaneSheetDetent.Content,
+      UiPaneSheet({ heading: $r('app.string.composer_picker_permission'),
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.permissionContextView(true); } })
     } else if (this.composerModelPopupOpen && this.pickerDetails !== null) {
-      UiPaneSheet({ heading: this.pickerDetails.label, detent: UiPaneSheetDetent.Medium, canExpand: true,
+      UiPaneSheet({ heading: this.pickerDetails.label,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.pickerDetails = null; },
         content: (): void => { this.modelDetailsSheetContent(); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ ownHeader: true, detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
-        fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
+      UiPaneSheet({ ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
-        content: (): void => { this.modelContextView(false); } })
+        nestedContent: (scroll: PaneSheetScrollConnection): void => { this.modelContextView(false, scroll); } })
     } else if (this.composerAgentPopupOpen) {
-      UiPaneSheet({ heading: $r('app.string.v12_search_agent'), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+      UiPaneSheet({ heading: $r('app.string.v12_search_agent'),
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('agent'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.composerAgentSheetBody(); } })
@@ -10645,15 +10782,19 @@ export struct TaskPageContent {
 
   @Builder
   composerAgentSheetBody() {
-    Scroll() {
-      Column() {
-        ModelProviderGroupHeading({ title: this.v12String('v12_search_agent') })
-        GlassCard() { this.agentContextView(true) }
-      }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+    Column() {
+      ModelProviderGroupHeading({ title: this.v12String('v12_search_agent') })
+      GlassCard() { this.agentContextView(true) }
+    }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+  }
+
+  @Builder
+  nestedPaneSheetContent(scroll: PaneSheetScrollConnection) {
+    if (this.activePaneSheet() === 'tree') {
+      this.sessionTreeLayer(scroll)
+    } else {
+      this.questionNavigatorBody(scroll)
     }
-      .width('100%').layoutWeight(1)
-      .edgeEffect(EdgeEffect.None)
-      .scrollBar(BarState.Auto)
   }
 
   @Builder
@@ -10663,18 +10804,12 @@ export struct TaskPageContent {
         this.openCompanionResourceAfterSettings(row.deviceId, row.session.id);
         this.homeDeviceOpen = false;
       } }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
-    } else if (this.activePaneSheet() === 'questions') {
-      this.questionNavigatorBody()
     } else if (this.activePaneSheet() === 'rename') {
       this.sessionRenameSheet()
     } else if (this.activePaneSheet() === 'project') {
       this.sessionProjectSheet()
     } else if (this.activePaneSheet() === 'subagent') {
       this.subagentDetailLayer()
-    } else if (this.activePaneSheet() === 'tree') {
-      this.sessionTreeLayer()
-    } else if (this.activePaneSheet() === 'share') {
-      this.shareOverlayLayer()
     } else if (this.activePaneSheet() === 'message') {
       this.messageActionSheet()
     } else if (this.activePaneSheet() === 'source') {
@@ -10693,7 +10828,7 @@ export struct TaskPageContent {
         Text(label)
           .fontSize(uiFontSize(15))
           .fontColor(danger ? $r('app.color.danger') : $r('app.color.text_primary'))
-          .layoutWeight(1)
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).ellipsisMode(EllipsisMode.CENTER)
           .textAlign(TextAlign.Start)
       }
       .width('100%')
@@ -10734,8 +10869,10 @@ export struct TaskPageContent {
     return role.length > 0 ? role : '分支';
   }
 
+  private readonly sessionTreeScroller: Scroller = new Scroller();
+
   @Builder
-  sessionTreeLayer() {
+  sessionTreeLayer(scroll: PaneSheetScrollConnection) {
       Column({ space: 10 }) {
         if (this.sessionStreaming) {
           Text('任务运行中，结束后才能切换分支')
@@ -10746,20 +10883,21 @@ export struct TaskPageContent {
             LoadingProgress().width(16).height(16)
             Text('正在读取分支').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           }.height(120).justifyContent(FlexAlign.Center)
+            .onSizeChange((_old: SizeOptions, size: SizeOptions) => scroll.measureStaticContent(Number(size.height) + 24))
         } else if (this.sessionTreeError.length > 0) {
           Column({ space: UI_SPACE_INLINE }) {
             Text(this.sessionTreeError).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger'))
             UiActionButton({ label: '重试', onAction: (): void => { void this.loadSessionTree(); } })
-          }.height(120).justifyContent(FlexAlign.Center)
+          }.height(120).onSizeChange((_old: SizeOptions, size: SizeOptions) => scroll.measureStaticContent(Number(size.height) + 24)).justifyContent(FlexAlign.Center)
         } else if (this.piTreeRows().length === 0) {
           Text('当前任务还没有可切换的分支')
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
-            .height(120)
+            .height(120).onSizeChange((_old: SizeOptions, size: SizeOptions) => scroll.measureStaticContent(Number(size.height) + 24))
         } else {
           ModelProviderGroupHeading({ title: this.v12String('task_detail_tree') })
           Column() {
             GlassCard({ fillHeight: true }) {
-              List({ space: 0 }) {
+              List({ space: 0, scroller: this.sessionTreeScroller }) {
                 ForEach(this.piTreeRows(), (row: PiTreeRow) => {
                   ListItem() {
                     Row({ space: 8 }) {
@@ -10792,11 +10930,14 @@ export struct TaskPageContent {
                     .clickEffect(UI_LIST_CLICK_EFFECT)
                     .onClick(() => void this.navigateSessionTree(row.node.id))
                   }
+                    .onSizeChange(() => scroll.measure())
                 }, (row: PiTreeRow) => row.node.id)
               }
               .divider({ strokeWidth: SURFACE_LIST_DIVIDER_WIDTH, color: glassListDividerColor(),
                 startMargin: SURFACE_LIST_DIVIDER_START, endMargin: SURFACE_LIST_DIVIDER_END })
               .width('100%').layoutWeight(1)
+              .attributeModifier(paneSheetList<ListAttribute>(scroll, this.sessionTreeScroller))
+              .onScrollIndex(() => scroll.measure())
             }
           }.width('100%').layoutWeight(1)
         }
@@ -11887,6 +12028,7 @@ export struct TaskPageContent {
         Column() { this.sessionEditor(true) }.width('100%').layoutWeight(1)
       }.width('100%').height('100%')
       this.composerControlsSheet()
+      if (this.teamInEditor) { this.teamPaneSheet() }
       this.composerImageViewer()
     }.width('100%').height('100%')
   }
@@ -11947,6 +12089,8 @@ export struct TaskPageContent {
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
           this.v12String('v139_model_pending_send')),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
+        teamCount: this.teamPillCount(),
+        onTeam: (): void => this.openTeam(full),
         showAddButton: true,
         showStreamingStatus: false,
         floatingGlass: !full,
@@ -12127,6 +12271,7 @@ export struct TaskPageContent {
       .width('100%')
       .padding({ bottom: 24 })
     }
+      .nestedScroll(UI_SHEET_NESTED_SCROLL)
     .width('100%')
     .align(Alignment.Top)
     .layoutWeight(1)
@@ -12563,7 +12708,7 @@ export struct TaskPageContent {
   }
 
   @Builder
-  modelContextView(inlineDetails: boolean = true) {
+  modelContextView(inlineDetails: boolean = true, scroll?: PaneSheetScrollConnection) {
     Column() {
       Column() {
         if (!inlineDetails || this.pickerDetails === null) {
@@ -12574,7 +12719,6 @@ export struct TaskPageContent {
             .alignSelf(ItemAlign.Start)
         }
       }.width('100%')
-      .onAreaChange((_old: Area, area: Area) => { this.modelPickerHeaderExtent = Number(area.height); })
       Scroll(this.modelPickerScroller) {
         Column({ space: 12 }) {
           if (inlineDetails && this.pickerDetails !== null) {
@@ -12640,10 +12784,12 @@ export struct TaskPageContent {
         }
         .width('100%')
         .padding({ bottom: this.composerModelPopupOpen ? 24 : 0 })
-        .onAreaChange((_old: Area, area: Area) => { this.modelPickerContentExtent = Number(area.height); })
+        .onAreaChange(() => scroll?.measure())
       }
       .width('100%')
       .layoutWeight(1)
+      .nestedScroll(scroll === undefined ? UI_SHEET_NESTED_SCROLL : UI_SHEET_SELF_SCROLL)
+      .attributeModifier(paneSheetScroll(scroll, this.modelPickerScroller))
       .clip(true)
       .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)
@@ -12877,6 +13023,7 @@ export struct TaskPageContent {
         .alignItems(HorizontalAlign.Start)
       }
     }
+      .nestedScroll(UI_SHEET_NESTED_SCROLL)
     .width('100%')
     .layoutWeight(1)
   }
@@ -13324,57 +13471,49 @@ export struct TaskPageContent {
         }, (work: HistoryWorkPresentation) => work.messageId + work.revision)
         this.historyArtifactButtons(item)
 
-        Column() {
-          GlassCard({ fillHeight: true }) {
-            Scroll() {
-              Column({ space: 6 }) {
-                ForEach([this.subagentDetailKey], (key: string) => {
-                  SubagentConversationPanel({ renderMessage: this.subagentConversationMarkdown, deviceId: this.deviceId, sessionId: this.sessionId,
-                    provider: (this.currentSubagentDetail() as RenderSubagentGroupItem).provider,
-                    alias: (this.currentSubagentDetail() as RenderSubagentGroupItem).runAlias,
-                    onCapability: (full: boolean): void => { this.subagentFullTranscript = full; } })
-                }, (key: string) => key)
-                if (!this.subagentFullTranscript) {
-                  if (item.children.length === 0 && item.summary.length === 0) {
-                    Text($r('app.string.v12_no_displayable_content'))
-                      .fontSize(uiFontSize(13))
-                      .fontColor($r('app.color.text_tertiary'))
-                      .width('100%')
-                      .padding({ top: 12, bottom: 12 })
-                  }
-                  ForEach(item.children, (child: RenderItem) => {
-                    this.workGroupChild(child)
-                  }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
-                  if (item.summary.length > 0) {
-                    Column({ space: 4 }) {
-                      Text($r('app.string.v12_final_result'))
-                        .fontSize(uiFontSize(12))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor($r('app.color.text_secondary'))
-                      Text(item.summary)
-                        .fontSize(uiFontSize(13))
-                        .lineHeight(uiLineHeight(20))
-                        .fontColor($r('app.color.text_primary'))
-                        .width('100%')
-                        .copyOption(CopyOptions.LocalDevice)
-                    }
-                    .width('100%')
-                    .padding({ top: 8, bottom: 8 })
-                    .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
-                  }
-                }
+        GlassCard() {
+          Column({ space: 6 }) {
+            ForEach([this.subagentDetailKey], (key: string) => {
+              SubagentConversationPanel({ renderMessage: this.subagentConversationMarkdown, deviceId: this.deviceId, sessionId: this.sessionId,
+                provider: (this.currentSubagentDetail() as RenderSubagentGroupItem).provider,
+                alias: (this.currentSubagentDetail() as RenderSubagentGroupItem).runAlias,
+                onCapability: (full: boolean): void => { this.subagentFullTranscript = full; } })
+            }, (key: string) => key)
+            if (!this.subagentFullTranscript) {
+              if (item.children.length === 0 && item.summary.length === 0) {
+                Text($r('app.string.v12_no_displayable_content'))
+                  .fontSize(uiFontSize(13))
+                  .fontColor($r('app.color.text_tertiary'))
+                  .width('100%')
+                  .padding({ top: 12, bottom: 12 })
               }
-              .width('100%')
-              .alignItems(HorizontalAlign.Start)
+              ForEach(item.children, (child: RenderItem) => {
+                this.workGroupChild(child)
+              }, (child: RenderItem) => this.renderItemNodeKey(child, `${item.key}-detail-`))
+              if (item.summary.length > 0) {
+                Column({ space: 4 }) {
+                  Text($r('app.string.v12_final_result'))
+                    .fontSize(uiFontSize(12))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.text_secondary'))
+                  Text(item.summary)
+                    .fontSize(uiFontSize(13))
+                    .lineHeight(uiLineHeight(20))
+                    .fontColor($r('app.color.text_primary'))
+                    .width('100%')
+                    .copyOption(CopyOptions.LocalDevice)
+                }
+                .width('100%')
+                .padding({ top: 8, bottom: 8 })
+                .border({ width: { top: 1 }, color: { top: $r('app.color.border') } })
+              }
             }
-            .width('100%')
-            .layoutWeight(1)
-            .scrollBar(BarState.Auto)
           }
-        }.width('100%').layoutWeight(1)
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+        }
       }
       .width('100%')
-      .height('100%')
       .padding({ left: 16, right: 16, top: 8, bottom: 16 })
       .alignItems(HorizontalAlign.Start)
   }
@@ -14536,16 +14675,32 @@ export struct TaskPageContent {
     })
   }
 
-  /** Ask User 卡：问题 + 选项（单选/多选）+ 自定义输入 + 提交。 */
+  private readonly askSheetInset: number = 12;
+  private readonly askCardInset: number = 16;
+  private readonly askCardGap: number = 12;
+
   private askUserPanelHeight(): number {
-    const available = Math.max(180, this.interactionViewportHeight - (this.pendingInteractions.length > 1 ? 40 : 0) - 16);
-    return Math.max(160, (this.askSheetHeight || available * 0.55) - 24 - (this.pendingInteractions.length > 1 ? 40 : 0));
+    const height = this.askSheetHeight || this.interactionViewportHeight * 0.5;
+    return Math.max(0, height - 2 * this.askSheetInset - this.askSwitcherExtent());
   }
 
+  private askSwitcherExtent(): number {
+    return this.pendingInteractions.length > 1 ? this.askSwitcherHeight : 0;
+  }
+
+  private askCardChrome(item: PendingInteraction): number {
+    return 2 * (this.askCardInset + this.askCardGap) + this.askHeadingHeight
+      + (this.askFooterHeights.get(item.requestId) ?? 0);
+  }
+
+  private syncAskSheetChrome(item: PendingInteraction, scroll: PaneSheetScrollConnection): void {
+    scroll.setContentChrome(2 * this.askSheetInset + this.askSwitcherExtent() + this.askCardChrome(item));
+  }
+
+  private readonly askSheetScroller: Scroller = new Scroller();
+
   private askUserBodyHeight(item: PendingInteraction): number {
-    const footer = this.askFooterHeights.get(item.requestId) ?? 60;
-    // Card padding, two content gaps and a one-line caption. Only the body may scroll.
-    const maximum = Math.max(16, this.askUserPanelHeight() - 32 - 24 - uiLineHeight(18) - footer);
+    const maximum = Math.max(0, this.askUserPanelHeight() - this.askCardChrome(item));
     return Math.min(this.askBodyHeights.get(item.requestId) ?? maximum, maximum);
   }
 
@@ -14688,19 +14843,30 @@ export struct TaskPageContent {
   }
 
   @LocalBuilder
-  askDrawerContent() {
+  askDrawerContent(scroll: PaneSheetScrollConnection) {
     Column() {
-      if (this.pendingInteractions.length > 1) this.pendingInteractionSwitcher()
-      if (this.activeInteractionIndex() >= 0) {
-        GlassCard() { this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()]) }
+      if (this.pendingInteractions.length > 1) {
+        Column() { this.pendingInteractionSwitcher() }.width('100%')
+          .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+            this.askSwitcherHeight = Number(size.height);
+            const item = this.pendingInteractions[this.activeInteractionIndex()];
+            if (item !== undefined) this.syncAskSheetChrome(item, scroll);
+          })
       }
-    }.width('100%').height('100%').padding(12)
-      .onAreaChange((_old: Area, area: Area) => { this.askSheetHeight = Number(area.height); })
+      if (this.activeInteractionIndex() >= 0) {
+        GlassCard() { this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()], scroll) }
+      }
+    }.width('100%').height('100%').padding(this.askSheetInset)
+      .onAreaChange((_old: Area, area: Area) => {
+        this.askSheetHeight = Number(area.height);
+        const item = this.pendingInteractions[this.activeInteractionIndex()];
+        if (item !== undefined) this.syncAskSheetChrome(item, scroll);
+      })
   }
 
   @Builder
-  askUserCard(item: PendingInteraction) {
-    Column({ space: 12 }) {
+  askUserCard(item: PendingInteraction, scroll: PaneSheetScrollConnection) {
+    Column({ space: this.askCardGap }) {
       Row() {
         Text(this.askWithdrawn(item) ? $r('app.string.ask_withdrawn_label') : $r('app.string.ask_waiting_label'))
           .fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18)).fontWeight(FontWeight.Medium)
@@ -14710,7 +14876,11 @@ export struct TaskPageContent {
             .fontSize(uiFontSize(12)).fontColor($r('app.color.text_tertiary'))
         }
       }.width('100%').flexShrink(0)
-      Scroll() {
+        .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+          this.askHeadingHeight = Number(size.height);
+          this.syncAskSheetChrome(item, scroll);
+        })
+      Scroll(this.askSheetScroller) {
         Column({ space: 12 }) {
           if (this.askWithdrawn(item)) {
             Text('原问题已被撤回。发送前会确认原回答状态；只有确认取消后才会作为补充消息发送。')
@@ -14775,9 +14945,12 @@ export struct TaskPageContent {
         }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
           .onAreaChange((_old: Area, area: Area) => {
             this.rememberAskHeight(item.requestId, Number(area.height), false);
+            this.syncAskSheetChrome(item, scroll);
+            scroll.measure();
           })
       }.width('100%').height(this.askUserBodyHeight(item)).flexShrink(0)
         .align(Alignment.TopStart).scrollBar(BarState.Auto)
+        .attributeModifier(paneSheetScroll(scroll, this.askSheetScroller))
       if (this.askQuestionCount(item) === 0) {
         Row() {
           Blank().layoutWeight(1)
@@ -14789,6 +14962,7 @@ export struct TaskPageContent {
         }.width('100%').flexShrink(0)
           .onAreaChange((_old: Area, area: Area) => {
             this.rememberAskHeight(item.requestId, Number(area.height), true);
+            this.syncAskSheetChrome(item, scroll);
           })
       } else {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
@@ -14825,11 +14999,12 @@ export struct TaskPageContent {
         .width('100%').flexShrink(0)
           .onAreaChange((_old: Area, area: Area) => {
             this.rememberAskHeight(item.requestId, Number(area.height), true);
+            this.syncAskSheetChrome(item, scroll);
           })
       }
     }
     .width('100%').constraintSize({ maxHeight: this.askUserPanelHeight() })
-    .alignItems(HorizontalAlign.Start).padding(16)
+    .alignItems(HorizontalAlign.Start).padding(this.askCardInset)
   }
 
   /** Plan Review 卡：计划查看 + 批准 / 反馈拒绝。 */
@@ -20391,6 +20566,7 @@ export struct OrcaTaskDetail {
   private workerSheetSerial: number = 0;
   private adoptedPresentation?: TaskSplitDetailPresentation;
   private pendingWorkerId: string = '';
+  private pendingModelWorker: string = '';
   @State private restoredPresentation: TaskSplitDetailPresentation | undefined = undefined;
   private leadComposerBack: (() => boolean) | undefined = undefined;
   private workerComposerBack: (() => boolean) | undefined = undefined;
@@ -20740,6 +20916,45 @@ export struct OrcaTaskDetail {
     this.selectWorker(id);
   }
 
+  private teamWorkerListed(target: OrcaWorker): boolean {
+    if (this.role === 'lead' && orcaListedMember(this.workers, target) !== undefined) return true;
+    void this.refreshWorkers();
+    uiToast(this.getUIContext(), this.label('v160_task_removed'));
+    return false;
+  }
+
+  private openTeamWorker(target: OrcaWorker, model: boolean): boolean {
+    if (!this.teamWorkerListed(target)) return false;
+    const open = (): void => {
+      this.openDispatchedWorker(target.id);
+      if (!model) return;
+      this.pendingModelWorker = this.workerKey(target.deviceId, target.sessionId);
+      this.showPendingWorkerModel();
+    };
+    if (this.aux.content !== 'composer') {
+      open();
+      return true;
+    }
+    this.leadContent?.prepareComposerMove('composer', 'workers', (): void => {
+      if (this.aux.content !== 'composer' || !this.paneActive || !this.teamWorkerListed(target)) return;
+      this.setAux(new TaskAuxPaneState('workers'), false);
+      open();
+    });
+    return true;
+  }
+
+  private workerKey(device: string, session: string): string {
+    return JSON.stringify([device, session]);
+  }
+
+  private showPendingWorkerModel(): void {
+    const content = this.workerContent;
+    if (content === undefined || !this.pendingModelWorker
+      || this.workerKey(content.paneDeviceId, content.paneSessionId) !== this.pendingModelWorker) return;
+    this.pendingModelWorker = '';
+    content.requestModelPicker();
+  }
+
   private openWorkers(): void {
     if (this.role !== 'lead') return;
     this.setAux(this.aux.toggle('workers'));
@@ -20969,12 +21184,7 @@ export struct OrcaTaskDetail {
   }
 
   private workerStatus(worker: OrcaWorker): string {
-    if (!worker.reachable) return this.label('v138_offline');
-    if (this.workersNeedingInteraction.includes(worker.id)) return this.label('v138_needs_interaction');
-    if (worker.status === 'running') return this.label('teammate_activity_running');
-    if (worker.status === 'done') return this.label('v138_done');
-    if (worker.status === 'error') return this.label('v138_error');
-    return this.label('v138_idle');
+    return this.label(orcaWorkerStatusKey(worker, this.workersNeedingInteraction.includes(worker.id)));
   }
 
   private workerPanelName(worker: OrcaWorker): string {
@@ -20985,6 +21195,7 @@ export struct OrcaTaskDetail {
     const lead = this.leadContent;
     if (lead === undefined || workerSheetTarget(true, this.paneActive && this.workerVisible() && lead.canOpenWorkerSheet()) !== 'worker') return;
     if (this.collaborationWorkerSheet !== undefined) return;
+    lead.settleShownCreations();
     const serial = ++this.workerSheetSerial;
     this.collaborationWorkerSheet = this.collaborationWorkerBinding(lead, serial);
   }
@@ -21348,6 +21559,9 @@ export struct OrcaTaskDetail {
       paneComposerBottomInset: this.paneComposerBottomInset, paneKeyboardInset: this.paneKeyboardInset,
       dispatchWorkers: this.workers,
       onOpenDispatchWorker: (id: string): void => this.openDispatchedWorker(id),
+      workerLoadState: this.loadState,
+      onReloadWorkers: (): void => { void this.refreshWorkers(); },
+      onOpenTeamWorker: (worker: OrcaWorker, model: boolean): boolean => this.openTeamWorker(worker, model),
       resolveSourceTask: (target: TaskSourceTarget): TaskSourceTarget =>
         resolveWorkerTaskSource(target, this.paneDeviceId, this.workers),
     })
@@ -21416,7 +21630,10 @@ export struct OrcaTaskDetail {
               collabEmbedded: true,
               paneSurface: this.auxPaneSurface(),
               registerComposerBack: (handler): void => { this.workerComposerBack = handler; },
-              registerSplitContent: (content: TaskPageContent | undefined): void => { this.workerContent = content; },
+              registerSplitContent: (content: TaskPageContent | undefined): void => {
+                this.workerContent = content;
+                this.showPendingWorkerModel();
+              },
               takeSplitMessage: (): string => this.takeSplitMessage('worker', worker.id),
               splitFocus: this.restoredPresentation?.focus === 'worker-composer' &&
                 this.restoredPresentation?.workerId === worker.id && this.workerVisible()

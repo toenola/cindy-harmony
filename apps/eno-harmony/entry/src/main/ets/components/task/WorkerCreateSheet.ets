@@ -1,15 +1,16 @@
 import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { AppServices } from '../../core/AppServices';
 import { readTaskDetail } from '../../core/tasks/TaskDetails';
-import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
-import { orcaWorkerHostModelOptions } from '../../core/tasks/OrcaWorkerFormPresentation';
+import { OrcaCreatedEarlier } from '../../core/tasks/OrcaCollaboration';
+import { OrcaExecutionDevice, orcaEffortLabel, orcaMemberNames, parseOrcaExecutionDevices } from '../../core/tasks/OrcaTeam';
+import { orcaWorkerHostModelOptions, orcaWorkerWithEffort } from '../../core/tasks/OrcaWorkerFormPresentation';
 import { UiListRow } from '../common/UiList';
 import { UiActionButton } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { GlassCard } from '../common/GlassCard';
 import { glassTint, LocalControl } from '../common/UiSurfaceModifiers';
 import { ModelProviderGroupHeading } from '../model-picker/ModelProviderGroupHeading';
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { ComposerModelOption, modelProviderKind } from '../../core/ComposerCatalog';
 import { harmonyV12String } from '../../core/HarmonyStrings';
@@ -29,23 +30,22 @@ const SUBMIT_HEIGHT = 50;
 const TASK_MIN_HEIGHT = 88;
 const TASK_MAX_HEIGHT = 160;
 
-class ExecutionDevice {
-  deviceId: string = '';
-  name: string = '';
-  supported: boolean = false;
-  supportsModelGroup: boolean = false;
-  supportsAgentDevice: boolean = false;
-}
-
 @Component
 export struct WorkerCreateSheet {
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop ownerDevice: string = '';
   @Prop draftOnly: boolean = false;
+  @Prop teamMode: boolean = false;
+  teamDevice: string = '';
+  @Prop teamDeviceName: string = '';
+  @Prop addedNotice: string = '';
+  @State private submitNotice: string = '';
+  @State private resultUnknown: boolean = false;
+  @State private effort: string = '';
   initialDraft?: OrcaWorkerDraft;
   onRemoveDraft: () => void = () => {};
   private restoredModel: OrcaWorkerModelChoice | null = null;
-  @State private devices: ExecutionDevice[] = [];
+  @State private devices: OrcaExecutionDevice[] = [];
   @State private execution: string = '';
   @State private remoteOptions: ComposerModelOption[] = [];
   @State private remoteDir: string = '';
@@ -56,8 +56,8 @@ export struct WorkerCreateSheet {
   private async listDevices(): Promise<void> {
     if (!this.ownerDevice) return;
     try {
-      const reply = recordOrEmpty(await readTaskDetail(this.ownerDevice, 'maker:orca:execution-devices', [], () => this.alive));
-      if (this.alive && Array.isArray(reply['devices'])) this.devices = reply['devices'] as ExecutionDevice[];
+      const reply = await readTaskDetail(this.ownerDevice, 'maker:orca:execution-devices', [], () => this.alive);
+      if (this.alive) this.devices = parseOrcaExecutionDevices(reply);
     } catch (error) {
       if (this.alive && !(error as Error).message.includes('CHANNEL_NOT_ALLOWED')) this.errorText = this.taskCopy('v160_task_devices_error');
     }
@@ -100,21 +100,28 @@ export struct WorkerCreateSheet {
   }
 
   @Builder
+  directoryFields() {
+    UiActionButton({ label: this.manualDir ? this.taskCopy('v160_task_default_dir') : this.taskCopy('v160_task_set_dir'), onAction: () => { this.manualDir = !this.manualDir; } })
+    if (this.manualDir) {
+      TextInput({ text: this.remoteDir, placeholder: this.taskCopy('v160_task_path') }).onChange((value: string) => { this.remoteDir = value; })
+    }
+  }
+
+  @Builder
   executionSection() {
-    if (this.devices.length) {
+    if (this.teamMode) {
+      if (this.execution) {
+        Column({ space: UI_SPACE_INLINE }) { this.directoryFields() }.alignItems(HorizontalAlign.Start).width('100%')
+      }
+    } else if (this.devices.length) {
       Column({ space: UI_SPACE_INLINE }) {
         Text(this.taskCopy('v160_task_execution')).fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
         UiActionButton({ label: (this.execution ? '' : '✓ ') + this.taskCopy('v160_task_lead_device'), onAction: () => { void this.chooseExecution(''); } })
-        ForEach(this.devices, (device: ExecutionDevice) => {
+        ForEach(this.devices, (device: OrcaExecutionDevice) => {
           UiActionButton({ label: (this.execution === device.deviceId ? '✓ ' : '') + device.name + (device.supported ? '' : this.taskCopy('v160_task_upgrade')),
             actionEnabled: device.supported, onAction: () => { void this.chooseExecution(device.deviceId); } })
-        }, (device: ExecutionDevice) => JSON.stringify(device))
-        if (this.execution) {
-          UiActionButton({ label: this.manualDir ? this.taskCopy('v160_task_default_dir') : this.taskCopy('v160_task_set_dir'), onAction: () => { this.manualDir = !this.manualDir; } })
-          if (this.manualDir) {
-            TextInput({ text: this.remoteDir, placeholder: this.taskCopy('v160_task_path') }).onChange((value: string) => { this.remoteDir = value; })
-          }
-        }
+        }, (device: OrcaExecutionDevice) => JSON.stringify(device))
+        if (this.execution) { this.directoryFields() }
       }.alignItems(HorizontalAlign.Start).width('100%')
     }
   }
@@ -169,6 +176,7 @@ export struct WorkerCreateSheet {
       this.remoteDir = draft.workingDir;
       this.manualDir = !!draft.workingDir;
     }
+    if (this.teamDevice) void this.chooseExecution(this.teamDevice);
     void this.loadDefaults();
     void this.listDevices();
   }
@@ -214,6 +222,7 @@ export struct WorkerCreateSheet {
     const option = state.state === 'ready' ? orcaWorkerOptionForChoice(options, state.choice) : undefined;
     this.choice = option === undefined ? null : state.choice;
     this.choiceKey = option === undefined ? '' : orcaWorkerOptionKey(option);
+    this.effort = this.choice?.effort ?? '';
     if (firstResolution && state.state === 'unavailable') this.modelListOpen = true;
   }
 
@@ -226,8 +235,26 @@ export struct WorkerCreateSheet {
     this.userPickedModel = true;
     this.choice = orcaWorkerChoiceFromOption(option);
     this.choiceKey = orcaWorkerOptionKey(option);
+    this.effort = this.choice.effort;
     this.modelState = 'ready';
     this.modelListOpen = false;
+  }
+
+  private pickEffort(effort: string): void {
+    if (this.choice === null) return;
+    this.userPickedModel = true;
+    this.choice = orcaWorkerWithEffort(this.choice, effort);
+    this.effort = effort;
+  }
+
+  private effortLabel(effort: string): string {
+    return this.selectedOption()?.effortDisplayNames[effort]
+      ?? orcaEffortLabel(effort, (key: string, ...args: Array<string | number>): string => this.text(key, ...args));
+  }
+
+  private submitReady(): boolean {
+    return (this.isLead || !this.resultUnknown) && (!this.teamDevice || this.devices.length > 0)
+      && orcaWorkerSubmittable(this.role, this.selectedOption(), this.submitting);
   }
 
   private roleName(role: string): string {
@@ -273,9 +300,8 @@ export struct WorkerCreateSheet {
   }
 
   private async create(): Promise<void> {
-    const option = this.selectedOption();
     const choice = this.choice;
-    if (!orcaWorkerSubmittable(this.role, option, this.submitting) || choice === null) return;
+    if (!this.submitReady() || choice === null) return;
     if (!await this.confirmFullAccess() || !this.alive) return;
     const draft = new OrcaWorkerDraft();
     draft.role = this.role.trim();
@@ -283,7 +309,7 @@ export struct WorkerCreateSheet {
     draft.model = choice;
     draft.executionDeviceId = this.execution;
     if (this.execution) {
-      const target = this.devices.find((device: ExecutionDevice): boolean => device.deviceId === this.execution);
+      const target = this.devices.find((device: OrcaExecutionDevice): boolean => device.deviceId === this.execution);
       if (!target?.supported || (choice.modelGroup && !target.supportsModelGroup)
         || (choice.agentDeviceId !== undefined && !target.supportsAgentDevice)) {
         this.errorText = this.taskCopy('v160_task_upgrade_model'); return;
@@ -298,6 +324,7 @@ export struct WorkerCreateSheet {
     draft.fullAccessConfirmed = this.permissionMode === 'bypassPermissions';
     this.submitting = true;
     this.errorText = '';
+    this.submitNotice = '';
     try {
       const workerSessionId = await this.submit(draft);
       const context = this.getUIContext();
@@ -306,7 +333,14 @@ export struct WorkerCreateSheet {
       if (this.alive) this.onCreated(workerSessionId);
     } catch (error) {
       if (!this.alive) return;
-      const name = orcaWorkerErrorString(error instanceof Error ? error.message : '', this.isLead);
+      const message = error instanceof Error ? error.message : '';
+      this.resultUnknown = message === 'v160_task_unknown';
+      if (error instanceof OrcaCreatedEarlier) {
+        this.submitNotice = this.text(error.submitted ? 'v167_team_add_unclear' : 'v167_team_add_earlier',
+          orcaMemberNames(error.workers, error.members, (key: string, ...args: Array<string | number>): string => this.text(key, ...args)));
+        return;
+      }
+      const name = orcaWorkerErrorString(message, this.isLead);
       this.errorText = name ? this.text(name) : '';
     } finally {
       if (this.alive) this.submitting = false;
@@ -460,6 +494,38 @@ export struct WorkerCreateSheet {
   }
 
   @Builder
+  effortMenu() {
+    Menu() {
+      ForEach(this.selectedOption()?.efforts ?? [], (effort: string) => {
+        MenuItem({ content: this.effortLabel(effort),
+          symbolEndIcon: effort === this.effort ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined })
+          .onClick(() => this.pickEffort(effort))
+      }, (effort: string) => effort + (effort === this.effort ? ':on' : ''))
+    }
+  }
+
+  @Builder
+  effortRow() {
+    Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: UI_SPACE_GROUP })
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: UI_SPACE_INLINE }) {
+        Text(this.text('v167_team_effort')).fontSize(UI_FONT_ACTION).fontColor($r('app.color.text_primary')).flexShrink(0)
+        Text(this.effortLabel(this.effort)).layoutWeight(1).textAlign(TextAlign.End)
+          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(14).fontColor([$r('app.color.text_tertiary')])
+      }
+      .width('100%')
+      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN + 4 })
+      .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP })
+    }
+    .width('100%')
+    .backgroundColor(Color.Transparent)
+    .enabled(!this.submitting)
+    .bindMenu(this.effortMenu())
+  }
+
+  @Builder
   settingsCard() {
     Column() {
       ModelProviderGroupHeading({ title: this.text('v138_models') + ' · ' + this.text('v143_ui_worker_permission') })
@@ -475,6 +541,7 @@ export struct WorkerCreateSheet {
         if (this.modelListOpen) {
           this.modelList()
         }
+        if (this.teamMode && (this.selectedOption()?.efforts.length ?? 0) > 0) { this.effortRow() }
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: UI_SPACE_GROUP })
         Button({ type: ButtonType.Normal, stateEffect: true }) {
           this.settingRow(false)
@@ -504,8 +571,8 @@ export struct WorkerCreateSheet {
     .width('100%')
     .height(SUBMIT_HEIGHT)
     .backgroundColor($r('app.color.chat_cta'))
-    .enabled(orcaWorkerSubmittable(this.role, this.selectedOption(), this.submitting))
-    .opacity(orcaWorkerSubmittable(this.role, this.selectedOption(), this.submitting) || this.submitting ? 1 : 0.4)
+    .enabled(this.submitReady())
+    .opacity(this.submitReady() || this.submitting ? 1 : 0.4)
     .onClick(() => { void this.create(); })
   }
 
@@ -517,6 +584,17 @@ export struct WorkerCreateSheet {
           .width('100%')
           .fontSize(UI_FONT_SECONDARY)
           .fontColor($r('app.color.text_secondary'))
+      } else if (this.teamMode) {
+        Text(this.text('v167_team_add_hint'))
+          .width('100%')
+          .fontSize(UI_FONT_SECONDARY)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      if (this.addedNotice.length > 0) {
+        Text(this.addedNotice)
+          .width('100%')
+          .fontSize(UI_FONT_SECONDARY)
+          .fontColor($r('app.color.text_primary'))
       }
       this.executionSection()
       this.roleSection()
@@ -527,6 +605,12 @@ export struct WorkerCreateSheet {
           .width('100%')
           .fontSize(UI_FONT_CAPTION)
           .fontColor($r('app.color.danger'))
+      }
+      if (this.submitNotice.length > 0) {
+        Text(this.submitNotice)
+          .width('100%')
+          .fontSize(UI_FONT_SECONDARY)
+          .fontColor($r('app.color.text_primary'))
       }
       if (this.draftOnly && this.initialDraft) {
         GlassCard() {
@@ -545,12 +629,16 @@ export struct WorkerCreateSheet {
       .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
 
+  private heading(): string {
+    if (this.teamMode) {
+      return this.teamDeviceName ? this.text('v167_team_add_to', this.teamDeviceName) : this.text('v167_team_add');
+    }
+    return this.text(this.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title');
+  }
+
   build() {
     UiPaneSheet({
-      heading: this.text(this.isLead ? 'v143_ui_worker_create_title' : 'v143_ui_worker_enable_title'),
-      detent: UiPaneSheetDetent.Medium,
-      canExpand: true,
-      cappedAtTwoThirds: true,
+      heading: this.heading(),
       hasFooter: true,
       keyboardInset: this.keyboardInset,
       onRequestClose: this.onClose,

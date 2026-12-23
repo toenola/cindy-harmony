@@ -1,3 +1,6 @@
+import { UI_SHEET_NESTED_SCROLL } from '../components/common/UiOverlay';
+import { conversationContextSheetOptions } from '../components/ConversationContextSheet';
+import { PaneSheetScrollConnection, paneSheetScroll } from '../components/common/PaneSheetScroll';
 import { isTaskListSession } from '../core/tasks/TaskOrcaVisibility';
 import { ComposerAttachmentActions } from '../components/ComposerAttachmentActions';
 import { DrawerGesture } from '../components/common/TaskDrawer';
@@ -43,7 +46,7 @@ import { VoiceDraftPreview, VoiceDraftRange, VoiceLiveDraft, VoicePageRun, Voice
 import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, replaceVoiceHistory } from '../core/voice/VoiceDictionaryContext';
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { UiActionButton, UiIconButton } from '../components/common/UiActions';
-import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
+import { UiPaneSheet } from '../components/common/UiPaneSheet';
 import { UiCard, UiListGroup, UiListRow } from '../components/common/UiList';
 import { appIconResource, CURRENT_APP_ICON, readAppIcons } from '../components/auth/AppIconChoice';
 import { SHEET_GLASS_LEVEL, HELLO_LOGO, HELLO_LOGO_COMPACT, UI_RADIUS_LARGE, UI_MOTION_FAST, UI_CURVE_ENTER, UI_CURVE_EXIT } from '../components/common/UiSurfaceTokens';
@@ -377,8 +380,6 @@ export struct NewSessionPageContent {
   private modelPickerScroller: Scroller = new Scroller();
   private modelPickerTop: number = 0;
   private modelPickerHeight: number = 0;
-  @State private modelPickerHeaderExtent: number = 0;
-  @State private modelPickerContentExtent: number = 0;
   private modelPickerPositionPending: boolean = false;
   private modelPickerUserMoved: boolean = false;
   private selectedModelArea: Area | null = null;
@@ -4138,50 +4139,53 @@ export struct NewSessionPageContent {
         DrawerGesture.reserve(event);
       }
     })
-    .bindSheet($$this.contextSheetOpen, this.contextSheet(), {
-      detents: this.contextSheetPage === 'model'
-        ? [420] : [SheetSize.MEDIUM, SheetSize.LARGE],
-      dragBar: this.contextSheetPage !== 'model',
+    .bindSheet($$this.contextSheetOpen, this.contextSheet(), this.contextSheetOptions())
+  }
+
+  private contextSheetOptions(): SheetOptions {
+    const closed = (): void => {
+      if (this.openCollabAfterDismiss) {
+        this.openCollabAfterDismiss = false;
+        this.collabForm = this.collabAllowed || !!this.collabDraft;
+      } else {
+        this.restoreComposerFocusAfterSheetDisappear();
+      }
+    };
+    if (this.contextSheetPage !== 'model') return conversationContextSheetOptions(closed, true);
+    return {
+      height: 420,
+      dragBar: false,
       showClose: false,
-      preferType: this.contextSheetPage === 'model' ? SheetType.CENTER : SheetType.BOTTOM,
+      preferType: SheetType.CENTER,
       backgroundColor: $r('app.color.bg_card'),
       maskColor: $r('app.color.overlay'),
-      onDisappear: (): void => {
-        if (this.openCollabAfterDismiss) {
-          this.openCollabAfterDismiss = false;
-          this.collabForm = this.collabAllowed || !!this.collabDraft;
-        } else {
-          this.restoreComposerFocusAfterSheetDisappear();
-        }
-      },
-    })
+      onDisappear: closed,
+    };
   }
 
   @Builder
   composerControlsSheet() {
     if (this.composerPermissionPopupOpen) {
-      UiPaneSheet({ heading: $r('app.string.composer_picker_permission'), detent: UiPaneSheetDetent.Content,
+      UiPaneSheet({ heading: $r('app.string.composer_picker_permission'),
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('permission'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.permissionContextView(true); } })
     } else if (this.composerModelPopupOpen && this.pickerDetails !== null) {
-      UiPaneSheet({ heading: this.pickerDetails.label, detent: UiPaneSheetDetent.Medium, canExpand: true,
+      UiPaneSheet({ heading: this.pickerDetails.label,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.pickerDetails = null; },
         content: (): void => { this.modelDetailsSheetContent(); } })
     } else if (this.composerModelPopupOpen) {
-      UiPaneSheet({ ownHeader: true, detent: UiPaneSheetDetent.Tall, canExpand: true, scrollBody: false,
-        fitContentExtent: this.modelPickerContentExtent > 0 ? this.modelPickerHeaderExtent + this.modelPickerContentExtent : 0,
+      UiPaneSheet({ ownHeader: true, scrollBody: false,
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('model'),
         onDismissed: () => this.restoreComposerControlsFocus(),
-        content: (): void => { this.modelContextView(false); } })
+        nestedContent: (scroll: PaneSheetScrollConnection): void => { this.modelContextView(false, scroll); } })
     } else if (this.composerAgentPopupOpen) {
-      UiPaneSheet({ heading: $r('app.string.v12_search_agent'), detent: UiPaneSheetDetent.Medium, canExpand: true, scrollBody: false,
+      UiPaneSheet({ heading: $r('app.string.v12_search_agent'),
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => this.dismissComposerControlPopup('agent'),
         onDismissed: () => this.restoreComposerControlsFocus(),
         content: (): void => { this.composerAgentSheetBody(); } })
     } else {
-      UiPaneSheet({ heading: this.localPickerTitle(), detent: this.localPickerDetent(),
-        canExpand: this.localPickerDetent() === UiPaneSheetDetent.Medium,
+      UiPaneSheet({ heading: this.localPickerTitle(),
         keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.dismissActiveComposerPicker(); },
         content: (): void => { this.localPickerContent(this.localPickerTitle()); } })
     }
@@ -4194,15 +4198,10 @@ export struct NewSessionPageContent {
 
   @Builder
   composerAgentSheetBody() {
-    Scroll() {
-      Column() {
-        ModelProviderGroupHeading({ title: harmonyV12String(this.getUIContext().getHostContext(), 'v12_search_agent') })
-        GlassCard() { this.agentPanel() }
-      }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
-    }
-      .width('100%').layoutWeight(1)
-      .edgeEffect(EdgeEffect.None)
-      .scrollBar(BarState.Auto)
+    Column() {
+      ModelProviderGroupHeading({ title: harmonyV12String(this.getUIContext().getHostContext(), 'v12_search_agent') })
+      GlassCard() { this.agentPanel() }
+    }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
   }
 
   @Builder
@@ -4225,18 +4224,6 @@ export struct NewSessionPageContent {
   private selectedDeviceMissing(): boolean {
     return this.selectedDeviceId.length > 0
       && !this.devices.some((row: PresenceSnapshot): boolean => row.deviceId === this.selectedDeviceId);
-  }
-
-  private localPickerDetent(): UiPaneSheetDetent {
-    // Keep the branch search stable while its query filters the displayed rows.
-    let rows = this.worktreeBranches.local.length + this.worktreeBranches.remote.length + 1
-      + (this.worktreeBranches.remote.length > 0 ? 1 : 0) + (this.worktreeBranches.local.length > 0 ? 1 : 0);
-    if (this.deviceMenuOpen) {
-      rows = this.newSessionDeviceOptions().length + (this.selectedDeviceMissing() ? 1 : 0);
-    } else if (this.workspacePopupOpen) {
-      rows = Math.max(1, this.recentProjects().length) + 3;
-    }
-    return rows <= 4 ? UiPaneSheetDetent.Content : UiPaneSheetDetent.Medium;
   }
 
   private localPickerTitle(): string {
@@ -4559,6 +4546,7 @@ export struct NewSessionPageContent {
       }
       .width('100%')
       .constraintSize({ maxHeight: 220 })
+      .nestedScroll(UI_SHEET_NESTED_SCROLL)
       .scrollBar(BarState.Off)
       if (this.browseError.length > 0) {
         Text(this.browseError)
@@ -4786,6 +4774,7 @@ export struct NewSessionPageContent {
       .width('100%')
       .padding({ bottom: 24 })
     }
+      .nestedScroll(UI_SHEET_NESTED_SCROLL)
     .width('100%')
     .align(Alignment.Top)
     .layoutWeight(1)
@@ -5116,7 +5105,7 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  modelContextView(inlineDetails: boolean = true) {
+  modelContextView(inlineDetails: boolean = true, scroll?: PaneSheetScrollConnection) {
     Column() {
       Column() {
         if (!inlineDetails || this.pickerDetails === null) {
@@ -5127,7 +5116,6 @@ export struct NewSessionPageContent {
             .alignSelf(ItemAlign.Start)
         }
       }.width('100%')
-      .onAreaChange((_old: Area, area: Area) => { this.modelPickerHeaderExtent = Number(area.height); })
       Scroll(this.modelPickerScroller) {
         Column() {
           if (inlineDetails && this.pickerDetails !== null) {
@@ -5184,9 +5172,10 @@ export struct NewSessionPageContent {
         }
         .width('100%')
         .padding({ top: 2, bottom: 24 })
-        .onAreaChange((_old: Area, area: Area) => { this.modelPickerContentExtent = Number(area.height); })
+        .onAreaChange(() => scroll?.measure())
       }
       .width('100%')
+      .attributeModifier(paneSheetScroll(scroll, this.modelPickerScroller))
       .layoutWeight(1)
       .edgeEffect(EdgeEffect.None)
       .scrollBar(BarState.Auto)

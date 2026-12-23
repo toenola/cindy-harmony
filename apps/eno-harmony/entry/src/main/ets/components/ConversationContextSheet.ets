@@ -1,19 +1,12 @@
+import { uiSheetOptions } from './common/UiOverlay';
 import { CONVERSATION_CONTEXT_HEADER_DIVIDER, CONVERSATION_CONTEXT_HEADER_FONT,
   CONVERSATION_CONTEXT_HEADER_LINE_HEIGHT, CONVERSATION_CONTEXT_HEADER_SPACER } from './common/UiSurfaceTokens';
 import { UI_SPACE_GROUP, UI_TOUCH_TARGET_MIN, uiFontSize, uiLineHeight } from './UiKit';
 import { UiIconButton } from './common/UiActions';
 import { UI_GLASS_SCOPE } from './common/UiGlassScope';
 
-export function conversationContextSheetOptions(onDisappear: () => void): SheetOptions {
-  return {
-    detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-    dragBar: true,
-    showClose: false,
-    preferType: SheetType.BOTTOM,
-    backgroundColor: $r('app.color.bg_card'),
-    maskColor: $r('app.color.overlay'),
-    onDisappear,
-  };
+export function conversationContextSheetOptions(onDisappear: () => void, expandable: boolean = false): SheetOptions {
+  return uiSheetOptions(undefined, onDisappear, { expandable: expandable });
 }
 
 @Component

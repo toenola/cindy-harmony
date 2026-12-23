@@ -7268,10 +7268,6 @@
       "value": "添加"
     },
     {
-      "name": "v160_task_confirm_end",
-      "value": "确认结束当前协同团队？"
-    },
-    {
       "name": "v160_task_remove",
       "value": "移除"
     },
@@ -7314,10 +7310,6 @@
     {
       "name": "v160_task_absolute",
       "value": "请输入绝对路径"
-    },
-    {
-      "name": "v160_task_back",
-      "value": "返回"
     },
     {
       "name": "v160_task_no_cost",
@@ -7686,6 +7678,63 @@
     {"name": "v167_onboarding_start", "value": "启用"},
     {"name": "v167_onboarding_demo", "value": "观自演"},
     {"name": "v167_onboarding_stop_demo", "value": "止演"},
-    {"name": "v167_onboarding_replay", "value": "重观引导"}
+    {"name": "v167_onboarding_replay", "value": "重观引导"},
+    {"name": "v167_team_members", "value": "协作诸员"},
+    {"name": "v167_team_computers_one", "value": "%1$d 机"},
+    {"name": "v167_team_computers_other", "value": "%1$d 机"},
+    {"name": "v167_team_count_one", "value": "%1$d 员"},
+    {"name": "v167_team_count_other", "value": "%1$d 员"},
+    {"name": "v167_team_lead", "value": "Lead · %1$s"},
+    {"name": "v167_team_add", "value": "增员"},
+    {"name": "v167_team_add_to", "value": "增员于 %1$s"},
+    {"name": "v167_team_another", "value": "另择一机"},
+    {"name": "v167_team_another_hint", "value": "择机增员"},
+    {"name": "v167_team_only_computer", "value": "今惟一机可用，诸员皆运行于其上"},
+    {"name": "v167_team_empty", "value": "尚无成员"},
+    {"name": "v167_team_follow_lead", "value": "从 Lead"},
+    {"name": "v167_team_dialogue", "value": "言谈"},
+    {"name": "v167_team_permission", "value": "权限：%1$s"},
+    {"name": "v167_team_online", "value": "在线"},
+    {"name": "v167_team_offline", "value": "失联"},
+    {"name": "v167_team_unknown_device", "value": "他机"},
+    {"name": "v167_team_label", "value": "团队"},
+    {"name": "v167_team_people_one", "value": "团队 · %1$d 人"},
+    {"name": "v167_team_people_other", "value": "团队 · %1$d 人"},
+    {"name": "v167_team_effort", "value": "思之深浅"},
+    {"name": "v167_team_label_invalid", "value": "标识唯许字母、数字、连字号与底线"},
+    {"name": "v167_team_label_duplicate", "value": "标识 %1$s 已为本团队他 Worker 所用"},
+    {"name": "v167_team_label_locked", "value": "此 Worker 之标识已为方行之法器团队计划所引，计划未毕不得改；可改角色名，或先释此 Worker。"},
+    {"name": "v167_team_save_failed", "value": "存之未成，请再试"},
+    {"name": "v167_team_archive_title", "value": "封存 Worker %1$s？"},
+    {"name": "v167_team_archive_body", "value": "此将停其 SDK 会话，并自 sidebar 隐之；旧录以 archived 状态保留。今之 UI 不支持恢复，误封存后须重建 Worker 再派差事。"},
+    {"name": "v167_team_archive_remote", "value": "此将自本协同中移除之，并止 %1$s 上方行之此轮。%1$s 上之差事、记录与卷皆存，标以「协同已结束」，可于彼机续览。"},
+    {"name": "v167_team_archive_remote_worktree", "value": "此将自本协同中移除之，并止 %1$s 上方行之此轮。worktree 中未提交之变动先存为快照，乃回收其目录。其后可于 %1$s 上复此为常任务。"},
+    {"name": "v167_team_archive_confirm", "value": "封存 Worker"},
+    {"name": "v167_team_archive_cancel", "value": "罢"},
+    {"name": "v167_team_end_title", "value": "止协同？"},
+    {"name": "v167_team_end_body", "value": "Worker 会话将被销毁；若方行差事，将即刻停止，此番运行结果将失。确欲止之乎？"},
+    {"name": "v167_team_end_confirm", "value": "止协同"},
+    {"name": "v167_team_end_cancel", "value": "罢"},
+    {"name": "v167_team_add_hint", "value": "择一职即可入队，模型、思力与权限可于下调之。"},
+    {"name": "v167_team_edit", "value": "易其职名"},
+    {"name": "v167_team_dispatch", "value": "遣事"},
+    {"name": "v167_team_model", "value": "模型与思力"},
+    {"name": "v167_team_ended", "value": "协同已终"},
+    {"name": "v167_team_identity_conflict", "value": "此项已于他处更改。舍弃此改，即可用新值。"},
+    {"name": "v167_team_dispatch_again_title", "value": "复遣一次乎？"},
+    {"name": "v167_team_dispatch_again_body", "value": "前以同事遣「%1$s」，未得回音，或已送达。可先罢，启其会话核之。"},
+    {"name": "v167_team_dispatch_again_confirm", "value": "复遣"},
+    {"name": "v167_team_add_earlier", "value": "前之「%1$s」已入队，此番所书未呈。"},
+    {"name": "v167_team_add_unclear", "value": "「%1$s」已入队，然未知所用乃前书抑或今书，请启其会话核之。"},
+    {"name": "v167_team_add_before", "value": "前之「%1$s」已入队。今若再呈，则更增一员。"},
+    {"name": "v167_effort_off", "value": "阖"},
+    {"name": "v167_effort_minimal", "value": "至微"},
+    {"name": "v167_effort_low", "value": "浅"},
+    {"name": "v167_effort_medium", "value": "中"},
+    {"name": "v167_effort_high", "value": "深"},
+    {"name": "v167_effort_xhigh", "value": "甚深"},
+    {"name": "v167_effort_max", "value": "至深"},
+    {"name": "v167_effort_ultra", "value": "穷极"},
+    {"name": "v167_effort_persistent", "value": "恒久"}
   ]
 }

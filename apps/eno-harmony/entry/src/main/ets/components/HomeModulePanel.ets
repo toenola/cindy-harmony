@@ -1,12 +1,15 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from './common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { FileMediaPlayer } from './common/FileMediaPlayer';
 import { WorkdirDownload } from '../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { AutomationsPanel } from './AutomationsPanel';
-import { UiListRow } from './common/UiList';
+import { UiListGroup, UiListRow } from './common/UiList';
+import { GlassListDivider } from './common/GlassListDivider';
 import { UiActionButton, UiActionKind, UiIconButton } from './common/UiActions';
 import { UiInlineError } from './common/UiStatus';
 import { UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_SPACE_PAGE } from './UiKit';
-import { uiConfirm, uiConfirmCopy, uiSheetOptions, UiSheetExtras } from './common/UiOverlay';
+import { uiConfirm, uiConfirmCopy } from './common/UiOverlay';
 import { ChatHomePanel } from './chat/ChatHomePanel';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { SharedTasksStore } from '../core/shared-tasks/SharedTasksStore';
@@ -242,25 +245,40 @@ export struct HomeModulePanel {
     } catch (_error) { if (this.alive && generation === this.directoryGeneration) this.error = this.copy('unavailable'); }
     finally { if (this.alive && generation === this.directoryGeneration) this.directoryLoading = false; }
   }
+  private readonly directoryScroller: Scroller = new Scroller();
+
   @Builder
-  private directoryPicker() {
+  private directoryOverlay() {
+    UiWindowPaneSheet({ heading: createProjectLabels(this.locale).directory, scrollBody: false,
+      onRequestClose: (): void => this.finishDirectory(''),
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.directoryPicker(scroll); } })
+  }
+
+  @Builder
+  private directoryPicker(scroll: PaneSheetScrollConnection) {
     Column({ space: 12 }) {
       Text(this.directoryPath).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(2).width('100%')
       if (this.directoryLoading) { LoadingProgress().width(28).height(28) }
       if (this.directoryParent) {
         UiActionButton({ label: '..', onAction: (): void => { void this.loadDirectory(this.directoryParent); } })
       }
-      Scroll() {
+      Scroll(this.directoryScroller) {
         Column() {
-          ForEach(this.directoryEntries, (path: string) => {
-            UiListRow({
-              label: path.slice(path.lastIndexOf('/') + 1) || path,
-              showChevron: true,
-              onRowClick: (): void => { void this.loadDirectory(path); },
-            })
-          }, (path: string): string => path)
-        }.width('100%')
-      }.width('100%').constraintSize({ maxHeight: 360 })
+          if (this.directoryEntries.length > 0) {
+            UiListGroup({ heading: '', headingHidden: true }) {
+              ForEach(this.directoryEntries, (path: string, index: number) => {
+                if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+                UiListRow({
+                  label: path.slice(path.lastIndexOf('/') + 1) || path,
+                  showChevron: true,
+                  onRowClick: (): void => { void this.loadDirectory(path); },
+                })
+              }, (path: string): string => path)
+            }
+          }
+        }.width('100%').onSizeChange(() => scroll.measure())
+      }.width('100%').layoutWeight(1).align(Alignment.TopStart)
+        .attributeModifier(paneSheetScroll(scroll, this.directoryScroller))
       if (this.error) { UiInlineError({ message: this.error }) }
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End }) {
         UiActionButton({ label: this.copy('cancel'), onAction: (): void => this.finishDirectory('') }).margin({ right: 8 })
@@ -269,14 +287,8 @@ export struct HomeModulePanel {
           actionEnabled: !this.directoryLoading && this.directoryPath.length > 0,
           onAction: (): void => this.finishDirectory(this.directoryPath),
         })
-      }.width('100%')
-    }.width('100%').padding({ left: 20, right: 20, top: 8, bottom: 20 })
-  }
-  /** 目录选择：底部表单；系统关闭按钮 / 下滑等同于取消，沿用 finishDirectory('') 结算挂起的选择。 */
-  private directorySheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.onWillDismiss = (_action: DismissSheetAction): void => { this.finishDirectory(''); };
-    return uiSheetOptions(createProjectLabels(this.locale).directory, (): void => {}, SheetSize.FIT_CONTENT, extras);
+      }.width('100%').flexShrink(0)
+    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 8, bottom: 20 })
   }
   private async pickProjectImage(): Promise<string> {
     const generation = this.generation;
@@ -407,6 +419,7 @@ export struct HomeModulePanel {
         }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
     }.width('100%').height('100%')
-    .bindSheet(this.choosingDirectory, this.directoryPicker(), this.directorySheetOptions())
+    .bindContentCover($$this.choosingDirectory, this.directoryOverlay(),
+      uiWindowPaneSheetOptions((): void => this.finishDirectory('')))
   }
 }

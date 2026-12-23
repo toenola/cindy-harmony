@@ -7268,10 +7268,6 @@
       "value": "추가"
     },
     {
-      "name": "v160_task_confirm_end",
-      "value": "현재 협업 팀을 종료할까요?"
-    },
-    {
       "name": "v160_task_remove",
       "value": "제거"
     },
@@ -7314,10 +7310,6 @@
     {
       "name": "v160_task_absolute",
       "value": "절대 경로를 입력하세요"
-    },
-    {
-      "name": "v160_task_back",
-      "value": "뒤로"
     },
     {
       "name": "v160_task_no_cost",
@@ -7686,6 +7678,63 @@
     {"name": "v167_onboarding_start", "value": "시작하기"},
     {"name": "v167_onboarding_demo", "value": "자동 데모 보기"},
     {"name": "v167_onboarding_stop_demo", "value": "데모 중지"},
-    {"name": "v167_onboarding_replay", "value": "소개 다시 보기"}
+    {"name": "v167_onboarding_replay", "value": "소개 다시 보기"},
+    {"name": "v167_team_members", "value": "팀 구성원"},
+    {"name": "v167_team_computers_one", "value": "컴퓨터 %1$d대"},
+    {"name": "v167_team_computers_other", "value": "컴퓨터 %1$d대"},
+    {"name": "v167_team_count_one", "value": "구성원 %1$d명"},
+    {"name": "v167_team_count_other", "value": "구성원 %1$d명"},
+    {"name": "v167_team_lead", "value": "Lead · %1$s"},
+    {"name": "v167_team_add", "value": "구성원 추가"},
+    {"name": "v167_team_add_to", "value": "%1$s에 구성원 추가"},
+    {"name": "v167_team_another", "value": "다른 컴퓨터 사용"},
+    {"name": "v167_team_another_hint", "value": "컴퓨터를 선택해 구성원 추가"},
+    {"name": "v167_team_only_computer", "value": "사용할 수 있는 컴퓨터가 한 대뿐입니다. 모든 멤버가 같은 컴퓨터에서 실행됩니다."},
+    {"name": "v167_team_empty", "value": "아직 멤버가 없습니다"},
+    {"name": "v167_team_follow_lead", "value": "Lead 따르기"},
+    {"name": "v167_team_dialogue", "value": "대화"},
+    {"name": "v167_team_permission", "value": "권한: %1$s"},
+    {"name": "v167_team_online", "value": "온라인"},
+    {"name": "v167_team_offline", "value": "오프라인"},
+    {"name": "v167_team_unknown_device", "value": "다른 컴퓨터"},
+    {"name": "v167_team_label", "value": "팀"},
+    {"name": "v167_team_people_one", "value": "팀 · %1$d명"},
+    {"name": "v167_team_people_other", "value": "팀 · %1$d명"},
+    {"name": "v167_team_effort", "value": "추론 강도"},
+    {"name": "v167_team_label_invalid", "value": "식별자는 영문, 숫자, 하이픈, 밑줄만 사용할 수 있습니다"},
+    {"name": "v167_team_label_duplicate", "value": "식별자 %1$s은(는) 이 팀의 다른 Worker가 사용 중입니다"},
+    {"name": "v167_team_label_locked", "value": "이 Worker의 식별자는 진행 중인 플러그인 팀 계획에서 참조하고 있어 계획이 끝날 때까지 변경할 수 없습니다. 역할 이름을 바꾸거나 먼저 Worker를 릴리스하세요."},
+    {"name": "v167_team_save_failed", "value": "저장에 실패했습니다. 다시 시도해 주세요"},
+    {"name": "v167_team_archive_title", "value": "Worker %1$s을(를) 아카이브할까요?"},
+    {"name": "v167_team_archive_body", "value": "이 작업은 Worker의 SDK 세션을 중지하고 사이드바에서 숨깁니다. 기록은 아카이브 상태로 보관됩니다. 현재 UI에서는 복원할 수 없으므로 실수로 아카이브했다면 Worker를 다시 만들어 작업을 배정해야 합니다."},
+    {"name": "v167_team_archive_remote", "value": "이 협업에서 제거하고 %1$s에서 진행 중인 라운드를 중지합니다. %1$s의 작업, 기록, 파일은 유지되며 「협업 종료됨」으로 표시되어 그 컴퓨터에서 계속 볼 수 있습니다."},
+    {"name": "v167_team_archive_remote_worktree", "value": "이 Worker를 협업에서 제외하고 %1$s에서 진행 중인 라운드를 중지합니다. worktree의 커밋되지 않은 변경 사항을 스냅샷으로 저장한 다음 디렉터리를 삭제합니다. %1$s에서 일반 작업으로 복원할 수 있습니다."},
+    {"name": "v167_team_archive_confirm", "value": "Worker 아카이브"},
+    {"name": "v167_team_archive_cancel", "value": "취소"},
+    {"name": "v167_team_end_title", "value": "협업을 종료할까요?"},
+    {"name": "v167_team_end_body", "value": "Worker 세션이 종료됩니다. 작업 중이면 즉시 중지되어 현재 실행 결과는 사라집니다. 계속할까요?"},
+    {"name": "v167_team_end_confirm", "value": "협업 종료"},
+    {"name": "v167_team_end_cancel", "value": "취소"},
+    {"name": "v167_team_add_hint", "value": "역할만 고르면 팀에 추가할 수 있습니다. 모델, 추론 강도, 권한은 아래에서 조정하세요."},
+    {"name": "v167_team_edit", "value": "역할과 이름 변경"},
+    {"name": "v167_team_dispatch", "value": "작업 맡기기"},
+    {"name": "v167_team_model", "value": "모델과 추론 강도"},
+    {"name": "v167_team_ended", "value": "협업 종료됨"},
+    {"name": "v167_team_identity_conflict", "value": "이 필드가 다른 곳에서 변경되었습니다. 편집 내용을 버리면 최신 값을 사용할 수 있습니다."},
+    {"name": "v167_team_dispatch_again_title", "value": "다시 맡길까요?"},
+    {"name": "v167_team_dispatch_again_body", "value": "%1$s에게 같은 작업을 보냈지만 아직 확인되지 않았으며 이미 전달되었을 수 있습니다. 취소하고 해당 멤버의 대화를 먼저 확인할 수 있습니다."},
+    {"name": "v167_team_dispatch_again_confirm", "value": "다시 맡기기"},
+    {"name": "v167_team_add_earlier", "value": "지난번 %1$s은(는) 이미 추가되었습니다. 이번에 입력한 내용은 제출되지 않았습니다."},
+    {"name": "v167_team_add_unclear", "value": "%1$s은(는) 추가되었지만 지난번 내용과 이번 내용 중 어느 것이 사용되었는지 확인할 수 없습니다. 해당 멤버의 대화를 열어 확인하세요."},
+    {"name": "v167_team_add_before", "value": "지난번 %1$s은(는) 이미 추가되었습니다. 지금 제출하면 멤버가 한 명 더 추가됩니다."},
+    {"name": "v167_effort_off", "value": "끄기"},
+    {"name": "v167_effort_minimal", "value": "최소"},
+    {"name": "v167_effort_low", "value": "낮음"},
+    {"name": "v167_effort_medium", "value": "보통"},
+    {"name": "v167_effort_high", "value": "높음"},
+    {"name": "v167_effort_xhigh", "value": "초고"},
+    {"name": "v167_effort_max", "value": "최고"},
+    {"name": "v167_effort_ultra", "value": "극한"},
+    {"name": "v167_effort_persistent", "value": "지속"}
   ]
 }

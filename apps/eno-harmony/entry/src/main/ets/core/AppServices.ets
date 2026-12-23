@@ -569,6 +569,7 @@ export class AppServices {
       // 这次是账号级清理；旧账号临时 topic 的补偿退订不能跨过
       // stop/新账号复用同一 deviceId，避免误伤新账号的同名会话。
       this.orca.clear();
+      this.orca.forgetUnconfirmed();
       this.teammateRoster.clear();
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();
@@ -2199,6 +2200,7 @@ export class AppServices {
       // hello-ack 发现账号变化时同样丢弃旧账号 topic lease；当前连接可能已
       // 属于新账号，不能把旧账号的 pending unsubscribe 发到新账号。
       this.orca.clear();
+      this.orca.forgetUnconfirmed();
       this.teammateRoster.clear();
       this.newSessionCreations.clearAll(false);
       this.localAttachmentPreviews.clear();

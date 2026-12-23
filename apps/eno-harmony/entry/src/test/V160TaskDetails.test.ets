@@ -2,7 +2,7 @@ import { CallbackRequest, callbackValue } from '../main/ets/core/plugin-view/Plu
 import { contextOptions } from '../main/ets/core/tasks/TaskDetails';
 import { RemoteSessionRuntimeProfile } from '../main/ets/core/tasks/TaskModels';
 import { PluginEngine, PluginEngineModel, searchedPluginModels } from '../main/ets/core/plugin-engines/PluginEngines';
-import { dispatchSnapshot, memberPatch } from '../main/ets/core/tasks/OrcaAssignment';
+import { dispatchSnapshot, memberChange, OrcaMemberIdentity } from '../main/ets/core/tasks/OrcaAssignment';
 import { RemoteMessage, RemoteSession, parseMessage } from '../main/ets/core/tasks/TaskModels';
 import { PiChild, piActions } from '../main/ets/core/messages/SubagentConversation';
 import { BranchPreference, pushedWorktreeToggle, restoreVariant, checkoutState, runCheckout } from '../main/ets/core/tasks/WorktreeActions';
@@ -79,17 +79,16 @@ export default function v160TaskDetailsTests(): void {
         row.createdAt = new Date(i * 2000).toISOString();
         rows.push(row);
       }
-      const used = new Set<number>();
-      const first = dispatchSnapshot(rows, new RemoteSession(), true, used, 20000, 1);
-      used.add(first);
-      const next = dispatchSnapshot(rows, new RemoteSession(), true, used, 20000, 1);
-      expect(next !== first && next > 2000 && next <= 4000).assertTrue();
+      const first = dispatchSnapshot(rows, new RemoteSession(), true, -1, 20000, 1);
+      const next = dispatchSnapshot(rows, new RemoteSession(), true, first, 20000, 1);
+      expect(first > 2000 && first <= 4000 && next === first + 1).assertTrue();
     });
 
     it('submits only changed nonempty member fields', 0, () => {
-      const patch = memberPatch(' ', ' Tester ', 'developer', 'old');
-      expect(JSON.stringify(patch)).assertEqual('{"label":"tester"}');
-      expect(Object.keys(memberPatch('developer', 'DEV', 'developer', 'dev')).length).assertEqual(0);
+      const old = new OrcaMemberIdentity('developer', 'old');
+      expect(JSON.stringify(memberChange(new OrcaMemberIdentity(' ', ' Tester '), old, old).patch)).assertEqual('{"label":"tester"}');
+      const dev = new OrcaMemberIdentity('developer', 'dev');
+      expect(Object.keys(memberChange(new OrcaMemberIdentity('developer', 'DEV'), dev, dev).patch).length).assertEqual(0);
     });
 
     it('does not steer a child with output or control a completed child', 0, () => {

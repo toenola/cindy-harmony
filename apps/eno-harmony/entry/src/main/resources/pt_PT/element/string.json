@@ -7268,10 +7268,6 @@
       "value": "Adicionar"
     },
     {
-      "name": "v160_task_confirm_end",
-      "value": "Confirmar o fim desta equipa de colaboração?"
-    },
-    {
       "name": "v160_task_remove",
       "value": "Removido"
     },
@@ -7314,10 +7310,6 @@
     {
       "name": "v160_task_absolute",
       "value": "Introduza um caminho absoluto"
-    },
-    {
-      "name": "v160_task_back",
-      "value": "Voltar"
     },
     {
       "name": "v160_task_no_cost",
@@ -7686,6 +7678,63 @@
     {"name": "v167_onboarding_start", "value": "Começar"},
     {"name": "v167_onboarding_demo", "value": "Ver demonstração"},
     {"name": "v167_onboarding_stop_demo", "value": "Parar demonstração"},
-    {"name": "v167_onboarding_replay", "value": "Rever a introdução"}
+    {"name": "v167_onboarding_replay", "value": "Rever a introdução"},
+    {"name": "v167_team_members", "value": "Membros da equipa"},
+    {"name": "v167_team_computers_one", "value": "%1$d computador"},
+    {"name": "v167_team_computers_other", "value": "%1$d computadores"},
+    {"name": "v167_team_count_one", "value": "%1$d membro"},
+    {"name": "v167_team_count_other", "value": "%1$d membros"},
+    {"name": "v167_team_lead", "value": "Lead · %1$s"},
+    {"name": "v167_team_add", "value": "Adicionar membro"},
+    {"name": "v167_team_add_to", "value": "Adicionar um membro em %1$s"},
+    {"name": "v167_team_another", "value": "Usar outro computador"},
+    {"name": "v167_team_another_hint", "value": "Escolhe onde adicionar um membro"},
+    {"name": "v167_team_only_computer", "value": "Só há um computador disponível. Todos os membros são executados nele."},
+    {"name": "v167_team_empty", "value": "Ainda não há membros"},
+    {"name": "v167_team_follow_lead", "value": "Seguir Lead"},
+    {"name": "v167_team_dialogue", "value": "Conversa"},
+    {"name": "v167_team_permission", "value": "Permissão: %1$s"},
+    {"name": "v167_team_online", "value": "Online"},
+    {"name": "v167_team_offline", "value": "Offline"},
+    {"name": "v167_team_unknown_device", "value": "Outro computador"},
+    {"name": "v167_team_label", "value": "Equipa"},
+    {"name": "v167_team_people_one", "value": "Equipa · %1$d membro"},
+    {"name": "v167_team_people_other", "value": "Equipa · %1$d membros"},
+    {"name": "v167_team_effort", "value": "Esforço de raciocínio"},
+    {"name": "v167_team_label_invalid", "value": "A etiqueta só pode conter letras, números, hífenes e sublinhados"},
+    {"name": "v167_team_label_duplicate", "value": "A etiqueta %1$s já é usada por outro Worker nesta equipa"},
+    {"name": "v167_team_label_locked", "value": "A etiqueta deste Worker é referenciada por um plano de equipa de plugin ativo e não pode ser alterada até o plano terminar. Altere o nome da função ou liberte primeiro o Worker."},
+    {"name": "v167_team_save_failed", "value": "Não foi possível guardar. Tente novamente."},
+    {"name": "v167_team_archive_title", "value": "Arquivar o Worker %1$s?"},
+    {"name": "v167_team_archive_body", "value": "Esta ação para a sessão SDK do Worker e oculta-o da barra lateral. O histórico é mantido como arquivado. A interface atual não permite restaurá-lo; crie um novo Worker se o tiver arquivado por engano."},
+    {"name": "v167_team_archive_remote", "value": "Remove-o desta colaboração e para a ronda atual em %1$s. A tarefa, o histórico e os ficheiros em %1$s são mantidos e assinalados como “Colaboração terminada”, para que possa continuar a consultá-los nesse dispositivo."},
+    {"name": "v167_team_archive_remote_worktree", "value": "Remove este Worker da colaboração e interrompe a ronda atual em %1$s. As alterações sem commit no worktree são guardadas numa captura instantânea antes de remover a pasta. Pode restaurá-lo como uma tarefa normal em %1$s."},
+    {"name": "v167_team_archive_confirm", "value": "Arquivar Worker"},
+    {"name": "v167_team_archive_cancel", "value": "Cancelar"},
+    {"name": "v167_team_end_title", "value": "Parar a colaboração?"},
+    {"name": "v167_team_end_body", "value": "A sessão do Worker será destruída. Se estiver em execução, será parada imediatamente e os resultados atuais serão perdidos. Continuar?"},
+    {"name": "v167_team_end_confirm", "value": "Parar colaboração"},
+    {"name": "v167_team_end_cancel", "value": "Cancelar"},
+    {"name": "v167_team_add_hint", "value": "Escolha uma função para adicionar um membro. Ajuste o modelo, o esforço e as permissões abaixo."},
+    {"name": "v167_team_edit", "value": "Alterar função e nome"},
+    {"name": "v167_team_dispatch", "value": "Atribuir trabalho"},
+    {"name": "v167_team_model", "value": "Modelo e esforço"},
+    {"name": "v167_team_ended", "value": "Colaboração terminada"},
+    {"name": "v167_team_identity_conflict", "value": "Este campo foi alterado noutro local. Descarte a sua edição para usar o valor mais recente."},
+    {"name": "v167_team_dispatch_again_title", "value": "Atribuir novamente?"},
+    {"name": "v167_team_dispatch_again_body", "value": "O mesmo trabalho já foi enviado para %1$s, mas não houve confirmação e pode ter chegado. Pode cancelar e verificar primeiro a conversa desse membro."},
+    {"name": "v167_team_dispatch_again_confirm", "value": "Atribuir novamente"},
+    {"name": "v167_team_add_earlier", "value": "%1$s já foi adicionado da última vez. O que acabou de preencher não foi enviado."},
+    {"name": "v167_team_add_unclear", "value": "%1$s foi adicionado, mas não é possível saber se usa os dados anteriores ou os que acabou de preencher. Abra a conversa desse membro para verificar."},
+    {"name": "v167_team_add_before", "value": "%1$s já foi adicionado da última vez. Se enviar agora, será adicionado outro membro."},
+    {"name": "v167_effort_off", "value": "Desativado"},
+    {"name": "v167_effort_minimal", "value": "Mínimo"},
+    {"name": "v167_effort_low", "value": "Baixo"},
+    {"name": "v167_effort_medium", "value": "Médio"},
+    {"name": "v167_effort_high", "value": "Alto"},
+    {"name": "v167_effort_xhigh", "value": "Muito alto"},
+    {"name": "v167_effort_max", "value": "Máximo"},
+    {"name": "v167_effort_ultra", "value": "Ultra"},
+    {"name": "v167_effort_persistent", "value": "Persistente"}
   ]
 }

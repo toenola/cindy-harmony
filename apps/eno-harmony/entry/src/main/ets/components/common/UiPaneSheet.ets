@@ -1,69 +1,106 @@
-import { workerSheetMaxHeight } from '../../core/tasks/WorkerSheetLayout';
-import { window } from '@kit.ArkUI';
+import { FrameCallback, window } from '@kit.ArkUI';
 import { SheetBase } from './UiSurfaceModifiers';
 import { UI_GLASS_SCOPE } from './UiGlassScope';
-import { PANE_SHEET_HANDLE_EXTENT, paneSheetTallExtent, paneSheetScrimScale } from './PaneSheetExtent';
+import { PANE_SHEET_HANDLE_EXTENT, PaneSheetDrag, paneSheetDragLimit,
+  paneSheetInputScrollDelta, paneSheetRestExtent, paneSheetScrimScale, paneSheetUsesEdgePan } from './PaneSheetExtent';
+import { PaneSheetScrollConnection, paneSheetScroll } from './PaneSheetScroll';
 import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
 
-export enum UiPaneSheetDetent {
-  Content,
-  Medium,
-  Tall,
-  Large,
+let paneSheetNodeSequence: number = 0;
+
+export function paneSheetNodeId(): string {
+  return 'pane-sheet-' + ++paneSheetNodeSequence;
 }
 
-const PANE_SHEET_DISMISS_DISTANCE = 72;
+class PaneSheetLayoutCallback extends FrameCallback {
+  private readonly afterLayout: () => void;
 
-/** Mount as the last overlay in the owning pane, above its content and below full-screen previews. */
+  constructor(afterLayout: () => void) {
+    super();
+    this.afterLayout = afterLayout;
+  }
+
+  onIdle(_timeLeftInNano: number): void {
+    this.afterLayout();
+  }
+}
+
 @Component
 export struct UiPaneSheet {
   @Prop heading: ResourceStr = '';
+  @Prop independentContent: boolean = false;
   @Prop ownHeader: boolean = false;
   @Prop showHeaderClose: boolean = true;
-  @Prop cappedAtTwoThirds: boolean = false;
   @Prop hasFooter: boolean = false;
-  @Prop detent: UiPaneSheetDetent = UiPaneSheetDetent.Content;
-  @Prop canExpand: boolean = false;
   @Prop scrollBody: boolean = true;
-  @Prop fitContentExtent: number = 0;
   @Prop @Watch('syncKeyboardGap') keyboardInset: number = 0;
   @Prop alignToKeyboardTop: boolean = false;
+  @Prop windowScrim: boolean = false;
+  @Prop statusBarScrim: boolean = false;
+  @Prop useWindowKeyboardInset: boolean = false;
+  @Prop @Watch('scheduleInputReveal') focusedInputId: string = '';
   @Prop extendSystemBottom: boolean = true;
   @BuilderParam headerAction: () => void = this.emptyContent;
   @BuilderParam footer: () => void = this.emptyContent;
   @BuilderParam content: () => void = this.emptyContent;
+  @BuilderParam nestedContent: (scroll: PaneSheetScrollConnection) => void = this.emptyNestedContent;
   onRequestClose: () => void = (): void => {};
   onDismissed: () => void = (): void => {};
-  @Prop bodyTopAligned: boolean = false;
   @State private paneExtent: number = 0;
   @State private keyboardGap: number = 0;
   private paneBottom: number = 0;
-  @State private atLargeDetent: boolean = false;
-  @State private dragExtent: number = 0;
+  @State private expanded: boolean = false;
+  @State private draggedExtent: number = 0;
+  @State private dragging: boolean = false;
+  @State private independentPreview: boolean = false;
+  @State private contentExtent: number = 0;
   @State private headingExtent: number = 0;
-  /** 导航指示条高度（vp）。弹层容器延伸到屏幕底边，面板内容在此之上留白。 */
   @State private systemBottomInset: number = 0;
-  @State private windowExtent: number = 0;
+  @State private footerExtent: number = 0;
   private hostWindow?: window.Window;
   private mounted: boolean = false;
-  private readonly onWindowSize = (size: window.Size): void => {
-    this.windowExtent = this.getUIContext().px2vp(size.height);
+  private inputRevealScheduled: boolean = false;
+  private bodyViewport: number = 0;
+  @State private windowKeyboardInset: number = 0;
+  private linkedPan: boolean = false;
+  private panePan: boolean = false;
+  private pendingPanePan: boolean = false;
+  private readonly keyboardChanged = (height: number): void => {
+    this.windowKeyboardInset = this.getUIContext().px2vp(height);
   };
-  private footerExtent: number = 0;
-  private surfaceExtent: number = 0;
-  private dragStartExtent: number = 0;
+  private panOffset: number = 0;
+  private scrollDragging: boolean = false;
+  private readonly bodyScroller: Scroller = new Scroller();
+  private readonly bodyScrollId: string = paneSheetNodeId();
+  private readonly drag: PaneSheetDrag = new PaneSheetDrag();
+  private readonly scroll: PaneSheetScrollConnection = new PaneSheetScrollConnection(
+    (content: number, viewport: number, independentPreview: boolean, chrome?: number): void => {
+      if (independentPreview) {
+        this.independentPreview = true;
+        return;
+      }
+      if (this.scrollBody) return;
+      this.recordContent(content + (chrome ?? Math.max(0, this.bodyViewport - viewport)));
+    },
+    (offset: number, position: number): number => this.scrollDrag(offset, position),
+    (velocity: number): boolean => this.releaseScroll(velocity),
+    (): void => this.cancelScroll());
+
   @Builder
   private emptyContent() {}
+
+  @Builder
+  private emptyNestedContent(_scroll: PaneSheetScrollConnection) {}
 
   aboutToAppear(): void {
     this.mounted = true;
     window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window): void => {
       if (!this.mounted) return;
-      if (this.alignToKeyboardTop || this.cappedAtTwoThirds) this.hostWindow = win;
-      if (this.cappedAtTwoThirds) {
-        this.syncWindowExtent();
-        win.on('windowSizeChange', this.onWindowSize);
+      this.hostWindow = win;
+      if (this.useWindowKeyboardInset) {
+        this.keyboardChanged(win.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect.height);
+        win.on('keyboardHeightChange', this.keyboardChanged);
       }
       const area = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
       this.systemBottomInset = this.getUIContext().px2vp(area.bottomRect.height);
@@ -73,19 +110,50 @@ export struct UiPaneSheet {
 
   aboutToDisappear(): void {
     this.mounted = false;
-    if (this.cappedAtTwoThirds) this.hostWindow?.off('windowSizeChange', this.onWindowSize);
+    if (this.useWindowKeyboardInset) this.hostWindow?.off('keyboardHeightChange', this.keyboardChanged);
     this.hostWindow = undefined;
   }
 
-  private syncWindowExtent(): void {
-    if (!this.cappedAtTwoThirds || this.hostWindow === undefined) return;
-    const value = this.getUIContext().px2vp(this.hostWindow.getWindowProperties().windowRect.height);
-    if (value !== this.windowExtent) this.windowExtent = value;
+  private effectiveKeyboardInset(): number {
+    return this.useWindowKeyboardInset ? this.windowKeyboardInset : this.keyboardInset;
+  }
+
+  private scrimEdges(): SafeAreaEdge[] {
+    if (this.windowScrim) {
+      return this.coversSystemBottom()
+        ? [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.END, SafeAreaEdge.BOTTOM]
+        : [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.END];
+    }
+    if (this.statusBarScrim) {
+      return this.coversSystemBottom() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP];
+    }
+    return this.coversSystemBottom() ? [SafeAreaEdge.BOTTOM] : [];
+  }
+
+  private scheduleInputReveal(): void {
+    if (this.dragging || this.inputRevealScheduled || !this.scrollBody || this.focusedInputId === '' ||
+      this.effectiveKeyboardInset() <= 0) return;
+    this.inputRevealScheduled = true;
+    this.getUIContext().postFrameCallback(new PaneSheetLayoutCallback((): void => {
+      this.inputRevealScheduled = false;
+      this.revealFocusedInput();
+    }));
+  }
+
+  private revealFocusedInput(): void {
+    if (this.dragging || !this.mounted || this.focusedInputId === '' || this.effectiveKeyboardInset() <= 0) return;
+    const context = this.getUIContext();
+    const geometry = context.getComponentUtils();
+    const field = geometry.getRectangleById(this.focusedInputId);
+    const viewport = geometry.getRectangleById(this.bodyScrollId);
+    const delta = paneSheetInputScrollDelta(field.windowOffset.y, field.size.height,
+      viewport.windowOffset.y, viewport.size.height);
+    if (delta !== 0) this.bodyScroller.scrollBy(0, context.px2vp(delta));
   }
 
   private syncKeyboardGap(): void {
     if (!this.alignToKeyboardTop || this.hostWindow === undefined) return;
-    if (this.keyboardInset <= 0 || this.paneBottom <= 0) {
+    if (this.effectiveKeyboardInset() <= 0 || this.paneBottom <= 0) {
       this.keyboardGap = 0;
       return;
     }
@@ -96,46 +164,136 @@ export struct UiPaneSheet {
   }
 
   private coversSystemBottom(): boolean {
-    return this.extendSystemBottom && this.keyboardInset <= 0;
+    return this.extendSystemBottom && this.effectiveKeyboardInset() <= 0;
   }
 
-  private maxExtent(): number {
-    if (this.cappedAtTwoThirds) return workerSheetMaxHeight(this.paneExtent, this.windowExtent);
-    return this.paneExtent > 0 ? Math.max(1, Math.floor(this.paneExtent * 0.92)) : 1;
+  private chromeExtent(): number {
+    return PANE_SHEET_HANDLE_EXTENT + this.headingExtent + this.footerExtent
+      + (this.coversSystemBottom() ? this.systemBottomInset : 0);
   }
 
-  private minimumExtent(): number {
-    const reserved = this.hasFooter ? 22 + (this.ownHeader ? 0 : 44) + this.footerExtent
-      + (this.coversSystemBottom() ? this.systemBottomInset : 0) : 96;
-    return Math.min(Math.max(96, reserved), this.maxExtent());
+  private measuredExtent(): number {
+    return this.contentExtent + this.chromeExtent();
   }
 
-  private panelExtent(): string {
-    if (this.dragExtent > 0) return `${Math.min(this.dragExtent, this.maxExtent()) / this.paneExtent * 100}%`;
-    if (this.cappedAtTwoThirds) return '100%';
-    if (this.atLargeDetent || this.detent === UiPaneSheetDetent.Large) return '92%';
-    if (this.detent === UiPaneSheetDetent.Medium) return '55%';
-    if (this.detent === UiPaneSheetDetent.Tall) return this.tallExtent();
-    return 'auto';
+  private restExtent(): number {
+    return paneSheetRestExtent(this.paneExtent, this.effectiveKeyboardInset(), this.measuredExtent(), this.expanded);
   }
 
-  private tallExtent(): string {
-    return paneSheetTallExtent(this.paneExtent, this.fitContentExtent, PANE_SHEET_HANDLE_EXTENT
-      + (this.ownHeader ? 0 : this.headingExtent) + (this.coversSystemBottom() ? this.systemBottomInset : 0));
+  private maximumDragExtent(): number {
+    return paneSheetDragLimit(this.paneExtent, this.effectiveKeyboardInset(), this.measuredExtent(), this.restExtent(), this.independentContent || this.independentPreview);
   }
 
-  private finishDrag(distance: number): void {
-    this.dragExtent = 0;
-    if (this.cappedAtTwoThirds) {
-      if (distance >= PANE_SHEET_DISMISS_DISTANCE) this.onRequestClose();
-      return;
+  private panelExtent(): number {
+    return this.dragging ? Math.max(this.restExtent(), this.draggedExtent) : this.restExtent();
+  }
+
+  private panelOffset(): number {
+    return this.keyboardGap + (this.dragging ? Math.max(0, this.restExtent() - this.draggedExtent) : 0);
+  }
+
+  private recordContent(extent: number): void {
+    const next = Math.max(0, extent);
+    if (next !== this.contentExtent) this.contentExtent = next;
+    if (this.independentPreview) this.independentPreview = false;
+  }
+
+  private beginDrag(position: number): void {
+    this.drag.begin(this.restExtent(), position);
+    this.draggedExtent = this.drag.extent;
+    this.dragging = true;
+  }
+
+  private dragBy(offset: number, position: number): number {
+    const remaining = this.drag.consume(offset, position, this.maximumDragExtent());
+    this.draggedExtent = this.drag.extent;
+    return remaining;
+  }
+
+  private scrollDrag(offset: number, position: number): number {
+    if (!this.scrollDragging) {
+      this.beginDrag(position);
+      this.scrollDragging = true;
     }
-    if (distance <= -36 && this.canExpand && this.detent !== UiPaneSheetDetent.Large) {
-      this.atLargeDetent = true;
-    } else if (distance >= PANE_SHEET_DISMISS_DISTANCE) {
-      if (this.atLargeDetent) this.atLargeDetent = false;
-      else this.onRequestClose();
+    return this.dragBy(offset, position);
+  }
+
+  private releaseScroll(velocity: number): boolean {
+    if (!this.scrollDragging) return false;
+    const belowMaximum = this.drag.extent < this.maximumDragExtent();
+    this.scrollDragging = false;
+    this.finishDrag(velocity);
+    return belowMaximum;
+  }
+
+  private cancelScroll(): void {
+    if (!this.scrollDragging) return;
+    this.scrollDragging = false;
+    this.resetDrag();
+  }
+
+  private parallelScroll(others: GestureRecognizer[]): GestureRecognizer | undefined {
+    this.linkedPan = false;
+    let scrollRecognizer: GestureRecognizer | undefined;
+    for (const recognizer of others) {
+      if (recognizer.getType() !== GestureControl.GestureType.PAN_GESTURE) continue;
+      if (!recognizer.isBuiltIn() || !this.scroll.matchesTarget(recognizer.getEventTargetInfo())) return undefined;
+      scrollRecognizer = recognizer;
     }
+    this.linkedPan = scrollRecognizer !== undefined;
+    return scrollRecognizer;
+  }
+
+  private startPan(offset: number): void {
+    this.scroll.measure();
+    this.pendingPanePan = true;
+    this.movePan(offset);
+  }
+
+  private movePan(offset: number): void {
+    if (this.pendingPanePan && offset !== 0) {
+      this.pendingPanePan = false;
+      this.panePan = !this.linkedPan || paneSheetUsesEdgePan(offset, this.scroll.offset(), this.scroll.isAtEnd(),
+        this.restExtent(), this.maximumDragExtent());
+      if (this.panePan) {
+        this.scrollDragging = false;
+        this.scroll.setPanePan(true);
+        this.panOffset = 0;
+        this.beginDrag(this.scroll.offset());
+      }
+    }
+    if (!this.panePan || !this.dragging) return;
+    const delta = this.panOffset - offset;
+    this.panOffset = offset;
+    this.scroll.scrollBy(this.dragBy(delta, this.scroll.offset()));
+  }
+
+  private endPan(event?: GestureEvent): void {
+    this.pendingPanePan = false;
+    if (!this.panePan) return;
+    if (event !== undefined) {
+      this.movePan(event.offsetY);
+      this.finishDrag(event.velocityY);
+    } else {
+      this.resetDrag();
+    }
+    this.panePan = false;
+    this.scroll.setPanePan(false);
+  }
+
+  private resetDrag(): void {
+    if (!this.dragging) return;
+    this.getUIContext().animateTo({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }, () => {
+      this.dragging = false;
+    });
+  }
+
+  private finishDrag(velocity: number): void {
+    if (!this.dragging) return;
+    this.getUIContext().animateTo({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }, () => {
+      this.dragging = false;
+      this.expanded = this.drag.settle(velocity, this.maximumDragExtent(), this.expanded, this.onRequestClose);
+    });
   }
 
   @Builder
@@ -147,15 +305,6 @@ export struct UiPaneSheet {
       }
       .width('100%').height(PANE_SHEET_HANDLE_EXTENT).justifyContent(FlexAlign.Center)
       .accessibilityLevel('no')
-      .gesture(PanGesture({ direction: PanDirection.Vertical, distance: 5 })
-        .onActionStart(() => { this.dragStartExtent = this.surfaceExtent; })
-        .onActionUpdate((event: GestureEvent) => {
-          if (this.dragStartExtent <= 0) return;
-          const max = this.canExpand ? this.maxExtent() : this.dragStartExtent;
-          this.dragExtent = Math.max(this.minimumExtent(), Math.min(max, this.dragStartExtent - event.offsetY));
-        })
-        .onActionEnd((event: GestureEvent) => this.finishDrag(event.offsetY))
-        .onActionCancel(() => { this.dragExtent = 0; }))
 
       if (!this.ownHeader) {
         Row({ space: 8 }) {
@@ -177,15 +326,24 @@ export struct UiPaneSheet {
         .onAreaChange((_old: Area, area: Area) => { this.headingExtent = Number(area.height); })
       }
       if (this.scrollBody) {
-        Scroll() {
+        Scroll(this.bodyScroller) {
           Column() { this.content() }.width('100%')
+            .onAreaChange((_old: Area, area: Area) => {
+              this.recordContent(Number(area.height));
+            })
         }
         .width('100%')
-        .align(this.bodyTopAligned ? Alignment.TopStart : Alignment.Center)
-        .layoutWeight(this.detent === UiPaneSheetDetent.Content && this.dragExtent === 0 &&
-          !this.atLargeDetent ? 0 : 1)
+        .align(Alignment.TopStart)
+        .layoutWeight(1)
+        .id(this.bodyScrollId)
+        .attributeModifier(paneSheetScroll(this.scroll, this.bodyScroller))
+        .onAreaChange(() => this.scheduleInputReveal())
       } else {
-        Column() { this.content() }.width('100%').layoutWeight(1)
+        Column() { this.nestedContent(this.scroll) }.width('100%').layoutWeight(1)
+          .onAreaChange((_old: Area, area: Area) => {
+            this.bodyViewport = Number(area.height);
+            this.scroll.measure();
+          })
       }
       if (this.hasFooter) {
         Column() { this.footer() }.width('100%').flexShrink(0)
@@ -194,46 +352,66 @@ export struct UiPaneSheet {
     }
     .width('100%')
     .height(this.panelExtent())
-    .constraintSize({ maxHeight: this.maxExtent() })
     .attributeModifier(new SheetBase())
-    .translate({ y: this.keyboardGap })
+    .translate({ y: this.panelOffset() })
     .customProperty(UI_GLASS_SCOPE, true)
     .clip(false)
-    // 固定/auto 高度的组件无法向下 expandSafeArea；改由外层 Stack 延伸到底边，面板贴底并为指示条留白。
     .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM],
       this.coversSystemBottom() ? [LayoutSafeAreaEdge.BOTTOM] : [])
-    // Consume blank space without blocking the panel's descendants (e.g. Scroll and TextInput).
-    .onTouch(() => {})
-    .onAreaChange((_old: Area, area: Area) => { this.surfaceExtent = Number(area.height); })
+    .onTouch((event: TouchEvent) => {
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.linkedPan = false;
+    })
+    .shouldRecognizerParallelWith((_current: GestureRecognizer, others: GestureRecognizer[]) => this.parallelScroll(others))
+    .gesture(PanGesture({ direction: PanDirection.Vertical, distance: 5 })
+      .onActionStart((event: GestureEvent) => this.startPan(event.offsetY))
+      .onActionUpdate((event: GestureEvent) => this.movePan(event.offsetY))
+      .onActionEnd((event: GestureEvent) => this.endPan(event))
+      .onActionCancel(() => this.endPan()))
     .transition(TransitionEffect.asymmetric(
       TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: UI_MOTION_BASE, curve: UI_CURVE_ENTER }),
       TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_EXIT })))
   }
 
-  build() {
+  @Builder
+  private pane() {
     Stack({ alignContent: Alignment.Bottom }) {
       Row().width('100%').height('100%')
         .backgroundColor($r('app.color.overlay'))
         .scale({ y: paneSheetScrimScale(this.paneExtent, this.keyboardGap), centerY: 0 })
-        .expandSafeArea([SafeAreaType.SYSTEM],
-          this.extendSystemBottom && this.keyboardInset <= 0 ? [SafeAreaEdge.BOTTOM] : [])
+        .expandSafeArea(this.windowScrim || this.statusBarScrim ? [SafeAreaType.SYSTEM, SafeAreaType.CUTOUT] : [SafeAreaType.SYSTEM],
+          this.scrimEdges())
         .accessibilityLevel('no')
         .onClick(() => this.onRequestClose())
         .transition(TransitionEffect.OPACITY.animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }))
-      if (this.paneExtent > 0 && (!this.cappedAtTwoThirds || this.windowExtent > 0)) {
+      if (this.paneExtent > 0) {
         this.panelBody()
       }
     }
     .width('100%').height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM], this.coversSystemBottom() ? [SafeAreaEdge.BOTTOM] : [])
     .onAreaChange((_old: Area, area: Area) => {
-      this.syncWindowExtent();
       const extent = Number(area.height);
       this.paneBottom = Number(area.globalPosition.y) + extent;
       this.syncKeyboardGap();
-      if (extent > 0 && extent !== this.paneExtent) this.paneExtent = extent;
+      if (extent > 0 && extent !== this.paneExtent) {
+        this.scrollDragging = false;
+        this.dragging = false;
+        this.paneExtent = extent;
+      }
     })
     .onDisAppear(() => this.onDismissed())
   }
+
+  build() {
+    if (this.useWindowKeyboardInset) {
+      Column() {
+        this.pane()
+      }.width('100%').height('100%').padding({ bottom: this.windowKeyboardInset })
+        .expandSafeArea([SafeAreaType.KEYBOARD], [SafeAreaEdge.BOTTOM])
+    } else {
+      this.pane()
+    }
+  }
+
 }

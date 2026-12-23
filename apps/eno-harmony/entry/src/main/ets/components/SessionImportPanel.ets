@@ -1,9 +1,11 @@
+import { PaneSheetScrollConnection, paneSheetList } from './common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { UiActionButton, UiActionKind } from './common/UiActions';
 import { UiListRow } from './common/UiList';
+import { UiPanelHeading } from './common/UiNavigation';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
 import { Candidate, ImportStore, SessionJob, SessionItem, SessionScan, ImportGroup, groupCandidates, importConfirmation } from '../core/tasks/ImportStore';
-import { uiSheetOptions } from './common/UiOverlay';
 
 @Component
 export struct SessionImportControl {
@@ -11,20 +13,28 @@ export struct SessionImportControl {
   @Prop online: boolean;
   @State shown: boolean = false;
   @Builder
-  panel() {
-    SessionImportPanel({ deviceId: this.deviceId, online: this.online, open: (session: string) => {
+  private panelOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.vh_sessions'), scrollBody: false, onRequestClose: (): void => { this.shown = false; },
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.panel(scroll); } })
+  }
+
+  @Builder
+  panel(scroll: PaneSheetScrollConnection) {
+    SessionImportPanel({ sheetScroll: scroll, deviceId: this.deviceId, online: this.online, open: (session: string) => {
       this.shown = false;
       void router.pushUrl({ url: 'pages/TaskPage', params: { deviceId: this.deviceId, sessionId: session } });
     } })
   }
   build() {
     UiListRow({ label: $r('app.string.vh_sessions'), rowEnabled: this.online, showChevron: true, onRowClick: () => { this.shown = true; } })
-      .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_sessions'), () => { this.shown = false; }, SheetSize.LARGE))
+      .bindContentCover($$this.shown, this.panelOverlay(), uiWindowPaneSheetOptions((): void => { this.shown = false; }))
   }
 }
 
 @Component
 struct SessionImportPanel {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly sheetScroller: Scroller = new Scroller();
   deviceId: string = '';
   @Prop online: boolean;
   open: (session: string) => void = () => {};
@@ -123,7 +133,7 @@ struct SessionImportPanel {
           UiActionButton({ label: this.confirm ? $r('app.string.vh_confirm') : $r('app.string.vh_submit'), kind: UiActionKind.Primary, actionEnabled: this.online && !this.busy && this.selected.length > 0, onAction: () => { void this.action(false); } })
         }
       }
-      List({ space: 8 }) {
+      List({ space: 8, scroller: this.sheetScroller }) {
         ForEach(this.job?.items ?? [], (item: SessionItem) => {
           ListItem() {
             Column({ space: 4 }) {
@@ -143,7 +153,7 @@ struct SessionImportPanel {
             ListItem() { Text($r('app.string.vh_empty')) }
           }
           ForEach(groupCandidates(this.rows, this.query), (group: ImportGroup) => {
-            ListItem() { Text(group.id === 'dialogue' ? $r('app.string.vh_dialogue') : group.title).fontWeight(FontWeight.Bold) }
+            ListItem() { UiPanelHeading({ heading: group.id === 'dialogue' ? $r('app.string.vh_dialogue') : group.title }) }
             ForEach(group.rows, (item: Candidate) => {
               ListItem() {
                 Row({ space: 8 }) {
@@ -166,6 +176,8 @@ struct SessionImportPanel {
           }, (group: ImportGroup) => JSON.stringify([group.id, group.rows]))
         }
       }.width('100%').layoutWeight(1)
+        .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.sheetScroller))
+        .onScrollIndex(() => this.sheetScroll?.measure())
     }.padding(16).height('100%')
   }
 }

@@ -1,9 +1,10 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from './common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { UiActionButton, UiActionKind } from './common/UiActions';
 import { uiAccessibleString } from './common/UiAccessibility';
 import { common } from '@kit.AbilityKit';
 import { AppServices } from '../core/AppServices';
 import { VoiceTarget, VoiceState, VoiceRecord, VoiceTurn, VoiceHandoff } from '../core/voice-call/VoiceCallController';
-import { uiSheetOptions } from './common/UiOverlay';
 
 function elapsed(start: number, end: number): string {
   const seconds = Math.max(0, Math.floor((end - start) / 1000));
@@ -48,6 +49,7 @@ export struct VoiceCallEntry {
 
 @Component
 export struct VoiceCallPanel {
+  private readonly transcriptScroller: Scroller = new Scroller();
   @State private snapshot: VoiceState = new VoiceState();
   @State private expanded: boolean = false;
   @State private now: number = 0;
@@ -97,18 +99,25 @@ export struct VoiceCallPanel {
   }
 
   @Builder
-  transcript() {
+  private transcriptOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.sys_transcript'), scrollBody: false, onRequestClose: (): void => { this.expanded = false; },
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.transcript(scroll); } })
+  }
+
+  @Builder
+  transcript(scroll: PaneSheetScrollConnection) {
     Column({ space: 12 }) {
       Text(this.label()).fontColor($r('app.color.text_primary'))
       Text(this.snapshot.target.title + '  ' + this.snapshot.model).fontSize(13).fontColor($r('app.color.text_secondary'))
-      Scroll() {
+      Scroll(this.transcriptScroller) {
         Column({ space: 10 }) {
           VoiceCallHistoryCard({ record: this.snapshot.record })
           if (this.snapshot.draft) {
             Text(this.snapshot.draft).fontColor($r('app.color.text_secondary')).width('100%')
           }
-        }.width('100%')
+        }.width('100%').onSizeChange(() => scroll.measure())
       }.layoutWeight(1).width('100%')
+        .attributeModifier(paneSheetScroll(scroll, this.transcriptScroller))
       if (this.snapshot.remaining) {
         UiActionButton({ label: $r('app.string.sys_continue'), onAction: () => AppServices.instance.voiceCall.cancelExit() })
       }
@@ -127,7 +136,7 @@ export struct VoiceCallPanel {
         }
         UiActionButton({ label: $r('app.string.sys_end'), kind: UiActionKind.Danger, onAction: () => { void AppServices.instance.voiceCall.end(); } })
       }
-    }.width('100%').height('100%').padding(16)
+    }.width('100%').height('100%').padding(16).alignItems(HorizontalAlign.Start)
   }
 
   build() {
@@ -137,9 +146,7 @@ export struct VoiceCallPanel {
           .onClick(() => { if (!this.snapshot.messageId) this.expanded = true; })
         UiActionButton({ label: this.snapshot.error ? $r('app.string.sys_close') : this.snapshot.messageId ? $r('app.string.sys_stop') : $r('app.string.sys_end'), kind: UiActionKind.Danger, onAction: () => { void AppServices.instance.voiceCall.end(); } })
       }.width('100%').padding(8).backgroundColor($r('app.color.bg_card'))
-      .bindSheet($$this.expanded, this.transcript(), uiSheetOptions($r('app.string.sys_transcript'), (): void => {
-        this.expanded = false;
-      }, SheetSize.LARGE))
+      .bindContentCover($$this.expanded, this.transcriptOverlay(), uiWindowPaneSheetOptions((): void => { this.expanded = false; }))
     }
   }
 }

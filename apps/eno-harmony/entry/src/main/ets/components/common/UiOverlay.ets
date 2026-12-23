@@ -88,50 +88,41 @@ export function uiMenuOptions(onDisappear: () => void, placement: Placement = Pl
   };
 }
 
-/**
- * 底部表单的可选项（全部可省略，省略时与原默认一致）。
- * - detents：列表 / 浏览类表单的挡位，如 [SheetSize.MEDIUM, SheetSize.LARGE]；设置后不再写 height。
- * - onWillDismiss：下滑、点蒙层、点系统关闭按钮前的拦截；需要把「关闭」当成取消、或有改动先确认时使用，
- *   放行时调用 action.dismiss()。
- * - mode：显示层级，默认不设（OVERLAY）。只有「从表单里再推新页面、返回后表单内容要保留」时才用
- *   SheetMode.EMBEDDED；它只能挂在 Page / NavDestination 上，不能把表单限制在分栏的详情栏内
- *   （见 docs/overlay-standard.md §3.2「平板分栏」）。
- * - preferType：默认 BOTTOM；宽屏上锚定按钮的短操作可用 SheetType.POPUP。
- */
 export class UiSheetExtras {
-  detents?: [(SheetSize | Length), (SheetSize | Length)?, (SheetSize | Length)?];
-  onWillDismiss?: Callback<DismissSheetAction>;
-  mode?: SheetMode;
-  preferType?: SheetType;
-  /** 调试日志 tag，默认 'sheet'。 */
+  expandable?: boolean;
   traceTag?: string;
 }
 
-/**
- * 底部表单（bindSheet）的统一选项：系统标题 + 系统关闭按钮 + 拖动条，内容高度自适应；
- * 不开沉浸材质（大面积弹层），背景用语义色 bg_card，蒙层用语义色 overlay，Light / Dark 由资源成对提供。
- * 第 4 个参数可选，现有调用方不受影响。
- */
-export function uiSheetOptions(title: ResourceStr, onDisappear: () => void,
-  height: SheetSize | Length = SheetSize.FIT_CONTENT, extras?: UiSheetExtras): SheetOptions {
+export const UI_SHEET_NESTED_SCROLL: NestedScrollOptions = {
+  scrollForward: NestedScrollMode.PARENT_FIRST,
+  scrollBackward: NestedScrollMode.SELF_FIRST,
+};
+
+export const UI_SHEET_SELF_SCROLL: NestedScrollOptions = {
+  scrollForward: NestedScrollMode.SELF_ONLY,
+  scrollBackward: NestedScrollMode.SELF_ONLY,
+};
+
+export function uiSheetOptions(title: ResourceStr | undefined, onDisappear: () => void,
+  extras?: UiSheetExtras): SheetOptions {
+  const traceTag = extras?.traceTag ?? 'sheet';
   const options: SheetOptions = {
     dragBar: true,
-    showClose: true,
-    title: { title: title },
-    preferType: extras?.preferType ?? SheetType.BOTTOM,
+    showClose: title !== undefined,
+    preferType: SheetType.BOTTOM,
+    detents: extras?.expandable ? ['50%', SheetSize.LARGE] : ['50%'],
+    scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+    effectEdge: 0,
     backgroundColor: $r('app.color.bg_card'),
     maskColor: $r('app.color.overlay'),
-    onWillAppear: (): void => uiOverlayTrace(extras?.traceTag ?? 'sheet', 'willAppear'),
-    onAppear: (): void => uiOverlayTrace(extras?.traceTag ?? 'sheet', 'didAppear'),
+    onWillAppear: (): void => uiOverlayTrace(traceTag, 'willAppear'),
+    onAppear: (): void => uiOverlayTrace(traceTag, 'didAppear'),
     onDisappear: (): void => {
-      uiOverlayTrace(extras?.traceTag ?? 'sheet', 'disappear');
+      uiOverlayTrace(traceTag, 'disappear');
       onDisappear();
     },
   };
-  if (extras?.detents !== undefined) options.detents = extras.detents;
-  else options.height = height;
-  if (extras?.onWillDismiss !== undefined) options.onWillDismiss = extras.onWillDismiss;
-  if (extras?.mode !== undefined) options.mode = extras.mode;
+  if (title !== undefined) options.title = { title: title };
   return options;
 }
 
@@ -218,7 +209,7 @@ export function uiConfirm(context: UIContext, copy: UiConfirmCopy): Promise<bool
       },
       secondaryButton: {
         value: copy.confirm,
-        style: DialogButtonStyle.HIGHLIGHT,
+        style: copy.destructive ? DialogButtonStyle.DEFAULT : DialogButtonStyle.HIGHLIGHT,
         fontColor: copy.destructive ? $r('app.color.danger') : undefined,
         action: (): void => finish(true),
       },

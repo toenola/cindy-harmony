@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from './PaneSheetScroll';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { presignGet } from '../../core/attachments/AttachmentUpload';
@@ -22,6 +23,8 @@ export interface DraftFileSource {
 
 @Component
 export struct ComposerDraftFilePreview {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly previewScroller: Scroller = new Scroller();
   @Require file: ComposerFile;
   resolve?: (file: ComposerFile) => Promise<DraftFileSource>;
   @State private loading: boolean = true;
@@ -122,12 +125,16 @@ export struct ComposerDraftFilePreview {
         Column() { LoadingProgress().width(UI_SPACE_PAGE).height(UI_SPACE_PAGE) }
           .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
       } else if (this.media) {
-        Column() { FileMediaPlayer({ source: this.media }) }.layoutWeight(1).width('100%')
+        Column() { FileMediaPlayer({ source: this.media }) }.layoutWeight(1).width('100%').onAppear(() => this.sheetScroll?.setIndependentPreview(true))
       } else if (this.text) {
         if (this.truncated) {
           Text($r('app.string.attachment_preview_truncated')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
-        Scroll() { Text(this.text).fontSize(UI_FONT_BODY).width('100%').copyOption(CopyOptions.LocalDevice) }
+        Scroll(this.previewScroller) {
+          Text(this.text).fontSize(UI_FONT_BODY).width('100%').copyOption(CopyOptions.LocalDevice)
+            .onSizeChange(() => this.sheetScroll?.measure())
+        }
+          .attributeModifier(paneSheetScroll(this.sheetScroll, this.previewScroller))
           .layoutWeight(1).width('100%')
       } else {
         Column({ space: UI_SPACE_GROUP }) {

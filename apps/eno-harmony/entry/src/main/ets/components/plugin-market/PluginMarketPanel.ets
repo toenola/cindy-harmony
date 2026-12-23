@@ -1,3 +1,5 @@
+import { PaneSheetScrollConnection } from '../common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../common/UiWindowPaneSheet';
 import { intl } from '@kit.LocalizationKit';
 import { AppConfig } from '../../AppConfig';
 import { AppServices } from '../../core/AppServices';
@@ -14,7 +16,7 @@ import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_PILL, 
 import { PluginSettingsSheet } from '../PluginSettingsSheet';
 import { SettingsHeader } from '../common/SettingsHeader';
 import { UiActionButton, UiIconButton } from '../common/UiActions';
-import { uiConfirm, uiConfirmCopy, uiSheetOptions } from '../common/UiOverlay';
+import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { PluginCard, PluginCardFace } from './PluginCard';
 import { PluginDetailView } from './PluginDetailView';
@@ -391,7 +393,7 @@ export struct PluginMarketPanel {
     }
     this.error = '';
     try {
-      const computer = this.hosts.find((entry: PluginHostView): boolean => entry.device.deviceId === device)?.device.name ?? '';
+      const computer = this.computerName(device);
       if (kind === 'remove' && !row) throw new Error('PLUGIN_CHANGED');
       if (await this.confirmed(kind, id, row?.name ?? '', computer)) {
         if (workspace !== this.workspace || !this.paneVisible) throw new Error('PLUGIN_CHANGED');
@@ -401,6 +403,10 @@ export struct PluginMarketPanel {
     } catch (failure) {
       if (workspace === this.workspace && workspace.current()) this.error = this.failureText(failure as Error);
     }
+  }
+
+  private computerName(device: string): string {
+    return this.hosts.find((entry: PluginHostView): boolean => entry.device.deviceId === device)?.device.name ?? '';
   }
 
   private settingsValid(device: string, row: PluginRow): boolean {
@@ -559,14 +565,31 @@ export struct PluginMarketPanel {
   }
 
   @Builder
-  private settingsBody() {
-    if (this.settingsRow) { this.pluginSettings(this.settingsDevice, this.settingsRow) }
+  private settingsBody(scroll: PaneSheetScrollConnection) {
+    if (this.settingsRow) {
+      Column() {
+        Text(this.settingsRow.name + ' · ' + this.computerName(this.settingsDevice))
+          .width('100%').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE })
+        Column() {
+          this.pluginSettings(scroll, this.settingsDevice, this.settingsRow)
+        }.width('100%').layoutWeight(1)
+      }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+    }
   }
 
   @Builder
-  private pluginSettings(device: string, row: PluginRow) {
-    PluginSettingsSheet({ device: device, plugin: row.id, approval: row.approval,
+  private pluginSettings(scroll: PaneSheetScrollConnection, device: string, row: PluginRow) {
+    PluginSettingsSheet({ sheetScroll: scroll, device: device, plugin: row.id, approval: row.approval,
       approved: row.approved, settingsPage: row.settingsPage, valid: () => this.settingsValid(device, row) })
+  }
+
+  @Builder
+  private settingsBodyOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.v160_task_plugin'), scrollBody: false,
+      onRequestClose: (): void => { this.settingsOpen = false; },
+      onExitFinished: (): void => { if (!this.settingsOpen) this.settingsRow = undefined; },
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.settingsBody(scroll); } })
   }
 
   @Builder
@@ -620,7 +643,6 @@ export struct PluginMarketPanel {
       }.width('100%').layoutWeight(1)
     }.width('100%').height('100%')
     .onAreaChange((_old: Area, area: Area) => { this.paneExtent = Number(area.width); })
-    .bindSheet($$this.settingsOpen, this.settingsBody(), uiSheetOptions($r('app.string.v160_task_plugin'),
-      () => { this.settingsOpen = false; this.settingsRow = undefined; }, SheetSize.LARGE))
+    .bindContentCover($$this.settingsOpen, this.settingsBodyOverlay(), uiWindowPaneSheetOptions((): void => { this.settingsOpen = false; }))
   }
 }

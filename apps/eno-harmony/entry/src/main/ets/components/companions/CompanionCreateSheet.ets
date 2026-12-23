@@ -1,3 +1,5 @@
+import { UiWindowPaneSheet } from '../common/UiWindowPaneSheet';
+import { paneSheetNodeId } from '../common/UiPaneSheet';
 import { CompanionImportControl } from './CompanionImportPanel';
 import { AppConfig } from '../../AppConfig';
 import { util } from '@kit.ArkTS';
@@ -16,7 +18,6 @@ export class CompanionCreateSheetState {
 }
 
 /**
- * 「新建伙伴」表单内容，由 `CompanionCreateMenu` 放进 bindSheet。
  *
  * 行为对齐 `apps/mobile/src/session/CompanionProfileSheet.tsx` 的 CompanionCreateSheet：
  * - 打开时读取电脑端 `teammates/bot/create` 表单；默认随机选一张预置头像；
@@ -28,6 +29,8 @@ export class CompanionCreateSheetState {
  */
 @Component
 export struct CompanionCreateSheet {
+  private readonly nameInputId: string = paneSheetNodeId();
+  @State private nameFocused: boolean = false;
   @Prop deviceId: string = '';
   @Prop deviceName: string = '';
   @Prop @Watch('onlineChanged') online: boolean = false;
@@ -267,111 +270,112 @@ export struct CompanionCreateSheet {
     .onClick((): void => { void this.upload(); })
   }
 
-  build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        if (this.notice()) {
-          this.noteText(this.notice())
-        }
-        if (this.hint()) {
-          this.noteText(this.hint())
-        }
-        if (this.loading) {
-          LoadingProgress()
-            .width(28)
-            .height(28)
-            .color($r('app.color.text_secondary'))
-            .accessibilityText(this.copy('v140_companion_create_loading'))
-        }
-        if (this.form?.canImport) {
-          CompanionImportControl({ deviceId: this.deviceId, online: this.online && !this.busy && !this.unconfirmed,
-            portrait: this.avatar, onCreated: this.onCreated })
-        }
-        if (this.form !== null) {
-          Column({ space: 8 }) {
-            this.heading(this.form?.nameLabel ?? '')
-            TextInput({ text: this.name })
-              .maxLength(COMPANION_NAME_MAX)
-              .enabled(!this.fieldsDisabled())
-              .fontSize(16)
-              .fontColor($r('app.color.text_primary'))
-              .placeholderColor($r('app.color.text_placeholder'))
-              .caretColor($r('app.color.accent'))
-              .backgroundColor($r('app.color.bg_page'))
-              .border({ width: 1, color: $r('app.color.border') })
-              .borderRadius(UI_RADIUS_PILL)
-              .padding({ left: 16, right: 16 })
-              .height(50)
-              .width('100%')
-              .accessibilityText(this.form?.nameLabel ?? '')
-              .onChange((value: string): void => {
-                if (this.unconfirmed) return;
-                this.name = value;
-                this.syncState();
-              })
-          }
-          Column({ space: 8 }) {
-            this.heading(this.form?.avatarLabel ?? '')
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(this.portraits, (bytes: string, index: number) => {
-                this.portraitChoice(bytes, index)
-              }, (_bytes: string, index: number): string => String(index))
-              this.uploadChoice()
-            }
-            .width('100%')
-            if (this.avatarBusy || this.avatarFailed) {
-              this.noteText(this.copy(this.avatarBusy ? 'v140_companion_create_loading' : 'v140_companion_create_avatar_failed'))
-            }
-          }
-        }
-        if (this.form === null && this.online && !this.loading) {
-          Button(this.copy('v140_companion_create_retry'), { type: ButtonType.Capsule })
-            .width('100%')
-            .height(50)
+  @Builder
+  private formContent() {
+    Column({ space: 16 }) {
+      if (this.notice()) {
+        this.noteText(this.notice())
+      }
+      if (this.hint()) {
+        this.noteText(this.hint())
+      }
+      if (this.loading) {
+        LoadingProgress()
+          .width(28)
+          .height(28)
+          .color($r('app.color.text_secondary'))
+          .accessibilityText(this.copy('v140_companion_create_loading'))
+      }
+      if (this.form?.canImport) {
+        CompanionImportControl({ deviceId: this.deviceId, online: this.online && !this.busy && !this.unconfirmed,
+          portrait: this.avatar, onCreated: this.onCreated })
+      }
+      if (this.form !== null) {
+        Column({ space: 8 }) {
+          this.heading(this.form?.nameLabel ?? '')
+          TextInput({ text: this.name })
+            .id(this.nameInputId)
+            .onFocus(() => { this.nameFocused = true; })
+            .onBlur(() => { this.nameFocused = false; })
+            .maxLength(COMPANION_NAME_MAX)
+            .enabled(!this.fieldsDisabled())
             .fontSize(16)
             .fontColor($r('app.color.text_primary'))
+            .placeholderColor($r('app.color.text_placeholder'))
+            .caretColor($r('app.color.accent'))
             .backgroundColor($r('app.color.bg_page'))
             .border({ width: 1, color: $r('app.color.border') })
-            .enabled(!this.busy)
-            .clickEffect(UI_CLICK_EFFECT)
-            .onClick((): void => { void this.reload(false); })
+            .borderRadius(UI_RADIUS_PILL)
+            .padding({ left: 16, right: 16 })
+            .height(50)
+            .width('100%')
+            .accessibilityText(this.form?.nameLabel ?? '')
+            .onChange((value: string): void => {
+              if (this.unconfirmed) return;
+              this.name = value;
+              this.syncState();
+            })
         }
-        Button({ type: ButtonType.Capsule }) {
-          if (this.busy) {
-            LoadingProgress()
-              .width(24)
-              .height(24)
-              .color($r('app.color.chat_cta_text'))
-          } else {
-            Text(this.copy('v140_companion_create_title'))
-              .fontSize(16)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.chat_cta_text'))
+        Column({ space: 8 }) {
+          this.heading(this.form?.avatarLabel ?? '')
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(this.portraits, (bytes: string, index: number) => {
+              this.portraitChoice(bytes, index)
+            }, (_bytes: string, index: number): string => String(index))
+            this.uploadChoice()
+          }
+          .width('100%')
+          if (this.avatarBusy || this.avatarFailed) {
+            this.noteText(this.copy(this.avatarBusy ? 'v140_companion_create_loading' : 'v140_companion_create_avatar_failed'))
           }
         }
-        .width('100%')
-        .height(50)
-        .margin({ top: 8 })
-        .backgroundColor($r('app.color.chat_cta'))
-        .enabled(!this.blocked())
-        .opacity(this.blocked() && !this.busy ? 0.45 : 1)
-        .accessibilityText(this.copy('v140_companion_create_title'))
-        .onClick((): void => { void this.submit(); })
-        // 草稿阻止下滑关闭时，这是明确的退出入口；有改动仍会先确认。
-        Button(this.copy('v140_companion_create_cancel'), { type: ButtonType.Capsule })
+      }
+      if (this.form === null && this.online && !this.loading) {
+        Button(this.copy('v140_companion_create_retry'), { type: ButtonType.Capsule })
           .width('100%')
-          .height(44)
+          .height(50)
           .fontSize(16)
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor(Color.Transparent)
+          .fontColor($r('app.color.text_primary'))
+          .backgroundColor($r('app.color.bg_page'))
+          .border({ width: 1, color: $r('app.color.border') })
           .enabled(!this.busy)
-          .onClick((): void => this.onRequestClose())
+          .clickEffect(UI_CLICK_EFFECT)
+          .onClick((): void => { void this.reload(false); })
+      }
+    }.width('100%').padding({ left: 24, right: 24, top: 12 })
+  }
+
+  @Builder
+  private formFooter() {
+    Column() {
+      Button({ type: ButtonType.Capsule }) {
+        if (this.busy) {
+          LoadingProgress()
+            .width(24)
+            .height(24)
+            .color($r('app.color.chat_cta_text'))
+        } else {
+          Text(this.copy('v140_companion_create_title'))
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.chat_cta_text'))
+        }
       }
       .width('100%')
-      .padding({ left: 24, right: 24, top: 12, bottom: 24 })
-    }
-    .width('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Off)
+      .height(50)
+      .margin({ top: 8 })
+      .backgroundColor($r('app.color.chat_cta'))
+      .enabled(!this.blocked())
+      .opacity(this.blocked() && !this.busy ? 0.45 : 1)
+      .accessibilityText(this.copy('v140_companion_create_title'))
+      .onClick((): void => { void this.submit(); })
+    }.width('100%').padding({ left: 24, right: 24, bottom: 24 })
+  }
+
+  build() {
+    UiWindowPaneSheet({ heading: this.copy('v140_companion_create_title'), hasFooter: true,
+      focusedInputId: this.nameFocused ? this.nameInputId : '',
+      content: (): void => { this.formContent(); }, footer: (): void => { this.formFooter(); },
+      onRequestClose: this.onRequestClose })
   }
 }

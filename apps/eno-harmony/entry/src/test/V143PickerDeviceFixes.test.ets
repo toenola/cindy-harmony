@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { paneSheetTallExtent, paneSheetScrimScale } from '../main/ets/components/common/PaneSheetExtent';
+import { paneSheetScrimScale } from '../main/ets/components/common/PaneSheetExtent';
 import { collapsedModelLabelWidth } from '../main/ets/components/ComposerModelPillLayout';
 import { modelRowEffortConfigurable, modelRowMemoryAgent, modelRowOffersSpeed, rememberedRowEffort,
   rememberedRowSpeed } from '../main/ets/core/model-routing/ComposerPillChoices';
@@ -50,13 +50,6 @@ export default function v143PickerDeviceFixesTests() {
       expect(modelRowEffortConfigurable('', 'claude-code', false)).assertTrue();
       expect(modelRowOffersSpeed('codex', 'claude-code')).assertFalse();
       expect(modelRowOffersSpeed('codex', 'codex')).assertTrue();
-    });
-
-    it('pickerSheetFitsShortListsAndCapsAtTallDetent', 0, () => {
-      expect(paneSheetTallExtent(1000, 300, 40)).assertEqual('34%');
-      expect(paneSheetTallExtent(1000, 900, 40)).assertEqual('78%');
-      expect(paneSheetTallExtent(0, 300, 40)).assertEqual('78%');
-      expect(paneSheetTallExtent(1000, 0, 40)).assertEqual('78%');
     });
   });
 }

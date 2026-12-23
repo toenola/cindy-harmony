@@ -1,3 +1,4 @@
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { surfaceSelectionFill } from './common/UiSurfaceModifiers';
 import { SELECTION_OUTLINE_WIDTH, WALLPAPER_GRID_BREAKPOINT } from './common/UiSurfaceTokens';
 import { safeErrorMessage } from '../core/tasks/TaskModels';
@@ -8,7 +9,6 @@ import { UI_COLOR_MODE_STORAGE_KEY, UI_RADIUS_CONTENT, UI_SPACE_INLINE, UI_SPACE
 import { fileUri } from '@kit.CoreFileKit';
 import { AppServices } from '../core/AppServices';
 import { Wall, WallpaperStore, scenes } from '../core/settings/WallpaperStore';
-import { uiSheetOptions } from './common/UiOverlay';
 
 @Component
 export struct WallpaperLayer {
@@ -81,11 +81,15 @@ export struct WallpaperControl {
   }
 
   @Builder
+  private panelOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.vh_wall'), onRequestClose: (): void => { this.shown = false; },
+      content: (): void => { this.panel(); } })
+  }
+
+  @Builder
   panel() {
-    Scroll() {
-      WallEditor({ buddyKey: this.buddyKey, initialScene: this.initialScene, close: () => { this.shown = false; } })
-        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
-    }.width('100%').height('100%').align(Alignment.Top)
+    WallEditor({ buddyKey: this.buddyKey, initialScene: this.initialScene, close: () => { this.shown = false; } })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
 
   @Builder
@@ -128,7 +132,7 @@ export struct WallpaperControl {
         UiListRow({ label: $r('app.string.vh_wall'), showChevron: true, onRowClick: () => this.openEditor('') })
       }
     }.width('100%')
-      .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_wall'), () => { this.shown = false; }, SheetSize.LARGE))
+      .bindContentCover($$this.shown, this.panelOverlay(), uiWindowPaneSheetOptions((): void => { this.shown = false; }))
   }
 }
 

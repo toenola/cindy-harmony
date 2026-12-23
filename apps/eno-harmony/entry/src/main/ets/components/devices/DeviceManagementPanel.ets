@@ -16,7 +16,7 @@ import { SettingsHeader } from '../common/SettingsHeader';
 import { UiIconButton } from '../common/UiActions';
 import { UiCard } from '../common/UiList';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { UiSingleLineInput } from '../common/UiSingleLineInput';
 import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { DeviceCard, DeviceEntry, DeviceFace } from './DeviceCard';
@@ -639,12 +639,13 @@ export struct DeviceManagementPanel {
         }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
       }.width('100%').height('100%')
       if (this.iconEditing) {
-        UiPaneSheet({ heading: $r('app.string.v167_dev_icon_change'), detent: UiPaneSheetDetent.Medium, canExpand: true, bodyTopAligned: true,
+        UiPaneSheet({ heading: $r('app.string.v167_dev_icon_change'), statusBarScrim: true,
           onRequestClose: (): void => { this.iconEditing = null; }, content: (): void => this.iconChoices() })
       }
       if (this.renaming) {
         Column() {
-          UiPaneSheet({ heading: $r('app.string.v12_interaction_rename_label'), showHeaderClose: false, keyboardInset: this.keyboardOverlap,
+          UiPaneSheet({ heading: $r('app.string.v12_interaction_rename_label'), showHeaderClose: false,
+            statusBarScrim: true, keyboardInset: this.keyboardOverlap,
             onRequestClose: (): void => { this.renaming = null; }, content: (): void => this.nameEditor() })
         }.width('100%').height('100%').padding({ bottom: this.keyboardOverlap })
       }

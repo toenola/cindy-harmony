@@ -1,9 +1,10 @@
+import { PaneSheetScrollConnection } from './common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { AppServices } from '../core/AppServices';
 import { isTaskListSession } from '../core/tasks/TaskOrcaVisibility';
 import { IncomingShareBatch, IncomingShareDestination, incomingShareText } from '../core/incoming-share/IncomingShareStore';
 import { IncomingSharePreview, IncomingShareTarget, IncomingSharePreviewLabels } from '../incomingshareextension/IncomingSharePreview';
 import { harmonyV12String } from '../core/HarmonyStrings';
-import { uiSheetOptions, UiSheetExtras } from './common/UiOverlay';
 import { UiActionButton } from './common/UiActions';
 import { UI_SPACE_PAGE } from './UiKit';
 
@@ -13,6 +14,7 @@ export struct IncomingShareSurface {
   onOpen: (target: IncomingShareDestination) => void = (): void => {};
   @Prop @Watch('refresh') activeDeviceId: string = '';
   @Prop @Watch('refresh') activeSessionId: string = '';
+  @State private previewBatch: IncomingShareBatch | null = null;
   @State private batch: IncomingShareBatch | null = null;
   @State private targets: IncomingShareTarget[] = [];
   @State private recovery: IncomingShareDestination | null = null;
@@ -41,6 +43,7 @@ export struct IncomingShareSurface {
     if (!this.alive) return;
     const services = AppServices.instance;
     this.batch = services.auth.isLoggedIn ? services.incomingShare?.pending() ?? null : null;
+    if (this.batch !== null) this.previewBatch = this.batch;
     const targets: IncomingShareTarget[] = [];
     for (const device of services.tasks.deviceList) {
       if (!device.remoteControlEnabled) continue;
@@ -95,25 +98,26 @@ export struct IncomingShareSurface {
     catch (_error) { if (this.alive && epoch === services.auth.sessionEpoch) this.error = this.copy('failed'); }
     finally { if (this.alive) { this.busy = false; this.refresh(); } }
   }
-  private sheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.detents = [SheetSize.MEDIUM, SheetSize.LARGE];
-    // 系统关闭按钮 / 下滑等同于「取消」；批次被取消后 isShow 变 false，表单随之收起。
-    extras.onWillDismiss = (_action: DismissSheetAction): void => { void this.cancel(); };
-    return uiSheetOptions(this.copy('title'), (): void => {}, SheetSize.FIT_CONTENT, extras);
-  }
   @Builder
-  private previewSheet() {
+  private previewOverlay() {
+    UiWindowPaneSheet({ heading: this.copy('title'), scrollBody: false,
+      onRequestClose: (): void => { void this.cancel(); },
+      onExitFinished: (): void => { if (this.batch === null) this.previewBatch = null; },
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.previewSheet(scroll); } })
+  }
+
+  @Builder
+  private previewSheet(scroll: PaneSheetScrollConnection) {
     Column() {
-      if (this.batch !== null) {
-        IncomingSharePreview({ batch: this.batch, targets: this.targets, labels: this.labels(), busy: this.busy,
+      if (this.previewBatch !== null) {
+        IncomingSharePreview({ sheetScroll: scroll, batch: this.previewBatch, targets: this.targets, labels: this.labels(), busy: this.busy,
           error: this.error,
-          canOpenInvite: this.batch.items.length === 1 && AppServices.instance.moduleInvitationKind(incomingShareText(this.batch)).length > 0,
+          canOpenInvite: this.previewBatch.items.length === 1 && AppServices.instance.moduleInvitationKind(incomingShareText(this.previewBatch)).length > 0,
           onOpenInvite: (): void => { void this.openInvitation(); }, onConfirm: (id: string): void => { void this.adopt(id); },
           onCancel: (): void => { void this.cancel(); },
         })
       }
-    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
+    }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
   build() {
     Column() {
@@ -124,6 +128,7 @@ export struct IncomingShareSurface {
         } }).margin(UI_SPACE_PAGE)
       }
     }.width('100%').height('100%').justifyContent(FlexAlign.End).hitTestBehavior(HitTestMode.Transparent)
-      .bindSheet(this.batch !== null, this.previewSheet(), this.sheetOptions())
+      .bindContentCover(this.batch !== null, this.previewOverlay(),
+        uiWindowPaneSheetOptions((): void => { void this.cancel(); }))
   }
 }

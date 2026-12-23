@@ -15,7 +15,7 @@ import { chatMentionQuery, chatInsertMention } from '../../core/chat/ChatTimelin
 import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
 import { GROUP_HEADER_AVATAR_SIZE, GROUP_HEADER_NOTIFICATION_DOT, CHAT_SINGLE_PANE_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
 import { TaskCenteredHeader } from '../TaskCenteredHeader';
-import { UiPaneSheet, UiPaneSheetDetent } from '../../components/common/UiPaneSheet';
+import { UiPaneSheet } from '../../components/common/UiPaneSheet';
 import { UiCard, UiListRow } from '../../components/common/UiList';
 import { BotGroupDuoAvatar } from '../../components/companions/BotGroupDuoAvatar';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
@@ -905,9 +905,11 @@ export struct ChatWorkspace {
           onClose: (): void => { this.gallery = []; } })
       }
       if (this.menu === 'topics' || this.menu === 'mentions') {
-        UiPaneSheet({ bodyTopAligned: true, heading: this.menu === 'topics' ? chatActionStrings(this.locale).topics : chatActionStrings(this.locale).mentions,
-          detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset, headerAction: (): void => this.panelHeaderAction(), content: (): void => this.panelContent(),
-          onRequestClose: (): void => this.closeMenu() })
+        Column() {
+          UiPaneSheet({ heading: this.menu === 'topics' ? chatActionStrings(this.locale).topics : chatActionStrings(this.locale).mentions,
+            keyboardInset: this.keyboardInset, headerAction: (): void => this.panelHeaderAction(), content: (): void => this.panelContent(),
+            onRequestClose: (): void => this.closeMenu() })
+        }.width('100%').height('100%').padding({ bottom: this.keyboardInset })
       }
       if (this.version >= 0 && this.detailsId && this.store?.page) {
         ChatReactionSheet({

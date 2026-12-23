@@ -1,3 +1,4 @@
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../components/common/UiWindowPaneSheet';
 import { coldStartup, STARTUP_PHASE } from '../components/common/StartupSplash';
 import { HANDOFF_PANEL_CURVE, HANDOFF_PANEL_OFFSET, UI_MOTION_FEEDBACK_MS, UI_MOTION_HANDOFF_PANEL_MS } from '../components/common/UiSurfaceTokens';
 import { handoffCurve, LoginBrandPhase, LoginBrandStage } from '../components/auth/LoginBrandStage';
@@ -9,7 +10,7 @@ import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { enterAccount } from '../components/auth/AccountControls';
 import { LoginCaptcha } from '../components/auth/LoginCaptcha';
-import { uiConfirm, uiConfirmCopy, uiSheetOptions, uiToast } from '../components/common/UiOverlay';
+import { uiConfirm, uiConfirmCopy, uiToast } from '../components/common/UiOverlay';
 import { LoginFlow, legalLink, loginIdentifier, phoneDigits } from '../core/auth/LoginFlow';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
@@ -373,6 +374,13 @@ struct LoginPage {
   }
 
   @Builder
+  private captchaOverlay() {
+    UiWindowPaneSheet({ heading: harmonyV12String(getContext(this), 'v160_login_verify'),
+      onRequestClose: (): void => this.endChallenge(''),
+      content: (): void => { this.captchaSheet(); } })
+  }
+
+  @Builder
   private captchaSheet() {
     LoginCaptcha({ kind: this.kind, finish: (value: string) => this.endChallenge(value) })
   }
@@ -510,6 +518,7 @@ struct LoginPage {
       this.viewportHeight = LoginViewport.height;
     })
     .onAppear(() => this.playHandoff())
-    .bindSheet($$this.challengeOpen, this.captchaSheet(), uiSheetOptions(harmonyV12String(getContext(this), 'v160_login_verify'), () => this.endChallenge('')))
+    .bindContentCover($$this.challengeOpen, this.captchaOverlay(),
+      uiWindowPaneSheetOptions((): void => this.endChallenge('')))
   }
 }

@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from './common/PaneSheetScroll';
 import { UI_FONT_TITLE_S, UI_SPACE_PAGE } from './UiKit';
 import { CompanionProfileArtifacts } from './companions/CompanionProfileArtifacts';
 import { CompanionChannelTasks } from './companions/CompanionChannelTasks';
@@ -28,6 +29,8 @@ import { readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 
 @Component
 export struct TeammateSettingsPanel {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly sheetScroller: Scroller = new Scroller();
   @Prop deviceId: string = '';
   @Prop sessionId: string = '';
   @Prop @Watch('connectionChanged') deviceDisabled: boolean = false;
@@ -522,12 +525,14 @@ export struct TeammateSettingsPanel {
       }
       this.content()
     }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: 8, bottom: 16 })
+      .onAreaChange(() => this.sheetScroll?.measure())
   }
 
   build() {
     Column() {
       this.header()
-      Scroll() { this.body() }
+      Scroll(this.sheetScroller) { this.body() }
+        .attributeModifier(paneSheetScroll(this.sheetScroll, this.sheetScroller))
         .width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
     }.width('100%').layoutWeight(1)
   }

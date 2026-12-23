@@ -52,6 +52,7 @@ export struct ProjectSettingsPanel {
   @State private revision: number = 0;
   @State private initial: string = '';
   @State private settingsVersion: number = 0;
+  @State private creationRoot: string = '';
   @State private hasOwnerStamp: boolean = false;
   @State private loadingProfile: boolean = false;
   @State private savingProfile: boolean = false;
@@ -129,6 +130,7 @@ export struct ProjectSettingsPanel {
     this.savingProfile = this.store.saving;
     this.saveUncertain = this.store.uncertain;
     this.settingsVersion = this.store.snapshot?.settingsVersion ?? 0;
+    this.creationRoot = this.store.snapshot?.creationRoot ?? '';
     this.hasOwnerStamp = this.store.snapshot?.ownerStamp != null;
     this.storeIssue = this.store.issue;
     this.revision++;
@@ -311,13 +313,19 @@ export struct ProjectSettingsPanel {
     })
   }
 
+  private directoryLabel(): string {
+    if (this.directory) return this.directory;
+    if (!this.create || !this.creationRoot) return '';
+    return this.creationRoot + '/' + projectCreationFolderName(this.name || parseProjectRepository(this.repository)?.name || 'Project');
+  }
+
   build() {
     Column() {
       if (this.revision >= 0) {
         UiPanelHeading({ heading: this.create ? this.labels.create : this.title })
           .padding({ left: 8, right: 8 })
         Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-          UiActionButton({ label: this.labels.cancel, actionEnabled: !this.store.saving && !this.picking,
+          UiActionButton({ label: this.labels.cancel, actionEnabled: !this.savingProfile && !this.picking,
             onAction: (): void => this.close() })
           UiActionButton({ label: this.create ? this.labels.create : this.labels.save,
             kind: UiActionKind.Primary, actionEnabled: this.canSave(), onAction: (): void => { void this.save(); } })
@@ -349,19 +357,19 @@ export struct ProjectSettingsPanel {
               UiListRow({ label: this.labels.computer, detail: this.deviceName })
               this.sectionDivider()
               UiPanelHeading({ heading: this.labels.name })
-              TextInput({ text: this.name }).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%').fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CONTROL).maxLength(80).enabled(!this.store.saving).onChange((value: string): void => {
-                  const repo = this.create && (this.store.snapshot?.settingsVersion ?? 0) >= 7 && isExplicitProjectRepositoryAddress(value) ? parseProjectRepository(value) : null;
+              TextInput({ text: this.name }).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%').fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CONTROL).maxLength(80).enabled(!this.savingProfile).onChange((value: string): void => {
+                  const repo = this.create && this.settingsVersion >= 7 && isExplicitProjectRepositoryAddress(value) ? parseProjectRepository(value) : null;
                   if (repo) { this.name = repo.name.slice(0, 80); this.repositoryMode = true; this.repository = repo.url; this.directory = ''; this.directories = []; }
                   else this.name = value;
                 })
-              if (this.create && (this.store.snapshot?.settingsVersion ?? 0) >= 7) {
+              if (this.create && this.settingsVersion >= 7) {
                 Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-                  UiActionButton({ label: this.labels.local, actionEnabled: !this.store.saving, onAction: (): void => { this.repositoryMode = false; this.repository = ''; this.directory = ''; this.directories = []; } })
-                  UiActionButton({ label: this.labels.repository, actionEnabled: !this.store.saving, onAction: (): void => { this.repositoryMode = true; this.directory = ''; this.directories = []; } })
+                  UiActionButton({ label: this.labels.local, actionEnabled: !this.savingProfile, onAction: (): void => { this.repositoryMode = false; this.repository = ''; this.directory = ''; this.directories = []; } })
+                  UiActionButton({ label: this.labels.repository, actionEnabled: !this.savingProfile, onAction: (): void => { this.repositoryMode = true; this.directory = ''; this.directories = []; } })
                 }
                 if (this.repositoryMode) {
                   TextInput({ text: this.repository, placeholder: this.labels.repository }).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%')
-                    .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary')).enabled(!this.store.saving)
+                    .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary')).enabled(!this.savingProfile)
                     .onChange((value: string): void => {
                       const previous = parseProjectRepository(this.repository), next = parseProjectRepository(value);
                       this.repository = value;
@@ -371,22 +379,22 @@ export struct ProjectSettingsPanel {
               }
               this.sectionDivider()
               UiPanelHeading({ heading: this.labels.directory })
-              Text(this.directory || (this.create && this.store.snapshot?.creationRoot ? this.store.snapshot.creationRoot + '/' + projectCreationFolderName(this.name || parseProjectRepository(this.repository)?.name || 'Project') : '')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice)
+              Text(this.directoryLabel()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice)
               ForEach(this.directories, (entry: ProjectDirectory, index: number) => {
                 Row({ space: UI_SPACE_INLINE }) {
                   Text(entry.path).wordBreak(WordBreak.BREAK_ALL).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-                  UiActionButton({ label: this.labels.remove, actionEnabled: !this.store.saving, onAction: (): void => { this.directories = this.directories.filter((_entry: ProjectDirectory, position: number): boolean => position !== index); } })
+                  UiActionButton({ label: this.labels.remove, actionEnabled: !this.savingProfile, onAction: (): void => { this.directories = this.directories.filter((_entry: ProjectDirectory, position: number): boolean => position !== index); } })
                 }.width('100%')
               }, (entry: ProjectDirectory): string => entry.path)
-              if ((this.store.snapshot?.settingsVersion ?? 0) >= 6 && !this.projectKey.startsWith('remote:')) {
-                UiActionButton({ label: this.labels.addDirectory, actionEnabled: !!this.onChooseDirectory && !this.store.saving && !this.picking && this.directories.length < 10, onAction: (): void => { void this.choose(); } })
+              if (this.settingsVersion >= 6 && !this.projectKey.startsWith('remote:')) {
+                UiActionButton({ label: this.labels.addDirectory, actionEnabled: !!this.onChooseDirectory && !this.savingProfile && !this.picking && this.directories.length < 10, onAction: (): void => { void this.choose(); } })
               }
-              if ((this.store.snapshot?.settingsVersion ?? 0) >= 6 && this.projectKey.startsWith('remote:')) {
+              if (this.settingsVersion >= 6 && this.projectKey.startsWith('remote:')) {
                 TextInput({ text: this.sshDirectory, placeholder: this.labels.directory }).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%')
-                  .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary')).enabled(!this.store.saving)
+                  .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary')).enabled(!this.savingProfile)
                   .onChange((value: string): void => { this.sshDirectory = value; })
                 Button(this.labels.addDirectory, { type: ButtonType.Normal }).constraintSize({ minWidth: 44, minHeight: UI_TOUCH_TARGET_MIN })
-                    .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary')).borderRadius(UI_RADIUS_CONTROL).enabled(!this.store.saving && this.directories.length < 10)
+                    .backgroundColor($r('app.color.bg_chip')).fontColor($r('app.color.text_primary')).borderRadius(UI_RADIUS_CONTROL).enabled(!this.savingProfile && this.directories.length < 10)
                   .onClick((): void => this.addSshDirectory())
               }
             }.width('100%').padding(UI_SPACE_GROUP).alignItems(HorizontalAlign.Start)
@@ -410,7 +418,7 @@ export struct ProjectSettingsPanel {
                   }.width(56).height(56).padding(0).backgroundColor($r('app.color.bg_chip'))
                     .borderRadius(UI_RADIUS_CONTROL).accessibilityText(this.labels.icon)
                     .onClick((): void => { this.symbolsOpen = !this.symbolsOpen; })
-                  if (!this.icon && !this.create && (this.store.snapshot?.settingsVersion ?? 0) >= 4) {
+                  if (!this.icon && !this.create && this.settingsVersion >= 4) {
                     Text(this.checkingIcon ? this.labels.checkingIcon :
                       this.automaticSource ? this.labels.automatic + ' · ' + this.automaticSource : this.labels.noIcon)
                       .layoutWeight(1).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
@@ -426,7 +434,7 @@ export struct ProjectSettingsPanel {
                     this.iconOption(value, false, false)
                   }, (value: string): string => value)
                 }.width('100%')
-                TextInput({ text: this.letters, placeholder: this.labels.letters }).maxLength(2).enabled(!this.store.saving)
+                TextInput({ text: this.letters, placeholder: this.labels.letters }).maxLength(2).enabled(!this.savingProfile)
                   .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).fontSize(UI_FONT_BODY).width('100%').backgroundColor($r('app.color.bg_chip'))
                   .fontColor($r('app.color.text_primary')).borderRadius(UI_RADIUS_CONTROL)
                   .onChange((value: string): void => { this.letters = value; if (/^[\p{L}\p{N}]{1,2}$/u.test(value)) { this.icon = projectIconWithSelection('text', value, projectIconColorId(this.icon ?? ''), this.settingsVersion); this.image = ''; } })
@@ -440,8 +448,8 @@ export struct ProjectSettingsPanel {
                 }
                 this.sectionDivider()
                 Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-                  UiActionButton({ label: this.labels.upload, actionEnabled: !!this.onPickImage && !this.store.saving && !this.picking, onAction: (): void => { void this.pickImage(); } })
-                  UiActionButton({ label: this.labels.reset, actionEnabled: !this.store.saving, onAction: (): void => { void this.resetIcon(); } })
+                  UiActionButton({ label: this.labels.upload, actionEnabled: !!this.onPickImage && !this.savingProfile && !this.picking, onAction: (): void => { void this.pickImage(); } })
+                  UiActionButton({ label: this.labels.reset, actionEnabled: !this.savingProfile, onAction: (): void => { void this.resetIcon(); } })
                 }.width('100%')
               }.width('100%').padding(UI_SPACE_GROUP).alignItems(HorizontalAlign.Start)
                 .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTAINER)
@@ -449,9 +457,9 @@ export struct ProjectSettingsPanel {
             }.width('100%').alignItems(HorizontalAlign.Start)
             if (!this.create && this.projectKey.startsWith('local:')) {
               UiActionButton({ label: this.restoreProject ? $r('app.string.v160_action_restore') : $r('app.string.v160_action_archive'),
-                actionEnabled: !this.acting && !this.store.saving, onAction: (): void => { void this.projectAction(false); } })
+                actionEnabled: !this.acting && !this.savingProfile, onAction: (): void => { void this.projectAction(false); } })
               if (this.recentPath) {
-                UiActionButton({ label: $r('app.string.v160_action_remove'), actionEnabled: !this.acting && !this.store.saving,
+                UiActionButton({ label: $r('app.string.v160_action_remove'), actionEnabled: !this.acting && !this.savingProfile,
                   onAction: (): void => { void this.projectAction(true); } })
               }
             }

@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from '../common/PaneSheetScroll';
 import { RemoteSession, recordOrEmpty, safeErrorMessage } from '../../core/tasks/TaskModels';
 import { contextOptions, readTaskDetail } from '../../core/tasks/TaskDetails';
 import { contextDetails, costDetails, DetailRow } from '../../core/tasks/portable/details';
@@ -6,6 +7,8 @@ import { UiActionButton } from '../common/UiActions';
 
 @Component
 export struct TaskUsageDetails {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly sheetScroller: Scroller = new Scroller();
   device: string = '';
   session: RemoteSession = new RemoteSession();
   cost: boolean = false;
@@ -62,7 +65,7 @@ export struct TaskUsageDetails {
   }
 
   build() {
-    Scroll() {
+    Scroll(this.sheetScroller) {
       Column({ space: 14 }) {
         if (!this.cost) {
           Row() {
@@ -99,6 +102,8 @@ export struct TaskUsageDetails {
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
       }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, bottom: 28 })
+        .onAreaChange(() => this.sheetScroll?.measure())
     }.width('100%').height('100%').align(Alignment.Top)
+      .attributeModifier(paneSheetScroll(this.sheetScroll, this.sheetScroller))
   }
 }

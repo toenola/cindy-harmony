@@ -30,14 +30,14 @@ export class OrcaWorkerEntry {
   probeAgent: string = '';
 }
 
-export function orcaWorkerEntry(session: RemoteSession, probeAgent: string): OrcaWorkerEntry {
+export function orcaWorkerEntry(session: RemoteSession, probeAgent: string, teamOnly: boolean = false): OrcaWorkerEntry {
   const entry = new OrcaWorkerEntry();
   entry.leadSessionId = session.id;
   entry.isLead = session.orcaRole === 'lead';
   entry.workspaceKind = session.workspaceKind;
   entry.workingDir = session.remoteHostId ? '' : session.workingDir.trim();
   entry.probeAgent = probeAgent;
-  entry.eligible = session.orcaRole !== 'worker' && !session.orcaRemoteLead
+  entry.eligible = (entry.isLead || !teamOnly) && session.orcaRole !== 'worker' && !session.orcaRemoteLead
     && (session.workspaceKind === 'dialogue' || (session.workspaceKind === 'project' && !!session.workingDir.trim()));
   return entry;
 }
@@ -96,7 +96,7 @@ export function parseOrcaWorkerRememberedModel(value: Object | undefined): OrcaW
   return result.agent && (result.model || result.modelGroup) ? result : null;
 }
 
-function workerLabel(role: string, existing: string[]): string {
+export function workerLabel(role: string, existing: string[]): string {
   const base = role.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 24) || 'worker';
   const occupied = new Set<string>(existing.map((label: string): string => label.toLowerCase()));
   if (!occupied.has(base)) return base;
@@ -111,11 +111,11 @@ function choiceForm(local: boolean): Record<string, Object> {
   return local ? recordOrEmpty(JSON.parse('{"agentDeviceId":null}') as Object) : {};
 }
 
-export function workerCreateArgs(entry: OrcaWorkerEntry, draft: OrcaWorkerDraft, labels: string[]): Object[] {
+export function workerCreateArgs(entry: OrcaWorkerEntry, draft: OrcaWorkerDraft, labels: string[], label: string = ''): Object[] {
   const form = choiceForm(draft.model.agentDeviceId === null);
   const choice = draft.model;
   form['role'] = draft.role.trim() || 'developer';
-  form['label'] = workerLabel(draft.role.trim() || 'developer', labels);
+  form['label'] = label || workerLabel(draft.role.trim() || 'developer', labels);
   form[entry.isLead ? 'agent' : 'workerAgent'] = choice.agent;
   if (choice.model && !(choice.modelGroup && choice.effort && !draft.executionDeviceId)) {
     form['model'] = choice.model;

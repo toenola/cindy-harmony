@@ -40,6 +40,18 @@ export function orcaWorkerChoiceFromOption(option: ComposerModelOption): OrcaWor
   return choice;
 }
 
+export function orcaWorkerWithEffort(source: OrcaWorkerModelChoice, effort: string): OrcaWorkerModelChoice {
+  const choice = new OrcaWorkerModelChoice();
+  choice.agent = source.agent;
+  choice.model = source.model;
+  choice.providerId = source.providerId;
+  choice.effort = effort;
+  choice.fast = source.fast;
+  choice.modelGroup = source.modelGroup;
+  choice.agentDeviceId = source.agentDeviceId;
+  return choice;
+}
+
 function sameAgent(left: string, right: string): boolean {
   const normalize = (value: string): string => value === 'cc' ? 'claude-code' : value;
   return normalize(left) === normalize(right);
@@ -52,6 +64,15 @@ export function orcaWorkerHostModelOptions(payload: Object | undefined, agent: s
     hint = { model: lead.model, providerId: lead.providerId };
   }
   return parseProviderModelOptions(payload, agent, visibility, hint, false);
+}
+
+export function orcaCatalogModelName(payload: Object | undefined, agent: string, provider: string, model: string): string {
+  if (!model) return '';
+  const hint: ModelSelectionHint = { model: model, providerId: provider };
+  const options = parseProviderModelOptions(payload, agent === 'cc' ? 'claude-code' : agent, new Map<string, boolean>(), hint, true)
+    .filter((option: ComposerModelOption): boolean => option.id === model && option.label !== model);
+  const own = options.find((option: ComposerModelOption): boolean => option.providerId === provider);
+  return (own ?? options[0])?.label ?? '';
 }
 
 export function orcaWorkerOptionForChoice(options: ComposerModelOption[],
@@ -96,5 +117,6 @@ export function orcaWorkerErrorString(message: string, isLead: boolean): string 
   if (message === 'ORCA_CREATE_UNSUPPORTED') return 'v143_ui_worker_unsupported';
   if (message === 'ORCA_COLLAB_DISABLED') return 'v143_ui_worker_collab_disabled';
   if (message === 'ORCA_CREATE_IN_PROGRESS') return 'v143_ui_worker_in_progress';
+  if (message === 'v160_task_unknown') return message;
   return isLead ? 'v143_ui_worker_create_failed' : 'v143_ui_worker_start_failed';
 }

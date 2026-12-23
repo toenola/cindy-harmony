@@ -3,7 +3,7 @@ import { ChatJoinSettings } from './ChatJoinSettings';
 import { ChatJoinRequestsPanel } from './ChatJoinRequestsPanel';
 import { ChatJoinRequestPage, hostedJoinControlAvailable, hostedJoinPolicy } from '../../core/chat/ChatJoinControl';
 import { ChatJoinDecision } from '../../core/chat/ChatModels';
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { ChatSlowmode } from './ChatSlowmode';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { WallpaperLayer } from '../WallpaperLayer';
@@ -553,9 +553,11 @@ export struct ChatHomePanel {
   @Builder
   groupSettingsOverlay() {
     if (this.settingsOpen && this.mode === 'host') {
-      UiPaneSheet({ bodyTopAligned: true, heading: this.showHostJoinRequests() ? $r('app.string.v166_join_requests') : chatStrings(this.locale).settings, detent: UiPaneSheetDetent.Medium, canExpand: true,
-        keyboardInset: this.conversationKeyboardInset, onRequestClose: (): void => { void this.requestHostSettingsClose(); },
-        headerAction: (): void => this.hostSettingsAction(), content: (): void => this.settingsContent() })
+      Column() {
+        UiPaneSheet({ heading: this.showHostJoinRequests() ? $r('app.string.v166_join_requests') : chatStrings(this.locale).settings,
+          keyboardInset: this.conversationKeyboardInset, onRequestClose: (): void => { void this.requestHostSettingsClose(); },
+          headerAction: (): void => this.hostSettingsAction(), content: (): void => this.settingsContent() })
+      }.width('100%').height('100%').padding({ bottom: this.conversationKeyboardInset })
     } else if (this.settingsOpen && this.inCloudConversation()) {
       ChatSettingsPanel({ store: this.cloudStore, locale: this.locale, shares: this.services?.shares ?? null,
         keyboardInset: this.conversationKeyboardInset, onClose: (): void => { this.settingsOpen = false; },

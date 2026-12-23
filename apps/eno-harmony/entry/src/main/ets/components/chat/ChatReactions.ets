@@ -3,7 +3,7 @@ import { ChatReactor, CHAT_REACTORS_LIMIT } from '../../core/chat/ChatServerApi'
 import { GlassCard } from '../common/GlassCard';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { UiSheetActionRow } from '../common/UiOverlay';
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { brandOverlay, surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { CHAT_REACTION_SIZE, CHAT_REACTION_INSET, CHAT_REACTION_BORDER_OPACITY,
   LOCAL_STATUS_BORDER_WIDTH, UI_RADIUS_CAPSULE } from '../common/UiSurfaceTokens';
@@ -170,7 +170,6 @@ export struct ChatReactionSheet {
   }
 
   build() {
-    UiPaneSheet({ heading: $r('app.string.v165_reaction_detailsTitle'), detent: UiPaneSheetDetent.Medium,
-      canExpand: true, onRequestClose: this.onClose, content: (): void => this.contents() })
+    UiPaneSheet({ heading: $r('app.string.v165_reaction_detailsTitle'), onRequestClose: this.onClose, content: (): void => this.contents() })
   }
 }

@@ -37,8 +37,9 @@ test('group settings and topics use the rounded pane sheet with top-leading cont
   const cloud = read('pages/chat/ChatWorkspace.ets');
   const hosted = read('pages/chat/ChatResourceWorkspace.ets');
   for (const source of [settings, cloud, hosted]) {
-    assert.match(source, /UiPaneSheet\(\{ bodyTopAligned: true/);
+    assert.match(source, /UiPaneSheet\(\{/);
   }
+  assert.match(read('components/common/UiPaneSheet.ets'), /\.align\(Alignment.TopStart\)/);
   assert.match(cloud, /maxWidth: UI_CONVERSATION_SEGMENT_MAX_WIDTH/);
   assert.match(cloud, /topicScope = index/);
   assert.match(settings, /headerAction: \(\): void => this\.profileActions\(\)/);

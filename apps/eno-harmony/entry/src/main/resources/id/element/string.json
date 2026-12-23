@@ -7268,10 +7268,6 @@
       "value": "Tambah"
     },
     {
-      "name": "v160_task_confirm_end",
-      "value": "Konfirmasi mengakhiri tim kolaborasi ini?"
-    },
-    {
       "name": "v160_task_remove",
       "value": "Dihapus"
     },
@@ -7314,10 +7310,6 @@
     {
       "name": "v160_task_absolute",
       "value": "Masukkan jalur absolut"
-    },
-    {
-      "name": "v160_task_back",
-      "value": "Kembali"
     },
     {
       "name": "v160_task_no_cost",
@@ -7686,6 +7678,63 @@
     {"name": "v167_onboarding_start", "value": "Mulai"},
     {"name": "v167_onboarding_demo", "value": "Putar demo"},
     {"name": "v167_onboarding_stop_demo", "value": "Hentikan demo"},
-    {"name": "v167_onboarding_replay", "value": "Lihat lagi pengenalan"}
+    {"name": "v167_onboarding_replay", "value": "Lihat lagi pengenalan"},
+    {"name": "v167_team_members", "value": "Anggota tim"},
+    {"name": "v167_team_computers_one", "value": "%1$d komputer"},
+    {"name": "v167_team_computers_other", "value": "%1$d komputer"},
+    {"name": "v167_team_count_one", "value": "%1$d anggota"},
+    {"name": "v167_team_count_other", "value": "%1$d anggota"},
+    {"name": "v167_team_lead", "value": "Lead · %1$s"},
+    {"name": "v167_team_add", "value": "Tambah anggota"},
+    {"name": "v167_team_add_to", "value": "Tambah anggota ke %1$s"},
+    {"name": "v167_team_another", "value": "Gunakan komputer lain"},
+    {"name": "v167_team_another_hint", "value": "Pilih komputer untuk menambah anggota"},
+    {"name": "v167_team_only_computer", "value": "Hanya ada satu komputer yang tersedia. Semua anggota berjalan di komputer itu."},
+    {"name": "v167_team_empty", "value": "Belum ada anggota"},
+    {"name": "v167_team_follow_lead", "value": "Ikuti Lead"},
+    {"name": "v167_team_dialogue", "value": "Obrolan"},
+    {"name": "v167_team_permission", "value": "Izin: %1$s"},
+    {"name": "v167_team_online", "value": "Online"},
+    {"name": "v167_team_offline", "value": "Offline"},
+    {"name": "v167_team_unknown_device", "value": "komputer lain"},
+    {"name": "v167_team_label", "value": "Tim"},
+    {"name": "v167_team_people_one", "value": "Tim · %1$d anggota"},
+    {"name": "v167_team_people_other", "value": "Tim · %1$d anggota"},
+    {"name": "v167_team_effort", "value": "Tingkat penalaran"},
+    {"name": "v167_team_label_invalid", "value": "ID hanya boleh berisi huruf, angka, tanda hubung, dan garis bawah"},
+    {"name": "v167_team_label_duplicate", "value": "ID %1$s sudah dipakai Worker lain di tim ini"},
+    {"name": "v167_team_label_locked", "value": "ID Worker ini dirujuk oleh rencana tim Plugin yang aktif dan tidak bisa diubah sampai rencana itu selesai. Ubah nama perannya, atau lepaskan Worker ini lebih dulu."},
+    {"name": "v167_team_save_failed", "value": "Gagal menyimpan. Coba lagi."},
+    {"name": "v167_team_archive_title", "value": "Arsipkan Worker %1$s?"},
+    {"name": "v167_team_archive_body", "value": "Ini menghentikan sesi SDK Worker dan menyembunyikannya dari sidebar; riwayat tetap disimpan dengan status diarsipkan. Antarmuka saat ini tidak mendukung pemulihan, jadi Worker yang salah diarsipkan harus dibuat ulang dan tugasnya dikirim lagi."},
+    {"name": "v167_team_archive_remote", "value": "Menghapusnya dari kolaborasi ini dan menghentikan giliran yang sedang berjalan di %1$s. Tugas, catatan, dan berkas di %1$s tetap tersimpan dan ditandai “Kolaborasi berakhir”, jadi bisa terus dilihat di komputer itu."},
+    {"name": "v167_team_archive_remote_worktree", "value": "Mengeluarkan Worker ini dari kolaborasi dan menghentikan giliran yang sedang berjalan di %1$s. Perubahan yang belum di-commit di worktree disimpan sebagai snapshot sebelum direktorinya dihapus. Worker ini dapat dipulihkan sebagai tugas biasa di %1$s."},
+    {"name": "v167_team_archive_confirm", "value": "Arsipkan Worker"},
+    {"name": "v167_team_archive_cancel", "value": "Batal"},
+    {"name": "v167_team_end_title", "value": "Akhiri kolaborasi?"},
+    {"name": "v167_team_end_body", "value": "Sesi Worker akan dihapus; jika sedang menjalankan tugas, prosesnya langsung berhenti dan hasil eksekusi kali ini hilang. Yakin ingin mengakhiri?"},
+    {"name": "v167_team_end_confirm", "value": "Akhiri kolaborasi"},
+    {"name": "v167_team_end_cancel", "value": "Batal"},
+    {"name": "v167_team_add_hint", "value": "Pilih peran untuk menambahkan anggota. Model, tingkat penalaran, dan izin dapat diatur di bawah."},
+    {"name": "v167_team_edit", "value": "Ubah peran dan nama"},
+    {"name": "v167_team_dispatch", "value": "Beri tugas"},
+    {"name": "v167_team_model", "value": "Model dan tingkat penalaran"},
+    {"name": "v167_team_ended", "value": "Kolaborasi berakhir"},
+    {"name": "v167_team_identity_conflict", "value": "Kolom ini telah diubah di tempat lain. Buang perubahan Anda untuk memakai nilai terbaru."},
+    {"name": "v167_team_dispatch_again_title", "value": "Beri tugas lagi?"},
+    {"name": "v167_team_dispatch_again_body", "value": "Tugas yang sama sudah dikirim ke %1$s, tetapi belum dikonfirmasi dan mungkin sudah sampai. Anda dapat membatalkan dan memeriksa percakapan anggota itu dahulu."},
+    {"name": "v167_team_dispatch_again_confirm", "value": "Beri lagi"},
+    {"name": "v167_team_add_earlier", "value": "%1$s sudah ditambahkan sebelumnya. Isian Anda kali ini tidak dikirim."},
+    {"name": "v167_team_add_unclear", "value": "%1$s sudah ditambahkan, tetapi belum jelas apakah memakai isian sebelumnya atau isian kali ini. Buka percakapan anggota itu untuk memeriksanya."},
+    {"name": "v167_team_add_before", "value": "%1$s sudah ditambahkan sebelumnya. Jika dikirim sekarang, satu anggota lagi akan ditambahkan."},
+    {"name": "v167_effort_off", "value": "Nonaktif"},
+    {"name": "v167_effort_minimal", "value": "Minimal"},
+    {"name": "v167_effort_low", "value": "Rendah"},
+    {"name": "v167_effort_medium", "value": "Sedang"},
+    {"name": "v167_effort_high", "value": "Tinggi"},
+    {"name": "v167_effort_xhigh", "value": "Sangat tinggi"},
+    {"name": "v167_effort_max", "value": "Maksimum"},
+    {"name": "v167_effort_ultra", "value": "Ultra"},
+    {"name": "v167_effort_persistent", "value": "Persisten"}
   ]
 }

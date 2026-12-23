@@ -1,4 +1,4 @@
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { UI_FONT_BODY, UI_SPACE_PAGE } from '../UiKit';
 
 @Component
@@ -14,7 +14,7 @@ export struct ChatSelectText {
   }
 
   build() {
-    UiPaneSheet({ heading: $r('app.string.g1_select_text'), detent: UiPaneSheetDetent.Medium, canExpand: true,
+    UiPaneSheet({ heading: $r('app.string.g1_select_text'),
       content: (): void => this.selectionContent(), onRequestClose: this.onClose })
   }
 }

@@ -4,6 +4,9 @@ import { harmonyV12String } from '../core/HarmonyStrings';
 import { links, PrLink } from '../core/tasks/prTasks';
 import { sessionPrStore } from '../core/tasks/SessionPrStore';
 import { UiActionButton } from './common/UiActions';
+import { UiListGroup, UiListRow } from './common/UiList';
+import { GlassListDivider } from './common/GlassListDivider';
+import { UI_SPACE_PAGE } from './UiKit';
 import { uiToast } from './common/UiOverlay';
 
 export function openPrLink(context: UIContext, url: string): void {
@@ -63,20 +66,23 @@ export struct SessionPrLinks {
     Column({ space: 10 }) {
       ForEach(['current', 'legacy', 'removed'], (kind: string) => {
         if (this.group(kind).length) {
-          Text(this.copy(kind)).fontColor($r('app.color.text_secondary'))
-          ForEach(this.group(kind), (row: PrLink, index: number) => {
-            Text(row.label).fontColor($r('app.color.accent')).onClick((): void => openPrLink(this.getUIContext(), row.url))
-            if (!this.readOnly) {
-              Flex({ wrap: FlexWrap.Wrap }) {
-                if (kind === 'removed') { this.control('restore', row) }
-                else {
-                  this.control(row.pinned ? 'unpin' : 'pin', row)
-                  this.control('remove', row)
-                  if (index > 0) { this.control('reorder', row) }
-                }
-              }.width('100%')
-            }
-          }, (row: PrLink, index: number) => JSON.stringify([index, row, this.readOnly]))
+          UiListGroup({ heading: this.copy(kind) }) {
+            ForEach(this.group(kind), (row: PrLink, index: number) => {
+              if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+              UiListRow({ label: row.label, showChevron: true,
+                onRowClick: (): void => openPrLink(this.getUIContext(), row.url) })
+              if (!this.readOnly) {
+                Flex({ wrap: FlexWrap.Wrap }) {
+                  if (kind === 'removed') { this.control('restore', row) }
+                  else {
+                    this.control(row.pinned ? 'unpin' : 'pin', row)
+                    this.control('remove', row)
+                    if (index > 0) { this.control('reorder', row) }
+                  }
+                }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+              }
+            }, (row: PrLink, index: number) => JSON.stringify([index, row, this.readOnly]))
+          }
         }
       }, (kind: string) => JSON.stringify([kind, this.group(kind), this.readOnly]))
       if (!this.readOnly) {

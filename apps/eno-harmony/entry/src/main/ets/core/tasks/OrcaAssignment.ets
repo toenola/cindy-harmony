@@ -1,6 +1,6 @@
 import { RemoteMessage, RemoteSession } from './TaskModels';
 
-export function dispatchSnapshot(rows: RemoteMessage[], session: RemoteSession, older: boolean, used: Set<number>,
+export function dispatchSnapshot(rows: RemoteMessage[], session: RemoteSession, older: boolean, previous: number,
   now: number, salt: number): number {
   const times = rows.filter((row: RemoteMessage): boolean => ['user', 'assistant'].includes(row.role))
     .map((row: RemoteMessage): number => Date.parse(row.createdAt)).filter((ms: number): boolean => ms >= 0)
@@ -22,19 +22,76 @@ export function dispatchSnapshot(rows: RemoteMessage[], session: RemoteSession, 
   }
   const span = hi - lo + 1;
   const offset = (Math.imul(now ^ salt, 2654435761) >>> 0) % span;
-  for (let i = 0; i < span; i++) {
-    const candidate = hi - ((offset + i) % span);
-    if (!used.has(candidate)) return candidate;
-  }
-  while (lo > 0 && used.has(lo)) lo--;
-  while (used.has(lo)) lo++;
-  return lo;
+  return previous < lo ? hi - offset : previous + 1;
 }
 
-export function memberPatch(role: string, label: string, originalRole: string, originalLabel: string): Record<string, Object> {
-  const patch: Record<string, Object> = {};
-  if (role.trim() && role.trim() !== originalRole.trim()) patch['role'] = role.trim();
-  const name = label.trim().toLowerCase();
-  if (name && name !== originalLabel.trim().toLowerCase()) patch['label'] = name;
-  return patch;
+export class OrcaMemberIdentity {
+  role: string = '';
+  label: string = '';
+
+  constructor(role: string = '', label: string = '') {
+    this.role = role;
+    this.label = label;
+  }
+}
+
+export class OrcaMemberChange {
+  patch: Record<string, Object> = {};
+  conflict: boolean = false;
+}
+
+export function memberChange(draft: OrcaMemberIdentity, base: OrcaMemberIdentity, latest: OrcaMemberIdentity): OrcaMemberChange {
+  const change = new OrcaMemberChange();
+  const role = draft.role.trim();
+  if (role && role !== base.role.trim() && role !== latest.role.trim()) {
+    change.patch['role'] = role;
+    change.conflict = latest.role !== base.role;
+  }
+  const label = draft.label.trim().toLowerCase();
+  if (label && label !== base.label.trim().toLowerCase() && label !== latest.label.trim().toLowerCase()) {
+    change.patch['label'] = label;
+    change.conflict = change.conflict || latest.label !== base.label;
+  }
+  return change;
+}
+
+export class OrcaPendingMember {
+  readonly name: string;
+  readonly device: string;
+  readonly inTeam: boolean;
+
+  constructor(name: string, device: string, inTeam: boolean) {
+    this.name = name;
+    this.device = device;
+    this.inTeam = inTeam;
+  }
+}
+
+export function orcaKeyPrefix(parts: string[]): string {
+  return JSON.stringify(parts).slice(0, -1) + ',';
+}
+
+export class OrcaUnconfirmed {
+  readonly assignments: Map<string, boolean> = new Map();
+  readonly creations: Map<string, OrcaPendingMember> = new Map();
+  readonly lastSnapshots: Map<string, number> = new Map();
+
+  creationsOf(device: string, lead: string): string[] {
+    const prefix = orcaKeyPrefix([device, lead]);
+    return Array.from(this.creations.keys()).filter((key: string): boolean => key.startsWith(prefix));
+  }
+
+  assignmentsOf(device: string, lead: string, worker: string, task: string): string[] {
+    const prefix = orcaKeyPrefix([device, lead, worker, task]);
+    return Array.from(this.assignments.keys()).filter((key: string): boolean => key.startsWith(prefix));
+  }
+
+  endTeam(device: string, lead: string, opening: boolean): void {
+    const prefix = orcaKeyPrefix([device, lead]);
+    Array.from(this.assignments.keys()).filter((key: string): boolean => key.startsWith(prefix))
+      .forEach((key: string): void => { this.assignments.delete(key); });
+    this.creationsOf(device, lead).filter((key: string): boolean => opening || this.creations.get(key)?.inTeam === true)
+      .forEach((key: string): void => { this.creations.delete(key); });
+    this.lastSnapshots.delete(prefix);
+  }
 }

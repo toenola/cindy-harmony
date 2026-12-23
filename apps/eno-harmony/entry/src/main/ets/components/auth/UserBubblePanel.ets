@@ -1,7 +1,8 @@
 import { AppAppearance } from '../../core/settings/AppAppearance';
 import { USER_BUBBLE_PRESETS, bubbleHueColor, userBubbleSeed } from '../../core/settings/display';
 import { bubbleColors, bubbleHexHue, validBubbleHex } from '../../core/settings/UserBubble';
-import { UiPaneSheet } from '../common/UiPaneSheet';
+import { paneSheetNodeId } from '../common/UiPaneSheet';
+import { UiWindowPaneSheet } from '../common/UiWindowPaneSheet';
 import { UiCard } from '../common/UiList';
 import { UI_SPACE_GROUP, UI_SPACE_PAGE, UI_SPACE_INLINE } from '../UiKit';
 import { SHEET_PRIMARY_ACTION_HEIGHT, SHEET_DISABLED_OPACITY, SELECTION_OUTLINE_WIDTH } from '../common/UiSurfaceTokens';
@@ -16,6 +17,8 @@ export struct UserBubbleEditor {
   @State private failed: boolean = false;
   @State private selected: string = 'default';
   @State private hex: string = '';
+  @State private hexFocused: boolean = false;
+  private readonly hexInputId: string = paneSheetNodeId();
   @State private hue: number = 0;
 
   private label(key: string): string {
@@ -61,6 +64,9 @@ export struct UserBubbleEditor {
           Text(this.label('custom'))
           Row({ space: 8 }) {
             TextInput({ text: this.hex, placeholder: '#RRGGBB' }).layoutWeight(1).maxLength(7)
+              .id(this.hexInputId)
+              .onFocus(() => { this.hexFocused = true; })
+              .onBlur(() => { this.hexFocused = false; })
               .onChange((value: string) => {
                 this.hex = value;
                 if (validBubbleHex(value)) {
@@ -82,11 +88,17 @@ export struct UserBubbleEditor {
           Text(this.label('hint')).fontColor($r('app.color.text_secondary'))
         }.width('100%').alignItems(HorizontalAlign.Start)
       }
+    }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start).enabled(!this.saving)
+  }
+
+  @Builder
+  private editorFooter() {
+    Column({ space: UI_SPACE_GROUP }) {
       if (this.failed) { Text(this.label('saveFailed')).fontColor($r('app.color.danger')) }
       Button(this.label(this.failed ? 'retry' : 'apply'), { type: ButtonType.Capsule })
         .width('100%').height(SHEET_PRIMARY_ACTION_HEIGHT).backgroundColor($r('app.color.chat_cta')).fontColor($r('app.color.chat_cta_text'))
         .enabled(this.canApply()).opacity(this.canApply() ? 1 : SHEET_DISABLED_OPACITY).onClick(() => { void this.saveColor(); })
-    }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start).enabled(!this.saving)
+    }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE }).enabled(!this.saving)
   }
 
   aboutToAppear(): void {
@@ -96,7 +108,9 @@ export struct UserBubbleEditor {
   }
 
   build() {
-    UiPaneSheet({ heading: $r('app.string.display_bubble_title'), onRequestClose: this.close,
+    UiWindowPaneSheet({ heading: $r('app.string.display_bubble_title'), hasFooter: true, onRequestClose: this.close,
+      focusedInputId: this.hexFocused ? this.hexInputId : '',
+      footer: (): void => { this.editorFooter(); },
       content: (): void => { this.editor(); } })
   }
 }

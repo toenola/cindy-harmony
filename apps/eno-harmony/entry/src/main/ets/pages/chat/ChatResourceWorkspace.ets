@@ -11,7 +11,7 @@ import { ThreadResponder, latestThreadResponders } from '../../core/chat/ChatTim
 import { ChatSwipeReply } from '../../components/chat/ChatSwipeReply';
 import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
 import { TaskCenteredHeader } from '../TaskCenteredHeader';
-import { UiPaneSheet, UiPaneSheetDetent } from '../../components/common/UiPaneSheet';
+import { UiPaneSheet } from '../../components/common/UiPaneSheet';
 import { UiCard, UiListRow } from '../../components/common/UiList';
 import { BotGroupDuoAvatar } from '../../components/companions/BotGroupDuoAvatar';
 import { TeammateAvatar } from '../../components/TeammateAvatar';
@@ -644,13 +644,17 @@ export struct ChatResourceWorkspace {
         onClose: (): void => { this.gallery = []; } })
     }
     if (this.mentionsOpen) {
-      UiPaneSheet({ bodyTopAligned: true, heading: chatActionStrings(this.locale).mentions,
-        detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset,
-        content: (): void => this.mentionsContent(), onRequestClose: (): void => { this.mentionsOpen = false; } })
+      Column() {
+        UiPaneSheet({ heading: chatActionStrings(this.locale).mentions,
+          keyboardInset: this.keyboardInset,
+          content: (): void => this.mentionsContent(), onRequestClose: (): void => { this.mentionsOpen = false; } })
+      }.width('100%').height('100%').padding({ bottom: this.keyboardInset })
     }
     if (this.topicsOpen) {
-      UiPaneSheet({ bodyTopAligned: true, heading: chatActionStrings(this.locale).topics, detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset,
-        content: (): void => this.topicContent(), onRequestClose: (): void => { this.topicsOpen = false; } })
+      Column() {
+        UiPaneSheet({ heading: chatActionStrings(this.locale).topics, keyboardInset: this.keyboardInset,
+          content: (): void => this.topicContent(), onRequestClose: (): void => { this.topicsOpen = false; } })
+      }.width('100%').height('100%').padding({ bottom: this.keyboardInset })
     }
     }.width('100%').height('100%').onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
   }

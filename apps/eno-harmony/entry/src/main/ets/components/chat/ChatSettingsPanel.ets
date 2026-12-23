@@ -2,7 +2,7 @@ import { uiAccessibleString } from '../common/UiAccessibility';
 import { ChatJoinSettings } from './ChatJoinSettings';
 import { ChatJoinRequestsPanel } from './ChatJoinRequestsPanel';
 import { ChatJoinRequestPage, cloudJoinPolicy } from '../../core/chat/ChatJoinControl';
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { chatStrings } from '../../core/chat/ChatStrings';
 import { UiListGroup, UiListRow } from '../common/UiList';
 import { GlassListDivider } from '../common/GlassListDivider';
@@ -187,9 +187,11 @@ export struct ChatSettingsPanel {
   }
 
   build() {
-    UiPaneSheet({ bodyTopAligned: true, heading: this.showJoinRequests() ? $r('app.string.v166_join_requests') : chatStrings(this.locale).settings,
-      detent: UiPaneSheetDetent.Medium, canExpand: true, keyboardInset: this.keyboardInset, onRequestClose: (): void => { void this.requestClose(); },
-      headerAction: (): void => this.profileActions(), content: (): void => this.sheetBody() })
+    Column() {
+      UiPaneSheet({ heading: this.showJoinRequests() ? $r('app.string.v166_join_requests') : chatStrings(this.locale).settings,
+        keyboardInset: this.keyboardInset, onRequestClose: (): void => { void this.requestClose(); },
+        headerAction: (): void => this.profileActions(), content: (): void => this.sheetBody() })
+    }.width('100%').height('100%').padding({ bottom: this.keyboardInset })
   }
 
   @Builder

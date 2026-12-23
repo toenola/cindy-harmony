@@ -1,3 +1,5 @@
+import { PaneSheetScrollConnection } from './common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { COMPOSER_FILE_EMPTY, COMPOSER_FILE_READ_FAILED, COMPOSER_FILE_TOO_LARGE, attachmentSizeLabel } from '../core/attachments/ComposerFileCandidate';
 import { common } from '@kit.AbilityKit';
 import { i18n } from '@kit.LocalizationKit';
@@ -13,7 +15,7 @@ import { imageDraftId } from '../core/attachments/ComposerDraftTray';
 import { fileIo as markingFiles } from '@kit.CoreFileKit';
 import { image as imageKit } from '@kit.ImageKit';
 import { WorkdirAnnotation } from '../pages/files/WorkdirAnnotation';
-import { uiSheetOptions, uiToast } from './common/UiOverlay';
+import { uiToast } from './common/UiOverlay';
 import { composerImageSource, annotationSource, discardComposerImage, saveComposerImage } from '../core/attachments/ComposerImageFiles';
 import { glassTint, ComposerInputSurface, StatusSurface } from './common/UiSurfaceModifiers';
 import { DictationMicrophone, followVoiceCaret } from './DictationMicrophone';
@@ -24,7 +26,8 @@ import { builtinEngineMark } from './BuiltinEngineMark';
 import { PluginEngineMark } from './PluginEngineMark';
 import { composerBodyMinimum, composerEditingBodyLimit, composerEditorExpanded } from '../pages/TaskScrollState';
 import { UiIconButton } from './common/UiActions';
-import { collapsedFullScreenVisible, collapsedModelLabelWidth, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
+import { collapsedComposerLayout, ComposerCollapsedLayout, ComposerCollapsedSpace, ComposerTeamPill, expandedTeamPill,
+  COMPOSER_TEAM_ICON_WIDTH, COMPOSER_TEAM_PILL_PADDING, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
   COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
   COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
@@ -67,6 +70,10 @@ export function composerPermissionSymbol(mode: string): Resource {
 
 export function composerPermissionTint(mode: string): Resource {
   return mode === 'bypassPermissions' ? $r('app.color.danger') : $r('app.color.text_secondary');
+}
+
+class ComposerPreviewExit<T> {
+  item: T | null = null;
 }
 
 /**
@@ -133,6 +140,8 @@ export struct ConversationComposer {
   onPermission: () => void = () => {};
   onAgent: () => void = () => {};
   onModel: () => void = () => {};
+  @Prop teamCount: number = -1;
+  onTeam: () => void = () => {};
   onPlanToggle: () => void = () => {};
   onExpand: () => void = () => {};
   onOpenFullScreen?: () => void;
@@ -148,6 +157,7 @@ export struct ConversationComposer {
   private markedSources: Map<string, string> = new Map();
   private markedStrokes: Map<string, string> = new Map();
   private markingSource: imageKit.PixelMap | null = null;
+  private markingExit: ComposerPreviewExit<imageKit.PixelMap> = new ComposerPreviewExit<imageKit.PixelMap>();
   private markingWidth: number = 0;
   private markingHeight: number = 0;
   private markingGeneration: number = 0;
@@ -157,6 +167,7 @@ export struct ConversationComposer {
   resolveDraftFile?: (file: ComposerFile) => Promise<DraftFileSource>;
   @State private draftFilePreviewOpen: boolean = false;
   @State private draftFile: ComposerFile | null = null;
+  private draftFileExit: ComposerPreviewExit<ComposerFile> = new ComposerPreviewExit<ComposerFile>();
   onRemoveFile: (localId: string) => void = () => {};
   onRetryFile: (localId: string) => void = () => {};
   onRemoveAtom: (atom: ComposerAtomPresentation) => void = () => {};
@@ -258,7 +269,6 @@ export struct ConversationComposer {
   }
 
   private clearMarking(): void {
-    ++this.markingGeneration;
     if (this.markingSource) void this.markingSource.release();
     this.markingSource = null;
     this.markingTarget = '';
@@ -282,6 +292,7 @@ export struct ConversationComposer {
       this.markingWidth = info.size.width;
       this.markingHeight = info.size.height;
       this.markingTarget = target;
+      this.markingExit = new ComposerPreviewExit<imageKit.PixelMap>();
       this.marking = true;
     } catch (_) {
       if (generation === this.markingGeneration) uiToast(this.getUIContext(), $r('app.string.v160_detail_ink_read'));
@@ -307,18 +318,48 @@ export struct ConversationComposer {
     }
     this.markedSources.set(path, original);
     this.markedStrokes.set(path, ink);
-    this.marking = false;
+    this.closeMarking();
     return true;
   }
 
-  private markingSheetOptions(): SheetOptions {
-    const options = uiSheetOptions($r('app.string.v160_detail_ink_title'), (): void => {
-      this.marking = false;
-      this.clearMarking();
-    }, SheetSize.LARGE);
-    options.showClose = false;
-    options.title = undefined;
-    return options;
+  private closeMarking(): void {
+    this.markingExit.item = this.markingSource;
+    this.marking = false;
+  }
+
+  private finishMarkingExit(exit: ComposerPreviewExit<imageKit.PixelMap>): void {
+    if (exit.item !== null && this.markingSource === exit.item) this.clearMarking();
+    exit.item = null;
+  }
+
+  private openDraftFilePreview(file: ComposerFile): void {
+    this.draftFileExit = new ComposerPreviewExit<ComposerFile>();
+    this.draftFile = file;
+    this.draftFilePreviewOpen = true;
+  }
+
+  private closeDraftFilePreview(): void {
+    this.draftFileExit.item = this.draftFile;
+    this.draftFilePreviewOpen = false;
+  }
+
+  private finishDraftFileExit(exit: ComposerPreviewExit<ComposerFile>): void {
+    if (exit === this.draftFileExit && this.draftFile === exit.item) this.draftFile = null;
+    exit.item = null;
+  }
+
+  @Builder
+  private markingOverlay(exit: ComposerPreviewExit<imageKit.PixelMap>) {
+    UiWindowPaneSheet({ ownHeader: true, independentContent: true, scrollBody: false,
+      onRequestClose: (): void => this.closeMarking(), onExitFinished: (): void => this.finishMarkingExit(exit),
+      nestedContent: (_scroll: PaneSheetScrollConnection): void => { this.markingEditor(); } })
+  }
+
+  @Builder
+  private draftFileOverlay(exit: ComposerPreviewExit<ComposerFile>) {
+    UiWindowPaneSheet({ heading: this.draftFile?.name ?? '', scrollBody: false,
+      onRequestClose: (): void => this.closeDraftFilePreview(), onExitFinished: (): void => this.finishDraftFileExit(exit),
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.draftFilePreview(scroll); } })
   }
 
   @Builder
@@ -327,7 +368,7 @@ export struct ConversationComposer {
       source: this.markingSource, pixelWidth: this.markingWidth, pixelHeight: this.markingHeight,
       savedInk: this.markingInk, replacingImage: true, submitLabel: $r('app.string.v160_detail_ink_save'),
       attach: (bytes: ArrayBuffer, ink: string): boolean => this.saveMarking(bytes, ink),
-      cancel: (): void => { this.marking = false; },
+      cancel: (): void => this.closeMarking(),
     })
   }
 
@@ -391,9 +432,9 @@ export struct ConversationComposer {
   }
 
   @Builder
-  draftFilePreview() {
+  draftFilePreview(scroll: PaneSheetScrollConnection) {
     if (this.draftFile !== null) {
-      ComposerDraftFilePreview({ file: this.draftFile, resolve: this.resolveDraftFile })
+      ComposerDraftFilePreview({ sheetScroll: scroll, file: this.draftFile, resolve: this.resolveDraftFile })
     }
   }
 
@@ -422,8 +463,7 @@ export struct ConversationComposer {
       .onClick((): void => {
         if (file.status === 'ready' || file.status === 'local') {
           this.getUIContext().getFocusController().clearFocus();
-          this.draftFile = file;
-          this.draftFilePreviewOpen = true;
+          this.openDraftFilePreview(file);
         }
       })
       if (file.status === 'failed') {
@@ -534,9 +574,84 @@ export struct ConversationComposer {
     return adjacent;
   }
 
-  private collapsedModelLabelWidth(): number {
-    return collapsedModelLabelWidth(this.composerContentWidth, getSystemFontSizeScale(), this.collapsedAdjacentButtons(),
-      uiScaledMaxWidth(176, 264));
+  private readonly captionWidths: Map<string, number> = new Map();
+
+  private captionWidth(text: string): number {
+    if (!text) return 0;
+    const key = getSystemFontSizeScale() + ':' + text;
+    const known = this.captionWidths.get(key);
+    if (known !== undefined) return known;
+    const context = this.getUIContext();
+    const width = Math.ceil(context.px2vp(context.getMeasureUtils().measureText({ textContent: text, fontSize: UI_FONT_CAPTION })));
+    this.captionWidths.set(key, width);
+    return width;
+  }
+
+  private teamLabel(): string {
+    const context = this.getUIContext().getHostContext();
+    if (this.teamCount <= 0) return harmonyV12String(context, 'v167_team_label');
+    return harmonyV12String(context, this.teamCount === 1 ? 'v167_team_people_one' : 'v167_team_people_other', this.teamCount);
+  }
+
+  private teamCountText(): string {
+    return this.teamCount > 0 ? String(this.teamCount) : '';
+  }
+
+  private collapsedLayout(): ComposerCollapsedLayout {
+    const space = new ComposerCollapsedSpace();
+    space.width = this.composerContentWidth;
+    space.fontScale = getSystemFontSizeScale();
+    space.team = this.teamCount >= 0 && this.toolbarReady;
+    space.fullScreen = this.onOpenFullScreen !== undefined;
+    space.buttons = this.collapsedAdjacentButtons() - Number(space.fullScreen) + Number(space.team && this.onMention !== undefined);
+    space.model = this.toolbarReady && this.hasModelChip();
+    space.modelMax = uiScaledMaxWidth(176, 264);
+    if (space.team) {
+      space.modelText = this.captionWidth(this.modelLabel);
+      space.teamText = this.captionWidth(this.teamLabel());
+      space.teamCount = this.captionWidth(this.teamCountText());
+    }
+    return collapsedComposerLayout(space);
+  }
+
+  private expandedTeamMode(): ComposerTeamPill {
+    const buttons = Number(this.showAddButton) + Number(this.hasPermissionOptions) + Number(this.planModeEnabled)
+      + Number(this.hasVoice()) + Number(this.onOpenFullScreen !== undefined) + Number(this.onMention !== undefined) + 1
+      + Number(this.streaming && !this.sending);
+    const model = !this.hasModelChip() || getSystemFontSizeScale() >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE ? 0
+      : Math.min(this.captionWidth(this.modelLabel), uiScaledMaxWidth(176, 264));
+    return expandedTeamPill(this.composerContentWidth, buttons, model,
+      this.captionWidth(this.teamLabel()), this.captionWidth(this.teamCountText()));
+  }
+
+  @Builder
+  composerTeamButton(compact: boolean) {
+    Button() {
+      Row({ space: COMPOSER_MODEL_PILL_GAP }) {
+        if (compact) {
+          SymbolGlyph($r('sys.symbol.person_2')).fontSize(COMPOSER_TEAM_ICON_WIDTH)
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        if (!compact || this.teamCount > 0) {
+          Text(compact ? this.teamCountText() : this.teamLabel())
+            .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
+        }
+      }
+      .alignItems(VerticalAlign.Center).justifyContent(FlexAlign.Center)
+      .height(34)
+      .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN })
+      .padding({ left: COMPOSER_TEAM_PILL_PADDING - COMPOSER_MODEL_BORDER, right: COMPOSER_TEAM_PILL_PADDING - COMPOSER_MODEL_BORDER })
+      .borderRadius(UI_RADIUS_PILL)
+      .border({ width: COMPOSER_MODEL_BORDER, color: $r('app.color.border') })
+    }
+    .type(ButtonType.Normal)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .height(UI_TOUCH_TARGET_MIN)
+    .padding(0)
+    .borderRadius(UI_RADIUS_PILL)
+    .backgroundColor(Color.Transparent)
+    .accessibilityText(this.teamLabel())
+    .onClick(() => this.onTeam())
   }
 
   private modelControlsEnabled(): boolean {
@@ -554,7 +669,7 @@ export struct ConversationComposer {
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: collapsed ? this.collapsedModelLabelWidth() : uiScaledMaxWidth(176, 264) })
+            .constraintSize({ maxWidth: collapsed ? this.collapsedLayout().modelLabel : uiScaledMaxWidth(176, 264) })
           SymbolGlyph($r('sys.symbol.chevron_down'))
             .fontSize(COMPOSER_MODEL_CHEVRON_WIDTH)
             .fontColor([$r('app.color.text_tertiary')])
@@ -785,6 +900,7 @@ export struct ConversationComposer {
     this.registerVoiceFlush(undefined);
     this.releaseVoiceBackground?.();
     this.releaseVoiceBackground = undefined;
+    ++this.markingGeneration;
     this.clearMarking();
     this.markedSources.forEach((original: string) => {
       if (original.startsWith(getContext(this).cacheDir + '/cindy-ink-')) discardComposerImage(original);
@@ -928,6 +1044,10 @@ export struct ConversationComposer {
 
     if (this.hasModelChip()) {
       this.composerModelClosedToolbarItem()
+    }
+
+    if (this.teamCount >= 0) {
+      ListItem() { this.composerTeamButton(this.expandedTeamMode() === ComposerTeamPill.Compact) }
     }
   }
 
@@ -1189,14 +1309,16 @@ export struct ConversationComposer {
             if (this.toolbarReady && this.hasPermissionOptions) {
               Row() { this.composerPermissionButton() }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
-            if (this.toolbarReady && this.hasModelChip() && this.collapsedModelLabelWidth() > 0) {
+            if (this.collapsedLayout().modelLabel > 0) {
               Row() { this.composerModelButton(false, true) }.flexShrink(1)
             } else if (this.toolbarReady && this.hasModelChip()) {
               Row() { this.composerModelButton(true) }.width(UI_TOUCH_TARGET_MIN).flexShrink(0)
             }
+            if (this.collapsedLayout().team !== ComposerTeamPill.Hidden) {
+              Row() { this.composerTeamButton(this.collapsedLayout().team === ComposerTeamPill.Compact) }.flexShrink(0)
+            }
             this.collapsedInputButton()
-            if (collapsedFullScreenVisible(this.composerContentWidth,
-              this.collapsedAdjacentButtons() + Number(this.toolbarReady && this.hasModelChip()))) {
+            if (this.collapsedLayout().fullScreen) {
               this.fullScreenButton()
             }
             if (this.onMention) {
@@ -1269,8 +1391,8 @@ export struct ConversationComposer {
       Column() {
         this.composerInputSurface()
       }
-      .bindSheet($$this.draftFilePreviewOpen, this.draftFilePreview(),
-        uiSheetOptions(this.draftFile?.name ?? '', (): void => { this.draftFile = null; }, SheetSize.LARGE))
+      .bindContentCover($$this.draftFilePreviewOpen, this.draftFileOverlay(this.draftFileExit),
+        uiWindowPaneSheetOptions((): void => this.closeDraftFilePreview()))
       .width('100%')
       .height(this.fullScreen ? '100%' : undefined)
       .padding({
@@ -1280,7 +1402,8 @@ export struct ConversationComposer {
         bottom: this.floatingGlass ? this.floatingBottomInset : 2,
       })
     }
-    .bindSheet($$this.marking, this.markingEditor(), this.markingSheetOptions())
+    .bindContentCover($$this.marking, this.markingOverlay(this.markingExit),
+      uiWindowPaneSheetOptions((): void => this.closeMarking()))
     .width('100%')
     .height(this.fullScreen ? '100%' : undefined)
     .padding({ bottom: this.fullScreen ? this.keyboardInset : 0 })

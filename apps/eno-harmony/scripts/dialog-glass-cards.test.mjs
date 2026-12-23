@@ -38,7 +38,7 @@ test('cards find the nearest sheet through rendered wrappers without changing th
 test('sheet cards share the L2 recipe and sheet builders do not declare opaque card fills', () => {
   const list = common('UiList')
   const style = common('UiSurfaceModifiers')
-  assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\(\)\)\s*\.translate\(\{ y: this\.keyboardGap \}\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
+  assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\(\)\)\s*\.translate\(\{ y: this\.panelOffset\(\) \}\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
   assert.match(list, /new UiCardSurface\(this\.onGlass, this\.outlined, this\.glassColorMode\)/)
   assert.match(list, /this\.onGlass = cardIsOnGlass\(this\.getUIContext\(\), this\.surfaceId\)/)
   assert.match(list, /UiCard\(\{ inset: 0, outlined: this\.outlined \}\)/)

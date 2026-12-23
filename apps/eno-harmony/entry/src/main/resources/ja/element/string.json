@@ -7268,10 +7268,6 @@
       "value": "追加"
     },
     {
-      "name": "v160_task_confirm_end",
-      "value": "現在の協調チームを終了しますか？"
-    },
-    {
       "name": "v160_task_remove",
       "value": "削除"
     },
@@ -7314,10 +7310,6 @@
     {
       "name": "v160_task_absolute",
       "value": "絶対パスを入力してください"
-    },
-    {
-      "name": "v160_task_back",
-      "value": "戻る"
     },
     {
       "name": "v160_task_no_cost",
@@ -7686,6 +7678,63 @@
     {"name": "v167_onboarding_start", "value": "使ってみる"},
     {"name": "v167_onboarding_demo", "value": "自動デモを見る"},
     {"name": "v167_onboarding_stop_demo", "value": "デモを止める"},
-    {"name": "v167_onboarding_replay", "value": "紹介をもう一度見る"}
+    {"name": "v167_onboarding_replay", "value": "紹介をもう一度見る"},
+    {"name": "v167_team_members", "value": "チームメンバー"},
+    {"name": "v167_team_computers_one", "value": "コンピューター %1$d 台"},
+    {"name": "v167_team_computers_other", "value": "コンピューター %1$d 台"},
+    {"name": "v167_team_count_one", "value": "メンバー %1$d 人"},
+    {"name": "v167_team_count_other", "value": "メンバー %1$d 人"},
+    {"name": "v167_team_lead", "value": "Lead · %1$s"},
+    {"name": "v167_team_add", "value": "メンバーを追加"},
+    {"name": "v167_team_add_to", "value": "%1$s にメンバーを追加"},
+    {"name": "v167_team_another", "value": "別のコンピューターを使う"},
+    {"name": "v167_team_another_hint", "value": "コンピューターを選びメンバーを追加"},
+    {"name": "v167_team_only_computer", "value": "使えるコンピューターは1台です。すべてのメンバーが同じコンピューターで動作します。"},
+    {"name": "v167_team_empty", "value": "メンバーはまだいません"},
+    {"name": "v167_team_follow_lead", "value": "Lead に従う"},
+    {"name": "v167_team_dialogue", "value": "チャット"},
+    {"name": "v167_team_permission", "value": "権限：%1$s"},
+    {"name": "v167_team_online", "value": "オンライン"},
+    {"name": "v167_team_offline", "value": "オフライン"},
+    {"name": "v167_team_unknown_device", "value": "別のパソコン"},
+    {"name": "v167_team_label", "value": "チーム"},
+    {"name": "v167_team_people_one", "value": "チーム · %1$d 人"},
+    {"name": "v167_team_people_other", "value": "チーム · %1$d 人"},
+    {"name": "v167_team_effort", "value": "推論強度"},
+    {"name": "v167_team_label_invalid", "value": "識別子は英数字・ハイフン・アンダースコアのみ使用できます"},
+    {"name": "v167_team_label_duplicate", "value": "識別子 %1$s はこのチームの別の Worker が使用しています"},
+    {"name": "v167_team_label_locked", "value": "この Worker の識別子は進行中のプラグインのチーム計画から参照されているため、計画の完了まで変更できません。ロール名を変更するか、先に Worker を解放してください。"},
+    {"name": "v167_team_save_failed", "value": "保存に失敗しました。もう一度お試しください"},
+    {"name": "v167_team_archive_title", "value": "Worker %1$s をアーカイブしますか？"},
+    {"name": "v167_team_archive_body", "value": "この操作は Worker の SDK セッションを停止し、サイドバーから非表示にします。履歴データはアーカイブ済みとして保持されます。現在の UI では復元できないため、誤ってアーカイブした場合は Worker を作成し直してタスクを割り当ててください。"},
+    {"name": "v167_team_archive_remote", "value": "この協同から外し、%1$s で進行中のラウンドを停止します。%1$s 上のタスク、履歴、ファイルは保持され「協同は終了しました」と表示されるので、そちらで引き続き確認できます。"},
+    {"name": "v167_team_archive_remote_worktree", "value": "この Worker を協同から外し、%1$s で進行中のラウンドを停止します。worktree 内の未コミットの変更は、ディレクトリを削除する前にスナップショットとして保存されます。%1$s 上で通常のタスクとして復元できます。"},
+    {"name": "v167_team_archive_confirm", "value": "Worker をアーカイブ"},
+    {"name": "v167_team_archive_cancel", "value": "キャンセル"},
+    {"name": "v167_team_end_title", "value": "協同を終了しますか？"},
+    {"name": "v167_team_end_body", "value": "Worker セッションが破棄されます。実行中の場合はすぐに停止し、今回の実行結果は失われます。続行しますか？"},
+    {"name": "v167_team_end_confirm", "value": "終了する"},
+    {"name": "v167_team_end_cancel", "value": "キャンセル"},
+    {"name": "v167_team_add_hint", "value": "役割を選ぶだけでメンバーを追加できます。モデル、推論強度、権限は下で調整できます。"},
+    {"name": "v167_team_edit", "value": "役割と名前を変更"},
+    {"name": "v167_team_dispatch", "value": "作業を割り当てる"},
+    {"name": "v167_team_model", "value": "モデルと推論強度"},
+    {"name": "v167_team_ended", "value": "協同は終了しました"},
+    {"name": "v167_team_identity_conflict", "value": "この項目は別の場所で変更されています。編集内容を破棄すると最新の値を使用できます。"},
+    {"name": "v167_team_dispatch_again_title", "value": "もう一度割り当てますか？"},
+    {"name": "v167_team_dispatch_again_body", "value": "前回 %1$s に割り当てた同じ内容は確認が取れておらず、すでに届いている可能性があります。キャンセルして、先にそのメンバーの会話を確認できます。"},
+    {"name": "v167_team_dispatch_again_confirm", "value": "もう一度割り当てる"},
+    {"name": "v167_team_add_earlier", "value": "前回の %1$s はすでに追加されています。今回の内容は送信されていません。"},
+    {"name": "v167_team_add_unclear", "value": "%1$s は追加されましたが、前回と今回のどちらの内容が使われたか確認できません。そのメンバーの会話を開いて確認してください。"},
+    {"name": "v167_team_add_before", "value": "前回の %1$s はすでに追加されています。今送信すると、メンバーがもう 1 人追加されます。"},
+    {"name": "v167_effort_off", "value": "オフ"},
+    {"name": "v167_effort_minimal", "value": "最小"},
+    {"name": "v167_effort_low", "value": "低"},
+    {"name": "v167_effort_medium", "value": "中"},
+    {"name": "v167_effort_high", "value": "高"},
+    {"name": "v167_effort_xhigh", "value": "超高"},
+    {"name": "v167_effort_max", "value": "最高"},
+    {"name": "v167_effort_ultra", "value": "究極"},
+    {"name": "v167_effort_persistent", "value": "持続"}
   ]
 }

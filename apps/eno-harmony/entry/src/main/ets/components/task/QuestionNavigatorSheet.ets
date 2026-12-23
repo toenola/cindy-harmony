@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetList } from '../common/PaneSheetScroll';
 import { QuestionNavigatorDataSource, QuestionNavigatorRow } from './QuestionNavigatorDataSource';
 import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { glassListDividerColor } from '../common/GlassListDivider';
@@ -17,6 +18,7 @@ const QUESTION_SOURCE_ICON = 14;
 
 @Component
 export struct QuestionNavigatorSheet {
+  sheetScroll?: PaneSheetScrollConnection;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop @Watch('syncRows') questions: QuestionEntry[] = [];
   @Prop currentClientId: string = '';
@@ -219,11 +221,14 @@ export struct QuestionNavigatorSheet {
                   this.earlierRow()
                 }
               }
+              .onSizeChange(() => this.sheetScroll?.measure())
             }, (row: QuestionNavigatorRow): string => row.key)
           }
           .width('100%')
           .layoutWeight(1)
           .edgeEffect(EdgeEffect.None)
+          .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.listScroller))
+          .onScrollIndex(() => this.sheetScroll?.measure())
           .maintainVisibleContentPosition(true)
           .divider({ strokeWidth: SURFACE_LIST_DIVIDER_WIDTH, color: glassListDividerColor(),
             startMargin: SURFACE_LIST_DIVIDER_START, endMargin: SURFACE_LIST_DIVIDER_END })

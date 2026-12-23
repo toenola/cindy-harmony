@@ -3,7 +3,7 @@ import { MakerMemoryEntry, MakerMemoryError, MakerMemoryInvoke, MakerMemoryRead,
   MemoryEntryTarget, MEMORY_TITLE_MAX, normalizedMemoryTitle, validateMemoryDraft } from '../../core/messages/MakerMemoryEntry';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_RADIUS_CONTROL, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
-import { UiPaneSheet, UiPaneSheetDetent } from '../common/UiPaneSheet';
+import { UiPaneSheet } from '../common/UiPaneSheet';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { glassTint, LocalControl } from '../common/UiSurfaceModifiers';
@@ -363,7 +363,7 @@ export struct MakerMemoryEntrySheet {
   }
 
   build() {
-    UiPaneSheet({ heading: this.heading(), detent: UiPaneSheetDetent.Large, canExpand: true,
+    UiPaneSheet({ heading: this.heading(),
       alignToKeyboardTop: true, keyboardInset: this.keyboardInset, showHeaderClose: this.mode !== 'edit',
       onRequestClose: () => this.dismiss(),
       content: (): void => { this.sheetBody(); } })

@@ -1,6 +1,8 @@
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
+import { DlError } from '../device-link/DlProtocol';
+import { orcaKeyPrefix, OrcaPendingMember, OrcaUnconfirmed } from './OrcaAssignment';
 import { readObj, readStr, recordOrEmpty } from './TaskModels';
-import { OrcaWorkerDraft, OrcaWorkerEntry, parseOrcaWorkerRememberedModel, OrcaWorkerModelChoice, workerCreateArgs, workerRememberArgs } from './OrcaWorkerCreation';
+import { OrcaWorkerDraft, OrcaWorkerEntry, parseOrcaWorkerRememberedModel, OrcaWorkerModelChoice, workerCreateArgs, workerLabel, workerRememberArgs } from './OrcaWorkerCreation';
 import { unwrapInvokeResult } from './TaskStore';
 
 export class OrcaWorker {
@@ -21,6 +23,13 @@ export class OrcaWorker {
   executionDeviceName: string = '';
   status: string = '';
   reachable: boolean = true;
+  remote: boolean = false;
+  botName: string = '';
+  permissionMode: string = '';
+  workspaceKind: string = '';
+  workingDir: string = '';
+  projectDir: string = '';
+  worktreeBranch: string = '';
 }
 
 export function parseOrcaWorkers(value: Object | undefined, leadDevice: string): OrcaWorker[] {
@@ -64,10 +73,43 @@ export function parseOrcaWorkers(value: Object | undefined, leadDevice: string):
     worker.model = [worker.modelRouteName, worker.modelId, worker.effort, worker.executionDeviceName]
       .filter((part: string) => part.length > 0).join(' · ');
     worker.status = readStr(row, 'status');
+    worker.remote = remoteDevice.length > 0;
+    worker.botName = readStr(readObj(row, 'bot'), 'name').trim();
+    worker.permissionMode = worker.remote ? '' : readStr(session, 'permissionMode');
+    worker.workspaceKind = worker.remote ? '' : readStr(session, 'workspaceKind');
+    worker.workingDir = readStr(worker.remote ? execution : session, 'workingDir');
+    worker.projectDir = worker.remote ? '' : readStr(session, 'projectDir');
+    worker.worktreeBranch = readStr(row, 'worktreeBranch');
     workers.push(worker);
     seen.add(id);
   }
   return workers;
+}
+
+const ORCA_WORKER_START_TIMEOUT_MS = 65000;
+
+class OrcaRejection extends Error {}
+
+function orcaReplyLost(error: Object): boolean {
+  if (error instanceof DlError) return error.inFlight;
+  return error instanceof OrcaRejection && error.message.includes('DELIVERY_UNKNOWN');
+}
+
+function orcaCreationRepeated(error: Object): boolean {
+  return error instanceof OrcaRejection && /DUPLICATE_LABEL|WORKER_CREATION_IN_PROGRESS/.test(error.message);
+}
+
+export class OrcaCreatedEarlier extends Error {
+  readonly workers: OrcaWorker[];
+  readonly members: OrcaWorker[];
+  readonly submitted: boolean;
+
+  constructor(workers: OrcaWorker[], members: OrcaWorker[], submitted: boolean) {
+    super('ORCA_CREATED_EARLIER');
+    this.workers = workers;
+    this.members = members;
+    this.submitted = submitted;
+  }
 }
 
 class OrcaActivitySeed {
@@ -87,6 +129,35 @@ export class OrcaCollaboration {
   private readonly openLink: (device: string) => Promise<void>;
   private generation: number = 0;
   private creating: Set<string> = new Set();
+  private unconfirmed: OrcaUnconfirmed = new OrcaUnconfirmed();
+  private unconfirmedEpoch: number = -1;
+
+  private pendingResults(epoch: number): OrcaUnconfirmed {
+    if (epoch !== this.unconfirmedEpoch) this.forgetUnconfirmed();
+    this.unconfirmedEpoch = epoch;
+    return this.unconfirmed;
+  }
+
+  forgetUnconfirmed(): void {
+    this.unconfirmed = new OrcaUnconfirmed();
+  }
+
+  teamEnded(device: string, lead: string): void {
+    this.unconfirmed.endTeam(device, lead, false);
+  }
+
+  settleCreations(device: string, lead: string, epoch: number, shown: OrcaWorker[]): OrcaWorker[] {
+    const pending = this.pendingResults(epoch);
+    const found: OrcaWorker[] = [];
+    pending.creationsOf(device, lead).forEach((key: string): void => {
+      const member = pending.creations.get(key);
+      const worker = shown.find((row: OrcaWorker): boolean => row.displayName === member?.name && row.deviceId === member?.device);
+      if (worker === undefined) return;
+      pending.creations.delete(key);
+      found.push(worker);
+    });
+    return found;
+  }
 
   async readRememberedWorker(device: string, current: () => boolean): Promise<OrcaWorkerModelChoice | null> {
     const generation = this.generation;
@@ -114,7 +185,7 @@ export class OrcaCollaboration {
     if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
   }
 
-  async createWorker(device: string, entry: OrcaWorkerEntry, draft: OrcaWorkerDraft, labels: string[],
+  async createWorker(device: string, entry: OrcaWorkerEntry, draft: OrcaWorkerDraft, epoch: number,
     current: () => boolean): Promise<string> {
     const generation = this.generation;
     const active = (): boolean => generation === this.generation && current() && this.canWrite(device);
@@ -130,12 +201,25 @@ export class OrcaCollaboration {
     }
     const key = JSON.stringify([generation, device, entry.leadSessionId]);
     if (this.creating.has(key)) throw new Error('ORCA_CREATE_IN_PROGRESS');
-    const args = workerCreateArgs(entry, draft, labels);
+    const role = draft.role.trim() || 'developer';
+    const lead = entry.leadSessionId;
+    const results = this.pendingResults(epoch);
+    const creations = results.creations;
+    const host = draft.executionDeviceId || device;
+    const target = JSON.stringify([device, lead, role, host]);
     const needsModelGroup = !!draft.model.modelGroup;
     const needsAgentDevice = draft.model.agentDeviceId !== undefined;
     const channel = entry.isLead ? 'maker:worker:create' : 'maker:session:enable-orca';
     this.creating.add(key);
     try {
+      const rows = entry.isLead ? await this.list(device, entry.leadSessionId, epoch) : [];
+      if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
+      const earlier = this.settleCreations(device, lead, epoch, rows);
+      if (earlier.length > 0) throw new OrcaCreatedEarlier(earlier, rows, false);
+      const pending = creations.get(target);
+      const label = pending?.name ?? workerLabel(role, rows.map((row: OrcaWorker): string => row.displayName)
+        .concat(results.creationsOf(device, lead).map((key: string): string => creations.get(key)?.name ?? '')));
+      const args = workerCreateArgs(entry, draft, [], label);
       const capability = recordOrEmpty(await this.invoke(device, 'maker:get-capabilities', [entry.probeAgent], 15000, active));
       if (capability['supportsOrcaWorkerPermissionMode'] !== true
         || (needsModelGroup && capability['supportsOrcaWorkerModelGroup'] !== true)
@@ -150,7 +234,27 @@ export class OrcaCollaboration {
         }
         if (policy['effectiveEnabled'] !== true) throw new Error('ORCA_COLLAB_DISABLED');
       }
-      const result = recordOrEmpty(await this.invoke(device, channel, args, 15000, active));
+      let result: Record<string, Object> = {};
+      const member = new OrcaPendingMember(label, host, entry.isLead);
+      const settle = (): void => { if (creations.get(target) === member) creations.delete(target); };
+      const retained = creations.has(target);
+      creations.set(target, member);
+      try {
+        result = recordOrEmpty(await this.invoke(device, channel, args, ORCA_WORKER_START_TIMEOUT_MS, active));
+      } catch (error) {
+        const lost = orcaReplyLost(error as Error);
+        if (!lost && !(pending !== undefined && orcaCreationRepeated(error as Error))) {
+          if (!retained) settle();
+          throw error as Error;
+        }
+        const latest = active() ? await this.readWorkers(device, lead).catch((): OrcaWorker[] => []) : [];
+        const found = latest.find((row: OrcaWorker): boolean => row.displayName === label && row.deviceId === host);
+        if (found === undefined || creations.get(target) !== member) throw new Error('v160_task_unknown');
+        settle();
+        if (pending !== undefined) throw new OrcaCreatedEarlier([found], latest, lost);
+        result['workerSessionId'] = found.leadSideSessionId;
+      }
+      settle();
       if (!active()) throw new Error('ORCA_CREATE_SCOPE_CHANGED');
       return readStr(result, 'workerSessionId');
     } finally {
@@ -277,17 +381,45 @@ export class OrcaCollaboration {
     try {
       if (action === 'end') await this.invoke(device, 'maker:session:disable-orca', [lead], 15000, active);
       else if (action === 'dispatch') await this.invoke(device, 'maker:worker:dispatch-ui-assignment',
-        [lead, worker.leadSideSessionId, patch['task'], patch['snapshot'], false], 65000, active);
+        [lead, worker.leadSideSessionId, patch['task'], patch['snapshot'], false], ORCA_WORKER_START_TIMEOUT_MS, active);
       else await this.invoke(device, 'maker:worker:' + action, [request], 15000, active);
     } catch (error) {
-      if (!active() || !/TIMEOUT|timed out/i.test((error as Error).message)) throw error as Error;
-      if (action === 'idle' || action === 'archive') {
+      if (!orcaReplyLost(error as Error)) throw error as Error;
+      if (active() && (action === 'idle' || action === 'archive')) {
         const rows = await this.readWorkers(device, lead);
         const found = rows.find((row: OrcaWorker): boolean => row.id === worker.id);
         if (action === 'idle' ? found?.status !== 'idle' : !!found) throw new Error('v160_task_unknown');
       } else throw new Error('v160_task_unknown');
     }
+    if (action === 'end') this.unconfirmed.endTeam(device, lead, true);
     if (active()) this.changed(device, request);
+  }
+
+  assignmentUnconfirmed(device: string, lead: string, epoch: number, worker: OrcaWorker, task: string): boolean {
+    return this.pendingResults(epoch).assignmentsOf(device, lead, worker.leadSideSessionId, task).length > 0;
+  }
+
+  async dispatch(device: string, lead: string, epoch: number, worker: OrcaWorker, task: string,
+    create: (previous: number) => number, current: () => boolean): Promise<void> {
+    const pending = this.pendingResults(epoch);
+    const accepted = pending.assignmentsOf(device, lead, worker.leadSideSessionId, task)
+      .filter((key: string): boolean => pending.assignments.get(key) === true);
+    const team = orcaKeyPrefix([device, lead]);
+    const snapshot = create(pending.lastSnapshots.get(team) ?? -1);
+    pending.lastSnapshots.set(team, snapshot);
+    const key = orcaKeyPrefix([device, lead, worker.leadSideSessionId, task]) + String(snapshot);
+    pending.assignments.set(key, false);
+    const patch: Record<string, Object> = {};
+    patch['task'] = task;
+    patch['snapshot'] = snapshot;
+    try {
+      await this.manage(device, lead, worker, 'dispatch', patch, current);
+    } catch (error) {
+      if ((error as Error).message !== 'v160_task_unknown') pending.assignments.delete(key);
+      else if (pending.assignments.has(key)) pending.assignments.set(key, true);
+      throw error as Error;
+    }
+    accepted.concat(key).forEach((settled: string): void => { pending.assignments.delete(settled); });
   }
 
   private async readWorkers(device: string, lead: string): Promise<OrcaWorker[]> {
@@ -296,13 +428,22 @@ export class OrcaCollaboration {
 
   private async invoke(device: string, channel: string, args: Object[], timeout: number = 15000, current: () => boolean = (): boolean => true): Promise<Object | undefined> {
     const generation = this.generation;
-    await this.openLink(device);
+    try {
+      await this.openLink(device);
+    } catch (error) {
+      throw error instanceof DlError ? new DlError(error.code, error.message) : error as Error;
+    }
     if (generation !== this.generation || !current()) throw new Error('账号已切换');
     const opts = new DlInvokeOptions();
     opts.channel = channel;
     opts.args = args;
     opts.timeoutMs = timeout;
     opts.preSend = (): void => { if (generation !== this.generation || !current()) throw new Error('账号已切换'); };
-    return unwrapInvokeResult(await this.client.invoke(device, opts));
+    const reply = await this.client.invoke(device, opts);
+    try {
+      return unwrapInvokeResult(reply);
+    } catch (error) {
+      throw new OrcaRejection((error as Error).message);
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from '../components/common/PaneSheetScroll';
 import { incomingDraftText, IncomingShareBatch, IncomingShareItem } from '../core/incoming-share/IncomingShareStore';
 import { UI_RADIUS_PILL, uiFontSize, uiLineHeight } from '../components/UiKit';
 export class IncomingShareTarget {
@@ -15,6 +16,8 @@ export struct IncomingSharePreview {
   @Prop busy: boolean = false;
   @Prop error: string = '';
   @Prop maxBodyHeight: number = 360;
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly previewScroller: Scroller = new Scroller();
   @Prop canOpenInvite: boolean = false;
   @State selected: string = '';
   onConfirm: (targetId: string) => void = (_targetId: string): void => {};
@@ -24,7 +27,7 @@ export struct IncomingSharePreview {
     Column({ space: 12 }) {
       Text(this.labels.title).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary')).width('100%')
-      Scroll() {
+      Scroll(this.previewScroller) {
         Column({ space: 12 }) {
           if (incomingDraftText(this.batch)) {
             Text(incomingDraftText(this.batch)).fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).width('100%')
@@ -48,8 +51,10 @@ export struct IncomingSharePreview {
           }, (target: IncomingShareTarget): string => target.id)
           Text(this.labels.hint).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).width('100%')
           if (this.error) { Text(this.error).fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%') }
-        }.width('100%').alignItems(HorizontalAlign.Start)
-      }.width('100%').constraintSize({ maxHeight: this.maxBodyHeight }).align(Alignment.TopStart)
+        }.width('100%').alignItems(HorizontalAlign.Start).onSizeChange(() => this.sheetScroll?.measure())
+      }.width('100%').constraintSize({ maxHeight: this.sheetScroll === undefined ? this.maxBodyHeight : undefined })
+        .layoutWeight(this.sheetScroll === undefined ? 0 : 1).align(Alignment.TopStart)
+        .attributeModifier(paneSheetScroll(this.sheetScroll, this.previewScroller))
       if (this.canOpenInvite) {
         Button(this.labels.openInvite).height(44).borderRadius(UI_RADIUS_PILL)
           .fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.bg_chip'))
@@ -64,6 +69,6 @@ export struct IncomingSharePreview {
           .enabled(!this.busy && this.targets.some((target: IncomingShareTarget): boolean => target.id === this.selected && target.enabled))
           .onClick(() => { this.onConfirm(this.selected); })
       }.width('100%')
-    }.width('100%').padding(16)
+    }.width('100%').height(this.sheetScroll === undefined ? undefined : '100%').padding(16)
   }
 }

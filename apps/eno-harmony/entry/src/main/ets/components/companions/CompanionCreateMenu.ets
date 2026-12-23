@@ -1,3 +1,4 @@
+import { uiWindowPaneSheetOptions } from '../common/UiWindowPaneSheet';
 import { UiActionButton, UiActionKind, UiIconButton } from '../common/UiActions';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { harmonyV12String } from '../../core/HarmonyStrings';
@@ -150,7 +151,7 @@ export struct CompanionCreateMenu {
       online: this.companionHosts.some((host: CompanionHostOption): boolean => host.deviceId === this.createDeviceId),
       sheetState: this.createState,
       onCreated: (botId: string): void => this.companionCreated(botId),
-      onRequestClose: (): void => this.requestCreateClose((): void => { this.createOpen = false; }),
+      onRequestClose: (): void => this.closeCreateSheet(),
     })
   }
 
@@ -245,7 +246,6 @@ export struct CompanionCreateMenu {
   }
 
   build() {
-    // 两张 sheet 分别挂在按钮和外层上，避免同一节点绑定两个 bindSheet。
     Column() {
       UiIconButton({
         glyph: $r('sys.symbol.plus'),
@@ -258,10 +258,10 @@ export struct CompanionCreateMenu {
       .bindMenu(this.menuOpen, this.menuContent(),
         uiMenuOptions((): void => this.menuDisappeared(), Placement.BottomRight, 'companion-menu'))
       .bindSheet($$this.sheetOpen, this.joinSheet(),
-        uiSheetOptions(this.copy('v140_group_join'), (): void => this.sheetDisappeared(), SheetSize.FIT_CONTENT,
-          this.joinSheetExtras()))
+        uiSheetOptions(this.copy('v140_group_join'), (): void => this.sheetDisappeared(), this.joinSheetExtras()))
     }
-    .bindSheet($$this.createOpen, this.createSheet(), this.createSheetOptions())
+    .bindContentCover($$this.createOpen, this.createSheet(),
+      uiWindowPaneSheetOptions((): void => this.closeCreateSheet(), (): void => this.createDisappeared()))
   }
 
   private joinSheetExtras(): UiSheetExtras {
@@ -270,12 +270,7 @@ export struct CompanionCreateMenu {
     return extras;
   }
 
-  /** 新建伙伴表单：统一表单选项（docs/overlay-standard.md §3.2），高度 LARGE，关闭前先确认放弃改动。 */
-  private createSheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.onWillDismiss = (action: DismissSheetAction): void => this.requestCreateClose((): void => action.dismiss());
-    extras.traceTag = 'companion-create';
-    return uiSheetOptions(this.copy('v140_companion_create_title'), (): void => this.createDisappeared(),
-      SheetSize.LARGE, extras);
+  private closeCreateSheet(): void {
+    this.requestCreateClose((): void => { this.createOpen = false; });
   }
 }

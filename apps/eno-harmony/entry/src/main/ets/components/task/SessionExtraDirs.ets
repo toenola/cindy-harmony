@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from '../common/PaneSheetScroll';
 import { AppServices } from '../../core/AppServices';
 import { safeErrorMessage, readNum, readStr, recordOrEmpty, RemoteSession } from '../../core/tasks/TaskModels';
 import { readTaskDetail } from '../../core/tasks/TaskDetails';
@@ -6,6 +7,8 @@ import { UI_FONT_SECONDARY } from '../UiKit';
 
 @Component
 export struct SessionExtraDirs {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly sheetScroller: Scroller = new Scroller();
   device: string = '';
   session: RemoteSession = new RemoteSession();
   @State private dirs: string[] = [];
@@ -91,7 +94,7 @@ export struct SessionExtraDirs {
   }
 
   build() {
-    Scroll() {
+    Scroll(this.sheetScroller) {
       Column({ space: 10 }) {
         if (this.busy) { LoadingProgress().width(24).height(24) }
         if (this.notice) { Text(this.notice).fontColor($r('app.color.warn')).fontSize(UI_FONT_SECONDARY) }
@@ -112,6 +115,8 @@ export struct SessionExtraDirs {
           }
         }
       }.alignItems(HorizontalAlign.Start).padding(16).width('100%')
+        .onAreaChange(() => this.sheetScroll?.measure())
     }.height('100%').align(Alignment.Top)
+      .attributeModifier(paneSheetScroll(this.sheetScroll, this.sheetScroller))
   }
 }

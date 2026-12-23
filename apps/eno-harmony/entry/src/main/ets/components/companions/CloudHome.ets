@@ -1,3 +1,5 @@
+import { PaneSheetScrollConnection, paneSheetList } from '../common/PaneSheetScroll';
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../common/UiWindowPaneSheet';
 import { common } from '@kit.AbilityKit';
 import { AppServices } from '../../core/AppServices';
 import { ChatActor, ChatBlock, ChatMessage, chatMessageText, mergeChatMessages } from '../../core/chat/ChatModels';
@@ -8,7 +10,6 @@ import { unwrapInvokeResult } from '../../core/tasks/TaskStore';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { WallpaperLayer, WallpaperControl } from '../WallpaperLayer';
 import { wallpaperKey } from '../../core/settings/WallpaperStore';
-import { uiSheetOptions } from '../common/UiOverlay';
 import { UiActionButton, UiSheetPrimaryButton } from '../common/UiActions';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { UiCard, UiListRow } from '../common/UiList';
@@ -42,12 +43,16 @@ export struct CloudHomeControl {
     else this.shown = true;
   }
   @Builder
+  private panelOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.vh_home'), onRequestClose: (): void => { this.shown = false; },
+      content: (): void => { this.panel(); } })
+  }
+
+  @Builder
   panel() {
-    Scroll() {
-      HomeTargets({ botId: this.botId, deviceId: this.deviceId, cloudOnly: this.cloudOnly,
-        onArrived: (row: TeammateRosterEntry) => { this.shown = false; this.onArrived(row); } })
-        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
-    }.width('100%').height('100%').align(Alignment.Top)
+    HomeTargets({ botId: this.botId, deviceId: this.deviceId, cloudOnly: this.cloudOnly,
+      onArrived: (row: TeammateRosterEntry) => { this.shown = false; this.onArrived(row); } })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
   build() {
     if (this.shown || (this.available && (!this.guide || this.prompted))) {
@@ -60,8 +65,7 @@ export struct CloudHomeControl {
       }
       .width('100%')
       .padding(this.guide ? UI_SPACE_INLINE : 0)
-      .bindSheet($$this.shown, this.panel(), uiSheetOptions($r('app.string.vh_home'), () => { this.shown = false; },
-        SheetSize.MEDIUM, { detents: [SheetSize.MEDIUM, SheetSize.LARGE] }))
+      .bindContentCover($$this.shown, this.panelOverlay(), uiWindowPaneSheetOptions((): void => { this.shown = false; }))
     }
   }
 }
@@ -220,6 +224,7 @@ export struct HomeTargets {
 
 @Component
 export struct CloudHistory {
+  sheetScroll?: PaneSheetScrollConnection;
   actorId: string = '';
   onArrived: (row: TeammateRosterEntry) => void = () => {};
   @State actor: ChatActor | null = null;
@@ -313,12 +318,15 @@ export struct CloudHistory {
               }.alignItems(HorizontalAlign.Start)
             }
           }, (msg: ChatMessage) => JSON.stringify([msg.id, msg.revision]))
-        }.layoutWeight(1).width('100%').onAreaChange(() => {
-          if (this.firstPage && this.rows.length) {
-            this.firstPage = false;
-            this.scroller.scrollEdge(Edge.Bottom);
-          }
-        })
+        }.layoutWeight(1).width('100%')
+          .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.scroller))
+          .onScrollIndex(() => this.sheetScroll?.measure())
+          .onAreaChange(() => {
+            if (this.firstPage && this.rows.length) {
+              this.firstPage = false;
+              this.scroller.scrollEdge(Edge.Bottom);
+            }
+          })
       }.padding(16).height('100%')
     }
   }

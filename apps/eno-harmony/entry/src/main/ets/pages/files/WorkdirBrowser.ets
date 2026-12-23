@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../../components/common/PaneSheetScroll';
 import { FileMediaPlayer } from '../../components/common/FileMediaPlayer';
 import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
@@ -110,6 +111,11 @@ struct WorkdirTitle {
 
 @Component
 export struct WorkdirBrowser {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly sheetList: Scroller = new Scroller();
+  private readonly sheetGrid: Scroller = new Scroller();
+  private readonly sheetPreviewList: Scroller = new Scroller();
+  private readonly sheetPreviewScroll: Scroller = new Scroller();
   @Prop paneGlass: boolean = false;
   @Prop onSheet: boolean = false;
   @Prop panelEmbedded: boolean = false;
@@ -148,6 +154,7 @@ export struct WorkdirBrowser {
   @State private path: string = '';
   @State private entries: WorkdirEntry[] = [];
   @State private searchSummary: string = '';
+  @State private searchPending: boolean = false;
   @State private sourceLines: string[] = [];
   @State private matches: WorkdirEntry[] = [];
   @State private loading: boolean = false;
@@ -157,17 +164,18 @@ export struct WorkdirBrowser {
   @State private searching: boolean = false;
   @State private contents: boolean = false;
   @State private query: string = '';
-  @State private preview: WorkdirEntry | null = null;
+  @State @Watch('syncSheetPreview') private preview: WorkdirEntry | null = null;
   @State private body: string = '';
+  @State private textPreviewPending: boolean = false;
   @State private modelLease: WorkdirModelLease | null = null;
   @State private htmlSnapshot: WorkdirHtmlSnapshot | null = null;
-  @State private drawing: boolean = false;
+  @State @Watch('syncSheetPreview') private drawing: boolean = false;
   @State private drawingBusy: boolean = false;
   @State private drawingImage: image.PixelMap | null = null;
   @State private drawingWidth: number = 0;
   @State private drawingHeight: number = 0;
   @State private diagramReady: boolean = false;
-  @State private previewKind: string = '';
+  @State @Watch('syncSheetPreview') private previewKind: string = '';
   @State private previewUrl: string = '';
   @State private blocks: MdBlock[] = [];
   @State private downloadPhase: string = '';
@@ -432,6 +440,7 @@ export struct WorkdirBrowser {
     const seq = ++this.searchSeq;
     const current = (): boolean => this.searching && seq === this.searchSeq;
     const query = this.query.trim();
+    this.searchPending = false;
     this.matches = [];
     this.searchSummary = '';
     if (!this.searching || !this.current()) return;
@@ -447,6 +456,7 @@ export struct WorkdirBrowser {
       if (this.index) { this.applyIndex(this.index, query); return; }
       const run = this.indexRun;
       if (!run) return;
+      this.searchPending = true;
       void run.then((files: string[]): void => {
         if (!this.current()) return;
         this.index = files;
@@ -455,10 +465,12 @@ export struct WorkdirBrowser {
         if (this.current() && current()) this.error = this.failure(error);
       }).finally((): void => {
         if (this.indexRun === run) this.indexRun = null;
+        if (current()) this.searchPending = false;
       });
       return;
     }
     if (query.length < 2) return;
+    this.searchPending = true;
     this.searchTimer = setTimeout((): void => {
       const request = new WorkdirRequest('searchCollect', this.workdir);
       request.query = query;
@@ -482,6 +494,8 @@ export struct WorkdirBrowser {
         });
       }).catch((error: Error): void => {
         if (current() && this.current()) this.error = this.failure(error);
+      }).finally((): void => {
+        if (current()) this.searchPending = false;
       });
     }, 450);
   }
@@ -531,6 +545,7 @@ export struct WorkdirBrowser {
     this.previewKind = workdirPreviewKind(row.path);
     this.previewUrl = '';
     this.body = '正在读取…';
+    this.textPreviewPending = false;
     this.diagramReady = false;
     this.htmlSnapshot?.close();
     this.htmlSnapshot = null;
@@ -583,6 +598,7 @@ export struct WorkdirBrowser {
         .catch((error: Error): void => { if (current()) this.body = this.failure(error); });
       return;
     }
+    this.textPreviewPending = true;
     void this.call(new WorkdirRequest('readFile', this.workdir, row.path), current)
       .then((value: Object | undefined): void => {
         if (!current()) return;
@@ -602,6 +618,8 @@ export struct WorkdirBrowser {
         if (this.previewKind === 'markdown') this.blocks = parseMarkdown(this.body);
       }).catch((error: Error): void => {
         if (current()) this.body = this.failure(error);
+      }).finally((): void => {
+        if (current()) this.textPreviewPending = false;
       });
   }
 
@@ -818,6 +836,12 @@ export struct WorkdirBrowser {
     }
   }
 
+  private syncSheetPreview(): void {
+    const independent = this.drawing || (this.preview !== null
+      && ['model', 'html', 'pdf', 'image', 'video', 'audio', 'drawio', 'mermaid'].includes(this.previewKind));
+    this.sheetScroll?.setIndependentPreview(independent);
+  }
+
   @Builder
   previewContent() {
     if (this.previewKind === 'model' && this.modelLease !== null) {
@@ -836,8 +860,11 @@ export struct WorkdirBrowser {
       WorkdirDrawio({ source: this.body })
     } else if (this.previewKind === 'mermaid' && this.diagramReady) {
       MermaidDiagramView({ source: this.body, zoomable: true, deferSource: true })
+    } else if (this.textPreviewPending) {
+      Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
+        .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif')
     } else if (this.sourceLines.length > 0) {
-      List({ initialIndex: Math.max(0, (this.preview?.line ?? 1) - 1) }) {
+      List({ scroller: this.sheetPreviewList, initialIndex: Math.max(0, (this.preview?.line ?? 1) - 1) }) {
         ForEach(this.sourceLines, (line: string, index: number) => {
           ListItem() {
             Text((index + 1).toString() + '  ' + line).width('100%')
@@ -846,8 +873,10 @@ export struct WorkdirBrowser {
           }
         }, (_line: string, index: number): string => String(index))
       }.width('100%').height('100%')
+        .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.sheetPreviewList))
+        .onScrollIndex(() => this.sheetScroll?.measure())
     } else {
-      Scroll() {
+      Scroll(this.sheetPreviewScroll) {
         if (this.blocks.length > 0) {
           Column({ space: 10 }) {
             ForEach(this.blocks, (block: MdBlock) => {
@@ -859,12 +888,14 @@ export struct WorkdirBrowser {
                 .fontFamily(block.type === 'code' ? 'monospace' : 'sans-serif')
                 .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
             }, (block: MdBlock): string => String(block.seq))
-          }.width('100%')
+          }.width('100%').onSizeChange(() => this.sheetScroll?.measure())
         } else {
           Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
             .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif').copyOption(CopyOptions.LocalDevice)
+            .onSizeChange(() => this.sheetScroll?.measure())
         }
       }.width('100%').height('100%')
+        .attributeModifier(paneSheetScroll(this.sheetScroll, this.sheetPreviewScroll))
     }
   }
 
@@ -1312,24 +1343,30 @@ export struct WorkdirBrowser {
   @Builder
   directoryListing() {
     Refresh({ refreshing: this.pullRefreshing }) {
-    if (this.loading && this.entries.length === 0) {
+    if (this.searching && this.searchPending) {
+      Column().width('100%').height('100%')
+    } else if (this.loading && this.entries.length === 0) {
       Column() {
         LoadingProgress().width(28).height(28)
         Blank()
       }.width('100%').height('100%')
     } else if (this.listMode || this.searching) {
-      List() {
+      List({ scroller: this.sheetList }) {
         ForEach(this.rows(), (row: WorkdirEntry) => {
           ListItem() { this.item(row, true) }
+            .onSizeChange(() => this.sheetScroll?.measure())
         }, (row: WorkdirEntry): string => row.path + ':' + row.line + ':' + row.modified)
       }.width('100%').layoutWeight(1).cachedCount(5)
         .contentEndOffset(this.statsInset())
+        .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.sheetList))
+        .onScrollIndex(() => this.sheetScroll?.measure())
         .divider({ strokeWidth: 0.5, color: $r('app.color.border'),
           startMargin: UI_TOUCH_TARGET_MIN + UI_SPACE_GROUP, endMargin: SURFACE_LIST_DIVIDER_END })
     } else {
-      Grid() {
+      Grid(this.sheetGrid) {
         ForEach(this.rows(), (row: WorkdirEntry) => {
           GridItem() { this.item(row, false) }
+              .onSizeChange(() => this.sheetScroll?.measure())
               .onVisibleAreaChange([0, 0.25], (visible: boolean, ratio: number): void => {
                 this.thumbnailVisible(row, visible && ratio >= 0.25);
               })
@@ -1339,12 +1376,15 @@ export struct WorkdirBrowser {
             .columnStart(0).columnEnd(this.columns - 1).height(this.statsInset())
         }
       }.columnsTemplate('1fr '.repeat(this.columns).trim())
+        .attributeModifier(paneSheetList<GridAttribute>(this.sheetScroll, this.sheetGrid))
+        .onScrollIndex(() => this.sheetScroll?.measure())
         .rowsGap(this.paneGlass ? SURFACE_GRID_GAP : 8)
         .columnsGap(this.paneGlass ? SURFACE_GRID_GAP : 0)
         .padding(this.paneGlass ? SURFACE_GRID_GAP : 0)
         .clip(!this.paneGlass).width('100%').layoutWeight(1).cachedCount(5)
     }
     }.height('100%').width('100%')
+      .pullToRefresh(this.sheetScroll === undefined)
       .onRefreshing((): void => { void this.pullRefresh(); })
   }
 

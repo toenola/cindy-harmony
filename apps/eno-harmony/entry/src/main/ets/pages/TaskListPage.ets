@@ -1,3 +1,4 @@
+import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../components/common/UiWindowPaneSheet';
 import {
   isSearchableTaskSession, isTaskListSession, OrcaQuestionProjection, OrcaQuestionRow, orcaLeadKey, projectOrcaQuestions,
 } from '../core/tasks/TaskOrcaVisibility';
@@ -48,7 +49,8 @@ import { UiPanelHeading } from '../components/common/UiNavigation';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { requestProjectSettingsClose } from '../components/projects/ProjectSettingsPanel';
 import { WorkdirBrowser } from './files/WorkdirBrowser';
-import { UiPaneSheet, UiPaneSheetDetent } from '../components/common/UiPaneSheet';
+import { PaneSheetScrollConnection, paneSheetScroll } from '../components/common/PaneSheetScroll';
+import { UiPaneSheet } from '../components/common/UiPaneSheet';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RelayRoute } from '../core/device-link/RelayRoute';
@@ -63,7 +65,7 @@ import { AccountAvatar } from '../components/auth/AccountAvatar';
 import { TeammateAvatar } from '../components/TeammateAvatar';
 import { CompanionCreateMenu, CompanionHostOption } from '../components/companions/CompanionCreateMenu';
 import {
-  UiSheetExtras, uiConfirm, uiConfirmCopy, uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiSheetOptions, uiToast,
+  uiConfirm, uiConfirmCopy, uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiSheetOptions, uiToast,
 } from '../components/common/UiOverlay';
 import { mergeTeammateDisplay } from '../core/tasks/TeammateDisplayCache';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
@@ -177,7 +179,7 @@ import {
 import {
   UI_COLOR_MODE_STORAGE_KEY,
   UI_FONT_ACTION_SMALL,
-  UI_SPACE_PAGE,
+  UI_SPACE_GROUP, UI_SPACE_PAGE,
   UI_SPACE_INLINE,
   UI_SPACE_TIGHT,
   UI_FONT_CAPTION,
@@ -1750,13 +1752,13 @@ struct TaskListPage {
   }
 
   @Builder
-  projectFolderSheet() {
+  projectFolderSheet(scroll: PaneSheetScrollConnection) {
     Column() {
       WorkdirBrowser({
         device: this.projectFolderDevice,
         workdir: this.projectFolderRoot,
         registerBack: (handler): void => { this.projectFolderBack = handler; },
-        paneGlass: true, onSheet: true,
+        paneGlass: true, onSheet: true, sheetScroll: scroll,
         close: (): void => { this.projectFolderOpen = false; },
       })
     }
@@ -3189,6 +3191,12 @@ struct TaskListPage {
         Column().width(0).height(0)
           .bindSheet($$this.quickOpen, this.quickSheet(), uiSheetOptions(this.quickCall ? $r('app.string.sys_call') : $r('app.string.quick_actions'),
             (): void => { this.quickOpen = false; }))
+        Column().width(0).height(0)
+          .bindContentCover($$this.cloudHistoryOpen, this.cloudHistorySheetOverlay(), uiWindowPaneSheetOptions((): void => { this.cloudHistoryOpen = false; }))
+        Column().width(0).height(0)
+          .bindContentCover($$this.prSheetOpen, this.prSheetOverlay(), uiWindowPaneSheetOptions((): void => { this.prSheetOpen = false; }))
+        Column().width(0).height(0)
+          .bindContentCover($$this.timeSheetOpen, this.snoozeSheetOverlay(), uiWindowPaneSheetOptions((): void => { this.timeSheetOpen = false; }))
         IncomingShareSurface({
           activeDeviceId: this.newSessionDraftOpen ? this.newSessionDraftDeviceId
             : !!this.selectedTaskKey()
@@ -3210,15 +3218,17 @@ struct TaskListPage {
           this.bulkActionBar()
         }
         if (this.homeOptionsOpen) {
-          UiPaneSheet({ heading: $r('app.string.v160_home_display'), detent: UiPaneSheetDetent.Large,
+          UiPaneSheet({ heading: $r('app.string.v160_home_display'),
             headerAction: (): void => { this.homeReset(); },
             onRequestClose: (): void => { this.homeOptionsOpen = false; },
             content: (): void => { this.homeOptionsSheet(); } }).zIndex(2)
         }
         if (this.projectFolderOpen) {
-          UiPaneSheet({ detent: UiPaneSheetDetent.Large, ownHeader: true, scrollBody: false,
-            keyboardInset: this.foregroundKeyboardInset(), onRequestClose: (): void => { this.projectFolderOpen = false; },
-            content: (): void => { this.projectFolderSheet(); } }).zIndex(2)
+          Column() {
+            UiPaneSheet({ ownHeader: true, scrollBody: false,
+              keyboardInset: this.foregroundKeyboardInset(), onRequestClose: (): void => { this.projectFolderOpen = false; },
+              nestedContent: (scroll: PaneSheetScrollConnection): void => { this.projectFolderSheet(scroll); } })
+          }.width('100%').height('100%').padding({ bottom: this.foregroundKeyboardInset() }).zIndex(2)
         }
       }
       .width(this.viewportWidth > 0 ? this.foregroundWidth() : '100%')
@@ -3393,8 +3403,8 @@ struct TaskListPage {
   private cloudSignature: string = '';
 
   @Builder
-  cloudHistorySheet() {
-    CloudHistory({ actorId: this.cloudHistoryId, onArrived: (row: TeammateRosterEntry) => {
+  cloudHistorySheet(scroll: PaneSheetScrollConnection) {
+    CloudHistory({ sheetScroll: scroll, actorId: this.cloudHistoryId, onArrived: (row: TeammateRosterEntry) => {
       this.cloudHistoryOpen = false;
       this.companionCreated(row.deviceId, row.id);
     } })
@@ -3937,13 +3947,6 @@ struct TaskListPage {
       localGlass: true, glassUnderlay: DRAWER_GLASS_LEVEL,
       onAction: () => this.openSortMenu(),
     })
-    .bindSheet($$this.cloudHistoryOpen, this.cloudHistorySheet(), uiSheetOptions($r('app.string.vh_history'),
-      () => { this.cloudHistoryOpen = false; }, SheetSize.LARGE))
-    .bindSheet($$this.prSheetOpen, this.prSheet(), uiSheetOptions($r('app.string.v160_pr_links'),
-      (): void => { this.prSheetOpen = false; }, SheetSize.LARGE))
-
-    .bindSheet($$this.timeSheetOpen, this.snoozeSheet(), uiSheetOptions($r('app.string.v160_action_snooze'),
-      (): void => { this.timeSheetOpen = false; }, SheetSize.LARGE))
     .bindMenu(this.sortMenuOpen, this.sortMenuContent(),
       uiMenuOptions((): void => { this.sortMenuOpen = false; }, Placement.BottomRight, 'sort-menu'))
   }
@@ -4043,7 +4046,7 @@ struct TaskListPage {
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .accessibilityText($r('app.string.v12_search_filter'))
     .onClick(() => this.openTaskSearchFilter())
-    .bindSheet($$this.taskSearchFilterOpen, this.taskSearchFilterSheet(), this.taskSearchFilterSheetOptions())
+    .bindContentCover($$this.taskSearchFilterOpen, this.taskSearchFilterSheetOverlay(), uiWindowPaneSheetOptions((): void => this.closeTaskSearchFilter()))
   }
 
   @Builder
@@ -4702,12 +4705,10 @@ struct TaskListPage {
   }
   @Builder
   prSheet() {
-    Scroll() {
-      Column() {
-        SessionPrLinks({ deviceId: this.actionTarget.deviceId, sessionId: this.actionTarget.session.id,
-          readOnly: this.actionTarget.session.source === 'review' })
-      }.width('100%').padding(16)
-    }
+    Column() {
+      SessionPrLinks({ deviceId: this.actionTarget.deviceId, sessionId: this.actionTarget.session.id,
+        readOnly: this.actionTarget.session.source === 'review' })
+    }.width('100%').padding(16)
   }
   @Builder
   snoozeSheet() {
@@ -5779,17 +5780,35 @@ struct TaskListPage {
     return '';
   }
 
-  /** 搜索筛选是多选、可重置的长列表：用底部表单（docs/overlay-standard.md §3.2），选择后不关闭。 */
-  private taskSearchFilterSheetOptions(): SheetOptions {
-    const extras = new UiSheetExtras();
-    extras.detents = [SheetSize.MEDIUM, SheetSize.LARGE];
-    extras.traceTag = 'search-filter';
-    return uiSheetOptions($r('app.string.v12_search_filter'), (): void => { this.taskSearchFilterOpen = false; },
-      SheetSize.FIT_CONTENT, extras);
+  @Builder
+  private cloudHistorySheetOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.vh_history'), scrollBody: false, onRequestClose: (): void => { this.cloudHistoryOpen = false; },
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.cloudHistorySheet(scroll); } })
   }
 
   @Builder
-  taskSearchFilterSheet() {
+  private prSheetOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.v160_pr_links'), onRequestClose: (): void => { this.prSheetOpen = false; },
+      content: (): void => { this.prSheet(); } })
+  }
+
+  @Builder
+  private snoozeSheetOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.v160_action_snooze'), onRequestClose: (): void => { this.timeSheetOpen = false; },
+      content: (): void => { this.snoozeSheet(); } })
+  }
+
+  @Builder
+  private taskSearchFilterSheetOverlay() {
+    UiWindowPaneSheet({ heading: $r('app.string.v12_search_filter'), scrollBody: false,
+      onRequestClose: (): void => this.closeTaskSearchFilter(),
+      nestedContent: (scroll: PaneSheetScrollConnection): void => { this.taskSearchFilterSheet(scroll); } })
+  }
+
+  private readonly taskFilterScroller: Scroller = new Scroller();
+
+  @Builder
+  taskSearchFilterSheet(scroll: PaneSheetScrollConnection) {
     Column() {
       if (this.taskSearchFilterCount() > 0) {
         Row() {
@@ -5805,168 +5824,148 @@ struct TaskListPage {
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 4 })
       }
-      Scroll() {
-        Column() {
-          this.taskSearchFilterSectionTitle(this.v12String('v12_search_sort'))
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_relevance'),
-            selected: this.taskSearchSortBy === 'relevance',
-            action: () => this.selectTaskSearchSort('relevance'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_recent_activity'),
-            selected: this.taskSearchSortBy === 'activityDesc',
-            action: () => this.selectTaskSearchSort('activityDesc'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_earliest_activity'),
-            selected: this.taskSearchSortBy === 'activityAsc',
-            action: () => this.selectTaskSearchSort('activityAsc'),
-            count: '',
-          })
-
-          this.taskSearchFilterSectionTitle(this.v12String('v12_search_status'))
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_all_status'),
-            selected: this.taskSearchStatusFilter === 'all',
-            action: () => this.selectTaskSearchStatus('all'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_active'),
-            selected: this.taskSearchStatusFilter === 'active',
-            action: () => this.selectTaskSearchStatus('active'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_archived'),
-            selected: this.taskSearchStatusFilter === 'archived',
-            action: () => this.selectTaskSearchStatus('archived'),
-            count: '',
-          })
-
-          this.taskSearchFilterSectionTitle(this.v12String('v12_search_agent'))
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_all_agents'),
-            selected: this.taskSearchAgentFilter === 'all',
-            action: () => this.selectTaskSearchAgent('all'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_agent_claude_code'),
-            selected: this.taskSearchAgentFilter === 'cc',
-            action: () => this.selectTaskSearchAgent('cc'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_agent_codex'),
-            selected: this.taskSearchAgentFilter === 'codex',
-            action: () => this.selectTaskSearchAgent('codex'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_agent_pi'),
-            selected: this.taskSearchAgentFilter === 'pi',
-            action: () => this.selectTaskSearchAgent('pi'),
-            count: '',
-          })
-
-          this.taskSearchFilterSectionTitle(this.v12String('v12_search_time'))
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_any_time'),
-            selected: this.taskSearchLastActivityFilter === 'all',
-            action: () => this.selectTaskSearchLastActivity('all'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_past_one_day'),
-            selected: this.taskSearchLastActivityFilter === '1d',
-            action: () => this.selectTaskSearchLastActivity('1d'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_past_three_days'),
-            selected: this.taskSearchLastActivityFilter === '3d',
-            action: () => this.selectTaskSearchLastActivity('3d'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_past_seven_days'),
-            selected: this.taskSearchLastActivityFilter === '7d',
-            action: () => this.selectTaskSearchLastActivity('7d'),
-            count: '',
-          })
-          this.taskSearchFilterOption({
-            label: this.v12String('v12_search_past_thirty_days'),
-            selected: this.taskSearchLastActivityFilter === '30d',
-            action: () => this.selectTaskSearchLastActivity('30d'),
-            count: '',
-          })
-
-          this.taskSearchFilterSectionTitle(this.v12String('v12_search_project'))
-          ForEach(this.taskSearchProjects(), (project: TaskSearchProjectOption) => {
+      Scroll(this.taskFilterScroller) {
+        Column({ space: UI_SPACE_GROUP }) {
+          UiListGroup({ heading: this.v12String('v12_search_sort') }) {
             this.taskSearchFilterOption({
-              label: `${project.title} · ${project.deviceName}`,
-              selected: this.taskSearchProjectKeys.indexOf(project.key) >= 0,
-              action: () => this.toggleTaskSearchProject(project.key),
-              count: `${project.count}`,
+              label: this.v12String('v12_search_relevance'),
+              selected: this.taskSearchSortBy === 'relevance',
+              action: () => this.selectTaskSearchSort('relevance'),
+              count: '',
             })
-          }, (project: TaskSearchProjectOption) => JSON.stringify(['search-project', project.key,
-            project.title, project.deviceName, project.count]))
-          if (this.taskSearchProjects().length === 0) {
-            Text($r('app.string.v12_no_synced_projects'))
-              .fontSize(13)
-              .fontColor($r('app.color.text_tertiary'))
-              .padding({ left: 10, top: 8, bottom: 8 })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_recent_activity'),
+              selected: this.taskSearchSortBy === 'activityDesc',
+              action: () => this.selectTaskSearchSort('activityDesc'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_earliest_activity'),
+              selected: this.taskSearchSortBy === 'activityAsc',
+              action: () => this.selectTaskSearchSort('activityAsc'),
+              count: '',
+            })
+          }
+          UiListGroup({ heading: this.v12String('v12_search_status') }) {
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_all_status'),
+              selected: this.taskSearchStatusFilter === 'all',
+              action: () => this.selectTaskSearchStatus('all'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_active'),
+              selected: this.taskSearchStatusFilter === 'active',
+              action: () => this.selectTaskSearchStatus('active'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_archived'),
+              selected: this.taskSearchStatusFilter === 'archived',
+              action: () => this.selectTaskSearchStatus('archived'),
+              count: '',
+            })
+          }
+          UiListGroup({ heading: this.v12String('v12_search_agent') }) {
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_all_agents'),
+              selected: this.taskSearchAgentFilter === 'all',
+              action: () => this.selectTaskSearchAgent('all'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_agent_claude_code'),
+              selected: this.taskSearchAgentFilter === 'cc',
+              action: () => this.selectTaskSearchAgent('cc'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_agent_codex'),
+              selected: this.taskSearchAgentFilter === 'codex',
+              action: () => this.selectTaskSearchAgent('codex'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_agent_pi'),
+              selected: this.taskSearchAgentFilter === 'pi',
+              action: () => this.selectTaskSearchAgent('pi'),
+              count: '',
+            })
+          }
+          UiListGroup({ heading: this.v12String('v12_search_time') }) {
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_any_time'),
+              selected: this.taskSearchLastActivityFilter === 'all',
+              action: () => this.selectTaskSearchLastActivity('all'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_past_one_day'),
+              selected: this.taskSearchLastActivityFilter === '1d',
+              action: () => this.selectTaskSearchLastActivity('1d'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_past_three_days'),
+              selected: this.taskSearchLastActivityFilter === '3d',
+              action: () => this.selectTaskSearchLastActivity('3d'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_past_seven_days'),
+              selected: this.taskSearchLastActivityFilter === '7d',
+              action: () => this.selectTaskSearchLastActivity('7d'),
+              count: '',
+            })
+            GlassListDivider({ start: UI_SPACE_PAGE })
+            this.taskSearchFilterOption({
+              label: this.v12String('v12_search_past_thirty_days'),
+              selected: this.taskSearchLastActivityFilter === '30d',
+              action: () => this.selectTaskSearchLastActivity('30d'),
+              count: '',
+            })
+          }
+          UiListGroup({ heading: this.v12String('v12_search_project') }) {
+            ForEach(this.taskSearchProjects(), (project: TaskSearchProjectOption, index: number) => {
+              if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
+              this.taskSearchFilterOption({
+                label: `${project.title} · ${project.deviceName}`,
+                selected: this.taskSearchProjectKeys.indexOf(project.key) >= 0,
+                action: () => this.toggleTaskSearchProject(project.key),
+                count: `${project.count}`,
+              })
+            }, (project: TaskSearchProjectOption) => JSON.stringify(['search-project', project.key,
+              project.title, project.deviceName, project.count]))
+            if (this.taskSearchProjects().length === 0) {
+              Text($r('app.string.v12_no_synced_projects'))
+                .fontSize(13)
+                .fontColor($r('app.color.text_tertiary'))
+                .padding({ left: 10, top: 8, bottom: 8 })
+            }
           }
         }
         .width('100%')
         .padding({ left: 12, right: 12, bottom: 24 })
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.Top)
+        .onSizeChange(() => scroll.measure())
+      }.width('100%').layoutWeight(1).align(Alignment.TopStart)
+        .attributeModifier(paneSheetScroll(scroll, this.taskFilterScroller))
     }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  taskSearchFilterSectionTitle(label: string) {
-    Text(label)
-      .fontSize(12)
-      .fontColor($r('app.color.text_tertiary'))
-      .height(32)
-      .padding({ left: 10, top: 12 })
+    .width('100%').height('100%')
   }
 
   @Builder
   taskSearchFilterOption($$: TaskSearchFilterBinding) {
-    Row({ space: 8 }) {
-      this.menuCheck({ selected: $$.selected })
-      Text($$.label)
-        .fontSize(14)
-        .fontWeight($$.selected ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-      if ($$.count.length > 0) {
-        Text($$.count)
-          .fontSize(11)
-          .fontColor($r('app.color.text_tertiary'))
-      }
-    }
-    .width('100%')
-    .height(42)
-    .padding({ left: 10, right: 10 })
-    .backgroundColor($$.selected ? surfaceSelectionFill(true) : Color.Transparent)
-    .borderRadius(UI_RADIUS_CONTROL)
-    .clickEffect(UI_LIST_CLICK_EFFECT)
-    .onClick($$.action)
+    UiListRow({ label: $$.label, value: $$.count || undefined, checkedRow: $$.selected, onRowClick: $$.action })
   }
 
   /**

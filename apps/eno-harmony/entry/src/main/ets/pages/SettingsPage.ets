@@ -7,6 +7,7 @@ import { PluginMarketPanel } from '../components/plugin-market/PluginMarketPanel
 import { WallpaperControl } from '../components/WallpaperLayer';
 import { AppIconChoice } from '../components/auth/AppIconChoice';
 import { UserBubblePanel, UserBubbleEditor } from '../components/auth/UserBubblePanel';
+import { uiWindowPaneSheetOptions } from '../components/common/UiWindowPaneSheet';
 import { AppearanceControls } from '../components/auth/AppearanceControls';
 import { AccountControls } from '../components/auth/AccountControls';
 import { legalLink } from '../core/auth/LoginFlow';
@@ -1472,6 +1473,11 @@ struct SettingsPage {
     return true;
   }
 
+  @Builder
+  private bubbleEditorOverlay() {
+    UserBubbleEditor({ close: () => { this.bubbleOpen = false; } })
+  }
+
   build() {
     Stack() {
       if (this.pageWidth > 0) {
@@ -1484,12 +1490,11 @@ struct SettingsPage {
           Column() { this.usagePanel(this.usageOverlayFormId) }.layoutWeight(1).height('100%')
         }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
-      if (this.bubbleOpen) {
-        UserBubbleEditor({ close: () => { this.bubbleOpen = false; } })
-      }
     }
     .width('100%')
     .height('100%')
+    .bindContentCover($$this.bubbleOpen, this.bubbleEditorOverlay(),
+      uiWindowPaneSheetOptions((): void => { this.bubbleOpen = false; }))
     .onAreaChange((_old: Area, next: Area) => {
       this.resizeSettings(Number(next.width));
     })

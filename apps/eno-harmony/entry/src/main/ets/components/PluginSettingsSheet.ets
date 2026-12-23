@@ -1,3 +1,4 @@
+import { PaneSheetScrollConnection, paneSheetScroll } from './common/PaneSheetScroll';
 import { RemoteAgentDevice, remoteAgentModelOptions, selectRemoteAgentDevices } from '../core/tasks/RemoteAgentCatalogs';
 import { PluginPickerPeer } from '../core/plugin-engines/PluginEngineStore';
 import { PluginEngine, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
@@ -17,6 +18,9 @@ import { ComposerModelOption } from '../core/ComposerCatalog';
 import { orcaWorkerHostModelOptions, orcaWorkerOptionAvailable } from '../core/tasks/OrcaWorkerFormPresentation';
 import { uiConfirm, uiConfirmCopy } from './common/UiOverlay';
 import { UiActionButton } from './common/UiActions';
+import { UiListGroup, UiListRow } from './common/UiList';
+import { GlassListDivider } from './common/GlassListDivider';
+import { UI_SPACE_GROUP, UI_SPACE_PAGE } from './UiKit';
 
 class SettingsBridge {
   send: (raw: string) => void = () => {};
@@ -51,6 +55,8 @@ class SettingsPorts {
 
 @Component
 export struct PluginSettingsSheet {
+  sheetScroll?: PaneSheetScrollConnection;
+  private readonly settingsScroller: Scroller = new Scroller();
   device: string = '';
   plugin: string = '';
   approval: string = '';
@@ -63,11 +69,14 @@ export struct PluginSettingsSheet {
   @State private tasks: boolean = false;
   @State private errorText: string = '';
   @State private statusText: string = '';
-  @State private url: string = '';
+  @State @Watch('syncWebSheet') private url: string = '';
   @State private revision: string = '';
   @State private modes: string[] = [];
   @State private permission: string = '';
+  @State private defaultPermission: string = '';
   @State private model: string = '';
+  @State private modelGroup: string = '';
+  @State private modelSelection: string = '';
   @State private models: ComposerModelOption[] = [];
   @State private query: string = '';
   @State private choosing: boolean = false;
@@ -97,6 +106,10 @@ export struct PluginSettingsSheet {
 
   private copy(key: string): string {
     return this.getUIContext().getHostContext()!.resourceManager.getStringByNameSync('v160_task_' + key);
+  }
+
+  private syncWebSheet(): void {
+    this.sheetScroll?.setIndependentPreview(this.url.length > 0);
   }
 
   aboutToAppear(): void {
@@ -169,10 +182,13 @@ export struct PluginSettingsSheet {
     if (!this.current()) return;
     const config = readObj(data, 'config');
     this.revision = readStr(data, 'revision');
-    this.permission = readStr(config, 'permissionMode') || readStr(data, 'defaultPermissionMode');
+    this.permission = readStr(config, 'permissionMode');
+    this.defaultPermission = readStr(data, 'defaultPermissionMode');
     this.remote = data['remoteRoutes'] === true;
     this.modes = data['permissionModes'] as string[];
-    this.model = readStr(config, 'modelGroup') || readStr(config, 'model');
+    this.modelGroup = readStr(config, 'modelGroup');
+    this.model = this.modelGroup || readStr(config, 'model');
+    this.modelSelection = this.modelGroup ? '' : this.modelSelectionKey(config);
   }
 
   private async save(field: string, value: Object | null): Promise<void> {
@@ -283,6 +299,12 @@ export struct PluginSettingsSheet {
     return model;
   }
 
+  private modelSelectionKey(value: Object): string {
+    const model = recordOrEmpty(value);
+    return JSON.stringify([model['agentKind'] ?? '', model['providerId'] ?? '', model['model'] ?? '',
+      model['agentDeviceId'] ?? '', model['effort'] ?? '', model['fastMode'] === true]);
+  }
+
   private async openPage(): Promise<void> {
     if (!this.current() || this.busy) return;
     this.busy = true;
@@ -380,39 +402,51 @@ export struct PluginSettingsSheet {
           .onPageEnd(() => { void this.host?.start(); })
           .layoutWeight(1).width('100%')
       } else {
-        Scroll() {
-          Column({ space: 10 }) {
+        Scroll(this.settingsScroller) {
+          Column({ space: UI_SPACE_GROUP }) {
             if (this.original) {
-              UiActionButton({ label: this.copy('original'), actionEnabled: !this.busy, onAction: () => { void this.openPage(); } })
+              UiListGroup({ heading: '', headingHidden: true }) {
+                UiListRow({ label: this.copy('original'), showChevron: true, rowEnabled: !this.busy,
+                  onRowClick: () => { void this.openPage(); } })
+              }
             }
             if (this.tasks && this.revision) {
-              Text(this.copy('permission') + ' · ' + this.permissionLabel(this.permission)).fontColor($r('app.color.text_primary'))
-              Flex({ wrap: FlexWrap.Wrap }) {
+              UiListGroup({ heading: this.copy('permission') }) {
                 ForEach(this.modes, (mode: string) => {
-                  UiActionButton({ label: this.permissionLabel(mode), actionEnabled: !this.busy && !this.errorText,
-                    onAction: () => { void this.save('permissionMode', mode); } })
+                  UiListRow({ label: this.permissionLabel(mode), rowEnabled: !this.busy && !this.errorText,
+                    checkedRow: this.permission === mode, onRowClick: () => { void this.save('permissionMode', mode); } })
+                  GlassListDivider({ start: UI_SPACE_PAGE })
                 }, (mode: string) => mode)
-                UiActionButton({ label: this.copy('defaults'), onAction: () => { void this.save('permissionMode', null); } })
+                UiListRow({ label: this.copy('defaults'), value: this.permissionLabel(this.defaultPermission),
+                  checkedRow: !this.permission, onRowClick: () => { void this.save('permissionMode', null); } })
               }
-              Text(this.copy('model') + ' · ' + (this.model || this.copy('defaults'))).fontColor($r('app.color.text_primary'))
-              UiActionButton({ label: this.copy('model'), actionEnabled: !this.busy, onAction: () => { void this.chooseModel(); } })
-              UiActionButton({ label: this.copy('defaults'), onAction: () => { void this.save('model', null); } })
-              if (this.choosing) {
-                Search({ value: this.query, placeholder: this.copy('search') }).onChange((value: string) => { this.query = value; })
-                ForEach(this.groups.filter((group: CompanionModelGroup) =>
-                  group.name.toLowerCase().includes(this.query.toLowerCase())), (group: CompanionModelGroup) => {
-                  UiActionButton({ label: this.copy('group') + ' · ' + group.name, actionEnabled: !this.busy,
-                    onAction: () => { void this.selectGroup(group.id); } })
-                }, (group: CompanionModelGroup) => JSON.stringify(group))
-                ForEach(this.models.filter((row: ComposerModelOption) =>
-                  (row.label + row.providerId + row.id).toLowerCase().includes(this.query.toLowerCase())), (row: ComposerModelOption) => {
-                  UiActionButton({ label: row.label + ' · ' + row.providerId + ' · ' + row.pickerHarness + (row.agentDeviceName ? ' · ' + row.agentDeviceName : ''),
-                    actionEnabled: !this.busy, onAction: () => { void this.save('model', this.modelPatch(row)); } })
-                }, (row: ComposerModelOption) => JSON.stringify(row))
+              UiListGroup({ heading: this.copy('model') }) {
+                UiListRow({ label: this.copy('model'), value: this.model || this.copy('defaults'), showChevron: true,
+                  rowEnabled: !this.busy, onRowClick: () => { void this.chooseModel(); } })
+                GlassListDivider({ start: UI_SPACE_PAGE })
+                UiListRow({ label: this.copy('defaults'), checkedRow: !this.model,
+                  onRowClick: () => { void this.save('model', null); } })
+                if (this.choosing) {
+                  Search({ value: this.query, placeholder: this.copy('search') }).onChange((value: string) => { this.query = value; })
+                  ForEach(this.groups.filter((group: CompanionModelGroup) =>
+                    group.name.toLowerCase().includes(this.query.toLowerCase())), (group: CompanionModelGroup) => {
+                    GlassListDivider({ start: UI_SPACE_PAGE })
+                    UiListRow({ label: this.copy('group') + ' · ' + group.name, rowEnabled: !this.busy,
+                      checkedRow: this.modelGroup === group.id, onRowClick: () => { void this.selectGroup(group.id); } })
+                  }, (group: CompanionModelGroup) => JSON.stringify(group))
+                  ForEach(this.models.filter((row: ComposerModelOption) =>
+                    (row.label + row.providerId + row.id).toLowerCase().includes(this.query.toLowerCase())), (row: ComposerModelOption) => {
+                    GlassListDivider({ start: UI_SPACE_PAGE })
+                    UiListRow({ label: row.label, detail: row.providerId + ' · ' + row.pickerHarness + (row.agentDeviceName ? ' · ' + row.agentDeviceName : ''),
+                      rowEnabled: !this.busy, checkedRow: this.modelSelection === this.modelSelectionKey(this.modelPatch(row)),
+                      onRowClick: () => { void this.save('model', this.modelPatch(row)); } })
+                  }, (row: ComposerModelOption) => JSON.stringify(row))
+                }
               }
             }
-          }.width('100%')
-        }.layoutWeight(1).width('100%')
+          }.width('100%').onSizeChange(() => this.sheetScroll?.measure())
+        }.layoutWeight(1).width('100%').align(Alignment.TopStart)
+          .attributeModifier(paneSheetScroll(this.sheetScroll, this.settingsScroller))
       }
     }.width('100%').height('100%').padding(16)
   }
