@@ -76,18 +76,18 @@ class AgentNetWire implements WireSocket {
   constructor(address: string, headers: string, callbacks: WireCallbacks) {
     // As a browser WebSocket: a socket that reports an error is already closed. The uplink only reconnects on its close,
     // and closing it from the error handler makes this wire inactive before the native close event arrives.
-    const fail = (): void => {
+    const fail = (error: BusinessError): void => {
       if (!this.active) return;
       this.active = false;
-      callbacks.error();
+      callbacks.error(error.code);
       callbacks.close(1006);
     };
     this.socket.on('open', (error: BusinessError) => {
-      if (this.active) { if (error) callbacks.error(); else callbacks.open(); }
+      if (this.active) { if (error) fail(error); else callbacks.open(); }
     });
     this.socket.on('message', (_error: BusinessError, data: string | ArrayBuffer) => {
       if (!this.active) return;
-      if (_error) { fail(); return; }
+      if (_error) { fail(_error); return; }
       callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string');
     });
     this.socket.on('error', fail);
@@ -99,7 +99,7 @@ class AgentNetWire implements WireSocket {
     const options: webSocket.WebSocketRequestOptions = {
       header: JSON.parse(headers) as Record<string, string>,
     };
-    void this.socket.connect(address, options).catch(() => { if (this.active) callbacks.error(); });
+    void this.socket.connect(address, options).catch(fail);
   }
   send(data: string, binary: boolean): void {
     const decoded = binary ? new util.Base64Helper().decodeSync(
@@ -245,7 +245,7 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     const properties: Record<string, string> = {
       'protocol': parsed.protocol, 'hostname': parsed.hostname, 'host': parsed.host,
       'username': parsed.username, 'password': parsed.password, 'search': parsed.search,
-      'hash': parsed.hash, 'pathname': parsed.pathname, 'href': parsed.href,
+      'hash': parsed.hash, 'pathname': parsed.pathname, 'href': parsed.href, 'origin': parsed.origin,
     };
     return JSON.stringify(properties);
   }
@@ -328,9 +328,10 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     if (!address.startsWith(this.config.baseUrl + '/api/agent-net/')) throw new Error('AGENT_NET_ORIGIN_MISMATCH');
     if (!['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) throw new Error('AGENT_NET_INVALID_METHOD');
     const response = await new HarmonyHttp().requestJson(address, method as HttpMethod,
-      JSON.parse(headers) as Record<string, string>, body || undefined, 12000, true);
+      JSON.parse(headers) as Record<string, string>, body || undefined, 3000, true);
     this.check();
     const result: Record<string, Object> = { 'status': response.statusCode, 'body': response.body };
+    if (response.date) result['headers'] = { 'date': response.date };
     return JSON.stringify(result);
   }
   /** Every address of this phone's networks (Mobile's localIpAddresses); the bundle keeps the usable ones. */

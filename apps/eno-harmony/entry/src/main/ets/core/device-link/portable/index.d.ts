@@ -9,7 +9,7 @@ export interface WireCallbacks {
   open(): void;
   message(data: string, binary: boolean): void;
   close(code: number): void;
-  error(): void;
+  error(status: number): void;
 }
 export interface WireSocket {
   send(data: string, binary: boolean): void;

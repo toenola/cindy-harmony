@@ -4,38 +4,38 @@ var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "
 
 // entry/src/main/ets/core/device-link/portable/discovery.js
 var B = 2 * 1024 * 1024;
-var Jn = 4 * 1024 * 1024;
-var Z = "local-db:sessions:delete-status:v1";
-var Pt = "cindy-oss-attach";
-var Ct = "xdt-oss-attach";
-var Nr = `${Pt}://m/`;
-var xr = `${Ct}://m/`;
-var Ur = 2 * 1024 ** 3;
+var ar = 4 * 1024 * 1024;
+var J = "local-db:sessions:delete-status:v1";
+var Ct = "cindy-oss-attach";
+var Dt = "xdt-oss-attach";
+var qr = `${Ct}://m/`;
+var Wr = `${Dt}://m/`;
+var zr = 2 * 1024 ** 3;
 var xe = "maker:composer-draft:get";
-var Le = "maker:composer-draft:list";
-var J = "maker:composer-draft:mutate";
-var Kr = 512 * 1024;
-var Gr = 720 * 60 * 60 * 1e3;
-var $r = 20 * 1024 * 1024;
-var Me = 3e4;
-var zr = 15 * 6e4;
+var Me = "maker:composer-draft:list";
+var Q = "maker:composer-draft:mutate";
+var Qr = 512 * 1024;
+var ei = 720 * 60 * 60 * 1e3;
+var ti = 20 * 1024 * 1024;
+var Be = 3e4;
+var ni = 15 * 6e4;
 var D = "device-link:file-peer";
-var Zr = 128 * 1024;
-var Jr = 1024 * 1024;
-var Qr = 16 * 1024;
-var ei = 2 * 1024 * 1024 * 1024;
-var Ot = 5 * 6e4;
-var Be = 256 * 1024;
-var Nt = 60 * 6e4;
-var ti = 4 * 1024 * 1024;
-var ni = Math.ceil(1048576 / 3) * 4;
-var Ue = "maker:machine:status";
-var Q = "device-link:agent-net-switch:v1";
-var ee = "device-link:ssh-access:v1";
+var si = 128 * 1024;
+var ai = 1024 * 1024;
+var li = 16 * 1024;
+var ci = 2 * 1024 * 1024 * 1024;
+var Nt = 5 * 6e4;
+var Ue = 256 * 1024;
+var Lt = 60 * 6e4;
+var di = 4 * 1024 * 1024;
+var ui = Math.ceil(1048576 / 3) * 4;
+var Fe = "maker:machine:status";
+var ee = "device-link:agent-net-switch:v1";
+var te = "device-link:ssh-access:v1";
 var p = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfYPtO9L0UmsOJcs+BJ3iMNHFGtQIONiQHLRdZfuvr7";
 var U = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaGP9ZBWsUOAER5H5Zf4eYmzMBURk1Zj2heBDSMKSOi";
 var h = { user: "ubuntu", port: 22, addresses: [{ kind: "public", host: "203.0.113.7" }, { kind: "lan", host: "10.0.0.5" }, { kind: "mdns", host: "studio.local" }], hostKeys: [U] };
-var si = { publicKey: { valid: [{ input: p, expected: { publicKey: p, comment: null } }, { input: `${p} dash@laptop
+var gi = { publicKey: { valid: [{ input: p, expected: { publicKey: p, comment: null } }, { input: `${p} dash@laptop
 `, expected: { publicKey: p, comment: "dash@laptop" } }, { input: `  ${U}	work key  `, expected: { publicKey: U, comment: "work key" } }], invalid: ["", `from="10.0.0.1" ${p}`, `command="/bin/true" ${p}`, `${p}
 ${U}`, `${p}\r
 \r
@@ -44,152 +44,155 @@ ${U}`, `${p}\r
 ProxyCommand evil` }], hostKeys: [`${p}
 Host *`] } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 7, endpoint: { ...h, addresses: [], hostKeys: [] } } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: { ...h, user: `root
 Host *` } }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 8, endpoint: null } }, { input: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null }, expected: { version: 1, enabled: false, blocked: "PLATFORM_UNSUPPORTED", authorized: false, revision: 3, endpoint: null } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: h, transports: ["quic", "tunnel", "tunnel"] }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 11, endpoint: h, transports: ["tunnel"] } }, { input: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: h, transports: "tunnel" }, expected: { version: 1, enabled: true, blocked: null, authorized: true, revision: 12, endpoint: h } }], invalid: [null, { enabled: "yes", blocked: null, authorized: true, revision: 1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: -1, endpoint: null }, { enabled: true, blocked: null, authorized: true, revision: 1.5, endpoint: null }, { enabled: true, blocked: null, revision: 1, endpoint: null }] }, announce: { valid: [{ input: { version: 1, enabled: true, revision: 9, authorized: false }, expected: { version: 1, enabled: true, revision: 9, authorized: false } }, { input: { enabled: false, revision: 0, authorized: false, extra: "x" }, expected: { version: 1, enabled: false, revision: 0, authorized: false } }], invalid: [null, { enabled: true, revision: "9", authorized: false }, { enabled: true, revision: 9 }] } };
-var Fe = "device-link:ssh-tunnel:v1";
+var He = "device-link:ssh-tunnel:v1";
 var xt = Math.ceil(10922.666666666666) * 4;
 var a = "tunnel_0123456789abcdef";
 var F = "A".repeat(xt - 4) + "AAA=";
-var li = { request: { valid: [{ input: { action: "open", tunnelId: a }, expected: { action: "open", tunnelId: a } }, { input: { action: "open", tunnelId: a, future: 1 }, expected: { action: "open", tunnelId: a } }, { input: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" }, expected: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" } }, { input: { action: "write", tunnelId: a, seq: 7, data: "AA==" }, expected: { action: "write", tunnelId: a, seq: 7, data: "AA==" } }, { input: { action: "read", tunnelId: a, offset: 0 }, expected: { action: "read", tunnelId: a, offset: 0 } }, { input: { action: "read", tunnelId: a, offset: 65536 }, expected: { action: "read", tunnelId: a, offset: 65536 } }, { input: { action: "close", tunnelId: a }, expected: { action: "close", tunnelId: a } }], invalid: [null, [], { action: "open" }, { action: "open", tunnelId: "short" }, { action: "open", tunnelId: `${a}/../x` }, { action: "connect", tunnelId: a, host: "10.0.0.5", port: 22 }, { action: "write", tunnelId: a, seq: 0, data: "" }, { action: "write", tunnelId: a, seq: -1, data: "AA==" }, { action: "write", tunnelId: a, seq: 1.5, data: "AA==" }, { action: "write", tunnelId: a, seq: 0, data: "AA=" }, { action: "write", tunnelId: a, seq: 0, data: `A
+var yi = { request: { valid: [{ input: { action: "open", tunnelId: a }, expected: { action: "open", tunnelId: a } }, { input: { action: "open", tunnelId: a, future: 1 }, expected: { action: "open", tunnelId: a } }, { input: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" }, expected: { action: "write", tunnelId: a, seq: 0, data: "U1NILTIuMC0=" } }, { input: { action: "write", tunnelId: a, seq: 7, data: "AA==" }, expected: { action: "write", tunnelId: a, seq: 7, data: "AA==" } }, { input: { action: "read", tunnelId: a, offset: 0 }, expected: { action: "read", tunnelId: a, offset: 0 } }, { input: { action: "read", tunnelId: a, offset: 65536 }, expected: { action: "read", tunnelId: a, offset: 65536 } }, { input: { action: "close", tunnelId: a }, expected: { action: "close", tunnelId: a } }], invalid: [null, [], { action: "open" }, { action: "open", tunnelId: "short" }, { action: "open", tunnelId: `${a}/../x` }, { action: "connect", tunnelId: a, host: "10.0.0.5", port: 22 }, { action: "write", tunnelId: a, seq: 0, data: "" }, { action: "write", tunnelId: a, seq: -1, data: "AA==" }, { action: "write", tunnelId: a, seq: 1.5, data: "AA==" }, { action: "write", tunnelId: a, seq: 0, data: "AA=" }, { action: "write", tunnelId: a, seq: 0, data: `A
 A=` }, { action: "write", tunnelId: a, seq: 0, data: `${F}AAAA` }, { action: "write", tunnelId: a, seq: 0 }, { action: "read", tunnelId: a }, { action: "read", tunnelId: a, offset: "0" }] }, readReply: { valid: [{ offset: 0, input: { offset: 0, data: "", eof: false }, expected: { offset: 0, data: "", eof: false } }, { offset: 9, input: { offset: 9, data: F, eof: true, extra: 1 }, expected: { offset: 9, data: F, eof: true } }], invalid: [{ offset: 0, input: null }, { offset: 0, input: { offset: 4, data: "", eof: false } }, { offset: 0, input: { offset: 0, data: "", eof: "no" } }, { offset: 0, input: { offset: 0, data: `${F}AAAA`, eof: false } }] } };
-var te = "device-link:peer-app-update:v1";
-var ne = "device-link:remote-settings:v1";
-var re = "device-link:wol:wake:v1";
-var Ve = 15e3;
-var pi = 15 * 6e4;
-var ie = "device-link:voice:call";
+var ne = "device-link:peer-app-update:v1";
+var re = "device-link:remote-settings:v1";
+var H = "device-link:wol:wake:v1";
+var ie = 15e3;
+var ki = 15 * 6e4;
+var oe = "device-link:voice:call";
 var V = "device-link:remote-terminal:v1";
-var oe = "provider-group:remote";
-var H = "provider-group:changed";
-var L = "maker:remote-agent:v1";
-var Lt = ["claude-code", "codex", "pi"];
-var bi = [...Lt, "acp"];
-var Mt = 512 * 1024;
-var Bt = 64 * 1024 * 1024;
-var Ri = Bt / Mt;
-var Ei = 1024 * 1024;
-var ki = 512 * 1024;
-var Ai = 1536 * 1024;
-var Si = 64 * 1024;
-var Ii = 768 * 1024;
-var _i = 3 * 1024 * 1024;
-var vi = 2 * 1024 * 1024;
-var He = "maker:orca:remote-worker:caps";
+var se = "provider-group:remote";
+var q = "provider-group:changed";
+var x = "maker:remote-agent:v1";
+var Mt = ["claude-code", "codex", "pi"];
+var Ti = [...Mt, "acp"];
+var Bt = 512 * 1024;
+var Ut = 64 * 1024 * 1024;
+var wi = Ut / Bt;
+var Pi = 1024 * 1024;
+var Ci = 512 * 1024;
+var Di = 1536 * 1024;
+var Oi = 64 * 1024;
+var Ni = 768 * 1024;
+var Li = 3 * 1024 * 1024;
+var xi = 2 * 1024 * 1024;
+var Ve = "maker:orca:remote-worker:caps";
 var qe = "maker:orca:remote-worker:models";
-var se = "maker:orca:remote-worker:open";
-var q = "maker:orca:remote-worker:worktree:v1";
+var ae = "maker:orca:remote-worker:open";
+var W = "maker:orca:remote-worker:worktree:v1";
 var We = "maker:orca:remote-worker:archive";
 var Ke = "maker:orca:remote-worker:release";
 var Ge = "maker:orca:remote-worker:bridge";
 var $e = "maker:orca:execution-devices";
-var ae = "maker:task-copy";
-var le = "maker:setup-snapshot";
-var ce = "maker:setup-transfer";
-var Di = Math.ceil(716800 / 3) * 4;
+var le = "maker:task-copy";
+var ce = "maker:setup-snapshot";
+var de = "maker:setup-transfer";
+var Hi = Math.ceil(716800 / 3) * 4;
 var ze = "maker:companion-cloud:caps";
 var je = "maker:companion-live:read";
 var Ye = "maker:companion-cloud:targets";
-var de = "maker:companion-cloud:hand-over";
-var ue = "maker:companion-cloud:flush";
-var Ut = "maker:remote-resources:manifest";
-var pe = "maker:remote-resources:list";
-var Ft = "maker:remote-resources:get";
+var ue = "maker:companion-cloud:hand-over";
+var pe = "maker:companion-cloud:flush";
+var Ft = "maker:remote-resources:manifest";
+var fe = "maker:remote-resources:list";
+var Ht = "maker:remote-resources:get";
 var Xe = "maker:remote-resources:invoke";
-var Ze = [Ut, pe, Ft, Xe];
-var xi = 64 * 1024;
+var Ze = [Ft, fe, Ht, Xe];
+var Wi = 64 * 1024;
 var Qe = "agent-island:task-activity";
-var fe = "maker:plugin-engines:changed";
-var he = "maker:controlled-plugin-engines:changed";
-var W = 8e3;
+var he = "maker:plugin-engines:changed";
+var ge = "maker:controlled-plugin-engines:changed";
+var K = 8e3;
 var M = { captureReadyMs: 1e4, platformStatusMs: 8e3, platformHandshakeMs: 13e3, sourcesMs: 5e3, hostMs: 18e3 };
-var ge = M.captureReadyMs + M.platformStatusMs + M.platformHandshakeMs + M.sourcesMs + M.hostMs + 5e3;
-var Vi = { iceConfigMs: W, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: ge + 2e3, connectMs: 15e3, autoDirectConnectMs: 6e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
-var me = "device-link:ai-virtual-display:v1";
-var tt = "device-link:subscribe";
-var jt = "device-link:unsubscribe";
-var Yt = "local-db:history:messages";
-var Xt = "local-db:history:query";
-var ye = "maker:session:handoff";
-var Zt = "maker:input:session-reference-capability";
-var Jt = "device-link:media:fetch";
-var Qt = "device-link:usage-widget:snapshot:v1";
-var en = "device-link:voice:transcribe";
-var tn = "device-link:voice:credential-sync";
-var nn = "device-link:telegram:status";
-var rn = "device-link:telegram:set-online";
-var on = "device-link:voice:dictionary-learning";
-var sn = "device-link:voice:dictionary:get";
-var an = "device-link:voice:dictionary:mutate";
-var be = "maker:session:create-and-enqueue";
-var ln = ["maker:create-session", be, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", ye, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Zt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Le, J, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Ze, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", Z, "local-db:sessions:get-many", "local-db:conversations:search", Yt, Xt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:nav-index", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", tt, jt, Jt, D, ae, le, ce, Q, ee, Fe, te, ne, re, L, oe, en, tn, on, sn, an, ie, V];
-var cn = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", "notification:mark-session-unread", Qe, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", He, Ge, qe, q, se, We, Ke, $e, Ue, ze, je, Ye, de, ue, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", Qt, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", nn, rn];
-var Re = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", me, ...ln, ...cn]);
-var dn = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [D]: 3e4, [J]: Me, "device-link:remote-desktop:v1": ge, [me]: 15e3, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [be]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [ye]: 65e3, [q]: 18e4, [se]: 6e4, [de]: 42e4, [ue]: 42e4, [le]: 6e4, [ce]: 3e5, [Q]: 15e3, [te]: 2e4, [ne]: 3e4, [re]: Ve, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [Z]: 12e3, "local-db:sessions:get-many": 12e3 };
-var hn = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, n) => `F${n + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash"];
-var Mo = new Set(hn);
-var ks = 61 * 6e4;
-var As = 4 * 1024;
-var mn = 12;
-var yn = 4;
-var bn = 2;
-var Ls = mn - yn - bn;
-var Fs = 30 * 6e4;
-var it = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", H]);
-var Vs = 8 * 1024 * 1024;
-var Ys = /* @__PURE__ */ new Set([...it, fe, he]);
-var na = 4 * 1024 * 1024;
-var ra = 2 * 1024 * 1024;
-var En = 32 * 1024;
-var kn = 128 * 1024;
-var aa = 4 * 1024 * 1024;
-var An = 16 * 1024 * 1024;
-var Sn = 16 * 1024 * 1024;
-var In = 8 * 1024 * 1024;
-var at = 2e3;
-var lt = 5;
-var ct = 8;
-var _n = 5 * 6e4;
+var me = M.captureReadyMs + M.platformStatusMs + M.platformHandshakeMs + M.sourcesMs + M.hostMs + 5e3;
+var Yi = { iceConfigMs: K, iceConfigBridgeMs: 500, maxCandidates: 128, batchSize: 16, pollMs: 250, exchangeMs: 3e4, disconnectedMs: 5e3, answerMs: me + 2e3, connectMs: 15e3, autoDirectConnectMs: 6e3, legacyGatherMs: 5e3, stableMs: 3e4, retryMs: [1e3, 3e3, 8e3] };
+var ye = "device-link:ai-virtual-display:v1";
+var et = "maker:remote-plugin:v1";
+var nt = "device-link:subscribe";
+var Yt = "device-link:unsubscribe";
+var Xt = "local-db:history:messages";
+var Zt = "local-db:history:query";
+var be = "maker:session:handoff";
+var Jt = "maker:input:session-reference-capability";
+var Qt = "device-link:media:fetch";
+var en = "device-link:usage-widget:snapshot:v1";
+var tn = "device-link:voice:transcribe";
+var nn = "device-link:voice:credential-sync";
+var rn = "device-link:telegram:status";
+var on = "device-link:telegram:set-online";
+var sn = "device-link:voice:dictionary-learning";
+var an = "device-link:voice:dictionary:get";
+var ln = "device-link:voice:dictionary:mutate";
+var Re = "maker:session:create-and-enqueue";
+var cn = ["maker:create-session", Re, "maker:close-session", "maker:abort-session", "maker:send", "maker:mcp-apps:v1", "maker:answer-plugin-call:v1", be, "maker:steer", "maker:session:prewarm", "maker:list-active", "maker:any-session-in-turn", "maker:session-in-turn", "maker:review:start", Jt, "maker:input:get-projection", "maker:input:enqueue", "maker:input:compact", "maker:compact-session", "maker:input:steer", "maker:input:stop", "maker:input:resume", "maker:images:retry", "maker:input:retry-last-error", "maker:input:clear-error", "maker:input:cancel-usage-limit-wait", "maker:input:remove", "maker:input:update-text", "maker:input:update-content", "maker:input:move", "maker:input:set-expanded", "maker:input:set-interaction-lock", "maker:input:set-edit-lock", "maker:input:set-hold", "maker:input:clear-session", "maker:persist-turn-error-deferred", "maker:resolve-interaction", "maker:get-pending-interactions", "maker:set-model", "maker:switch-session-agent", "maker:get-session-agent-switch-intent", "maker:set-effort", "maker:set-permission-mode", "maker:set-fast-mode", "maker:set-thinking-enabled", "maker:set-plan-mode", "maker:set-context-window-budget", "maker:get-context-window-bounds", "maker:model-context-limit:get", "maker:set-extra-dirs", "maker:set-writable-dirs", "maker:get-session-tree", "maker:navigate-session-tree", "maker:set-session-model-pref", "model-groups:get", "model-groups:resolve", "model-groups:commit", "model-groups:bind-session", "model-groups:unbind-session", "model-groups:get-session-binding", "model-groups:switch-offer", "model-groups:route-note", "maker:get-capabilities", "maker:list-available-agents", "maker:list-plugin-engines", "maker:refresh-plugin-engines", "maker:get-plugin-engine-usage", "maker:get-new-maker-defaults", xe, Me, Q, "maker:model-favorites:get", "maker:model-favorites:apply", "maker:worker-roles:get", "maker:worker-roles:apply", "maker:worker-permission-preference", "maker:apply-new-maker-draft-pref", "maker:apply-new-maker-worktree-pref", "maker:get-new-maker-worktree-branch-pref", "maker:apply-new-maker-worktree-branch-pref", "sidebar-settings:get-project-order", "sidebar-settings:apply-project-order", "sidebar-settings:get-project-aliases", "sidebar-settings:set-project-info", "sidebar-settings:list-project-imports", "sidebar-settings:cancel-project-import", "sidebar-settings:dismiss-project-import", "sidebar-settings:get-project-icon-image", "sidebar-settings:get-project-auto-icon", "maker:provider:list", "maker:provider:models-auto-refresh", "maker:provider-share:received-catalogs", "maker:model-catalog:read", "maker:git-safety:get", "git-context:get-for-session", "git-context:pr-refs:list", "git-context:pr-refs:list-all", "git-context:pr-refs:manage", "git-context:pr-status", "git-context:mr-status", "git-context:github-read", ...Ze, "maker:settings:navigate", "local-db:sessions:list", "local-db:task-tags:execute", "local-db:sessions:get", J, "local-db:sessions:get-many", "local-db:conversations:search", Xt, Zt, "local-db:messages:list", "local-db:messages:view", "local-db:messages:work-details", "local-db:messages:view-intent", "local-db:messages:around", "local-db:messages:around-client-id", "local-db:messages:nav-index", "local-db:messages:estimatedSessionValue", "local-db:recent-workdirs:list", "local-db:project-aliases:list", "local-db:recent-workdirs:remove", "local-db:sessions:patch-meta", "local-db:sessions:project-archive", "local-db:sessions:discard-unused", "local-db:sessions:interrupted-pending", "local-db:sessions:ack-interrupted", "local-db:messages:dismiss-error", "maker:message:delete", nt, Yt, Qt, D, le, ce, de, ee, te, He, ne, re, H, x, se, tn, nn, sn, an, ln, oe, V];
+var dn = ["maker:schedule:list", "maker:schedule:get", "maker:schedule:create", "maker:schedule:update", "maker:schedule:delete", "maker:schedule:pause", "maker:schedule:resume", "maker:schedule:run-now", "maker:schedule:list-runs", "maker:schedule:list-sidebar-index-runs", "maker:schedule:list-cost-summaries", "maker:schedule:delete-run", "maker:schedule:get-runtime-state", "maker:schedule:get-inflight-count", "maker:schedule:get-unread-count", "maker:schedule:mark-run-read", "maker:schedule:mark-all-runs-read", "maker:schedule:mark-schedule-runs-read", "maker:schedule:list-templates", "maker:schedule:create-from-template", "maker:schedule:script-capability-status", "maker:schedule:webhook-status", "maker:schedule:webhook-receiver", "maker:schedule:webhook-account", "maker:schedule:webhook-release", "maker:schedule:webhook-restore", "notification:clear-session-attention", "notification:mark-session-unread", Qe, "agent-island:completion-action", "maker:project-automation:reconcile", "maker:project-automation:pending-imports", "maker:project-automation:list-consents", "maker:project-automation:revoke-consent", "maker:project-automation:upsert-schedule", "maker:project-automation:remove-schedule", "maker:worker:create", "maker:worker:project-context", "maker:worker:dispatch-ui-assignment", "maker:worker:list", "maker:worker:switch-focus", "maker:worker:idle", "maker:worker:acknowledge-done", "maker:worker:archive", "maker:worker:update", "maker:team:end", "maker:session:enable-orca", "maker:session:disable-orca", "maker:mark-orca-role", "maker:collaboration-settings:get", "local-db:orca-workflows:get-by-lead", "local-db:orca-workflows:get-by-worker-session", "local-db:orca-workflows:list-workers-by-lead", Ve, Ge, qe, W, ae, We, Ke, $e, et, Fe, ze, je, Ye, ue, pe, "maker:rewind:preview", "maker:rewind:commit", "maker:turn-change-set:apply", "maker:fork", "maker:side-chat:v1", "maker:side-chat:list:v1", "maker:fork-strip-encrypted", "maker:generate-title", "maker:regenerate-title", "maker:predict-prompt", "maker:get-context-usage", "maker:get-workflow-progress", "maker:background-task:output-tail", "maker:session-background-tasks:list", "maker:session-background-activity", "maker:agent-task:stop", "maker:session-background-tasks:stop", "local-db:subagent-runs:list", "local-db:subagent-runs:detail", "local-db:subagent-runs:transcript", "maker:pi-subagent:control", "maker:goal:set", "maker:goal:clear", "maker:goal:get-status", "maker:goal:pause", "maker:goal:resume", "maker:goal:update", "maker:agent:status", "maker:agent:binary-version", "maker:auth:get-state", "maker:usage:today", "maker:usage:account", "maker:usage:codex-rate-limits", "maker:subscription-accounts", "maker:subscription-pool:quota", "maker:usage:codex-rate-limit-reset", "maker:usage:codex-reset-auto-use", en, "maker:usage:claude-subscription", "maker:usage:xai-subscription", "maker:usage:zhipu-coding-plan", "maker:usage:kimi-coding", "maker:usage:opencode-go", "maker:claude-session-route:get", "maker:usage:model-pricing", "maker:usage:device-rows", "maker:api-key:present", "local-db:bots:list", "local-db:bots:get", "local-db:bots:dm-thread:list", "local-db:bots:dm-thread:ensure", "local-db:bots:autonomy:glance", "maker:bot-delegations:list", "maker:bot-delegation:cancel", "maker:bot-direct-message-thread:get", "maker:memory:get", "maker:memory:get-settings", "maker:list-desktop-commands", "maker:list-agent-commands", "maker:list-agent-skills", "maker:list-customizations", "maker:scan-at-resources", "ghosts:composer-list", "maker:plugins:list", "maker:plugins:get-state", "fs:resolve-path", "fs:resolve-path-batch", "fs:list-dir", "fs:stat-path", "fs:mkdir-p", "file-browser:remote-op", "git-review:remote-op", "text-file:read-preview", "learn:start", "learn:list-runs", "learn:get-proposal-diff", "learn:apply", "learn:discard", "learn:cancel", "desktop-cmd:run", "worktree:detect-cwd", "worktree:list-branches", "worktree:list-sparse-profiles", "worktree:checkout", "worktree:branch-sync-status", "worktree:sync-branch", "worktree:suggest-name", "worktree:create", "worktree:discard-precreated", "worktree:cancel-precreated", "worktree:removal-preview", "worktree:restore-status", "worktree:restore-for-session", rn, on];
+var Ee = /* @__PURE__ */ new Set(["maker:shared-task", "device-link:plugin-oauth:v3", "device-link:remote-desktop:v1", ye, ...cn, ...dn]);
+var un = { "maker:review:start": 9e4, "maker:turn-change-set:apply": 9e4, [D]: 3e4, [Q]: Be, "device-link:remote-desktop:v1": me, [ye]: 15e3, "desktop-cmd:run": 4e4, "worktree:create": 3e5, "worktree:restore-for-session": 3e5, "maker:create-session": 12e4, [Re]: 12e4, "worktree:sync-branch": 9e4, "worktree:discard-precreated": 6e4, "worktree:cancel-precreated": 6e4, "maker:compact-session": 11 * 6e4, "maker:predict-prompt": 45e3, "maker:answer-plugin-call:v1": 5 * 6e4 + 3e4, "maker:worker:dispatch-ui-assignment": 65e3, [be]: 65e3, [W]: 18e4, [ae]: 6e4, [ue]: 42e4, [pe]: 42e4, [ce]: 6e4, [de]: 3e5, [ee]: 15e3, [ne]: 2e4, [re]: 3e4, [H]: ie, "local-db:sessions:list": 12e3, "local-db:sessions:get": 12e3, [J]: 12e3, "local-db:sessions:get-many": 12e3 };
+var gn = ["CapsLock", "ShiftRight", "ControlRight", "AltRight", "MetaRight"];
+var mn = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((e) => `Key${e}`), ..."0123456789".split("").map((e) => `Digit${e}`), ...Array.from({ length: 12 }, (e, n) => `F${n + 1}`), "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash", ...gn];
+var zo = new Set(mn);
+var Ls = 61 * 6e4;
+var xs = 4 * 1024;
+var bn = 12;
+var Rn = 4;
+var En = 2;
+var js = bn - Rn - En;
+var Js = 30 * 6e4;
+var ot = /* @__PURE__ */ new Set(["maker:provider:changed", "maker:agents:changed", "maker:model-catalog:changed", q]);
+var Qs = 8 * 1024 * 1024;
+var la = /* @__PURE__ */ new Set([...ot, he, ge]);
+var ga = 4 * 1024 * 1024;
+var ma = 2 * 1024 * 1024;
+var An = 32 * 1024;
+var Sn = 128 * 1024;
+var Ea = 4 * 1024 * 1024;
+var In = 16 * 1024 * 1024;
+var _n = 16 * 1024 * 1024;
 var vn = 8 * 1024 * 1024;
-var ca = vn / 2;
-var ba = 4 * 1024;
-var Ra = 4 * 1024 * 1024;
-var Ea = 4 * 1024;
-var wn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
-var dt = wn.join("");
-if (!/^[\x20-\x7e]*$/.test(dt)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
-var wa = 512 * 1024;
-var Cn = 4 * 1024 * 1024;
-var ke = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-var K = Uint8Array.from(ke, (e) => e.charCodeAt(0));
-var gt = new Int16Array(128).fill(-1);
-for (let e = 0; e < ke.length; e++) gt[ke.charCodeAt(e)] = e;
-var ft = typeof TextEncoder < "u" ? new TextEncoder() : null;
-var ht = 12288;
-function Ae(e) {
+var lt = 2e3;
+var ct = 5;
+var dt = 8;
+var Tn = 5 * 6e4;
+var wn = 8 * 1024 * 1024;
+var Aa = wn / 2;
+var Da = 4 * 1024;
+var Oa = 4 * 1024 * 1024;
+var Na = 4 * 1024;
+var Cn = ['"source":"pi"', '"source":"codex"', '"agentKind":"codex"', '"agentKind":"pi"', '"remoteContentTruncated":true', '"mobileToolResultProjected":true', "\\n[remote content truncated]", '"outputOmitted":true', '"inputSummary":"', '"processMedia":[', '{"sessionId":"","patch":{"title":"","status":"archived"}}', '{"sessionId":"","activity":{"status":"idle","isRunning":false,"updatedAt":,"unread":false,"title":"","lastMessagePreview":""}}', '{"sessionId":"","status":"idle"}', '{"sessionId":"","status":"running"}', '{"sessionId":""}', '{"type":"done","data":{"type":"result","subtype":"success","is_error":false,"duration_ms":,"num_turns":,"result":"","stop_reason":"end_turn","total_cost_usd":,"usage":{"input_tokens":,"output_tokens":,"cache_read_input_tokens":,"cache_creation_input_tokens":},"modelUsage":{},"requestUsage":{},"usageSegments":[],"usageSegmentsComplete":true},"source":"claude-code"}', '{"type":"status","data":{"status":"Done","tokenUsage":,"contextTokens":,"contextWindow":,"outputTokens":,"durationMs":,"tokenSpeed":,"generationReliable":false,"generationActive":false,"requestUsage":{"epoch":,"models":[{"model":"claude-","inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreateTokens":}]},"isRunning":false},"source":"claude-code"}', '{"type":"usage","data":{"inputTokens":,"outputTokens":,"cacheReadTokens":,"cacheCreationTokens":,"contextTokens":,"contextWindow":}}', '{"sessionId":"","message":{"id":"","rowid":,"clientId":"","sessionId":"","role":"tool_result","content":"","toolUseId":"toolu_","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"agentKind":"cc","createdAt":"2026-"}}', '"role":"user"', '"role":"thinking"', '"role":"tool_use","content":{"toolName":"","input":{}}', '"role":"assistant"', '{"type":"tool_result_full","data":{"toolUseId":"toolu_","fullText":""}}', '{"type":"tool_result","data":{"summary":"","toolUseIds":["toolu_"]}}', '{"type":"tool_result","data":{"toolUseId":"toolu_","content":"","isError":false},"source":"claude-code"}', '"toolName":"TodoWrite","input":{"todos":[{"content":"","status":"pending","activeForm":""}]}', '"toolName":"Write","input":{"file_path":"","content":""}', '"toolName":"Edit","input":{"file_path":"","old_string":"","new_string":"","replace_all":false}', '"toolName":"Grep","input":{"pattern":"","path":"","output_mode":"content","-n":true}', '"toolName":"Read","input":{"file_path":""}', '{"type":"tool_use","data":{"toolUseId":"toolu_","toolName":"Bash","input":{"command":"","description":""}},"source":"claude-code"}', '{"type":"status","data":{"status":"Generating...","isRunning":true},"source":"claude-code"}', '{"type":"thinking","data":{"stage":"start","blockId":"thinking-","startedAt":}', '{"type":"thinking","data":{"stage":"final","blockId":"thinking-","text":"","durationMs":}', '{"type":"thinking","data":{"stage":"delta","blockId":"thinking-","text":""},"source":"claude-code"', '{"type":"text","data":{"text":"","isFinal":true},"source":"claude-code"', '{"sessionId":"","events":[{"sessionId":"","event":{"type":"text","data":{"text":"","isFinal":false},"source":"claude-code","agentMeta":{"uuid":"","sdkSessionId":"","model":"claude-","requestId":"req_"},"turnOrigin":{"kind":"user"},"turnAttemptToken":},"persistId":""}]}'];
+var ut = Cn.join("");
+if (!/^[\x20-\x7e]*$/.test(ut)) throw new Error("PUSH_TRANSFER_DICTIONARY_V1 must be printable ASCII");
+var Ha = 512 * 1024;
+var Bn = 128 * 1024;
+var Gn = 4 * 1024 * 1024;
+var Ae = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+var G = Uint8Array.from(Ae, (e) => e.charCodeAt(0));
+var mt = new Int16Array(128).fill(-1);
+for (let e = 0; e < Ae.length; e++) mt[Ae.charCodeAt(e)] = e;
+var ht = typeof TextEncoder < "u" ? new TextEncoder() : null;
+var gt = 12288;
+function Se(e) {
   let n = e.length;
   if (n === 0) return "";
   let l = [], t = [];
-  for (let s = 0; s < n; s += ht) {
-    let u = Math.min(n, s + ht);
+  for (let s = 0; s < n; s += gt) {
+    let u = Math.min(n, s + gt);
     t.length = 0;
     for (let i = s; i < u; i += 3) {
       let c = e[i], I = i + 1 < u, _ = i + 2 < u, m = I ? e[i + 1] : 0, O = _ ? e[i + 2] : 0;
-      t.push(K[c >> 2], K[(c & 3) << 4 | m >> 4]), I && t.push(K[(m & 15) << 2 | O >> 6]), _ && t.push(K[O & 63]);
+      t.push(G[c >> 2], G[(c & 3) << 4 | m >> 4]), I && t.push(G[(m & 15) << 2 | O >> 6]), _ && t.push(G[O & 63]);
     }
     l.push(String.fromCharCode(...t));
   }
   return l.length === 1 ? l[0] : l.join("");
 }
-function mt(e) {
+function yt(e) {
   if (e.length % 4 === 1) return null;
   let n = new Uint8Array(Math.floor(e.length * 3 / 4)), l = 0, t = 0, s = 0;
   for (let u = 0; u < e.length; u++) {
-    let i = e.charCodeAt(u), c = i < 128 ? gt[i] : -1;
+    let i = e.charCodeAt(u), c = i < 128 ? mt[i] : -1;
     if (c < 0) return null;
     t = t << 6 | c, l += 6, l >= 8 && (l -= 8, n[s++] = t >> l & 255);
   }
   return (t & (1 << l) - 1) !== 0 ? null : n;
 }
-function Se(e) {
-  if (ft) return ft.encode(e);
+function Ie(e) {
+  if (ht) return ht.encode(e);
   let n = [];
   for (let l = 0; l < e.length; l++) {
     let t = e.charCodeAt(l);
@@ -201,52 +204,51 @@ function Se(e) {
   }
   return Uint8Array.from(n);
 }
-var Mn = 128 * 1024;
-var pd = 2 * 6e4;
-var fd = 10 * 6e4;
-var hd = 10 * 6e4;
-var gd = 512 * 1024;
-var md = 128 * 1024;
-var yd = 64 * 1024;
-var bd = 64 * 1024;
-var Rd = 256 * 1024;
-var Ed = 16 * 1024;
-var kd = 16 * 1024 * 1024;
-var Ad = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: at, transportMaxRetryAttempts: lt, transportRetryPassBudget: ct, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
-var qn = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
-var $d = /* @__PURE__ */ new Set([...qn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
-var Wn = 4;
-var Ru = 32 * 1024;
-var Eu = [{ bytes: 64 * 1024, limit: 1 }, { bytes: 128 * 1024, limit: 2 }, { bytes: Be, limit: Wn }];
-var Iu = 64 * 1024;
-var Fu = 5 * 6e4;
-var Vu = 30 * 6e4;
-var Hu = 5 * 6e4;
-var tp = 1440 * 6e4;
-var vp = 600 * 1e3;
-var Tp = 45 * 1e3;
-var wp = 12 * 1e3;
-var Cp = 64 * 1024 * 1024;
-var Dp = 48 * 1024;
-var Up = 5 * 6e4;
-var lf = 32 * 1024 * 1024;
-function G(e) {
-  let n = mt(e);
+var Ld = 2 * 6e4;
+var xd = 10 * 6e4;
+var Md = 10 * 6e4;
+var Bd = 512 * 1024;
+var Ud = 128 * 1024;
+var Fd = 64 * 1024;
+var Hd = 64 * 1024;
+var Vd = 256 * 1024;
+var qd = 16 * 1024;
+var Wd = 16 * 1024 * 1024;
+var Kd = { reconnectBaseMs: 1e3, reconnectMaxMs: 3e4, reconnectStableResetMs: 1e4, pingIntervalMs: 2e4, pongMissLimit: 3, requestTimeoutMs: 3e4, getTokenTimeoutMs: 15e3, handshakeTimeoutMs: 15e3, transportRetryIntervalMs: lt, transportMaxRetryAttempts: ct, transportRetryPassBudget: dt, presenceRetryIntervalMs: 500, stalledLinkPendingMaxAgeMs: 6e4, congestionBackoffBaseMs: 5e3, congestionBackoffMaxMs: 3e4, congestionStableResetMs: 15 * 6e4, duplicateIdentityCooldownBaseMs: 5e3, duplicateIdentityCooldownMaxMs: 6e4, duplicateIdentityStreakResetMs: 5 * 6e4 };
+var Zn = /* @__PURE__ */ new Set(["DESKTOP_VIDEO_BUSY", "DESKTOP_VIDEO_STOPPED", "DESKTOP_VIDEO_UNAVAILABLE"]);
+var fu = /* @__PURE__ */ new Set([...Zn, "DESKTOP_VIDEO_TIMEOUT", "DESKTOP_CAPTURE_PENDING", "DESKTOP_AUDIO_UNAVAILABLE", "DESKTOP_SCREEN_PERMISSION_REQUIRED", "DESKTOP_LOCK_SCREEN_SERVICE_REQUIRED", "DESKTOP_DISPLAY_MISSING", "DESKTOP_LEASE_EXPIRED", "DESKTOP_DISABLED", "DESKTOP_STOPPED", "DESKTOP_BUSY", "DESKTOP_UNAVAILABLE", "INVOKE_TIMEOUT", "NOT_CONNECTED", "DEVICE_OFFLINE"]);
+var Jn = 4;
+var Hu = 32 * 1024;
+var Vu = [{ bytes: 64 * 1024, limit: 1 }, { bytes: 128 * 1024, limit: 2 }, { bytes: Ue, limit: Jn }];
+var Gu = 64 * 1024;
+var sp = 5 * 6e4;
+var ap = 30 * 6e4;
+var lp = 5 * 6e4;
+var Ap = 1440 * 6e4;
+var zp = 600 * 1e3;
+var jp = 45 * 1e3;
+var Yp = 12 * 1e3;
+var Zp = 64 * 1024 * 1024;
+var Jp = 48 * 1024;
+var sf = 5 * 6e4;
+var Pf = 32 * 1024 * 1024;
+function $(e) {
+  let n = yt(e);
   if (n === null) throw new Error("INVALID_BASE64URL");
   return n;
 }
-var $ = Ae;
-var yt;
-var bt = null;
-var Rt;
-var Et = null;
-var Ie = (e) => {
+var z = Se;
+var bt;
+var Rt = null;
+var Et;
+var kt = null;
+var _e = (e) => {
   let n = globalThis.TextEncoder;
-  return typeof n == "function" ? (n !== yt && (yt = n, bt = new n()), bt.encode(e)) : Se(e);
+  return typeof n == "function" ? (n !== bt && (bt = n, Rt = new n()), Rt.encode(e)) : Ie(e);
 };
-function _e(e) {
+function ve(e) {
   let n = globalThis.TextDecoder;
-  if (typeof n == "function") return n !== Rt && (Rt = n, Et = new n("utf-8", { fatal: true })), Et.decode(e);
+  if (typeof n == "function") return n !== Et && (Et = n, kt = new n("utf-8", { fatal: true })), kt.decode(e);
   let l = [], t = [], s = (u) => {
     let i = e[u];
     if (i === void 0 || (i & 192) !== 128) throw new Error("INVALID_UTF8");
@@ -266,51 +268,51 @@ function _e(e) {
   }
   return t.length && l.push(String.fromCharCode(...t)), l.join("");
 }
-function Eg(e, n, l, t) {
-  let s = t(), i = { identity: n({ op: "identity" }), random: async () => n({ op: "random" }), sign: async (d) => n({ op: "sign", text: d }) }, c = { ed25519Verify: (d, y, w) => n({ op: "verify", key: $(d), text: _e(y), signature: $(w) }) === true }, I = (d) => JSON.stringify(["cindy-agent-net-lan/2", d.network, d.device, d.key, d.port, d.at, d.nonce]);
-  function _(d, y, w, kt = () => y) {
-    let b = false, ve = false, N, z, Te, P = /* @__PURE__ */ new Map();
-    async function we() {
+function Wg(e, n, l, t) {
+  let s = t(), i = { identity: n({ op: "identity" }), random: async () => n({ op: "random" }), sign: async (d) => n({ op: "sign", text: d }) }, c = { ed25519Verify: (d, y, w) => n({ op: "verify", key: z(d), text: ve(y), signature: z(w) }) === true }, I = (d) => JSON.stringify(["cindy-agent-net-lan/2", d.network, d.device, d.key, d.port, d.at, d.nonce]);
+  function _(d, y, w, At = () => y) {
+    let b = false, Te = false, N, j, we, P = /* @__PURE__ */ new Map();
+    async function Pe() {
       w();
-      let f = kt();
+      let f = At();
       if (f.identity.signingKey !== y.identity.signingKey || f.identity.transportKey !== y.identity.transportKey) throw new Error("AGENT_NET_IDENTITY_CHANGED");
       let R = { v: 2, network: d.networkId, device: y.identity.deviceId, key: y.identity.transportKey, port: d.port, at: Date.now(), nonce: (await f.random()).slice(0, 16) }, E = { ...R, signature: await f.sign(I(R)) };
       w();
-      let r = $(Ie(JSON.stringify(E))), v = {};
+      let r = z(_e(JSON.stringify(E))), v = {};
       if (r.length > 1600) throw new Error("AGENT_NET_DISCOVERY_RECORD_TOO_LARGE");
       for (let k = 0; k * 200 < r.length; k++) v["b" + k] = r.slice(k * 200, (k + 1) * 200);
       return JSON.stringify(v);
     }
-    let j = () => {
-      b || (b = true, z && clearInterval(z), Te?.remove(), P.clear(), N && s?.stopLan?.(N).catch(() => {
+    let Y = () => {
+      b || (b = true, j && clearInterval(j), we?.remove(), P.clear(), N && s?.stopLan?.(N).catch(() => {
       }));
     };
     return { start: () => {
-      ve || b || !s?.startLan || (ve = true, Te = s.addListener("onLanService", (f) => {
+      Te || b || !s?.startLan || (Te = true, we = s.addListener("onLanService", (f) => {
         if (!(b || f.id !== N)) try {
           if (w(), !f.txt || Object.keys(f.txt).length > 8 || !Array.isArray(f.addresses)) return;
           let R = [];
           for (let g = 0; g < 8 && f.txt["b" + g] !== void 0; g++) {
-            let x = f.txt["b" + g];
-            if (typeof x != "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(x)) return;
-            R.push(x);
+            let L = f.txt["b" + g];
+            if (typeof L != "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(L)) return;
+            R.push(L);
           }
-          let E = G(R.join(""));
+          let E = $(R.join(""));
           if (E.length > 1024) return;
-          let r = JSON.parse(_e(E));
+          let r = JSON.parse(ve(E));
           if (Object.keys(r).length !== 8 || r.v !== 2 || r.network !== d.networkId || r.device === y.identity.deviceId || typeof r.device != "string" || typeof r.key != "string" || typeof r.signature != "string" || typeof r.nonce != "string" || !/^[A-Za-z0-9_-]{16}$/.test(r.nonce) || !Number.isSafeInteger(r.at) || Math.abs(Date.now() - r.at) > 15e3 || r.port !== f.port || !Number.isInteger(r.port) || r.port < 1 || r.port > 65535) return;
           let v = d.certificateFor(r.device);
-          if (!v || v.transportKey !== r.key || v.networkId !== r.network || !c.ed25519Verify(G(v.signingKey), Ie(I(r)), G(r.signature))) return;
+          if (!v || v.transportKey !== r.key || v.networkId !== r.network || !c.ed25519Verify($(v.signingKey), _e(I(r)), $(r.signature))) return;
           let k = f.addresses.slice(0, 16).find((g) => typeof g == "string" && /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(g));
           if (!k) return;
-          let Pe = r.device + ":" + r.nonce;
-          for (let [g, x] of P) Date.now() - x > 15e3 && P.delete(g);
-          if (P.has(Pe) || P.size >= 512) return;
-          P.set(Pe, Date.now()), d.onCandidate(r.device, { address: k, port: r.port });
+          let Ce = r.device + ":" + r.nonce;
+          for (let [g, L] of P) Date.now() - L > 15e3 && P.delete(g);
+          if (P.has(Ce) || P.size >= 512) return;
+          P.set(Ce, Date.now()), d.onCandidate(r.device, { address: k, port: r.port });
         } catch {
         }
       }), (async () => {
-        let f = await we();
+        let f = await Pe();
         if (b) return;
         let R = await s.startLan(d.port, f);
         if (b) {
@@ -319,16 +321,16 @@ function Eg(e, n, l, t) {
         }
         N = R, w();
         let E = false;
-        z = setInterval(() => {
+        j = setInterval(() => {
           E || b || (E = true, (async () => {
-            let r = await we();
+            let r = await Pe();
             b || await s.updateLan?.(N, r);
-          })().catch(j).finally(() => {
+          })().catch(Y).finally(() => {
             E = false;
           }));
         }, 5e3);
-      })().catch(j));
-    }, close: j };
+      })().catch(Y));
+    }, close: Y };
   }
   let m = _(e, i, l), O = false;
   return { start: () => m.start(), close() {
@@ -991,6 +993,9 @@ var REMOTE_DESKTOP_NETWORK = {
 var AI_VIRTUAL_DISPLAY_CHANNEL = "device-link:ai-virtual-display:v1";
 var AI_VIRTUAL_DISPLAY_TIMEOUT_MS = 15e3;
 
+// ../../packages/device-link/src/remotePluginCall.ts
+var REMOTE_PLUGIN_CALL_INVOKE_CHANNEL = "maker:remote-plugin:v1";
+
 // ../../packages/device-link/src/allowlist.ts
 var DL_SUBSCRIBE_CHANNEL = "device-link:subscribe";
 var DL_UNSUBSCRIBE_CHANNEL = "device-link:unsubscribe";
@@ -1223,6 +1228,7 @@ var EXTENDED_INVOKE_CHANNELS = [
   ORCA_REMOTE_WORKER_ARCHIVE_CHANNEL,
   ORCA_REMOTE_WORKER_RELEASE_CHANNEL,
   ORCA_EXECUTION_DEVICES_CHANNEL,
+  REMOTE_PLUGIN_CALL_INVOKE_CHANNEL,
   MACHINE_STATUS_CHANNEL,
   COMPANION_CLOUD_CAPS_CHANNEL,
   COMPANION_LIVE_CHANNEL,
@@ -1381,6 +1387,13 @@ var CLIPBOARD_MAX_CHARS = 32 * 1024 * 1024;
 
 // ../../packages/device-link/src/remoteDesktop.ts
 var REMOTE_DESKTOP_CHANNEL = "device-link:remote-desktop:v1";
+var DESKTOP_EXTENDED_KEY_CODES = [
+  "CapsLock",
+  "ShiftRight",
+  "ControlRight",
+  "AltRight",
+  "MetaRight"
+];
 var DESKTOP_KEY_CODES = [
   ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((key3) => `Key${key3}`),
   ..."0123456789".split("").map((key3) => `Digit${key3}`),
@@ -1414,7 +1427,8 @@ var DESKTOP_KEY_CODES = [
   "Backquote",
   "Comma",
   "Period",
-  "Slash"
+  "Slash",
+  ...DESKTOP_EXTENDED_KEY_CODES
 ];
 var codes = new Set(DESKTOP_KEY_CODES);
 
@@ -1468,7 +1482,13 @@ function isBackgroundInvoke(channel, args) {
     const request2 = args?.[0];
     if (!request2 || typeof request2 !== "object" || Array.isArray(request2)) return false;
     const op = request2.op;
-    return op === "screens";
+    return op === "screens" || op === "sessions";
+  }
+  if (channel === WOL_WAKE_CHANNEL) {
+    const request2 = args?.[0];
+    if (!request2 || typeof request2 !== "object" || Array.isArray(request2)) return false;
+    const op = request2.op;
+    return op === "profile" || op === "probe";
   }
   if (channel !== PROVIDER_GROUP_REMOTE_CHANNEL) return false;
   const request = args?.[0];
@@ -1806,6 +1826,7 @@ function byteLength(text2) {
 var INVOKE_DELTA_CHANNELS = /* @__PURE__ */ new Set([
   "local-db:sessions:list",
   "maker:remote-resources:list",
+  "maker:schedule:list",
   "maker:schedule:list-sidebar-index-runs",
   "ghosts:composer-list"
 ]);
@@ -2138,11 +2159,17 @@ if (!/^[\x20-\x7e]*$/.test(PUSH_TRANSFER_DICTIONARY_V1)) {
 // ../../packages/device-link/src/pushTransfer.ts
 var PUSH_TRANSFER_MAX_BYTES = 512 * 1024;
 
-// ../../packages/device-link/src/transportBacklog.ts
-var BACKLOG_WARN_BYTES = 4 * 1024 * 1024;
+// ../../packages/device-link/src/directCapacity.ts
+var DIRECT_LINK_IDLE_MS = 5 * 6e4;
+
+// ../../packages/device-link/src/directNegotiation.ts
+var DIRECT_LINK_MAX_SDP = 128 * 1024;
 
 // ../../packages/device-link/src/pluginSyncProtocol.ts
 var PLUGIN_SYNC_MAX_BYTES = 64 * 1024;
+
+// ../../packages/device-link/src/transportBacklog.ts
+var BACKLOG_WARN_BYTES = 4 * 1024 * 1024;
 
 // ../../packages/device-link/src/selfHostedRelayAuth.ts
 var RELAY_FRAME_MAX_SKEW_MS = 10 * 60 * 1e3;
@@ -2221,12 +2248,6 @@ function utf8Bytes(text2) {
 function isRelayPublicKey(value) {
   return typeof value === "string" && KEY_32_PATTERN.test(value) && decodeBase64Url(value) !== null;
 }
-
-// ../../packages/device-link/src/directCapacity.ts
-var DIRECT_LINK_IDLE_MS = 5 * 6e4;
-
-// ../../packages/device-link/src/directNegotiation.ts
-var DIRECT_LINK_MAX_SDP = 128 * 1024;
 
 // ../../packages/device-link/src/directPath.ts
 var DIRECT_PATH_HIGH_WATER_BYTES = 1024 * 1024;
@@ -2510,18 +2531,18 @@ function decodeUtf8(bytes) {
     if (value === void 0 || (value & 192) !== 128) throw new Error("INVALID_UTF8");
     return value & 63;
   };
-  for (let at2 = 0; at2 < bytes.length; ) {
-    const first = bytes[at2++];
+  for (let at = 0; at < bytes.length; ) {
+    const first = bytes[at++];
     let code;
     if (first < 128) code = first;
     else if (first >= 194 && first <= 223) {
-      code = (first & 31) << 6 | continuation(at2++);
+      code = (first & 31) << 6 | continuation(at++);
     } else if (first >= 224 && first <= 239) {
-      const second = continuation(at2++), third = continuation(at2++);
+      const second = continuation(at++), third = continuation(at++);
       code = (first & 15) << 12 | second << 6 | third;
       if (code < 2048 || code >= 55296 && code <= 57343) throw new Error("INVALID_UTF8");
     } else if (first >= 240 && first <= 244) {
-      code = (first & 7) << 18 | continuation(at2++) << 12 | continuation(at2++) << 6 | continuation(at2++);
+      code = (first & 7) << 18 | continuation(at++) << 12 | continuation(at++) << 6 | continuation(at++);
       if (code < 65536 || code > 1114111) throw new Error("INVALID_UTF8");
     } else throw new Error("INVALID_UTF8");
     if (code <= 65535) units.push(code);
@@ -2809,6 +2830,108 @@ var DirectMediaRouteState = class {
   }
 };
 
+// ../../packages/agent-net-protocol/src/clockOffset.ts
+var AGENT_NET_CLOCK_OFFSET_ENABLE_MS = 3e4;
+var AGENT_NET_CLOCK_OFFSET_CLEAR_MS = 15e3;
+var MAX_CLOCK_OFFSET_ENTRIES = 64;
+function normalizeAgentNetClockOffsetKey(base) {
+  const trimmed = stripTrailingSlashes(base.trim());
+  try {
+    const url = new URL(trimmed);
+    const pathname = stripTrailingSlashes(url.pathname);
+    return pathname && pathname !== "/" ? url.origin + pathname : url.origin;
+  } catch {
+    return trimmed;
+  }
+}
+function extractDateHeader(headers) {
+  if (!headers) return null;
+  if (typeof headers.get === "function") {
+    const value = headers.get("date");
+    return typeof value === "string" && value.trim() ? value : null;
+  }
+  const record = headers;
+  const raw = record.date ?? record.Date;
+  if (typeof raw === "string" && raw.trim()) return raw;
+  if (Array.isArray(raw) && typeof raw[0] === "string" && raw[0].trim()) return raw[0];
+  return null;
+}
+var AgentNetClockOffsetStore = class {
+  constructor(now2 = () => Date.now()) {
+    __publicField(this, "now", now2);
+    __publicField(this, "offsets", /* @__PURE__ */ new Map());
+  }
+  size() {
+    return this.offsets.size;
+  }
+  offsetMs(base) {
+    const key3 = normalizeAgentNetClockOffsetKey(base);
+    const existing = this.offsets.get(key3);
+    if (existing === void 0) return 0;
+    this.offsets.delete(key3);
+    this.offsets.set(key3, existing);
+    return existing;
+  }
+  proofNow(base, now2 = this.now()) {
+    return now2 + this.offsetMs(base);
+  }
+  hasDiverged(base, signedOffsetMs) {
+    return Math.abs(this.offsetMs(base) - signedOffsetMs) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+  }
+  seed(base, offsetMs) {
+    if (!Number.isFinite(offsetMs)) return;
+    const key3 = normalizeAgentNetClockOffsetKey(base);
+    const normalized = Math.trunc(offsetMs);
+    if (normalized === 0) {
+      this.offsets.delete(key3);
+      return;
+    }
+    this.write(key3, normalized);
+  }
+  syncFromDateHeader(base, rawDate, signedOffsetMs, now2 = this.now()) {
+    const current = this.offsetMs(base);
+    const baseline = signedOffsetMs ?? current;
+    if (!rawDate) return Math.abs(current - baseline) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+    const serverMs = Date.parse(rawDate);
+    if (!Number.isFinite(serverMs) || serverMs <= 0) {
+      return Math.abs(current - baseline) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+    }
+    const delta = Math.trunc(serverMs - now2);
+    const absDelta = Math.abs(delta);
+    let nextOffset;
+    if (absDelta > AGENT_NET_CLOCK_OFFSET_ENABLE_MS) {
+      nextOffset = delta;
+    } else if (absDelta <= AGENT_NET_CLOCK_OFFSET_CLEAR_MS) {
+      nextOffset = 0;
+    } else {
+      nextOffset = Math.abs(delta - current) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS ? 0 : current;
+    }
+    const key3 = normalizeAgentNetClockOffsetKey(base);
+    if (nextOffset === 0) {
+      this.offsets.delete(key3);
+    } else {
+      this.write(key3, nextOffset);
+    }
+    return Math.abs(nextOffset - baseline) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+  }
+  clear() {
+    this.offsets.clear();
+  }
+  write(key3, offsetMs) {
+    if (this.offsets.has(key3)) {
+      this.offsets.delete(key3);
+    } else if (this.offsets.size >= MAX_CLOCK_OFFSET_ENTRIES) {
+      const oldest = this.offsets.keys().next().value;
+      if (oldest !== void 0) this.offsets.delete(oldest);
+    }
+    this.offsets.set(key3, offsetMs);
+  }
+};
+var sharedAgentNetClockOffsets = new AgentNetClockOffsetStore();
+function syncAgentNetClockOffset(base, rawDate, signedOffsetMs, now2 = Date.now()) {
+  return sharedAgentNetClockOffsets.syncFromDateHeader(base, rawDate, signedOffsetMs, now2);
+}
+
 // ../../packages/agent-net-protocol/src/index.ts
 var MAX_FRAME_BYTES2 = 64 * 1024;
 var MAX_CONTROL_BYTES = 1024 * 1024;
@@ -2946,31 +3069,31 @@ function encodeDatagrams(deviceId, datagrams) {
   frame[0] = 1;
   frame[1] = id.length;
   frame.set(id, 2);
-  let at2 = 2 + id.length;
+  let at = 2 + id.length;
   for (const packet of datagrams) {
-    frame[at2++] = packet.length >>> 8;
-    frame[at2++] = packet.length & 255;
-    frame.set(packet, at2);
-    at2 += packet.length;
+    frame[at++] = packet.length >>> 8;
+    frame[at++] = packet.length & 255;
+    frame.set(packet, at);
+    at += packet.length;
   }
   return frame;
 }
 function decodeDatagrams(frame) {
   if (frame.length < 5 || frame.length > MAX_FRAME_BYTES2 || frame[0] !== 1 || frame[1] === 0) return null;
-  let at2 = 2 + frame[1];
-  if (at2 >= frame.length) return null;
-  const encodedId = frame.subarray(2, at2);
+  let at = 2 + frame[1];
+  if (at >= frame.length) return null;
+  const encodedId = frame.subarray(2, at);
   if (encodedId.some((byte) => byte > 127)) return null;
   const deviceId = String.fromCharCode(...encodedId);
   if (!ID_PATTERN2.test(deviceId)) return null;
   const datagrams = [];
-  while (at2 < frame.length) {
-    if (at2 + 2 > frame.length) return null;
-    const length = frame[at2] * 256 + frame[at2 + 1];
-    at2 += 2;
-    if (length === 0 || length > 65507 || at2 + length > frame.length) return null;
-    datagrams.push(frame.subarray(at2, at2 + length));
-    at2 += length;
+  while (at < frame.length) {
+    if (at + 2 > frame.length) return null;
+    const length = frame[at] * 256 + frame[at + 1];
+    at += 2;
+    if (length === 0 || length > 65507 || at + length > frame.length) return null;
+    datagrams.push(frame.subarray(at, at + length));
+    at += length;
   }
   return datagrams.length ? { deviceId, datagrams } : null;
 }
@@ -3421,8 +3544,8 @@ function base64Codec(platform) {
       for (let index = 0; index < length; index++) out[index] = binary.charCodeAt(index);
       return out;
     }
-    for (let at2 = 0, offset = 0; at2 < text2.length; at2 += 4) {
-      const value = INDEX[text2.charCodeAt(at2)] << 18 | INDEX[text2.charCodeAt(at2 + 1)] << 12 | (INDEX[text2.charCodeAt(at2 + 2)] & 63) << 6 | INDEX[text2.charCodeAt(at2 + 3)] & 63;
+    for (let at = 0, offset = 0; at < text2.length; at += 4) {
+      const value = INDEX[text2.charCodeAt(at)] << 18 | INDEX[text2.charCodeAt(at + 1)] << 12 | (INDEX[text2.charCodeAt(at + 2)] & 63) << 6 | INDEX[text2.charCodeAt(at + 3)] & 63;
       out[offset++] = value >> 16;
       if (offset < length) out[offset++] = value >> 8 & 255;
       if (offset < length) out[offset++] = value & 255;
@@ -3433,12 +3556,12 @@ function base64Codec(platform) {
     if (NodeBuffer) return NodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
     if (btoaFn) {
       const parts2 = [];
-      for (let at2 = 0; at2 < bytes.length; at2 += 8192) parts2.push(String.fromCharCode.apply(null, bytes.subarray(at2, at2 + 8192)));
+      for (let at = 0; at < bytes.length; at += 8192) parts2.push(String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)));
       return btoaFn(parts2.join(""));
     }
     const parts = [], codes2 = [];
-    for (let at2 = 0; at2 < bytes.length; at2 += 3) {
-      const a2 = bytes[at2], b = bytes[at2 + 1], c = bytes[at2 + 2];
+    for (let at = 0; at < bytes.length; at += 3) {
+      const a2 = bytes[at], b = bytes[at + 1], c = bytes[at + 2];
       codes2.push(
         ALPHABET2.charCodeAt(a2 >> 2),
         ALPHABET2.charCodeAt((a2 & 3) << 4 | (b ?? 0) >> 4),
@@ -3511,9 +3634,9 @@ function isCount(value) {
 }
 function isFrame(value, lane) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { m, c, p: p2, r, b, o, z, i, x, y } = value;
-  if (x !== void 0) return c === "control" && lane === "control" && m === void 0 && z === void 0 && isCount(x) && x > 0;
-  return (c === "control" || c === "request" || c === "result" || c === "push") && (p2 === void 0 || Array.isArray(p2) && p2.length === SESSION_LANES.length && p2.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z === void 0 || m === void 0 && Array.isArray(z) && z.length === 2 && z.every(isCount) && z[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z[1]);
+  const { m, c, p: p2, r, b, o, z: z2, i, x: x2, y } = value;
+  if (x2 !== void 0) return c === "control" && lane === "control" && m === void 0 && z2 === void 0 && isCount(x2) && x2 > 0;
+  return (c === "control" || c === "request" || c === "result" || c === "push") && (p2 === void 0 || Array.isArray(p2) && p2.length === SESSION_LANES.length && p2.every(isCount)) && (r === void 0 || isCount(r)) && (b === void 0 || isCount(b)) && (o === void 0 || o === 1 && c === "request" && lane === "background") && (z2 === void 0 || m === void 0 && Array.isArray(z2) && z2.length === 2 && z2.every(isCount) && z2[1] <= MAX_SESSION_MESSAGE_BYTES) && (i === void 0 || z2 !== void 0 && c === "result" && typeof i === "string" && i.length <= 256) && (y === void 0 || z2 !== void 0 && Array.isArray(y) && y.length >= 2 && y.length <= MAX_BINARY_SEGMENTS + 1 && y.every(isCount) && y.reduce((total, part) => total + part, 0) === z2[1]);
 }
 var SessionLanes = class {
   constructor(options) {
@@ -3923,6 +4046,7 @@ var SENDS = {
 };
 var RECEIVES = { call: SENDS.serve, serve: SENDS.call };
 var RESULT_STALL_MS = 15e3;
+var EXPIRED_BEFORE_DELIVERY = "request expired before delivery";
 var MAX_CANCELLED_REQUESTS = 1024;
 var MAX_RESULT_CLOCK_ANCHOR_RTT_MS = 2e3;
 var nextId = 0;
@@ -4203,7 +4327,7 @@ var SessionPeer = class {
               this.send(arrivedOn, "result", {
                 t: "result",
                 id: message.id,
-                result: failure("INVOKE_TIMEOUT", "request expired before delivery"),
+                result: failure("INVOKE_TIMEOUT", EXPIRED_BEFORE_DELIVERY),
                 at: performance.now()
               });
             } catch {
@@ -4692,6 +4816,10 @@ var AgentNetSocket = class extends SocketEvents {
   async refreshDirectory() {
     const client = this.options.client, revision = this.directoryRevision, generation = this.generation;
     if (this.closed || !this.uplink || this.refreshingDirectory || !client.directorySnapshot && !client.directory) return;
+    if (client.delegation && client.delegation.expiresAt <= Date.now()) {
+      this.close(1006);
+      return;
+    }
     this.refreshingDirectory = true;
     try {
       const snapshot = client.directorySnapshot ? await client.directorySnapshot() : { devices: await client.directory() };
@@ -4723,6 +4851,7 @@ var AgentNetSocket = class extends SocketEvents {
       if (!this.closed) this.scheduleReconnect();
       throw error;
     }
+    if (this.closed || this.options.client !== next) throw new Error("AGENT_NET_SOCKET_CLOSED");
   }
   supports(deviceId) {
     return this.authorized(deviceId) && (this.peers.has(deviceId) || this.roster.get(deviceId)?.online === true);
@@ -5288,13 +5417,26 @@ var AgentNetSocket = class extends SocketEvents {
     const connectStartedAt = performance.now();
     let uplink;
     try {
+      const delegation = this.options.client.delegation;
+      if (delegation && delegation.expiresAt <= Date.now()) {
+        this.close(1006);
+        throw new Error("AGENT_NET_DELEGATION_EXPIRED");
+      }
       try {
         uplink = await this.connectUplink(this.options.client);
       } catch (error) {
         if (this.closed || generation !== this.generation) return;
         const message = error instanceof Error ? error.message : "";
-        if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message)) {
+        const guestClosed = delegation ? /^AGENT_NET_CLOSED_(4401|4403|4408|4410)$/.exec(message) : null;
+        if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message) || guestClosed) {
           this.options.onRelayConnectFailed?.(message, attempt, 0);
+          if (delegation) {
+            const closedGrant = { id: delegation.id, expiresAt: delegation.expiresAt };
+            const closeCode = guestClosed ? Number(guestClosed[1]) : message.endsWith("403") ? 4403 : 4401;
+            this.options.onRelayClosed?.(closeCode, void 0, message, closedGrant);
+            this.close(closeCode === 4410 ? 4410 : 1006);
+            throw error;
+          }
           if (this.options.verifyUpgradeRefusal) {
             const refusal = this.confirmRevocation();
             this.closeWithCode(refusal.then((code) => {
@@ -5352,7 +5494,12 @@ var AgentNetSocket = class extends SocketEvents {
         this.lastRelayConnectMs = null;
         this.clearRecoveryCheck();
         if (Date.now() - connectedAt >= RELAY_STABLE_MS) this.retryMs = 500;
-        this.options.onRelayClosed?.(code, serverReason, localReason);
+        const closedGrant = delegation ? { id: delegation.id, expiresAt: delegation.expiresAt } : void 0;
+        this.options.onRelayClosed?.(code, serverReason, localReason, closedGrant);
+        if (delegation && (code === 4401 || code === 4403 || code === 4408)) {
+          this.close(1006);
+          return;
+        }
         if ([4410, 4401, 4403].includes(code)) {
           this.closeOnIdentityRefusal("AGENT_NET_CLOSED_" + code);
           return;
@@ -6183,6 +6330,63 @@ function readChunkWithSignal(reader, abortSignal) {
     );
   });
 }
+async function readStreamBytes(stream) {
+  const reader = stream.getReader(), chunks = [];
+  for (; ; ) {
+    const next = await reader.read();
+    if (next.done) return concatBytes(chunks);
+    chunks.push(next.value);
+  }
+}
+function trackStreamUse(source) {
+  const reader = source.getReader();
+  const state = {
+    used: false,
+    stream: new ReadableStream({
+      pull: async (controller) => {
+        state.used = true;
+        const next = await reader.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      cancel: (reason) => {
+        state.used = true;
+        void reader.cancel(reason).catch(() => void 0);
+      }
+    }, { highWaterMark: 0 })
+  };
+  return state;
+}
+function responseWithStream(source, stream) {
+  const init = { status: source.status, statusText: source.statusText, headers: source.headers };
+  const native = new Response(stream, init);
+  if (typeof native.body?.getReader === "function") return native;
+  const response = new Response(null, init);
+  let current = trackStreamUse(stream);
+  const assertUnused = () => {
+    if (current.used || current.stream.locked) throw new TypeError("Already read");
+  };
+  const read = async () => {
+    assertUnused();
+    current.used = true;
+    return readStreamBytes(current.stream);
+  };
+  const text2 = async () => new TextDecoder().decode(await read());
+  return Object.defineProperties(response, {
+    body: { get: () => current.stream },
+    bodyUsed: { get: () => current.used },
+    arrayBuffer: { value: async () => (await read()).buffer },
+    text: { value: text2 },
+    json: { value: async () => JSON.parse(await text2()) },
+    blob: { value: async () => new Response(await read(), init).blob() },
+    clone: { value: () => {
+      assertUnused();
+      const [own, copy] = current.stream.tee();
+      current = trackStreamUse(own);
+      return responseWithStream(source, copy);
+    } }
+  });
+}
 function prependFirstChunkResponse(response, firstChunk, reader, controller) {
   let pendingFirst = firstChunk;
   let activeReader = reader;
@@ -6216,7 +6420,7 @@ function prependFirstChunkResponse(response, firstChunk, reader, controller) {
       if (current) await current.cancel().catch(() => void 0);
     }
   });
-  return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+  return responseWithStream(response, stream);
 }
 var PortableAgentNetClient = class {
   constructor(base, signer, certificate, rootPublicKey, options) {
@@ -6229,16 +6433,17 @@ var PortableAgentNetClient = class {
     __publicField(this, "directUploads", /* @__PURE__ */ new Map());
     __publicField(this, "directReads", /* @__PURE__ */ new Map());
     __publicField(this, "mediaRoute");
+    __publicField(this, "clockOffsets");
     __publicField(this, "seenRouteGeneration");
     __publicField(this, "directUnreachableUntil", 0);
     __publicField(this, "handshakeTimeoutStreak", 0);
-    __publicField(this, "clockOffsetMs", 0);
     const url = new URL(base);
     if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && (options.ownerPinnedHttp || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) {
       throw new Error("SECURE_AGENT_NET_URL_REQUIRED");
     }
     this.base = stripTrailingSlashes(base);
     this.mediaRoute = options.mediaRoute ?? new DirectMediaRouteState(options.now ?? Date.now);
+    this.clockOffsets = options.clockOffsets ?? sharedAgentNetClockOffsets;
     this.seenRouteGeneration = this.mediaRoute.generation;
     this.identity = signer.identity;
     const d = options.delegation;
@@ -6264,26 +6469,30 @@ var PortableAgentNetClient = class {
   path(resource) {
     return "/api/agent-net" + (this.delegation ? "/guest" : "") + resource;
   }
+  clockOffsetStore() {
+    return this.clockOffsets;
+  }
+  clockOffsetMs() {
+    return this.clockOffsets.offsetMs(this.base);
+  }
   proofNow() {
-    return Date.now() + this.clockOffsetMs;
+    return this.clockOffsets.proofNow(this.base);
   }
-  syncClockOffset(response) {
-    const rawDate = response.headers?.get?.("date");
-    if (!rawDate) return false;
-    const serverMs = Date.parse(rawDate);
-    if (!Number.isFinite(serverMs)) return false;
-    const delta = serverMs - Date.now();
-    const nextOffset = Math.abs(delta) > 3e4 ? delta : Math.abs(delta) <= 15e3 ? 0 : this.clockOffsetMs;
-    const changed = Math.abs(nextOffset - this.clockOffsetMs) > 15e3;
-    this.clockOffsetMs = nextOffset;
-    return changed;
+  syncClockOffsetFromDate(rawDate, signedOffsetMs) {
+    return this.clockOffsets.syncFromDateHeader(this.base, rawDate, signedOffsetMs);
   }
-  async header(method, path, body = "") {
+  syncClockOffset(response, signedOffsetMs) {
+    if (response.redirected) {
+      return signedOffsetMs !== void 0 && this.clockOffsets.hasDiverged(this.base, signedOffsetMs);
+    }
+    return this.syncClockOffsetFromDate(extractDateHeader(response.headers), signedOffsetMs);
+  }
+  async header(method, path, body = "", now2 = this.proofNow()) {
     this.options.assertCurrent();
     const entropy = await this.signer.random();
     this.options.assertCurrent();
     if (fromBase64Url(entropy).length < 18) throw new Error("INVALID_NATIVE_RANDOM");
-    const plain = { at: this.proofNow(), nonce: entropy.slice(0, 24) };
+    const plain = { at: now2, nonce: entropy.slice(0, 24) };
     const hash = this.options.sha256(typeof body === "string" ? utf8(body) : body);
     const signature = await this.signer.sign(requestPayload(method, this.delegation ? guestRequestPath(path, this.delegation.networkId, this.delegation.id) : path, hash, plain));
     this.options.assertCurrent();
@@ -6293,10 +6502,11 @@ var PortableAgentNetClient = class {
     })));
   }
   async request(method, resource, input, options) {
-    return this.requestWithClockRetry(method, resource, input, options, false);
+    return this.requestWithClockRetry(method, resource, input, options, options?.retryClockSkew === false);
   }
   async requestWithClockRetry(method, resource, input, options, retriedClockSkew) {
     const path = this.path(resource), body = input === void 0 ? "" : JSON.stringify(input);
+    const signedOffset = this.clockOffsetMs();
     const authorization = await this.header(method, path, body);
     this.options.assertCurrent();
     options?.assertCurrent?.();
@@ -6329,7 +6539,7 @@ var PortableAgentNetClient = class {
         signal: controller.signal
       }));
       this.options.assertCurrent();
-      const clockAdjusted = this.syncClockOffset(response);
+      const clockAdjusted = this.syncClockOffset(response, signedOffset);
       const result = await readTransport(() => response.json(), response);
       this.options.assertCurrent();
       if (!response.ok) {
@@ -6365,11 +6575,17 @@ var PortableAgentNetClient = class {
     return result.devices;
   }
   async mediaRequest(method, resource, consume, body, range2, signal, extraHeaders = {}, beforeSend) {
-    const path = this.path(resource), authorization = await this.header(method, path, body);
+    return this.mediaRequestWithClockRetry(method, resource, consume, body, range2, signal, extraHeaders, beforeSend, false);
+  }
+  async mediaRequestWithClockRetry(method, resource, consume, body, range2, signal, extraHeaders, beforeSend, retriedClockSkew, deadlineAt) {
+    const path = this.path(resource), signedOffset = this.clockOffsetMs(), authorization = await this.header(method, path, body);
     this.options.assertCurrent();
     beforeSend?.();
+    const activeDeadline = deadlineAt ?? performance.now() + 6e4;
+    const remainingMs = activeDeadline - performance.now();
+    if (remainingMs <= 0) throw new PortableAgentNetClientError(0, "AGENT_NET_REQUEST_TIMEOUT");
     const controller = new AbortController();
-    let timer = setTimeout(() => controller.abort(), 6e4);
+    let timer = setTimeout(() => controller.abort(), remainingMs);
     const onByteProgress = (bytes) => {
       if (controller.signal.aborted || !Number.isFinite(bytes) || bytes <= 0) return;
       clearTimeout(timer);
@@ -6378,6 +6594,7 @@ var PortableAgentNetClient = class {
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
     else signal?.addEventListener("abort", abort, { once: true });
+    let shouldRetryClockSkew = false;
     try {
       const response = await (this.options.fetch ?? fetch)(this.base + path, { method, headers: {
         authorization,
@@ -6386,15 +6603,22 @@ var PortableAgentNetClient = class {
         ...extraHeaders
       }, ...body ? { body: fetchBody(body) } : {}, redirect: "error", signal: controller.signal });
       this.options.assertCurrent();
+      const clockAdjusted = this.syncClockOffset(response, signedOffset);
       if (!response.ok) {
         const errorBody = await response.json().catch(() => void 0);
         this.options.assertCurrent();
         if (signal?.aborted) throw new Error("MEDIA_CANCELLED");
-        throw requestError(response, errorBody, "AGENT_NET_MEDIA_REQUEST_FAILED");
+        const err = requestError(response, errorBody, "AGENT_NET_MEDIA_REQUEST_FAILED");
+        if (!retriedClockSkew && response.status === 401 && err.code === "PROOF_INVALID" && clockAdjusted && activeDeadline - performance.now() > 0) {
+          shouldRetryClockSkew = true;
+        } else {
+          throw err;
+        }
+      } else {
+        const result = await consume(response, onByteProgress);
+        this.options.assertCurrent();
+        return result;
       }
-      const result = await consume(response, onByteProgress);
-      this.options.assertCurrent();
-      return result;
     } catch (error) {
       if (method !== "PUT" || error instanceof PortableAgentNetClientError) throw error;
       this.options.assertCurrent();
@@ -6410,6 +6634,10 @@ var PortableAgentNetClient = class {
       signal?.removeEventListener("abort", abort);
       controller.abort();
     }
+    if (shouldRetryClockSkew) {
+      return this.mediaRequestWithClockRetry(method, resource, consume, body, range2, signal, extraHeaders, beforeSend, true, activeDeadline);
+    }
+    throw new PortableAgentNetClientError(401, "PROOF_INVALID");
   }
   async createMedia(recipient, size, signal) {
     const created = await this.request("POST", "/media", {
@@ -6921,26 +7149,58 @@ var PortableAgentNetClient = class {
     return result;
   }
   async connect() {
-    const path = this.path("/ws"), header = await this.header("GET", path);
+    return this.connectWithClockRetry(false);
+  }
+  async probeClockOffsetFromInfo(signedOffset) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3e3);
+    try {
+      const response = await (this.options.fetch ?? fetch)(this.base + "/api/agent-net/info", {
+        method: "GET",
+        redirect: "error",
+        signal: controller.signal
+      });
+      this.options.assertCurrent();
+      await response.body?.cancel().catch(() => void 0);
+      return this.syncClockOffset(response, signedOffset);
+    } catch {
+      this.options.assertCurrent();
+      return this.clockOffsets.hasDiverged(this.base, signedOffset);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+  async connectWithClockRetry(retriedClockSkew) {
+    const path = this.path("/ws"), signedOffset = this.clockOffsetMs(), header = await this.header("GET", path);
     this.options.assertCurrent();
     const url = this.base.replace(/^http/, "ws") + path, askUdp = this.options.relayUdpEnabled?.() === true && udpCredentialsAllowed(url);
     const ws = this.options.createWebSocket(url, { authorization: header, ...askUdp ? { [UDP_RELAY_HEADER]: UDP_RELAY_VERSION } : {} });
     ws.binaryType = "arraybuffer";
     const timeoutMs = this.handshakeTimeoutStreak >= SLOW_HANDSHAKE_AFTER_TIMEOUTS ? SLOW_HANDSHAKE_TIMEOUT_MS : HANDSHAKE_TIMEOUT_MS;
-    return PortableUplink.open(ws, this, askUdp, timeoutMs).then(
-      (uplink) => {
+    try {
+      const uplink = await PortableUplink.open(ws, this, askUdp, timeoutMs);
+      this.handshakeTimeoutStreak = 0;
+      return uplink;
+    } catch (error) {
+      if (error instanceof Error && error.message === "AGENT_NET_HANDSHAKE_TIMEOUT") {
+        this.handshakeTimeoutStreak += 1;
+      } else {
         this.handshakeTimeoutStreak = 0;
-        return uplink;
-      },
-      (error) => {
-        if (error instanceof Error && error.message === "AGENT_NET_HANDSHAKE_TIMEOUT") {
-          this.handshakeTimeoutStreak += 1;
-        } else {
-          this.handshakeTimeoutStreak = 0;
-        }
-        throw error;
       }
-    );
+      if (!retriedClockSkew && error instanceof Error && error.message === "AGENT_NET_UPGRADE_401") {
+        this.options.assertCurrent();
+        let clockAdjusted = this.clockOffsets.hasDiverged(this.base, signedOffset);
+        if (!clockAdjusted) {
+          clockAdjusted = await this.probeClockOffsetFromInfo(signedOffset);
+        }
+        if (clockAdjusted) {
+          this.options.assertCurrent();
+          return this.connectWithClockRetry(true);
+        }
+      }
+      throw error;
+    }
   }
 };
 function bufferedBytes(ws) {
@@ -7751,8 +8011,8 @@ var PathRouter = class {
     if (this.localPreference !== "auto") return this.localPreference === "direct";
     return this.peerPreference === "direct";
   }
-  freshRtt(value, at2, now2) {
-    return value !== null && now2 - at2 <= PATH_RTT_STALE_MS ? value : null;
+  freshRtt(value, at, now2) {
+    return value !== null && now2 - at <= PATH_RTT_STALE_MS ? value : null;
   }
   observeTraffic(now2) {
     const bytes = this.port.wireBytes?.() ?? null;
@@ -8131,6 +8391,7 @@ function isNoiseHandshakeDatagram(datagram) {
 var DEFAULT_CLOUDFLARE_STUN_SERVERS = Object.freeze([
   Object.freeze({ urls: ["stun:stun.cloudflare.com:3478"] })
 ]);
+var RETRY_MEMORY_MS = 30 * 6e4;
 var ICE_URL_RE = /^(stun|turn|turns):([a-zA-Z0-9.-]+):(\d{1,5})(\?transport=(udp|tcp))?$/;
 var IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 var ATTEMPT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -8275,7 +8536,7 @@ var AgentNetWebRtcOverlay = class {
   constructor(options) {
     __publicField(this, "options", options);
     __publicField(this, "peers", /* @__PURE__ */ new Map());
-    __publicField(this, "detachedRetries", /* @__PURE__ */ new Map());
+    __publicField(this, "detachedRetries");
     __publicField(this, "rttHysteresisMs");
     __publicField(this, "negotiationTimeoutMs");
     __publicField(this, "pingIntervalMs");
@@ -8293,6 +8554,7 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "nextPingSeq", 0);
     __publicField(this, "offersInFlight", 0);
     __publicField(this, "nextOfferSlotAt", 0);
+    this.detachedRetries = options.retryMemory ?? /* @__PURE__ */ new Map();
     this.rttHysteresisMs = options.rttHysteresisMs ?? 15;
     this.negotiationTimeoutMs = options.negotiationTimeoutMs ?? 15e3;
     this.pingIntervalMs = options.pingIntervalMs ?? 5e3;
@@ -8322,7 +8584,7 @@ var AgentNetWebRtcOverlay = class {
     }
     const saved = this.detachedRetries.get(deviceId);
     this.detachedRetries.delete(deviceId);
-    const retry = saved && saved.retryAt > this.now() ? saved : void 0;
+    const retry = saved && this.now() - saved.retryAt < RETRY_MEMORY_MS ? saved : void 0;
     const peer = {
       deviceId,
       port,
@@ -8355,8 +8617,10 @@ var AgentNetWebRtcOverlay = class {
     this.cleanupPeer(peer, false);
   }
   rememberRetry(peer) {
-    const { deviceId, failures, negotiationFailures, retryAt } = peer;
-    if (this.options.role !== "initiator" || !failures || retryAt === null || retryAt <= this.now()) return;
+    const { deviceId, failures, negotiationFailures } = peer;
+    this.detachedRetries.delete(deviceId);
+    if (this.options.role !== "initiator" || !failures) return;
+    const retryAt = peer.retryAt ?? this.now();
     if (this.detachedRetries.size >= 128) {
       const oldest = this.detachedRetries.keys().next().value;
       if (oldest !== void 0) this.detachedRetries.delete(oldest);
@@ -8534,8 +8798,8 @@ var AgentNetWebRtcOverlay = class {
     if (this.closed) return;
     this.closed = true;
     this.offAvailability?.();
-    this.detachedRetries.clear();
     for (const peer of this.peers.values()) {
+      this.rememberRetry(peer);
       this.cleanupPeer(peer, false);
     }
     this.peers.clear();
@@ -9281,6 +9545,8 @@ var IDLE_POLL_MS = 50;
 var ACTIVE_WINDOW_MS = 1e3;
 var IDLE_WAIT_MS = 250;
 var IDLE_FULL_POLL_MS = 1e3;
+var QUIET_WAIT_MS = 1e3;
+var QUIET_FULL_POLL_MS = 5e3;
 var ADMISSION_RECHECK_MS = 1e3;
 var MAX_IO_BYTES = 1024 * 1024;
 var MAX_IO_WRITES = 512;
@@ -9361,6 +9627,7 @@ var NativeTransport = class _NativeTransport {
     this.webrtcOverlay = options.webrtcRuntime && canRouteWebRtc ? new AgentNetWebRtcOverlay({
       runtime: options.webrtcRuntime,
       role: options.webrtcRole ?? "responder",
+      retryMemory: options.webrtcRetryMemory,
       natProfile: () => this.diagnostics(),
       onLog: options.onLog
     }) : null;
@@ -9883,9 +10150,13 @@ var NativeTransport = class _NativeTransport {
   }
   restWaitMs() {
     if (this.hasQueuedWrites()) return FAST_POLL_MS;
+    const idleWaitMs = this.quiet() ? QUIET_WAIT_MS : IDLE_WAIT_MS;
     const earliest = this.earliestDeadline();
-    if (earliest === null) return IDLE_WAIT_MS;
-    return Math.min(IDLE_WAIT_MS, Math.max(FAST_POLL_MS, Math.ceil(earliest - now())));
+    if (earliest === null) return idleWaitMs;
+    return Math.min(idleWaitMs, Math.max(FAST_POLL_MS, Math.ceil(earliest - now())));
+  }
+  quiet() {
+    return this.binary && now() >= this.activeUntil;
   }
   async io(input, waitMs, kick) {
     if (this.closed) throw new Error("NATIVE_TRANSPORT_CLOSED");
@@ -9985,7 +10256,7 @@ var NativeTransport = class _NativeTransport {
         return;
       }
       const earliest = this.earliestDeadline();
-      if (this.hasQueuedWrites() || earliest !== null && now() >= earliest || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) {
+      if (this.hasQueuedWrites() || earliest !== null && now() >= earliest || this.mirrorChanged() || now() - this.polledAt >= (this.quiet() ? QUIET_FULL_POLL_MS : IDLE_FULL_POLL_MS)) {
         this.drive(true);
       } else {
         this.restBinary();
@@ -11546,8 +11817,8 @@ async function connect(configText, host) {
       message(data, binary) {
         if (!closed) ws.onmessage?.({ data: binary ? fromBase64Url(data).buffer : data });
       },
-      error() {
-        ws.onerror?.({ message: "AGENT_NET_NETWORK_ERROR" });
+      error(status) {
+        ws.onerror?.({ message: status === 401 || status === 403 ? "AGENT_NET_UPGRADE_" + status : "AGENT_NET_NETWORK_ERROR" });
       },
       close(code) {
         ws.readyState = 3;
@@ -11597,6 +11868,15 @@ async function connect(configText, host) {
   let transport;
   let socket;
   try {
+    const relayInfo = await host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text2) => {
+      const reply = JSON.parse(text2);
+      if (reply.status >= 200 && reply.status < 300) {
+        syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
+        return reply.body ? JSON.parse(reply.body) : null;
+      }
+      return null;
+    }).catch(() => null);
+    guard();
     socket = await AgentNetSocket.openWithBindings({
       client,
       userId: config.accountId,
@@ -11607,7 +11887,7 @@ async function connect(configText, host) {
       },
       onRelayConnected: () => host.relayConnected?.(),
       bindings: {
-        createDiscovery: (options) => Eg(options, command, guard, host.createLan),
+        createDiscovery: (options) => Wg(options, command, guard, host.createLan),
         verifyCertificate,
         // Mobile's createTransport with Agent-Net on (agentNetRuntime.ts): the enhanced transport with UDP, and the relay's
         // UDP server once /api/agent-net/info names it; until then, and whenever UDP fails, datagrams stay on the WebSocket.
@@ -11626,12 +11906,8 @@ async function connect(configText, host) {
           );
           const created = transport;
           if (created.supports("stun") || created.supports("relay-udp-v2")) {
-            void host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text2) => {
-              guard();
-              const reply = JSON.parse(text2);
-              const server = reply.status === 200 && reply.body ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
-              if (server) return created.configureUdpServer(server);
-            }).catch(() => void 0);
+            const server = relayInfo ? agentNetStunServer(config.baseUrl, relayInfo) : null;
+            if (server) void created.configureUdpServer(server).catch(() => void 0);
           }
           return created;
         }

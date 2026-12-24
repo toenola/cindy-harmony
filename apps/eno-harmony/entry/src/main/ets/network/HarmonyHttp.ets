@@ -28,6 +28,7 @@ export function retryDeadline(headers: Record<string, string>, now: number): num
 
 export interface HttpResponseData {
   retryAt?: number;
+  date?: string;
   statusCode: number;
   body: string;
 }
@@ -89,6 +90,7 @@ export class HarmonyHttp {
         resolve({
           statusCode: data.responseCode,
           body: bodyText,
+          date: (data.header as Record<string, string>)['date'] ?? (data.header as Record<string, string>)['Date'],
           retryAt: data.responseCode === 429 || data.responseCode === 503 ?
             retryDeadline(data.header as Record<string, string>, Date.now()) : 0,
         });

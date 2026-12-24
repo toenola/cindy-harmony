@@ -1,9 +1,9 @@
-// Generated from fixed upstream 92a7f2a1dd; source: core/shared-tasks/portable/SharingBridge.mjs
+// Generated from fixed upstream da4d1b1d75; source: core/shared-tasks/portable/SharingBridge.mjs
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net-protocol/src/sharingOrigins.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/sharingOrigins.ts
 function stripTrailingSlashes(value) {
   let end = value.length;
   while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
@@ -13,7 +13,7 @@ function agentNetSharingSubject(accountId, accountRegion, networkRegion) {
   return accountRegion === networkRegion ? accountId : "x:" + accountRegion + ":" + accountId;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net-protocol/src/mediaRoute.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/mediaRoute.ts
 var MEDIA_PLAINTEXT_CHUNK_BYTES = 1024 * 1024;
 var MEDIA_ENCRYPTED_HEADER_BYTES = 221;
 var MEDIA_TRANSFER_DIRECT = "direct-v1";
@@ -134,7 +134,106 @@ var DirectMediaRouteState = class {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net-protocol/src/index.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/clockOffset.ts
+var AGENT_NET_CLOCK_OFFSET_ENABLE_MS = 3e4;
+var AGENT_NET_CLOCK_OFFSET_CLEAR_MS = 15e3;
+var MAX_CLOCK_OFFSET_ENTRIES = 64;
+function normalizeAgentNetClockOffsetKey(base) {
+  const trimmed = stripTrailingSlashes(base.trim());
+  try {
+    const url = new URL(trimmed);
+    const pathname = stripTrailingSlashes(url.pathname);
+    return pathname && pathname !== "/" ? url.origin + pathname : url.origin;
+  } catch {
+    return trimmed;
+  }
+}
+function extractDateHeader(headers) {
+  if (!headers) return null;
+  if (typeof headers.get === "function") {
+    const value = headers.get("date");
+    return typeof value === "string" && value.trim() ? value : null;
+  }
+  const record = headers;
+  const raw = record.date ?? record.Date;
+  if (typeof raw === "string" && raw.trim()) return raw;
+  if (Array.isArray(raw) && typeof raw[0] === "string" && raw[0].trim()) return raw[0];
+  return null;
+}
+var AgentNetClockOffsetStore = class {
+  constructor(now2 = () => Date.now()) {
+    __publicField(this, "now", now2);
+    __publicField(this, "offsets", /* @__PURE__ */ new Map());
+  }
+  size() {
+    return this.offsets.size;
+  }
+  offsetMs(base) {
+    const key3 = normalizeAgentNetClockOffsetKey(base);
+    const existing = this.offsets.get(key3);
+    if (existing === void 0) return 0;
+    this.offsets.delete(key3);
+    this.offsets.set(key3, existing);
+    return existing;
+  }
+  proofNow(base, now2 = this.now()) {
+    return now2 + this.offsetMs(base);
+  }
+  hasDiverged(base, signedOffsetMs) {
+    return Math.abs(this.offsetMs(base) - signedOffsetMs) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+  }
+  seed(base, offsetMs) {
+    if (!Number.isFinite(offsetMs)) return;
+    const key3 = normalizeAgentNetClockOffsetKey(base);
+    const normalized = Math.trunc(offsetMs);
+    if (normalized === 0) {
+      this.offsets.delete(key3);
+      return;
+    }
+    this.write(key3, normalized);
+  }
+  syncFromDateHeader(base, rawDate, signedOffsetMs, now2 = this.now()) {
+    const current = this.offsetMs(base);
+    const baseline = signedOffsetMs ?? current;
+    if (!rawDate) return Math.abs(current - baseline) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+    const serverMs = Date.parse(rawDate);
+    if (!Number.isFinite(serverMs) || serverMs <= 0) {
+      return Math.abs(current - baseline) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+    }
+    const delta = Math.trunc(serverMs - now2);
+    const absDelta = Math.abs(delta);
+    let nextOffset;
+    if (absDelta > AGENT_NET_CLOCK_OFFSET_ENABLE_MS) {
+      nextOffset = delta;
+    } else if (absDelta <= AGENT_NET_CLOCK_OFFSET_CLEAR_MS) {
+      nextOffset = 0;
+    } else {
+      nextOffset = Math.abs(delta - current) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS ? 0 : current;
+    }
+    const key3 = normalizeAgentNetClockOffsetKey(base);
+    if (nextOffset === 0) {
+      this.offsets.delete(key3);
+    } else {
+      this.write(key3, nextOffset);
+    }
+    return Math.abs(nextOffset - baseline) > AGENT_NET_CLOCK_OFFSET_CLEAR_MS;
+  }
+  clear() {
+    this.offsets.clear();
+  }
+  write(key3, offsetMs) {
+    if (this.offsets.has(key3)) {
+      this.offsets.delete(key3);
+    } else if (this.offsets.size >= MAX_CLOCK_OFFSET_ENTRIES) {
+      const oldest = this.offsets.keys().next().value;
+      if (oldest !== void 0) this.offsets.delete(oldest);
+    }
+    this.offsets.set(key3, offsetMs);
+  }
+};
+var sharedAgentNetClockOffsets = new AgentNetClockOffsetStore();
+
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/index.ts
 var MAX_FRAME_BYTES = 64 * 1024;
 var MAX_CONTROL_BYTES = 1024 * 1024;
 var MAX_MEDIA_OBJECT_BYTES = 2 * 1024 * 1024 * 1024 + MAX_FRAME_BYTES;
@@ -314,7 +413,7 @@ function decodeDatagrams(frame) {
   return datagrams.length ? { deviceId, datagrams } : null;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link-protocol/src/sharedTask.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link-protocol/src/sharedTask.ts
 var SHARED_TASK_RELAY_CAPABILITY = "shared-task-v2";
 function sharedTaskDeviceId(value) {
   if (typeof value !== "string" || value.length < 1 || value.length > 128) throw new Error("Invalid sharedTask device identifier");
@@ -346,7 +445,7 @@ function parseSharedTaskScope(value, withSource = false) {
   }
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link-protocol/src/providerShare.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link-protocol/src/providerShare.ts
 var PROVIDER_SHARE_RELAY_CAPABILITY = "provider-share-v1";
 function providerShareIdentifier(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) throw new Error("Invalid providerShare identifier");
@@ -374,7 +473,7 @@ function parseProviderShareScope(value, withSource = false) {
   }
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link-protocol/src/protocol.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link-protocol/src/protocol.ts
 var PROTOCOL_VERSION = 1;
 var MAX_FRAME_BYTES2 = 2 * 1024 * 1024;
 var WS_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
@@ -389,7 +488,7 @@ var ROUTED_KINDS = /* @__PURE__ */ new Set([
 var CONTROL_KINDS = /* @__PURE__ */ new Set(["link-open", "invoke"]);
 var SERVER_CAPABILITY_NOTIFY = "notify";
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link/src/providerSharePeer.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/providerSharePeer.ts
 var TAG = "provider-share";
 function key(peer) {
   return JSON.stringify([TAG, peer.shareId, peer.role, peer.role === "guest" ? peer.memberId : null, peer.deviceId]).padEnd(129, "~");
@@ -418,7 +517,7 @@ function parseProviderSharePeer(value) {
   }
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link/src/sharedTaskPeer.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/sharedTaskPeer.ts
 function key2(peer) {
   return JSON.stringify([peer.sharedTaskId, peer.role, peer.role === "guest" ? peer.memberId : null, peer.deviceId]).padEnd(129, "~");
 }
@@ -446,7 +545,7 @@ function parseSharedTaskPeer(value) {
   }
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link/src/transport.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/transport.ts
 var TRANSPORT_DELAYED_ACK_BYTES = 32 * 1024;
 var MAX_TRANSPORT_CHUNK_BYTES = 128 * 1024;
 var MAX_TRANSPORT_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -481,7 +580,7 @@ function byteLength(text) {
   return bytes;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/device-link/src/selfHostedRelayAuth.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/selfHostedRelayAuth.ts
 var RELAY_FRAME_MAX_SKEW_MS = 10 * 60 * 1e3;
 var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var ALPHABET_CODES = Uint8Array.from(ALPHABET, (ch) => ch.charCodeAt(0));
@@ -555,15 +654,16 @@ function utf8Bytes(text) {
   return Uint8Array.from(out);
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/peers.ts
+// .cache/shared-task-portable-da4d1b1d75/peers.ts
 function computeDuplicateIdentityCooldownMs(input) {
   const streak = Number.isFinite(input.streak) ? Math.max(0, Math.floor(input.streak)) : 0;
   if (streak === 0) return 0;
   return Math.min(input.baseMs * 2 ** (streak - 1), input.maxMs);
 }
 var LINK_OPEN_LOST = "LINK_OPEN_LOST";
+var SERVER_RETRY_MAX_WAIT_MS = 10 * 6e4;
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/portableBytes.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/portableBytes.ts
 function fromBase64Url(text) {
   const result = decodeBase64Url(text);
   if (result === null) throw new Error("INVALID_BASE64URL");
@@ -638,7 +738,7 @@ function concatBytes(parts) {
   return result;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/sharingClient.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/sharingClient.ts
 var AgentNetSharingError = class extends Error {
   constructor(status, code, retryAt) {
     super(code);
@@ -700,6 +800,7 @@ var AgentNetSharingClient = class {
   constructor(options) {
     __publicField(this, "options", options);
     __publicField(this, "base");
+    __publicField(this, "clockOffsets");
     __publicField(this, "closed", false);
     __publicField(this, "cached", null);
     __publicField(this, "cardRequest", null);
@@ -708,6 +809,7 @@ var AgentNetSharingClient = class {
     const url = new URL(options.base);
     if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && (options.ownerPinnedHttp || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new Error("SECURE_AGENT_NET_URL_REQUIRED");
     this.base = stripTrailingSlashes(options.base);
+    this.clockOffsets = options.clockOffsets ?? sharedAgentNetClockOffsets;
   }
   current(check2) {
     if (this.closed || check2?.() === false) throw new Error("AGENT_NET_OWNER_CHANGED");
@@ -733,6 +835,9 @@ var AgentNetSharingClient = class {
     return this.cardRequest;
   }
   async request(resource, options) {
+    return this.requestWithClockRetry(resource, options, false);
+  }
+  async requestWithClockRetry(resource, options, retriedClockSkew, deadlineAt) {
     this.current(options.isCurrent);
     const resourcePath = /^\/api\/device-link\/(shared-tasks|provider-shares)(\/|$)/.test(resource) ? resource.replace("/api/device-link/", "/api/agent-net/sharing/") : /^\/api\/agent-net\/sharing\/transport(?:\/status)?$/.test(resource) ? resource : "";
     const path = this.options.privateSharing ? resourcePath.replace("/api/agent-net/sharing/", "/api/agent-net/private-sharing/") : resourcePath;
@@ -744,7 +849,8 @@ var AgentNetSharingClient = class {
     const { signer } = this.options;
     const entropy = await signer.random();
     this.current(options.isCurrent);
-    const proof = { at: Date.now(), nonce: entropy.slice(0, 24) };
+    const signedOffset = this.clockOffsets.offsetMs(this.base);
+    const proof = { at: Date.now() + signedOffset, nonce: entropy.slice(0, 24) };
     if (!/^[A-Za-z0-9_-]{24}$/.test(proof.nonce)) throw new Error("INVALID_NATIVE_RANDOM");
     const signature = await signer.sign(requestPayload(options.method, this.options.privateSharing ? JSON.stringify(["private-sharing/1", this.options.networkId, this.options.rootPublicKey, path]) : path, toBase64Url(this.options.hash(utf8(body))), proof));
     this.current(options.isCurrent);
@@ -762,18 +868,23 @@ var AgentNetSharingClient = class {
       if (signer2.identity.deviceId !== (this.options.privateSharing ? "guest:" + this.options.signer.identity.signingKey : this.options.signer.identity.deviceId)) throw new Error("APPLICANT_DEVICE_MISMATCH");
       const entropy2 = await signer2.random();
       this.current(options.isCurrent);
-      const proof2 = { at: Date.now(), nonce: entropy2.slice(0, 24) };
+      const proof2 = { at: Date.now() + signedOffset, nonce: entropy2.slice(0, 24) };
       if (!/^[A-Za-z0-9_-]{24}$/.test(proof2.nonce)) throw new Error("INVALID_NATIVE_RANDOM");
       const signature2 = await signer2.sign(requestPayload(options.method, path, toBase64Url(this.options.hash(utf8(body))), proof2));
       this.current(options.isCurrent);
       applicant = toBase64Url(utf8(JSON.stringify({ ...proof2, signature: signature2 })));
     }
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15e3);
+    const activeDeadline = deadlineAt ?? performance.now() + 15e3;
+    const remainingMs = activeDeadline - performance.now();
+    const controller = new AbortController();
+    const timer = remainingMs > 0 ? setTimeout(() => controller.abort(), remainingMs) : null;
+    if (remainingMs <= 0) controller.abort();
     const abort = () => controller.abort();
     if (options.signal?.aborted) controller.abort();
     else options.signal?.addEventListener("abort", abort, { once: true });
     this.requests.add(controller);
     if (options.observeResponse) this.receipts.add(controller);
+    let shouldRetryClockSkew = false;
     try {
       const response = await (this.options.fetch ?? fetch)(this.base + path, {
         method: options.method,
@@ -788,6 +899,7 @@ var AgentNetSharingClient = class {
         signal: controller.signal
       });
       if (!options.observeResponse) this.current(options.isCurrent);
+      const clockAdjusted = response.redirected ? this.clockOffsets.hasDiverged(this.base, signedOffset) : this.clockOffsets.syncFromDateHeader(this.base, extractDateHeader(response.headers), signedOffset);
       const text = await readBoundedSharingText(response, () => {
         if (!options.observeResponse) this.current(options.isCurrent);
       });
@@ -799,19 +911,35 @@ var AgentNetSharingClient = class {
       }
       if (!response.ok) {
         this.current(options.isCurrent);
-        if (response.status === 401) this.cached = null;
-        throw new AgentNetSharingError(response.status, typeof value?.error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(value.error.code) ? value.error.code : "AGENT_NET_SHARING_FAILED", response.status === 429 ? sharingRetryDeadline(response.headers) : void 0);
+        const errorCode = typeof value?.error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(value.error.code) ? value.error.code : "AGENT_NET_SHARING_FAILED";
+        const retryableAuthCode = response.status === 401 && (errorCode === "ACCOUNT_AUTH_INVALID" || errorCode === "PRIVATE_IDENTITY_INVALID" || errorCode === "PROOF_INVALID") || response.status === 403 && Boolean(options.applicant) && (errorCode === "PERMISSION_DENIED" || errorCode === "FORBIDDEN");
+        if (!retriedClockSkew && clockAdjusted && activeDeadline - performance.now() > 0 && retryableAuthCode) {
+          shouldRetryClockSkew = true;
+        } else {
+          if (response.status === 401) this.cached = null;
+          throw new AgentNetSharingError(
+            response.status,
+            errorCode,
+            response.status === 429 ? sharingRetryDeadline(response.headers) : void 0
+          );
+        }
+      } else {
+        options.observeResponse?.(value);
+        this.current(options.isCurrent);
+        return value;
       }
-      options.observeResponse?.(value);
-      this.current(options.isCurrent);
-      return value;
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       controller.abort();
       options.signal?.removeEventListener("abort", abort);
       this.requests.delete(controller);
       this.receipts.delete(controller);
     }
+    if (shouldRetryClockSkew) {
+      this.current(options.isCurrent);
+      return this.requestWithClockRetry(resource, options, true, activeDeadline);
+    }
+    throw new AgentNetSharingError(401, "AGENT_NET_SHARING_FAILED");
   }
   close() {
     this.closed = true;
@@ -820,13 +948,22 @@ var AgentNetSharingClient = class {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/sharingTransport.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/sharingTransport.ts
+function isAgentNetGuestAuthRejection(error) {
+  const code = typeof error?.code === "string" ? error.code : error instanceof Error ? error.message : "";
+  return /^AGENT_NET_(?:UPGRADE_(?:401|403)|CLOSED_(?:4401|4403|4410))$/.test(code) || code === "GRANT_INVALID";
+}
+function isAgentNetDelegationExpired(error) {
+  const code = typeof error?.code === "string" ? error.code : error instanceof Error ? error.message : "";
+  return code === "AGENT_NET_DELEGATION_EXPIRED" || code === "AGENT_NET_CLOSED_4408";
+}
 var AgentNetSharingTransport = class {
   constructor(options) {
     __publicField(this, "options", options);
     __publicField(this, "closed", false);
     __publicField(this, "pending", null);
     __publicField(this, "cached", null);
+    __publicField(this, "rateLimit", null);
     __publicField(this, "controller", null);
     if (options.client.options.networkId !== options.scope.networkId || options.client.options.rootPublicKey !== options.scope.rootPublicKey)
       throw new Error("AGENT_NET_SHARING_SCOPE_MISMATCH");
@@ -853,6 +990,11 @@ var AgentNetSharingTransport = class {
     this.current();
     if (this.cached && this.cached.expiresAt - Date.now() > 6e4) return Promise.resolve(this.cached);
     if (this.pending) return this.pending;
+    const rateLimit = this.rateLimit;
+    if (rateLimit && Date.now() < rateLimit.wallUntil && performance.now() < rateLimit.monotonicUntil) {
+      return Promise.reject(rateLimit.error);
+    }
+    this.rateLimit = null;
     const controller = new AbortController();
     this.controller = controller;
     const timer = setTimeout(() => controller.abort(), 15e3);
@@ -860,6 +1002,15 @@ var AgentNetSharingTransport = class {
       this.current();
       this.cached = d;
       return d;
+    }).catch((error) => {
+      if (error instanceof AgentNetSharingError && error.status === 429 && error.retryAt !== void 0 && Number.isFinite(error.retryAt) && !controller.signal.aborted) {
+        const now2 = Date.now();
+        const waitMs = Math.min(error.retryAt - now2, SERVER_RETRY_MAX_WAIT_MS);
+        if (waitMs > 0) {
+          this.rateLimit = { error, wallUntil: now2 + waitMs, monotonicUntil: performance.now() + waitMs };
+        }
+      }
+      throw error;
     }).finally(() => {
       clearTimeout(timer);
       this.pending = null;
@@ -915,14 +1066,26 @@ var AgentNetSharingTransport = class {
       else signal.addEventListener("abort", abort, { once: true });
     });
   }
+  invalidate(grant) {
+    const current = this.cached;
+    if (!current) return false;
+    if (grant) {
+      if (current.id !== grant.id) return false;
+      if (grant.signature !== void 0 && current.signature !== grant.signature) return false;
+      if (grant.expiresAt !== void 0 && current.expiresAt !== grant.expiresAt) return false;
+    }
+    this.cached = null;
+    return true;
+  }
   close() {
     this.closed = true;
     this.cached = null;
+    this.rateLimit = null;
     this.controller?.abort();
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/sharingInvitation.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/sharingInvitation.ts
 var prefix = "an2.";
 function server(value) {
   try {
@@ -999,7 +1162,7 @@ function parseAgentNetSharingInvitation(input, expectedKind) {
   }
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/socketEvents.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/socketEvents.ts
 var SocketEvents = class {
   constructor() {
     __publicField(this, "listeners", /* @__PURE__ */ new Map());
@@ -1036,7 +1199,7 @@ var SocketEvents = class {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/portableClient.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/portableClient.ts
 var UDP_RELAY_HEADER = "x-agent-net-udp";
 var UDP_RELAY_VERSION = "2";
 function udpCredentialsAllowed(wsUrl) {
@@ -1126,6 +1289,63 @@ function readChunkWithSignal(reader, abortSignal) {
     );
   });
 }
+async function readStreamBytes(stream) {
+  const reader = stream.getReader(), chunks = [];
+  for (; ; ) {
+    const next = await reader.read();
+    if (next.done) return concatBytes(chunks);
+    chunks.push(next.value);
+  }
+}
+function trackStreamUse(source) {
+  const reader = source.getReader();
+  const state = {
+    used: false,
+    stream: new ReadableStream({
+      pull: async (controller) => {
+        state.used = true;
+        const next = await reader.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      cancel: (reason) => {
+        state.used = true;
+        void reader.cancel(reason).catch(() => void 0);
+      }
+    }, { highWaterMark: 0 })
+  };
+  return state;
+}
+function responseWithStream(source, stream) {
+  const init = { status: source.status, statusText: source.statusText, headers: source.headers };
+  const native = new Response(stream, init);
+  if (typeof native.body?.getReader === "function") return native;
+  const response = new Response(null, init);
+  let current = trackStreamUse(stream);
+  const assertUnused = () => {
+    if (current.used || current.stream.locked) throw new TypeError("Already read");
+  };
+  const read = async () => {
+    assertUnused();
+    current.used = true;
+    return readStreamBytes(current.stream);
+  };
+  const text = async () => new TextDecoder().decode(await read());
+  return Object.defineProperties(response, {
+    body: { get: () => current.stream },
+    bodyUsed: { get: () => current.used },
+    arrayBuffer: { value: async () => (await read()).buffer },
+    text: { value: text },
+    json: { value: async () => JSON.parse(await text()) },
+    blob: { value: async () => new Response(await read(), init).blob() },
+    clone: { value: () => {
+      assertUnused();
+      const [own, copy] = current.stream.tee();
+      current = trackStreamUse(own);
+      return responseWithStream(source, copy);
+    } }
+  });
+}
 function prependFirstChunkResponse(response, firstChunk, reader, controller) {
   let pendingFirst = firstChunk;
   let activeReader = reader;
@@ -1159,7 +1379,7 @@ function prependFirstChunkResponse(response, firstChunk, reader, controller) {
       if (current) await current.cancel().catch(() => void 0);
     }
   });
-  return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+  return responseWithStream(response, stream);
 }
 var PortableAgentNetClient = class {
   constructor(base, signer, certificate, rootPublicKey, options) {
@@ -1172,16 +1392,17 @@ var PortableAgentNetClient = class {
     __publicField(this, "directUploads", /* @__PURE__ */ new Map());
     __publicField(this, "directReads", /* @__PURE__ */ new Map());
     __publicField(this, "mediaRoute");
+    __publicField(this, "clockOffsets");
     __publicField(this, "seenRouteGeneration");
     __publicField(this, "directUnreachableUntil", 0);
     __publicField(this, "handshakeTimeoutStreak", 0);
-    __publicField(this, "clockOffsetMs", 0);
     const url = new URL(base);
     if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && (options.ownerPinnedHttp || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) {
       throw new Error("SECURE_AGENT_NET_URL_REQUIRED");
     }
     this.base = stripTrailingSlashes(base);
     this.mediaRoute = options.mediaRoute ?? new DirectMediaRouteState(options.now ?? Date.now);
+    this.clockOffsets = options.clockOffsets ?? sharedAgentNetClockOffsets;
     this.seenRouteGeneration = this.mediaRoute.generation;
     this.identity = signer.identity;
     const d = options.delegation;
@@ -1207,26 +1428,30 @@ var PortableAgentNetClient = class {
   path(resource) {
     return "/api/agent-net" + (this.delegation ? "/guest" : "") + resource;
   }
+  clockOffsetStore() {
+    return this.clockOffsets;
+  }
+  clockOffsetMs() {
+    return this.clockOffsets.offsetMs(this.base);
+  }
   proofNow() {
-    return Date.now() + this.clockOffsetMs;
+    return this.clockOffsets.proofNow(this.base);
   }
-  syncClockOffset(response) {
-    const rawDate = response.headers?.get?.("date");
-    if (!rawDate) return false;
-    const serverMs = Date.parse(rawDate);
-    if (!Number.isFinite(serverMs)) return false;
-    const delta = serverMs - Date.now();
-    const nextOffset = Math.abs(delta) > 3e4 ? delta : Math.abs(delta) <= 15e3 ? 0 : this.clockOffsetMs;
-    const changed = Math.abs(nextOffset - this.clockOffsetMs) > 15e3;
-    this.clockOffsetMs = nextOffset;
-    return changed;
+  syncClockOffsetFromDate(rawDate, signedOffsetMs) {
+    return this.clockOffsets.syncFromDateHeader(this.base, rawDate, signedOffsetMs);
   }
-  async header(method, path, body = "") {
+  syncClockOffset(response, signedOffsetMs) {
+    if (response.redirected) {
+      return signedOffsetMs !== void 0 && this.clockOffsets.hasDiverged(this.base, signedOffsetMs);
+    }
+    return this.syncClockOffsetFromDate(extractDateHeader(response.headers), signedOffsetMs);
+  }
+  async header(method, path, body = "", now2 = this.proofNow()) {
     this.options.assertCurrent();
     const entropy = await this.signer.random();
     this.options.assertCurrent();
     if (fromBase64Url(entropy).length < 18) throw new Error("INVALID_NATIVE_RANDOM");
-    const plain = { at: this.proofNow(), nonce: entropy.slice(0, 24) };
+    const plain = { at: now2, nonce: entropy.slice(0, 24) };
     const hash = this.options.sha256(typeof body === "string" ? utf8(body) : body);
     const signature = await this.signer.sign(requestPayload(method, this.delegation ? guestRequestPath(path, this.delegation.networkId, this.delegation.id) : path, hash, plain));
     this.options.assertCurrent();
@@ -1236,10 +1461,11 @@ var PortableAgentNetClient = class {
     })));
   }
   async request(method, resource, input, options) {
-    return this.requestWithClockRetry(method, resource, input, options, false);
+    return this.requestWithClockRetry(method, resource, input, options, options?.retryClockSkew === false);
   }
   async requestWithClockRetry(method, resource, input, options, retriedClockSkew) {
     const path = this.path(resource), body = input === void 0 ? "" : JSON.stringify(input);
+    const signedOffset = this.clockOffsetMs();
     const authorization = await this.header(method, path, body);
     this.options.assertCurrent();
     options?.assertCurrent?.();
@@ -1272,7 +1498,7 @@ var PortableAgentNetClient = class {
         signal: controller.signal
       }));
       this.options.assertCurrent();
-      const clockAdjusted = this.syncClockOffset(response);
+      const clockAdjusted = this.syncClockOffset(response, signedOffset);
       const result = await readTransport(() => response.json(), response);
       this.options.assertCurrent();
       if (!response.ok) {
@@ -1308,11 +1534,17 @@ var PortableAgentNetClient = class {
     return result.devices;
   }
   async mediaRequest(method, resource, consume, body, range2, signal, extraHeaders = {}, beforeSend) {
-    const path = this.path(resource), authorization = await this.header(method, path, body);
+    return this.mediaRequestWithClockRetry(method, resource, consume, body, range2, signal, extraHeaders, beforeSend, false);
+  }
+  async mediaRequestWithClockRetry(method, resource, consume, body, range2, signal, extraHeaders, beforeSend, retriedClockSkew, deadlineAt) {
+    const path = this.path(resource), signedOffset = this.clockOffsetMs(), authorization = await this.header(method, path, body);
     this.options.assertCurrent();
     beforeSend?.();
+    const activeDeadline = deadlineAt ?? performance.now() + 6e4;
+    const remainingMs = activeDeadline - performance.now();
+    if (remainingMs <= 0) throw new PortableAgentNetClientError(0, "AGENT_NET_REQUEST_TIMEOUT");
     const controller = new AbortController();
-    let timer = setTimeout(() => controller.abort(), 6e4);
+    let timer = setTimeout(() => controller.abort(), remainingMs);
     const onByteProgress = (bytes) => {
       if (controller.signal.aborted || !Number.isFinite(bytes) || bytes <= 0) return;
       clearTimeout(timer);
@@ -1321,6 +1553,7 @@ var PortableAgentNetClient = class {
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
     else signal?.addEventListener("abort", abort, { once: true });
+    let shouldRetryClockSkew = false;
     try {
       const response = await (this.options.fetch ?? fetch)(this.base + path, { method, headers: {
         authorization,
@@ -1329,15 +1562,22 @@ var PortableAgentNetClient = class {
         ...extraHeaders
       }, ...body ? { body: fetchBody(body) } : {}, redirect: "error", signal: controller.signal });
       this.options.assertCurrent();
+      const clockAdjusted = this.syncClockOffset(response, signedOffset);
       if (!response.ok) {
         const errorBody = await response.json().catch(() => void 0);
         this.options.assertCurrent();
         if (signal?.aborted) throw new Error("MEDIA_CANCELLED");
-        throw requestError(response, errorBody, "AGENT_NET_MEDIA_REQUEST_FAILED");
+        const err = requestError(response, errorBody, "AGENT_NET_MEDIA_REQUEST_FAILED");
+        if (!retriedClockSkew && response.status === 401 && err.code === "PROOF_INVALID" && clockAdjusted && activeDeadline - performance.now() > 0) {
+          shouldRetryClockSkew = true;
+        } else {
+          throw err;
+        }
+      } else {
+        const result = await consume(response, onByteProgress);
+        this.options.assertCurrent();
+        return result;
       }
-      const result = await consume(response, onByteProgress);
-      this.options.assertCurrent();
-      return result;
     } catch (error) {
       if (method !== "PUT" || error instanceof PortableAgentNetClientError) throw error;
       this.options.assertCurrent();
@@ -1353,6 +1593,10 @@ var PortableAgentNetClient = class {
       signal?.removeEventListener("abort", abort);
       controller.abort();
     }
+    if (shouldRetryClockSkew) {
+      return this.mediaRequestWithClockRetry(method, resource, consume, body, range2, signal, extraHeaders, beforeSend, true, activeDeadline);
+    }
+    throw new PortableAgentNetClientError(401, "PROOF_INVALID");
   }
   async createMedia(recipient, size, signal) {
     const created = await this.request("POST", "/media", {
@@ -1864,26 +2108,58 @@ var PortableAgentNetClient = class {
     return result;
   }
   async connect() {
-    const path = this.path("/ws"), header = await this.header("GET", path);
+    return this.connectWithClockRetry(false);
+  }
+  async probeClockOffsetFromInfo(signedOffset) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3e3);
+    try {
+      const response = await (this.options.fetch ?? fetch)(this.base + "/api/agent-net/info", {
+        method: "GET",
+        redirect: "error",
+        signal: controller.signal
+      });
+      this.options.assertCurrent();
+      await response.body?.cancel().catch(() => void 0);
+      return this.syncClockOffset(response, signedOffset);
+    } catch {
+      this.options.assertCurrent();
+      return this.clockOffsets.hasDiverged(this.base, signedOffset);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+  async connectWithClockRetry(retriedClockSkew) {
+    const path = this.path("/ws"), signedOffset = this.clockOffsetMs(), header = await this.header("GET", path);
     this.options.assertCurrent();
     const url = this.base.replace(/^http/, "ws") + path, askUdp = this.options.relayUdpEnabled?.() === true && udpCredentialsAllowed(url);
     const ws = this.options.createWebSocket(url, { authorization: header, ...askUdp ? { [UDP_RELAY_HEADER]: UDP_RELAY_VERSION } : {} });
     ws.binaryType = "arraybuffer";
     const timeoutMs = this.handshakeTimeoutStreak >= SLOW_HANDSHAKE_AFTER_TIMEOUTS ? SLOW_HANDSHAKE_TIMEOUT_MS : HANDSHAKE_TIMEOUT_MS;
-    return PortableUplink.open(ws, this, askUdp, timeoutMs).then(
-      (uplink) => {
+    try {
+      const uplink = await PortableUplink.open(ws, this, askUdp, timeoutMs);
+      this.handshakeTimeoutStreak = 0;
+      return uplink;
+    } catch (error) {
+      if (error instanceof Error && error.message === "AGENT_NET_HANDSHAKE_TIMEOUT") {
+        this.handshakeTimeoutStreak += 1;
+      } else {
         this.handshakeTimeoutStreak = 0;
-        return uplink;
-      },
-      (error) => {
-        if (error instanceof Error && error.message === "AGENT_NET_HANDSHAKE_TIMEOUT") {
-          this.handshakeTimeoutStreak += 1;
-        } else {
-          this.handshakeTimeoutStreak = 0;
-        }
-        throw error;
       }
-    );
+      if (!retriedClockSkew && error instanceof Error && error.message === "AGENT_NET_UPGRADE_401") {
+        this.options.assertCurrent();
+        let clockAdjusted = this.clockOffsets.hasDiverged(this.base, signedOffset);
+        if (!clockAdjusted) {
+          clockAdjusted = await this.probeClockOffsetFromInfo(signedOffset);
+        }
+        if (clockAdjusted) {
+          this.options.assertCurrent();
+          return this.connectWithClockRetry(true);
+        }
+      }
+      throw error;
+    }
   }
 };
 function bufferedBytes(ws) {
@@ -2165,7 +2441,7 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/scopedRoutes.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/scopedRoutes.ts
 function delegatedPeerKey(d, remote, deviceId) {
   try {
     if (remote === "host") return d.kind === "shared-task" ? sharedTaskHostPeer(d.resourceId, deviceId) : providerShareHostPeer(d.resourceId, deviceId);
@@ -2215,7 +2491,7 @@ function frameMatchesDelegation(delegation, frame) {
   return !!delegation.scope && !!scope && (delegation.kind === "provider-share" ? scope.shareId : scope.sharedTaskId) === delegation.resourceId && scope.target.role === "guest" && scope.target.memberId === delegation.scope.memberId && frame.dst === delegation.guestDeviceId;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/types.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/types.ts
 var MAX_CHANNEL_PENDING_BYTES = 8 * 1024 * 1024;
 var AGENT_NET_SESSION_V1 = "agent-net-session-v1";
 var SESSION_LANE_KINDS = { control: 48, normal: 49, background: 50 };
@@ -2323,7 +2599,7 @@ var ChannelEvents = class {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/session/binarySegments.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/session/binarySegments.ts
 var BINARY_MIN_CHARS = 16 * 1024;
 var MAX_BINARY_SEGMENTS = 4096;
 var MARK = "\0b";
@@ -2432,7 +2708,7 @@ function restoreSegments(json, segments) {
   });
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/session/lanes.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/session/lanes.ts
 var SESSION_LANES = ["control", "normal", "background"];
 var MAX_SESSION_MESSAGE_BYTES = 16 * 1024 * 1024;
 var BULK_REQUEST_BYTES = 256 * 1024;
@@ -2624,10 +2900,12 @@ var SessionLanes = class {
         if (this.options.onInlineResult && state.length >= INLINE_RESULT_PREFIX_BYTES && state.length - bytes.length < INLINE_RESULT_PREFIX_BYTES) {
           const prefix2 = decoder.decode(peek(state, INLINE_RESULT_PREFIX_BYTES).subarray(4));
           const id = /^\{"m":\{"t":"result","id":"([^"\\]+)",/.exec(prefix2)?.[1];
-          if (id) this.options.onInlineResult(id);
+          state.inlineResultId = id;
         }
+        if (state.inlineResultId && bytes.length) this.options.onInlineResult?.(state.inlineResultId, false);
         break;
       }
+      state.inlineResultId = void 0;
       const body = take(state, 4 + length).subarray(4);
       let frame;
       try {
@@ -2647,7 +2925,7 @@ var SessionLanes = class {
       if (frame.z && !this.expectBody(frame)) return;
       if (frame.c === "result" && !frame.z) {
         const message = frame.m;
-        if (message?.t === "result" && typeof message.id === "string") this.options.onInlineResult?.(message.id);
+        if (message?.t === "result" && typeof message.id === "string") this.options.onInlineResult?.(message.id, true);
       }
       state.queue.push({ frame, bytes: length });
       this.heldBytes += length;
@@ -2853,13 +3131,14 @@ function take(state, count) {
   return out;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/session/peer.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/session/peer.ts
 var SENDS = {
   call: /* @__PURE__ */ new Set(["open", "invoke", "cancel", "close"]),
   serve: /* @__PURE__ */ new Set(["accept", "reject", "result", "push", "close"])
 };
 var RECEIVES = { call: SENDS.serve, serve: SENDS.call };
 var RESULT_STALL_MS = 15e3;
+var EXPIRED_BEFORE_DELIVERY = "request expired before delivery";
 var MAX_CANCELLED_REQUESTS = 1024;
 var MAX_RESULT_CLOCK_ANCHOR_RTT_MS = 2e3;
 var nextId = 0;
@@ -2884,7 +3163,10 @@ var SessionPeer = class {
       onError: (error) => this.dispose(error.message),
       ...openBody ? { openBody } : {},
       onProgress: (id, received, total) => this.progress(id, received >= total),
-      onInlineResult: (id) => this.resultStarted(id)
+      onInlineResult: (id, complete) => {
+        this.resultStarted(id);
+        this.reportResultProgress(id, complete);
+      }
     });
     options.wire.onData((lane, bytes) => {
       this.receivedAt = performance.now();
@@ -2962,7 +3244,14 @@ var SessionPeer = class {
         options.onSettled?.(result);
         done(result);
       };
-      const entry = { resolve, timer: null, written: false, sentAt: now2, onResultStarted: options.onResultStarted };
+      const entry = {
+        resolve,
+        timer: null,
+        written: false,
+        sentAt: now2,
+        onResultStarted: options.onResultStarted,
+        onResultProgress: options.onResultProgress
+      };
       const timeoutMs = options.timeoutMs;
       if (timeoutMs !== void 0) {
         entry.timer = setTimeout(() => this.expire(id, entry, `no result within ${timeoutMs}ms`), timeoutMs);
@@ -3024,12 +3313,24 @@ var SessionPeer = class {
       if (this.pending.get(id) === entry) notify();
     });
   }
+  reportResultProgress(id, complete, entry = this.pending.get(id)) {
+    if (!entry?.onResultProgress) return;
+    const now2 = performance.now();
+    if (!complete && entry.progressNotifiedAt !== void 0 && now2 - entry.progressNotifiedAt < 500) return;
+    entry.progressNotifiedAt = now2;
+    const notify = entry.onResultProgress;
+    if (complete) entry.onResultProgress = void 0;
+    queueMicrotask(() => {
+      if (this.pending.get(id) === entry) notify(complete);
+    });
+  }
   progress(id, complete) {
     const entry = this.pending.get(id);
     if (!entry) return;
     const first = entry.progressAt === void 0;
     entry.progressAt = performance.now();
     entry.complete || (entry.complete = complete);
+    this.reportResultProgress(id, complete, entry);
     if (!first) return;
     this.resultStarted(id, entry);
     if (!entry.timer) return;
@@ -3118,7 +3419,7 @@ var SessionPeer = class {
               this.send(arrivedOn, "result", {
                 t: "result",
                 id: message.id,
-                result: failure("INVOKE_TIMEOUT", "request expired before delivery"),
+                result: failure("INVOKE_TIMEOUT", EXPIRED_BEFORE_DELIVERY),
                 at: performance.now()
               });
             } catch {
@@ -3201,7 +3502,7 @@ var SessionError = class extends Error {
 var failure = (code, message) => ({ ok: false, error: { code, message } });
 var forbidden = (type) => new SessionError("FORBIDDEN", `this side of a one-way session does not send ${type}`);
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/portableSocket.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/portableSocket.ts
 var REDIAL_TAKEOVER_MS = 1e4;
 var REDIAL_FIRST_MS = 1e3;
 var REDIAL_MAX_MS = 3e4;
@@ -3315,6 +3616,8 @@ var AgentNetSocket = class extends SocketEvents {
     __publicField(this, "lastLinkOpens", /* @__PURE__ */ new Map());
     __publicField(this, "connections", 0);
     __publicField(this, "closed", false);
+    __publicField(this, "recoveryCheck");
+    __publicField(this, "hadConnectedPeer", false);
     __publicField(this, "ready", false);
     __publicField(this, "arriving", true);
     __publicField(this, "localHello", null);
@@ -3419,6 +3722,7 @@ var AgentNetSocket = class extends SocketEvents {
           socket.lan?.updatePort?.(port);
           options.onUdpRebound?.(reason);
         },
+        onFatal: () => socket.close(1006),
         onIncoming: (channel) => socket.adopt(channel, false)
       });
       if (socket.closed) {
@@ -3604,6 +3908,10 @@ var AgentNetSocket = class extends SocketEvents {
   async refreshDirectory() {
     const client = this.options.client, revision = this.directoryRevision, generation = this.generation;
     if (this.closed || !this.uplink || this.refreshingDirectory || !client.directorySnapshot && !client.directory) return;
+    if (client.delegation && client.delegation.expiresAt <= Date.now()) {
+      this.close(1006);
+      return;
+    }
     this.refreshingDirectory = true;
     try {
       const snapshot = client.directorySnapshot ? await client.directorySnapshot() : { devices: await client.directory() };
@@ -3622,6 +3930,7 @@ var AgentNetSocket = class extends SocketEvents {
     const old = this.uplink;
     this.uplink = null;
     this.lastRelayConnectMs = null;
+    this.clearRecoveryCheck();
     old?.close();
     if (this.ready) this.acknowledgeHello(false);
     if (this.reconnect) {
@@ -3634,6 +3943,7 @@ var AgentNetSocket = class extends SocketEvents {
       if (!this.closed) this.scheduleReconnect();
       throw error;
     }
+    if (this.closed || this.options.client !== next) throw new Error("AGENT_NET_SOCKET_CLOSED");
   }
   supports(deviceId) {
     return this.authorized(deviceId) && (this.peers.has(deviceId) || this.roster.get(deviceId)?.online === true);
@@ -3957,6 +4267,7 @@ var AgentNetSocket = class extends SocketEvents {
     }
     if (live) this.options.onDirectory?.([...next.values()]);
     this.dialRoster();
+    this.syncRecoveryCheck();
   }
   supersedes(a, b) {
     if (a.deviceId === this.deviceId || b.deviceId === this.deviceId) return a.deviceId === this.deviceId;
@@ -4017,12 +4328,51 @@ var AgentNetSocket = class extends SocketEvents {
   memberAccepted(deviceId) {
     return !this.peerRule.refused.has(deviceId) && (this.peerRule.allowed === null || this.peerRule.allowed.has(deviceId));
   }
+  hasRecoverableOnlinePeer() {
+    for (const [id, view] of this.roster) {
+      if (view.online && !this.isSelfPeer(id) && this.authorized(id)) return true;
+    }
+    return false;
+  }
+  clearRecoveryCheck() {
+    if (!this.recoveryCheck) return;
+    clearTimeout(this.recoveryCheck);
+    this.recoveryCheck = void 0;
+  }
+  syncRecoveryCheck() {
+    if (this.closed || !this.ready || !this.uplink || !this.hadConnectedPeer || this.peers.size > 0 || !this.hasRecoverableOnlinePeer()) {
+      this.clearRecoveryCheck();
+      return;
+    }
+    if (this.recoveryCheck) return;
+    this.recoveryCheck = setTimeout(() => {
+      this.recoveryCheck = void 0;
+      if (this.closed || !this.ready || !this.uplink || !this.hadConnectedPeer || this.peers.size > 0) return;
+      if (this.hasRecoverableOnlinePeer()) this.close(1006);
+    }, REDIAL_MAX_MS);
+    unrefTimer(this.recoveryCheck);
+  }
+  recoverPeerPaths() {
+    if (!this.ready || !this.uplink || this.closed) return;
+    for (const [id, timer] of this.redials) {
+      if (this.peers.has(id) || this.dialing.has(id) || !this.roster.get(id)?.online || !this.authorized(id)) continue;
+      clearTimeout(timer);
+      this.redials.delete(id);
+      this.redialSteps.delete(id);
+      void this.dial(id).catch(() => this.scheduleRedial(id));
+    }
+    this.syncRecoveryCheck();
+  }
   networkChanged(options) {
     if (this.closed) return;
     this.options.client.resetMediaRoutes?.();
     this.transport?.networkChanged?.(options);
     if (!this.uplink) this.reconnectRelayNow(false);
-    else this.uplink.probeRelay?.();
+    else {
+      this.uplink.probeRelay?.();
+      this.recoverPeerPaths();
+      void this.refreshDirectory().catch(() => void 0);
+    }
   }
   refreshLocalCandidates() {
     if (!this.closed) this.transport?.refreshLocalCandidates?.();
@@ -4048,15 +4398,16 @@ var AgentNetSocket = class extends SocketEvents {
     const resolvedId = this.sessionDevice(deviceId) ?? deviceId;
     this.peers.get(resolvedId)?.channel.directStalled?.();
   }
-  replaceRelayConnection() {
+  replaceRelayConnection(options) {
     if (this.closed) return;
     this.retryMs = 500;
     this.options.client.resetMediaRoutes?.();
-    this.transport?.networkChanged?.();
+    this.transport?.networkChanged?.(options);
     const old = this.uplink;
     if (old) {
       this.uplink = null;
       this.lastRelayConnectMs = null;
+      this.clearRecoveryCheck();
       old.close();
       if (this.ready) this.acknowledgeHello(false);
     }
@@ -4073,7 +4424,7 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onPathChanged?.(id, null);
       peer.channel.close({ drain: false });
     }
-    this.replaceRelayConnection();
+    this.replaceRelayConnection({ resetWebRtcBackoff: false });
     this.dialRoster();
   }
   reconnectRelayNow(force) {
@@ -4095,6 +4446,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (old) {
       this.uplink = null;
       this.lastRelayConnectMs = null;
+      this.clearRecoveryCheck();
       old.close();
       if (this.ready) this.acknowledgeHello(false);
     }
@@ -4131,6 +4483,7 @@ var AgentNetSocket = class extends SocketEvents {
     this.transport?.admissionChanged?.();
     this.dropUnauthorizedPeers();
     this.dialRoster();
+    this.syncRecoveryCheck();
   }
   sanitizeRelayError(error) {
     const code = error?.code;
@@ -4156,13 +4509,26 @@ var AgentNetSocket = class extends SocketEvents {
     const connectStartedAt = performance.now();
     let uplink;
     try {
+      const delegation = this.options.client.delegation;
+      if (delegation && delegation.expiresAt <= Date.now()) {
+        this.close(1006);
+        throw new Error("AGENT_NET_DELEGATION_EXPIRED");
+      }
       try {
         uplink = await this.connectUplink(this.options.client);
       } catch (error) {
         if (this.closed || generation !== this.generation) return;
         const message = error instanceof Error ? error.message : "";
-        if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message)) {
+        const guestClosed = delegation ? /^AGENT_NET_CLOSED_(4401|4403|4408|4410)$/.exec(message) : null;
+        if (/^AGENT_NET_UPGRADE_(401|403)$/.test(message) || guestClosed) {
           this.options.onRelayConnectFailed?.(message, attempt, 0);
+          if (delegation) {
+            const closedGrant = { id: delegation.id, expiresAt: delegation.expiresAt };
+            const closeCode = guestClosed ? Number(guestClosed[1]) : message.endsWith("403") ? 4403 : 4401;
+            this.options.onRelayClosed?.(closeCode, void 0, message, closedGrant);
+            this.close(closeCode === 4410 ? 4410 : 1006);
+            throw error;
+          }
           if (this.options.verifyUpgradeRefusal) {
             const refusal = this.confirmRevocation();
             this.closeWithCode(refusal.then((code) => {
@@ -4191,6 +4557,7 @@ var AgentNetSocket = class extends SocketEvents {
       }
       this.openingRelay = null;
       this.uplink = uplink;
+      this.clearRecoveryCheck();
       this.lastRelayConnectMs = Math.max(0, Math.round(performance.now() - connectStartedAt));
       this.initialDialFailures.clear();
       this.pendingInitialRetryPeers.clear();
@@ -4204,7 +4571,10 @@ var AgentNetSocket = class extends SocketEvents {
       }
       this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
       this.options.onDelegationRequests?.(uplink.delegationRequests ?? []);
-      uplink.onDatagram((id, data) => this.receive(id, data));
+      this.recoverPeerPaths();
+      uplink.onDatagram((id, data) => {
+        if (this.uplink === uplink) this.receive(id, data);
+      });
       uplink.on("directory", () => {
         if (this.closed || this.uplink !== uplink) return;
         this.updateDirectory(uplink.devices, true, uplink.delegations ?? []);
@@ -4214,8 +4584,14 @@ var AgentNetSocket = class extends SocketEvents {
         if (this.uplink !== uplink || this.closed) return;
         this.uplink = null;
         this.lastRelayConnectMs = null;
+        this.clearRecoveryCheck();
         if (Date.now() - connectedAt >= RELAY_STABLE_MS) this.retryMs = 500;
-        this.options.onRelayClosed?.(code, serverReason, localReason);
+        const closedGrant = delegation ? { id: delegation.id, expiresAt: delegation.expiresAt } : void 0;
+        this.options.onRelayClosed?.(code, serverReason, localReason, closedGrant);
+        if (delegation && (code === 4401 || code === 4403 || code === 4408)) {
+          this.close(1006);
+          return;
+        }
         if ([4410, 4401, 4403].includes(code)) {
           this.closeOnIdentityRefusal("AGENT_NET_CLOSED_" + code);
           return;
@@ -4337,6 +4713,7 @@ var AgentNetSocket = class extends SocketEvents {
           if (!this.openingRelay && !this.peers.has(id) && !this.roster.get(id)?.online) this.presence(id, false);
         });
       }
+      this.syncRecoveryCheck();
       return;
     }
     if (frame.kind === "ping") {
@@ -4516,6 +4893,7 @@ var AgentNetSocket = class extends SocketEvents {
       }
       if (this.peers.get(deviceId) === peer) {
         this.peers.delete(deviceId);
+        this.syncRecoveryCheck();
         this.initialDialFailures.set(deviceId, INITIAL_ONLINE_DIAL_OFFLINE_AFTER_FAILURES);
         this.pendingInitialRetryPeers.delete(deviceId);
         this.presence(deviceId, false);
@@ -4600,9 +4978,12 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onPathChanged?.(deviceId, null);
       if (performance.now() - peer.since >= REDIAL_MAX_MS) this.redialSteps.delete(deviceId);
       this.scheduleRedial(deviceId);
+      this.syncRecoveryCheck();
     });
     if (!retired && !closed) {
       this.peers.set(deviceId, peer);
+      this.hadConnectedPeer = true;
+      this.clearRecoveryCheck();
       if (previous) {
         previous.channel.close();
         this.trackDrainingChannel(previous.channel);
@@ -4908,6 +5289,7 @@ var AgentNetSocket = class extends SocketEvents {
     if (this.closed) return;
     this.closed = true;
     this.generation++;
+    this.clearRecoveryCheck();
     clearTimeout(this.openTimer);
     for (const timer of this.drainingChannels.values()) clearTimeout(timer);
     this.notificationAbort.abort();
@@ -4950,7 +5332,7 @@ var AgentNetSocket = class extends SocketEvents {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/doh.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/doh.ts
 var MAX_DOH_BODY_BYTES = 16 * 1024;
 function selectRelayServerAddress(current, candidates, preferAlternate = false) {
   if (candidates.length === 0) return null;
@@ -4961,7 +5343,7 @@ function selectRelayServerAddress(current, candidates, preferAlternate = false) 
   return ordered[(idx + 1) % ordered.length] ?? current;
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/pathRouter.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/pathRouter.ts
 var STANDBY_INITIAL_MEASURE_MS = 2e3;
 var PATH_RTT_STALE_MS = 12e4;
 var AUTO_RELAY_MIN_DELTA_MS = 25;
@@ -5354,7 +5736,18 @@ var PathRouter = class {
     const now2 = this.now();
     const active = this.port.path();
     const pick = (path, shown) => this.bestIdleRtt(path, now2) ?? (path === active && this.busy ? null : shown);
-    return { directRttMs: pick("direct", metrics.directRttMs), relayRttMs: pick("relay", metrics.relayRttMs) };
+    const directRttMs = pick("direct", metrics.directRttMs);
+    const relayRttMs = pick("relay", metrics.relayRttMs);
+    if (!this.busy && metrics.directRttMs !== null && metrics.relayRttMs !== null) {
+      const current = decideAutoPreferRelay({
+        currentPreferRelay: this.autoPreferRelay,
+        directRttMs: metrics.directRttMs,
+        relayRttMs: metrics.relayRttMs,
+        msSinceLastSwitch: Infinity
+      });
+      if (current === this.autoPreferRelay) return metrics;
+    }
+    return { directRttMs, relayRttMs };
   }
   pathMetrics(mode) {
     const now2 = this.now();
@@ -5432,6 +5825,11 @@ var PathRouter = class {
     this.measuredDirectRttMs = null;
     this.measuredDirectAt = 0;
     this.samples.direct = [];
+    this.measuredRelayRttMs = null;
+    this.measuredRelayAt = 0;
+    this.samples.relay = [];
+    this.trafficMark = null;
+    this.busy = false;
     this.autoDecided = false;
     this.pendingAutoFlip = null;
     this.pendingPeerReleaseSince = null;
@@ -5652,7 +6050,7 @@ var PathRouter = class {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/webrtcOverlay.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/webrtcOverlay.ts
 var AGENT_NET_WEBRTC_CAPABILITY = "webrtc-datagram-v1";
 var AGENT_NET_WEBRTC_RESPONDER_CAPABILITY = "webrtc-responder-v1";
 var AGENT_NET_WEBRTC_MAX_SDP_BYTES = 24576;
@@ -5671,6 +6069,7 @@ function isNoiseHandshakeDatagram(datagram) {
 var DEFAULT_CLOUDFLARE_STUN_SERVERS = Object.freeze([
   Object.freeze({ urls: ["stun:stun.cloudflare.com:3478"] })
 ]);
+var RETRY_MEMORY_MS = 30 * 6e4;
 var ICE_URL_RE = /^(stun|turn|turns):([a-zA-Z0-9.-]+):(\d{1,5})(\?transport=(udp|tcp))?$/;
 var IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 var ATTEMPT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -5815,6 +6214,7 @@ var AgentNetWebRtcOverlay = class {
   constructor(options) {
     __publicField(this, "options", options);
     __publicField(this, "peers", /* @__PURE__ */ new Map());
+    __publicField(this, "detachedRetries");
     __publicField(this, "rttHysteresisMs");
     __publicField(this, "negotiationTimeoutMs");
     __publicField(this, "pingIntervalMs");
@@ -5832,6 +6232,7 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "nextPingSeq", 0);
     __publicField(this, "offersInFlight", 0);
     __publicField(this, "nextOfferSlotAt", 0);
+    this.detachedRetries = options.retryMemory ?? /* @__PURE__ */ new Map();
     this.rttHysteresisMs = options.rttHysteresisMs ?? 15;
     this.negotiationTimeoutMs = options.negotiationTimeoutMs ?? 15e3;
     this.pingIntervalMs = options.pingIntervalMs ?? 5e3;
@@ -5855,7 +6256,13 @@ var AgentNetWebRtcOverlay = class {
   attachPeer(deviceId, port) {
     if (this.closed) return;
     const existing = this.peers.get(deviceId);
-    if (existing) this.cleanupPeer(existing, true);
+    if (existing) {
+      this.rememberRetry(existing);
+      this.cleanupPeer(existing, true);
+    }
+    const saved = this.detachedRetries.get(deviceId);
+    this.detachedRetries.delete(deviceId);
+    const retry = saved && this.now() - saved.retryAt < RETRY_MEMORY_MS ? saved : void 0;
     const peer = {
       deviceId,
       port,
@@ -5866,9 +6273,9 @@ var AgentNetWebRtcOverlay = class {
       active: false,
       route: null,
       rttMs: null,
-      failures: 0,
-      negotiationFailures: 0,
-      retryAt: null,
+      failures: retry?.failures ?? 0,
+      negotiationFailures: retry?.negotiationFailures ?? 0,
+      retryAt: retry?.retryAt ?? null,
       responderCooldownUntil: 0,
       attempt: null,
       retryTimer: null
@@ -5884,7 +6291,19 @@ var AgentNetWebRtcOverlay = class {
     if (!peer) return;
     if (port && peer.port !== port) return;
     this.peers.delete(deviceId);
+    this.rememberRetry(peer);
     this.cleanupPeer(peer, false);
+  }
+  rememberRetry(peer) {
+    const { deviceId, failures, negotiationFailures } = peer;
+    this.detachedRetries.delete(deviceId);
+    if (this.options.role !== "initiator" || !failures) return;
+    const retryAt = peer.retryAt ?? this.now();
+    if (this.detachedRetries.size >= 128) {
+      const oldest = this.detachedRetries.keys().next().value;
+      if (oldest !== void 0) this.detachedRetries.delete(oldest);
+    }
+    this.detachedRetries.set(deviceId, { failures, negotiationFailures, retryAt });
   }
   setRelayPreferred(deviceId, preferred, port) {
     const peer = this.peers.get(deviceId);
@@ -5982,7 +6401,7 @@ var AgentNetWebRtcOverlay = class {
       peer.capable = true;
       if (peerResponds) peer.peerResponds = true;
       if (newlyEligible && this.options.role === "initiator" && peer.peerResponds && !peer.attempt) {
-        this.startOffer(peer);
+        this.resumeOffer(peer);
       }
     }
     if (message.rtcSignal !== void 0) {
@@ -6003,6 +6422,7 @@ var AgentNetWebRtcOverlay = class {
     if (this.closed) return;
     const resetBackoff = options?.resetBackoff !== false;
     if (resetBackoff) {
+      this.detachedRetries.clear();
       this.nextOfferSlotAt = 0;
     }
     for (const peer of this.peers.values()) {
@@ -6057,6 +6477,7 @@ var AgentNetWebRtcOverlay = class {
     this.closed = true;
     this.offAvailability?.();
     for (const peer of this.peers.values()) {
+      this.rememberRetry(peer);
       this.cleanupPeer(peer, false);
     }
     this.peers.clear();
@@ -6734,7 +7155,7 @@ var AgentNetWebRtcOverlay = class {
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/nativeTransport.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/nativeTransport.ts
 function encodeNativeIo(header, parts = []) {
   const json = utf8(JSON.stringify(header));
   let size = 4 + json.length;
@@ -6802,6 +7223,8 @@ var IDLE_POLL_MS = 50;
 var ACTIVE_WINDOW_MS = 1e3;
 var IDLE_WAIT_MS = 250;
 var IDLE_FULL_POLL_MS = 1e3;
+var QUIET_WAIT_MS = 1e3;
+var QUIET_FULL_POLL_MS = 5e3;
 var ADMISSION_RECHECK_MS = 1e3;
 var MAX_IO_BYTES = 1024 * 1024;
 var MAX_IO_WRITES = 512;
@@ -6882,6 +7305,7 @@ var NativeTransport = class _NativeTransport {
     this.webrtcOverlay = options.webrtcRuntime && canRouteWebRtc ? new AgentNetWebRtcOverlay({
       runtime: options.webrtcRuntime,
       role: options.webrtcRole ?? "responder",
+      retryMemory: options.webrtcRetryMemory,
       natProfile: () => this.diagnostics(),
       onLog: options.onLog
     }) : null;
@@ -7365,7 +7789,7 @@ var NativeTransport = class _NativeTransport {
         }
       } catch {
         this.polling = false;
-        await this.close();
+        this.fail("poll");
         return;
       }
       this.polling = false;
@@ -7404,9 +7828,13 @@ var NativeTransport = class _NativeTransport {
   }
   restWaitMs() {
     if (this.hasQueuedWrites()) return FAST_POLL_MS;
+    const idleWaitMs = this.quiet() ? QUIET_WAIT_MS : IDLE_WAIT_MS;
     const earliest = this.earliestDeadline();
-    if (earliest === null) return IDLE_WAIT_MS;
-    return Math.min(IDLE_WAIT_MS, Math.max(FAST_POLL_MS, Math.ceil(earliest - now())));
+    if (earliest === null) return idleWaitMs;
+    return Math.min(idleWaitMs, Math.max(FAST_POLL_MS, Math.ceil(earliest - now())));
+  }
+  quiet() {
+    return this.binary && now() >= this.activeUntil;
   }
   async io(input, waitMs, kick) {
     if (this.closed) throw new Error("NATIVE_TRANSPORT_CLOSED");
@@ -7506,15 +7934,27 @@ var NativeTransport = class _NativeTransport {
         return;
       }
       const earliest = this.earliestDeadline();
-      if (this.hasQueuedWrites() || earliest !== null && now() >= earliest || this.mirrorChanged() || now() - this.polledAt >= IDLE_FULL_POLL_MS) {
+      if (this.hasQueuedWrites() || earliest !== null && now() >= earliest || this.mirrorChanged() || now() - this.polledAt >= (this.quiet() ? QUIET_FULL_POLL_MS : IDLE_FULL_POLL_MS)) {
         this.drive(true);
       } else {
         this.restBinary();
       }
     }).catch(() => {
       this.resting = false;
-      if (!this.closed) void this.close();
+      this.fail("idle read");
     });
+  }
+  fail(stage) {
+    if (this.closed) return;
+    try {
+      this.options.onLog?.("warn", `agent-net native transport failed during ${stage}; closing transport`);
+    } catch {
+    }
+    try {
+      this.options.onFatal?.();
+    } catch {
+    }
+    void this.close().catch(() => void 0);
   }
   kickRest() {
     if (this.engine.kick) {
@@ -8815,7 +9255,7 @@ var NativeChannel = class {
 };
 var isPrivate = isPrivateCandidateAddress;
 
-// .cache/shared-task-portable-92a7f2a1dd/packages/agent-net/src/nativeMedia.ts
+// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/nativeMedia.ts
 function check(options, engine) {
   if (options.binding !== void 0 && !/^[\x21-\x7e]{1,256}$/.test(options.binding)) throw new Error("INVALID_MEDIA_BINDING");
   if (options.signal?.aborted) throw new Error("MEDIA_CANCELLED");
@@ -9037,7 +9477,7 @@ async function readNativeMedia(api, engine, id, headerSha256, write, options = {
   }
 }
 
-// .cache/shared-task-portable-92a7f2a1dd/apps/eno-harmony/native/portable/polyfill.ts
+// .cache/shared-task-portable-da4d1b1d75/apps/eno-harmony/native/portable/polyfill.ts
 if (typeof globalThis.queueMicrotask !== "function") globalThis.queueMicrotask = (callback) => {
   if (typeof callback !== "function") throw new TypeError("Expected a microtask callback");
   Promise.resolve().then(() => {
@@ -9092,7 +9532,7 @@ if (typeof globalThis.AbortController !== "function") globalThis.AbortController
   }
 };
 
-// .cache/shared-task-portable-92a7f2a1dd/apps/eno-harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
+// .cache/shared-task-portable-da4d1b1d75/apps/eno-harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
 function parseSharingInvitation(input) {
   const parsed = parseAgentNetSharingInvitation(input, "shared-task");
   return parsed ? JSON.stringify(parsed) : "";
@@ -9144,6 +9584,7 @@ async function createAgentNetSharing(configText, host) {
     guard();
     if (options.signal?.aborted) throw new Error("AGENT_NET_CANCELLED");
     const bytes = fromBase64Url(response.body);
+    const text = async () => new TextDecoder().decode(bytes);
     return {
       ok: response.status >= 200 && response.status < 300,
       status: response.status,
@@ -9151,7 +9592,8 @@ async function createAgentNetSharing(configText, host) {
         const key3 = Object.keys(response.headers || {}).find((k) => k.toLowerCase() === name.toLowerCase());
         return key3 ? response.headers[key3] : null;
       } },
-      json: async () => JSON.parse(new TextDecoder().decode(bytes)),
+      text,
+      json: async () => JSON.parse(await text()),
       arrayBuffer: async () => bytes.buffer
     };
   };
@@ -9181,8 +9623,8 @@ async function createAgentNetSharing(configText, host) {
       message(data, binary) {
         if (!closed) socket.onmessage?.({ data: binary ? fromBase64Url(data).buffer : data });
       },
-      error() {
-        socket.onerror?.({ message: "AGENT_NET_SHARING_NETWORK_ERROR" });
+      error(status) {
+        socket.onerror?.({ message: status === 401 || status === 403 ? "AGENT_NET_UPGRADE_" + status : "AGENT_NET_SHARING_NETWORK_ERROR" });
       },
       close(code) {
         socket.readyState = 3;
@@ -9231,6 +9673,11 @@ async function createAgentNetSharing(configText, host) {
     wires.clear();
     host.destroy();
   };
+  const deferRejectedTransport = (error) => {
+    if (!isAgentNetGuestAuthRejection(error) && !isAgentNetDelegationExpired(error) && ![401, 403, 404].includes(error?.status)) return false;
+    host.deferTransport?.(Date.now() + 6e4);
+    return true;
+  };
   const renew = async () => {
     try {
       guard();
@@ -9241,8 +9688,10 @@ async function createAgentNetSharing(configText, host) {
       guard();
       live.api = api;
       renewal = setTimeout(renew, Math.max(1e3, delegation.expiresAt - Date.now() - 6e4));
-    } catch {
-      if (!closed) renewal = setTimeout(renew, 5e3);
+    } catch (error) {
+      if (closed) return;
+      if (deferRejectedTransport(error)) live.socket.close(1006);
+      else renewal = setTimeout(renew, 5e3);
     }
   };
   return {
@@ -9304,6 +9753,9 @@ async function createAgentNetSharing(configText, host) {
           scoped: true,
           userId: config.accountId,
           assertCurrent: guard,
+          onRelayClosed: (code) => {
+            deferRejectedTransport(new Error("AGENT_NET_CLOSED_" + code));
+          },
           bindings: { verifyCertificate, verifyDelegation, createTransport: (options) => NativeTransport.create(engine, options) }
         });
         guard();
@@ -9312,16 +9764,17 @@ async function createAgentNetSharing(configText, host) {
           if (!closed) host.message(typeof message === "string" ? message : message.toString());
         });
         socket.on("close", (code) => {
-          if (!closed) {
-            clearTimeout(renewal);
-            host.close(code || 1006);
-          }
+          if (closed) return;
+          clearTimeout(renewal);
+          if (live.api.delegation.expiresAt <= Date.now()) deferRejectedTransport(new Error("AGENT_NET_DELEGATION_EXPIRED"));
+          host.close(code || 1006);
         });
         socket.on("error", () => {
           if (!closed) host.error();
         });
         renewal = setTimeout(renew, Math.max(1e3, delegation.expiresAt - Date.now() - 6e4));
       } catch (error) {
+        deferRejectedTransport(error);
         stop();
         throw error;
       }

@@ -11,7 +11,7 @@ export interface SharedAgentNetRoute {
 }
 export interface SharedAgentNetConfig extends SharedAgentNetRoute { accountId: string; deviceId: string; localRegion: string; }
 export interface SharedAgentNetOrigin { v: number; server: string; networkId: string; rootPublicKey: string; region: string; privateMember: boolean; subject: string; }
-export interface SharingWireCallbacks { open: () => void; message: (data: string, binary: boolean) => void; close: (code: number) => void; error: () => void; }
+export interface SharingWireCallbacks { open: () => void; message: (data: string, binary: boolean) => void; close: (code: number) => void; error: (status: number) => void; }
 export interface SharingWireSocket { send: (data: string, binary: boolean) => void; close: () => void; }
 export interface SharingNativeHost {
   transportDeadline?: () => number;

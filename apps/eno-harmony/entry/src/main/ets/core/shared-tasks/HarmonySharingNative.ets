@@ -29,16 +29,16 @@ class NativeSharingWire implements SharingWireSocket {
   private current: () => void;
   constructor(address: string, headers: string, callbacks: SharingWireCallbacks, current: () => void) {
     this.current = current;
-    this.wire.on('open', (error: BusinessError): void => { if (!this.active) return; try { current(); if (error) callbacks.error(); else callbacks.open(); } catch { this.close(); } });
+    this.wire.on('open', (error: BusinessError): void => { if (!this.active) return; try { current(); if (error) callbacks.error(error.code); else callbacks.open(); } catch { this.close(); } });
     this.wire.on('message', (error: BusinessError, data: string | ArrayBuffer): void => {
       if (!this.active) return;
-      try { current(); if (error) callbacks.error(); else callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string'); }
+      try { current(); if (error) callbacks.error(error.code); else callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string'); }
       catch { this.close(); }
     });
-    this.wire.on('error', (): void => { if (this.active) callbacks.error(); });
+    this.wire.on('error', (error: BusinessError): void => { if (this.active) callbacks.error(error.code); });
     this.wire.on('close', (_error: BusinessError, result: webSocket.CloseResult): void => { if (this.active) { this.active = false; callbacks.close(result.code); } });
     const options: webSocket.WebSocketRequestOptions = { header: JSON.parse(headers) as Record<string, string> };
-    void this.wire.connect(address, options).catch((): void => { if (this.active) callbacks.error(); });
+    void this.wire.connect(address, options).catch((error: BusinessError): void => { if (this.active) callbacks.error(error.code); });
   }
   send(data: string, binary: boolean): void {
     if (!this.active) throw new SharedTaskFault('NOT_CONNECTED'); this.current();
