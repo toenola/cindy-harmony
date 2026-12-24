@@ -56,7 +56,7 @@ import { LocalAttachmentPreviews } from './attachments/LocalAttachmentPreviews';
  * 页面（EntryAbility onCreate）先调 init(context) 再使用。
  */
 
-import { common, Want } from '@kit.AbilityKit';
+import { bundleManager, common, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Directory } from './management/Directory';
 import { PluginDisplayCache } from './management/PluginDisplayCache';
@@ -1271,27 +1271,15 @@ export class AppServices {
     await this.incomingComposer?.setOwner(this.usageCardOwner, this.auth.sessionEpoch);
   }
 
-  async receiveSystemShare(context: common.Context, want: Want): Promise<boolean> {
-    if (want.action !== 'ohos.want.action.sendData') return false;
+  async receiveIncomingShare(context: common.Context, want: Want): Promise<boolean> {
+    const isSendData = want.action === 'ohos.want.action.sendData';
+    const isViewDataFile = want.action === 'ohos.want.action.viewData'
+      && typeof want.uri === 'string' && want.uri.startsWith('file:');
+    if (!isSendData && !isViewDataFile) return false;
     try {
       await this.ensureIncomingShare(context);
-      const received = await this.incomingReceiver?.receive(want) ?? false;
-      this.incomingShareError = false;
-      this.deepLinkListeners.forEach((listener: () => void): void => listener());
-      return received;
-    } catch (_error) {
-      this.incomingShareError = true;
-      this.deepLinkListeners.forEach((listener: () => void): void => listener());
-      return false;
-    }
-  }
-
-  async receiveViewDataFileShare(context: common.Context, want: Want): Promise<boolean> {
-    if (want.action !== 'ohos.want.action.viewData') return false;
-    try {
-      await this.ensureIncomingShare(context);
-      const ownBundle = context.abilityInfo.bundleName;
-      const received = await this.incomingReceiver?.receiveViewDataFile(want, ownBundle) ?? false;
+      const ownBundle = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
+      const received = await this.incomingReceiver?.receive(want, ownBundle) ?? false;
       this.incomingShareError = false;
       this.deepLinkListeners.forEach((listener: () => void): void => listener());
       return received;

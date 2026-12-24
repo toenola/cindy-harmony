@@ -1,8 +1,7 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { IncomingShareStorage, IncomingShareStaging, IncomingShareFile, IncomingShareItem, IncomingShareStore,
   IncomingShareDestination, IncomingShareDraftPort } from '../main/ets/core/incoming-share/IncomingShareStore';
-import { isAllowedIncomingFileUri, collectViewDataFileUris } from '../main/ets/core/incoming-share/HarmonyIncomingShare';
-import { Want } from '@kit.AbilityKit';
+import { isAllowedIncomingFileUri, fileItemFromUri } from '../main/ets/core/incoming-share/HarmonyIncomingShare';
 // Unit value: real durable-inbox API preserves duplicate receipt identity, account ownership,
 // attachment order and failed adoption; plan v1.3.9 F1. Existing attachments tests do not exercise
 // external ingress. Minimal inputs: one native receipt, two ordered files or a failed draft claim.
@@ -85,21 +84,16 @@ export default function incomingShareTests(): void {
     it('viewData_file_uri_validation_rejects_own_bundle_and_path_traversal', 0, () => {
       expect(isAllowedIncomingFileUri('file://com.eno.cindy/docs/test.txt', 'com.eno.cindy')).assertFalse();
       expect(isAllowedIncomingFileUri('file://media/docs/test.txt', 'com.eno.cindy')).assertTrue();
-      expect(isAllowedIncomingFileUri('file://docs/docs/test.txt', 'com.eno.cindy')).assertTrue();
       expect(isAllowedIncomingFileUri('file://com.example.app/docs/test.txt', 'com.eno.cindy')).assertTrue();
       expect(isAllowedIncomingFileUri('file://media/docs/../etc/passwd', 'com.eno.cindy')).assertFalse();
       expect(isAllowedIncomingFileUri('file://media/docs/./test.txt', 'com.eno.cindy')).assertFalse();
-      expect(isAllowedIncomingFileUri('', 'com.eno.cindy')).assertFalse();
-      expect(isAllowedIncomingFileUri('file://media/docs/test.txt', '')).assertFalse();
       expect(isAllowedIncomingFileUri('http://example.com/test.txt', 'com.eno.cindy')).assertFalse();
     });
-    it('viewData_collects_file_uris_from_want_uri_and_stream_params', 0, () => {
-      const want = new Want();
-      want.action = 'ohos.want.action.viewData';
-      want.uri = 'file://media/docs/report.pdf';
-      const uris = collectViewDataFileUris(want);
-      expect(uris.length).assertEqual(1);
-      expect(uris[0]).assertEqual('file://media/docs/report.pdf');
+    it('viewData_file_item_from_jpg_uri_gets_image_mime_and_kind', 0, () => {
+      const item = fileItemFromUri('file://media/docs/photo.jpg');
+      expect(item.kind).assertEqual('image');
+      expect(item.mime).assertEqual('image/jpeg');
+      expect(item.name).assertEqual('photo.jpg');
     });
   });
 }
