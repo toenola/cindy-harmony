@@ -1,6 +1,49 @@
 import { AutomationInvoke, AutomationSchedule } from './AutomationReadStore';
-import { collectGeneratedSessionIds } from './automationPortable';
-import { readStr } from '../tasks/TaskModels';
+import { applyScheduleDesktopNotificationCapability, collectGeneratedSessionIds } from './automationPortable';
+import { invokeErrorCode } from '../device-link/InvokeError';
+import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
+
+type ScheduleCapabilityProbe = (agent: string, timeoutMs: number, current: () => boolean) => Promise<Object | undefined>;
+
+const PROBE_FATAL_CODES: string[] = ['DEVICE_OFFLINE', 'NOT_CONNECTED', 'TRANSPORT_CLOSED', 'SOCKET_CLOSED',
+  'PEER_RESET', 'ACCESS_REVOKED', 'REMOTE_DISABLED', 'LINK_NOT_OPEN', 'PERMISSION_DENIED'];
+
+export async function automationWritePayload(payload: Record<string, Object>, probe: ScheduleCapabilityProbe,
+  current: () => boolean): Promise<Record<string, Object>> {
+  if (readObj(payload, 'notify')['desktop'] !== true || !current()) return payload;
+  const builtins = ['claude-code', 'codex', 'pi'];
+  const modelAgent = readStr(payload, 'modelAgentKind');
+  const scheduleAgent = readStr(payload, 'agentKind');
+  const modelKind = modelAgent === 'cc' ? 'claude-code' : modelAgent;
+  const agentKind = scheduleAgent === 'cc' ? 'claude-code' : scheduleAgent;
+  const preferred = builtins.includes(modelKind) ? modelKind : agentKind;
+  const candidates = builtins.includes(preferred)
+    ? [preferred].concat(builtins.filter((agent: string): boolean => agent !== preferred)) : builtins;
+  let expired = false;
+  let timer = -1;
+  const end = Date.now() + 5000;
+  const active = (): boolean => current() && !expired && Date.now() < end;
+  const deadline = new Promise<Object | undefined>((resolve): void => {
+    timer = setTimeout((): void => { expired = true; resolve(undefined); }, 5000);
+  });
+  try {
+    for (const agent of candidates) {
+      if (!active()) break;
+      try {
+        const result = await Promise.race([probe(agent, Math.min(4000, end - Date.now()), active), deadline]);
+        if (!active()) break;
+        const support = recordOrEmpty(result)['supportsScheduleDesktopNotification'];
+        return applyScheduleDesktopNotificationCapability(payload, typeof support === 'boolean' ? support : undefined);
+      } catch (err) {
+        if (!active()) break;
+        const error = err as Error;
+        if (PROBE_FATAL_CODES.includes(invokeErrorCode(error))) throw error;
+        if (!/Agent '[^']+' is not registered/i.test(error.message)) break;
+      }
+    }
+    return payload;
+  } finally { clearTimeout(timer); }
+}
 
 export type AutomationConfirm = (running: number, generated: number) => Promise<boolean>;
 

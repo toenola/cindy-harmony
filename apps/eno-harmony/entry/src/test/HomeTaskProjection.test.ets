@@ -6,11 +6,12 @@ import { HostCard, privateTasks, planAllowed } from '../main/ets/core/chat/HostC
 import { ChatResource } from '../main/ets/core/chat/ChatResourceAdapter';
 import { Candidate, groupCandidates, importConfirmation } from '../main/ets/core/tasks/ImportStore';
 import { ImportItem, toggleCompanionImportEntries } from '../main/ets/core/tasks/importActions';
+import { inboxAutomationFacts } from '../main/ets/core/scheduler/automationPortable';
 import { projectAliasComparisonKey } from '../main/ets/core/tasks/homeActions';
 import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks/TaskStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { resolveTaskRightStatus, TaskListEntry, taskVisibleInTaskList } from '../main/ets/pages/TaskListPresentation';
-import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxGroup, InboxRow, inboxRows, inboxSections, InboxSignals, movePin, orderedPins,
+import { homeCreatorDevice, homeCost, homeFollowers, homeMatches, inboxAutoRunWakeAt, inboxGroup, InboxRow, inboxRows, inboxSections, InboxSignals, movePin, orderedPins,
   homeProjectChoices, homeTitleOnly, snoozeUntil, toggleHomeOption } from '../main/ets/pages/HomeTaskProjection';
 import { parseSession, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../main/ets/core/tasks/TeammateRoster';
@@ -231,6 +232,51 @@ export default function homeTaskProjectionTests(): void {
       expect(shape(['pc:a'])).assertEqual('header1,pc:b,header0,header0,header1');
       expect(shape(['pc:a', 'pc:b'])).assertEqual('header0,empty0,header0,header0,header1');
       expect(shape([])).assertEqual('header2,pc:a,pc:b,header0,header0,header1');
+    });
+    it('keeps a delivery with a run ten minutes away in working through the start grace period', 0, (): void => {
+      const delivered = Date.parse('2026-01-03T00:00:00Z');
+      const next = delivered + 600000;
+      const entry = row('a', new Date(delivered).toISOString());
+      const signals = new InboxSignals();
+      signals.status = 'done';
+      signals.automation = { failed: false, autoRuns: [{ nextFireAt: next }] };
+      expect(inboxAutoRunWakeAt(entry.session, signals)).assertEqual(next + 60000);
+      const held = inboxSections([entry], next + 59999, () => signals);
+      expect(held[0].rows.length).assertEqual(0);
+      expect(held[1].rows[0].key).assertEqual(entry.key);
+      const expired = inboxSections([entry], next + 60000, () => signals);
+      expect(expired[0].rows[0].key).assertEqual(entry.key);
+      expect(expired[1].rows.length).assertEqual(0);
+      signals.automation.autoRuns[0].nextFireAt++;
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
+    });
+    it('puts questions, failed runs and explicit notification in pending without waiting for the scheduled run', 0, (): void => {
+      const delivered = Date.parse('2026-01-03T00:00:00Z');
+      const entry = row('a', new Date(delivered).toISOString());
+      const signals = new InboxSignals();
+      signals.automation = { failed: false, autoRuns: [{ nextFireAt: delivered + 300000 }] };
+      signals.status = 'waiting';
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
+      signals.status = 'error';
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
+      signals.status = 'done'; signals.policy = 'notify';
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
+    });
+    it('excludes an unrecovered compact run by schedule ID even without a session ID', 0, (): void => {
+      const delivered = Date.parse('2026-01-03T00:00:00Z');
+      const entry = row('a', new Date(delivered).toISOString());
+      const signals = new InboxSignals();
+      signals.status = 'done';
+      const schedules: Record<string, Object>[] = [{ id: 'timed', status: 'active', targetSessionId: 'a', nextFireAt: delivered + 300000 },
+        { id: 'manual', status: 'active', manual: true, targetSessionId: 'a', nextFireAt: delivered + 300000 }];
+      const failure: Record<string, Object> = { runId: 'bad', scheduleId: 'timed', status: 'failed', firedAt: delivered - 2000 };
+      signals.automation = inboxAutomationFacts(schedules, [failure]).get(entry.session.id);
+      expect(signals.automation?.autoRuns.length).assertEqual(0);
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
+      const recovered: Record<string, Object> = { runId: 'good', scheduleId: 'timed', status: 'success', firedAt: delivered - 1000 };
+      signals.automation = inboxAutomationFacts(schedules, [failure, recovered]).get(entry.session.id);
+      expect(signals.automation?.autoRuns.length).assertEqual(1);
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('working');
     });
     it('respects silent and explicit notification policies without hiding running tasks', 0, (): void => {
       const entry = row('a', '2026-01-03');

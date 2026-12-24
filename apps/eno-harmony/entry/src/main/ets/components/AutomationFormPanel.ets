@@ -1,5 +1,7 @@
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
+import { automationWritePayload } from '../core/scheduler/AutomationWriteStore';
+import { readTaskDetail } from '../core/tasks/TaskDetails';
 import { readStr } from '../core/tasks/TaskModels';
 import { AutomationComputer, AutomationSchedule } from '../core/scheduler/AutomationReadStore';
 import { ALL_INTERVAL_OPTION_MINUTES, buildValidatedAutomationWriteInput, createInitialAutomationFormState,
@@ -123,13 +125,18 @@ export struct AutomationFormPanel {
     const result = buildValidatedAutomationWriteInput(input);
     if (!result.ok) { this.errorText = result.message; return; }
     this.saving = true; this.errorText = '';
-    const epoch = this.generation;
+    const app = AppServices.instance, epoch = this.generation, scope = app.moduleScope, device = this.device;
+    const current = (): boolean => epoch === this.generation && scope === app.moduleScope;
     try {
       const id = this.original?.id;
-      await AppServices.instance.invokeOwnedModule(this.device, id ? 'maker:schedule:update' : 'maker:schedule:create',
-        id ? [id, result.payload] : [result.payload], undefined, (): boolean => epoch === this.generation);
-      if (epoch === this.generation) this.saved(this.device);
-    } catch (err) { if (epoch === this.generation) this.errorText = (err as Error).message || this.copy('write_error'); }
+      const payload = await automationWritePayload(result.payload,
+        (agent: string, timeoutMs: number, active: () => boolean): Promise<Object | undefined> =>
+          readTaskDetail(device, 'maker:get-capabilities', [agent], active, timeoutMs, false), current);
+      if (!current()) return;
+      await app.invokeOwnedModule(device, id ? 'maker:schedule:update' : 'maker:schedule:create',
+        id ? [id, payload] : [payload], undefined, current);
+      if (current()) this.saved(device);
+    } catch (err) { if (current()) this.errorText = (err as Error).message || this.copy('write_error'); }
     finally { if (epoch === this.generation) this.saving = false; }
   }
   private options(values: string[]): SelectOption[] {

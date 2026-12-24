@@ -95,6 +95,7 @@ export class DlInvokeOptions {
   args: Object[] = [];
   /** 0/缺省 = 使用默认 30s 超时。 */
   timeoutMs: number | undefined = undefined;
+  background?: boolean;
   preSend: (() => void) | undefined = undefined;
   traceRequest: ((phase: string, requestId: string) => void) | undefined = undefined;
 }
@@ -783,7 +784,7 @@ export class DlClient {
   async invoke(deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
     const timeout = resolveInvokeTimeoutMs(options.channel, options.timeoutMs);
     const block = isViewPackageBlockRequest(options.channel, options.args);
-    const priority = resolveInvokePriority(options.channel, undefined, options.args);
+    const priority = resolveInvokePriority(options.channel, options.background, options.args);
     const deadlineMs = Date.now() + Math.min(timeout, 30_000);
     const signal = options.cancelBeforeWrite;
     const remainingPackageMs = (): number => Math.floor(deadlineMs - Date.now());

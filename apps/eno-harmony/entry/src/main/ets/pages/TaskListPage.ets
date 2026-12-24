@@ -122,9 +122,10 @@ import {
   taskProjectOrderKey,
 } from '../core/tasks/TaskProjectOrderStore';
 import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
+import { InboxAutomationFacts } from '../core/scheduler/automationPortable';
 import { AutomationReadStore } from '../core/scheduler/AutomationReadStore';
 import {
-  homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxSections, InboxSignals,
+  homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxAutoRunWakeAt, inboxSections, InboxSignals,
   homeProjectChoices, homeTitleOnly, movePin, orderedPins, snoozeUntil, toggleHomeOption
 } from './HomeTaskProjection';
 import { TaskListPreferences, scopedHomeFilters } from '../core/tasks/TaskListPreferenceStore';
@@ -430,12 +431,13 @@ struct TaskListPage {
   @State private completing: string[] = [];
   @State follows: Set<string> = new Set();
   @State followerRows: Map<string, TeammateRosterEntry[]> = new Map();
-  private snoozeTimer: number = -1;
+  @State private inboxAutomation: Map<string, InboxAutomationFacts> = new Map();
+  private inboxWakeTimer: number = -1;
   private pinOwner: string = '';
   private draggedPin: string = '';
   private inboxSchedules: AutomationReadStore = new AutomationReadStore(
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>
-      AppServices.instance.invokeOwnedModule(device, channel, args), (): void => this.updateFollowUps());
+      AppServices.instance.invokeOwnedModule(device, channel, args), (): void => this.updateFollowUps(), true);
   @State private visibleTeammateKeys: string[] = [];
   @State private visibleTeammateByKey: Map<string, TeammateRosterEntry> = new Map();
   private teammateDevicesKey: string = '';
@@ -735,7 +737,7 @@ struct TaskListPage {
     AppServices.instance.tasks.retainedDetailKey = '';
     this.offlineInbox.configure('', false, []);
     this.inboxSchedules.configure('', false, []);
-    if (this.snoozeTimer >= 0) clearTimeout(this.snoozeTimer);
+    if (this.inboxWakeTimer >= 0) clearTimeout(this.inboxWakeTimer);
     this.pageLifecycleGeneration += 1;
     this.pageActive = false;
     this.restoreHostedGroupWhenOnline = undefined;
@@ -4749,8 +4751,12 @@ struct TaskListPage {
         operationHaptic('commit');
       }
       done = true;
-      const next = following.find((row: TaskListEntry): boolean => !this.completing.includes(row.key));
-      if (current() && advance && next && completes && !stays) this.setSelectedTask(next.deviceId, next.session.id, '', undefined, true);
+      if (current() && advance && completes && !stays) {
+        const pendingNow = this.inboxGroups().find((section: InboxSection): boolean => section.id === 'pending')?.rows ?? [];
+        const keys = new Set(pendingNow.map((row: TaskListEntry): string => row.key));
+        const next = following.find((row: TaskListEntry): boolean => keys.has(row.key) && !this.completing.includes(row.key));
+        if (next) this.setSelectedTask(next.deviceId, next.session.id, '', undefined, true);
+      }
     } catch (err) {
       if (current() && completes && inboxActivityChanged(err as Error)) {
         void app.tasks.loadSessions(device);
@@ -5362,8 +5368,12 @@ struct TaskListPage {
 
   private updateFollowUps(): void {
     const next = new Set<string>();
+    const automation = new Map<string, InboxAutomationFacts>();
     const tasks = AppServices.instance.tasks;
     for (const computer of this.inboxSchedules.computers) {
+      computer.inboxFacts.forEach((facts: InboxAutomationFacts, sessionId: string): void => {
+        automation.set(computer.id + ':' + sessionId, facts);
+      });
       for (const schedule of computer.schedules) {
         if (schedule.status !== 'active' || !schedule.targetSessionId) continue;
         next.add(computer.id + ':' + schedule.targetSessionId);
@@ -5373,6 +5383,8 @@ struct TaskListPage {
       }
     }
     this.follows = next;
+    this.inboxAutomation = automation;
+    this.scheduleInboxWake();
   }
 
   private configureInbox(): void {
@@ -5382,24 +5394,26 @@ struct TaskListPage {
       this.connectionStatus === 'online' && !app.localNetworkUnavailable, app.tasks.deviceList);
     this.inboxSchedules.configure(String(app.auth.sessionEpoch),
       this.showInbox() && this.pageActive && app.appInForeground && this.connectionStatus === 'online', this.devices);
-    this.scheduleSnooze();
   }
 
-  private scheduleSnooze(): void {
-    if (this.snoozeTimer >= 0) clearTimeout(this.snoozeTimer);
-    this.snoozeTimer = -1;
+  private scheduleInboxWake(): void {
+    if (this.inboxWakeTimer >= 0) clearTimeout(this.inboxWakeTimer);
+    this.inboxWakeTimer = -1;
     if (!this.showInbox() || !this.pageActive || !AppServices.instance.appInForeground) return;
     const now = Date.now();
+    this.now = now;
     let next = Infinity;
     for (const entry of this.entries) {
       if (!this.entryVisibleInList(entry, true)) continue;
-      const at = snoozeUntil(entry.session);
-      if (at > now && at < next) next = at;
+      const snoozed = snoozeUntil(entry.session);
+      if (snoozed > now && snoozed < next) next = snoozed;
+      if (this.inboxAutomation.has(entry.key) || this.inboxAutomation.has(entry.session.canonicalDeviceId + ':' + entry.session.id)) {
+        const wake = inboxAutoRunWakeAt(entry.session, this.inboxSignals(entry));
+        if (wake > now && wake < next) next = wake;
+      }
     }
-    if (Number.isFinite(next)) this.snoozeTimer = setTimeout((): void => {
-      this.now = Date.now();
-      this.scheduleSnooze();
-    }, Math.min(2147483647, next - now));
+    if (Number.isFinite(next)) this.inboxWakeTimer = setTimeout((): void => this.scheduleInboxWake(),
+      Math.min(2147483647, next - now));
   }
 
   private currentHomeFilters(): string[] {
@@ -5447,20 +5461,24 @@ struct TaskListPage {
   }
 
   private inboxGroups(): InboxSection[] {
-    const app = AppServices.instance;
     const rows = this.deviceScopedEntries().filter((row: TaskListEntry): boolean =>
       this.entryVisibleInList(row, true) && (!row.session.pinnedAt || row.session.status === 'archived') && !this.isTeammateConversation(row) && this.entryMatchesSearch(row) && this.matchesHome(row, this.inboxFilters));
-    return inboxSections(rows, this.now, (row: TaskListEntry): InboxSignals => {
-      const facts = new InboxSignals();
-      facts.visibleWorker = this.orcaQuestions().visibleWorkers.has(row.key);
-      facts.status = this.taskRightStatusKind(row);
-      if (facts.status === 'error' && !app.interactions.getPending(row.session.id, row.deviceId).length &&
-        (row.running || app.messages.isSessionRunning(row.session.id, row.deviceId))) facts.status = 'running';
-      facts.following = this.follows.has(row.key) || this.follows.has(row.session.canonicalDeviceId + ':' + row.session.id);
-      facts.muted = app.taskProjectAliases.notificationsMuted(row.deviceId, row.session);
-      facts.policy = app.tasks.getLiveActivity(row.session.id, row.deviceId)?.turnInboxPolicy ?? '';
-      return facts;
-    });
+    return inboxSections(rows, this.now, (row: TaskListEntry): InboxSignals => this.inboxSignals(row));
+  }
+
+  private inboxSignals(row: TaskListEntry): InboxSignals {
+    const app = AppServices.instance;
+    const facts = new InboxSignals();
+    facts.visibleWorker = this.orcaQuestions().visibleWorkers.has(row.key);
+    facts.status = this.taskRightStatusKind(row);
+    if (facts.status === 'error' && !app.interactions.getPending(row.session.id, row.deviceId).length &&
+      (row.running || app.messages.isSessionRunning(row.session.id, row.deviceId))) facts.status = 'running';
+    const canonical = row.session.canonicalDeviceId + ':' + row.session.id;
+    facts.following = this.follows.has(row.key) || this.follows.has(canonical);
+    facts.muted = app.taskProjectAliases.notificationsMuted(row.deviceId, row.session);
+    facts.policy = app.tasks.getLiveActivity(row.session.id, row.deviceId)?.turnInboxPolicy || row.session.lastTurnInboxPolicy;
+    facts.automation = this.inboxAutomation.get(row.key) ?? this.inboxAutomation.get(canonical);
+    return facts;
   }
 
   private movePinned(category: TaskListCategory, from: number, to: number): void {

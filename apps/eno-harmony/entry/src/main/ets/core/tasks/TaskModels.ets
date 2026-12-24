@@ -248,6 +248,7 @@ export class RemoteSession {
   pinnedAt: string = '';
   userSendAt: string = '';
   lastActivityAt: string = '';
+  lastTurnInboxPolicy: string = '';
   createdAt: string = '';
   updatedAt: string = '';
   clearedAt: string = '';
@@ -376,6 +377,7 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.pinnedAt = readStr(raw, 'pinnedAt');
   s.userSendAt = readStr(raw, 'userSendAt');
   s.lastActivityAt = readStr(raw, 'lastActivityAt');
+  s.lastTurnInboxPolicy = readStr(raw, 'lastTurnInboxPolicy');
   s.createdAt = readStr(raw, 'createdAt');
   s.updatedAt = readStr(raw, 'updatedAt');
   s.clearedAt = readStr(raw, 'clearedAt');
