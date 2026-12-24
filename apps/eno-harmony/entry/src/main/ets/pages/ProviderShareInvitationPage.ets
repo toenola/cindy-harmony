@@ -170,7 +170,7 @@ struct ProviderShareInvitationPage {
   build() {
     Column() {
       Row({ space: UI_SPACE_INLINE }) {
-        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: $r('app.string.v142_share_back'),
+        UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v142_share_back'),
           onAction: (): void => this.close() })
         Text($r('app.string.v168_provider_share_title')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).layoutWeight(1)
