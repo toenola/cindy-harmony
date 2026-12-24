@@ -293,3 +293,221 @@ test('closing a revoked shared scope clears its task while keeping the owner tas
   assert.equal(title('a'), 'a title')
   assert.deepEqual(closed, [[peer, 'link-closed', 'ACCESS_REVOKED']])
 })
+
+async function reviewedQueue() {
+  const files = new Map()
+  const queue = new InputQueueStore({
+    mkdir() {}, list: () => [], readText: path => files.get(path),
+    writeAtomic: (_temp, path, data) => files.set(path, data), unlink: path => files.delete(path),
+  }, '/outbox-review')
+  queue.setAccountScope('account')
+  const { tasks, presence, seed } = setup(queue)
+  const writes = []
+  const sendTimes = []
+  let reads = 0
+  let pendingQueue = []
+  let nextSend
+  let projectAccepted = true
+  queue.attach({
+    getStatus: () => 'online',
+    connectionIdentity: () => 'owner-link',
+    async invoke(_peer, options) {
+      options.preSend?.()
+      if (options.channel === 'maker:input:get-projection') reads++
+      else {
+        assert.equal(options.channel, 'maker:input:enqueue')
+        writes.push(options.args[1].clientId)
+        sendTimes.push(options.args[2].sendAtMs)
+        if (nextSend) await nextSend
+        if (projectAccepted) pendingQueue = pendingQueue.concat(options.args[1])
+      }
+      return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue } } }
+    },
+  })
+  presence('a', true, true)
+  seed('a')
+  const session = tasks.findSessionById('a-session', 'a')
+  const recoveries = []
+  const resync = queue.resyncDevice.bind(queue)
+  queue.resyncDevice = device => {
+    const work = resync(device)
+    recoveries.push(work)
+    return work
+  }
+  return {
+    queue, session, writes, sendTimes, files, reads: () => reads,
+    setProjection: rows => { pendingQueue = rows },
+    holdNextSend: promise => { nextSend = promise },
+    omitAcceptedFromProjection: () => { projectAccepted = false },
+    offline: () => presence('a', false, false),
+    revoke: () => presence('a', true, false),
+    async recover() {
+      presence('a', true, true)
+      await Promise.all(recoveries)
+    },
+  }
+}
+
+function uploadFixture() {
+  const pending = Promise.withResolvers()
+  return {
+    finish: pending.resolve,
+    fail: () => pending.reject(new Error('upload failed')),
+    batch: {
+      claim() {}, cancel() {}, previewImages: () => [], previewFiles: () => [],
+      transferIds: () => [],
+      async prepare(current) {
+        await pending.promise
+        assert.equal(current(), true, 'the upload still owns its local outbox entry')
+      },
+    },
+  }
+}
+
+test('pausing retains both the host queue and an in-flight optimistic message', async () => {
+  const run = await reviewedQueue()
+  const send = Promise.withResolvers()
+  try {
+    run.setProjection([{ clientId: 'host', text: 'queued', persistedContent: '{"text":"queued"}',
+      model: '', workingDir: '', createOpts: {}, chatMessage: { role: 'user' } }])
+    assert.equal(await run.queue.refresh('a', 'a-session'), true)
+    run.holdNextSend(send.promise)
+    const sending = run.queue.enqueueText('a', run.session, 'pending', [], 'pending')
+    assert.deepEqual(run.writes, ['pending'])
+    run.offline()
+    const bubbles = () => run.queue.getBubbles('a-session', 'a')
+    assert.deepEqual(bubbles().map(row => [row.clientId, row.phase, row.errorText]),
+      [['host', 'queued', ''], ['pending', 'sending', '']])
+    send.resolve()
+    await sending
+    await run.recover()
+    assert.deepEqual(bubbles().map(row => row.clientId), ['host', 'pending'])
+    assert.deepEqual(run.writes, ['pending'])
+    run.offline()
+    const upload = uploadFixture()
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'revoked-upload', upload.batch)
+    await run.queue.enqueueText('a', run.session, 'revoked queued', [], 'revoked-text')
+    run.revoke()
+    assert.deepEqual(bubbles(), [])
+    upload.finish()
+    await new Promise(resolve => setImmediate(resolve))
+    await run.recover()
+    assert.deepEqual(run.writes, ['pending'])
+  } finally {
+    send.resolve()
+    run.queue.clearAll()
+  }
+})
+
+test('an attachment adopted offline waits for connection and is sent once', async () => {
+  const run = await reviewedQueue()
+  const upload = uploadFixture()
+  try {
+    run.offline()
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'attachment', upload.batch)
+    assert.equal(run.queue.getBubbles('a-session', 'a')[0]?.phase, 'connection-waiting')
+    assert.deepEqual(run.writes, [])
+    upload.finish()
+    await new Promise(resolve => setImmediate(resolve))
+    await run.recover()
+    assert.deepEqual(run.writes, ['attachment'])
+  } finally {
+    upload.finish()
+    run.queue.clearAll()
+  }
+})
+
+test('an upload interrupted by computer presence keeps its place ahead of a later text message', async () => {
+  const run = await reviewedQueue()
+  const upload = uploadFixture()
+  try {
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'first', upload.batch)
+    run.offline()
+    await run.queue.enqueueText('a', run.session, 'next', [], 'second')
+    await run.recover()
+    assert.deepEqual(run.writes, [])
+    upload.finish()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(run.writes, ['first', 'second'])
+  } finally {
+    upload.finish()
+    run.queue.clearAll()
+  }
+})
+
+test('opening a task during a pause registers one projection refresh on recovery', async () => {
+  const run = await reviewedQueue()
+  try {
+    run.offline()
+    run.queue.activateSession('a', 'a-session')
+    assert.equal(run.reads(), 0)
+    await run.recover()
+    assert.equal(run.reads(), 1)
+  } finally {
+    run.queue.clearAll()
+  }
+})
+
+test('online upload and its follower show distinct progress, then both wait for reconnection and send once', async () => {
+  const run = await reviewedQueue()
+  const upload = uploadFixture()
+  const phases = () => run.queue.getBubbles('a-session', 'a').map(row => row.phase)
+  try {
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'upload', upload.batch)
+    await run.queue.enqueueText('a', run.session, 'following', [], 'text')
+    assert.deepEqual(phases(), ['sending', 'previous-waiting'])
+    assert.deepEqual(run.writes, [])
+    run.offline()
+    assert.deepEqual(phases(), ['connection-waiting', 'connection-waiting'])
+    upload.finish()
+    await new Promise(resolve => setImmediate(resolve))
+    await run.recover()
+    assert.deepEqual(run.writes, ['upload', 'text'])
+    assert.ok(run.sendTimes.every(time => Number.isFinite(time) && time > 0))
+    assert.equal(run.files.size, 0)
+  } finally {
+    upload.finish()
+    run.queue.clearAll()
+  }
+})
+
+test('a failed upload holds later messages until the failed message is removed', async () => {
+  const run = await reviewedQueue()
+  const upload = uploadFixture()
+  upload.batch.discardUploads = async () => {}
+  try {
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'upload', upload.batch)
+    await run.queue.enqueueText('a', run.session, 'following', [], 'text')
+    upload.fail()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(run.queue.getBubbles('a-session', 'a').map(row => row.phase), ['failed', 'previous-waiting'])
+    assert.deepEqual(run.writes, [])
+    const intent = run.queue.describePendingDeletion('a', 'a-session', 'upload')
+    assert.equal(intent?.effect, 'local')
+    assert.equal(await run.queue.confirmPendingDeletion(intent, () => true), 'submitted')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(run.writes, ['text'])
+  } finally {
+    upload.finish()
+    run.queue.clearAll()
+  }
+})
+
+test('ordinary online attachment sends with its reserved client ID and clears the outbox after success', async () => {
+  const run = await reviewedQueue()
+  const upload = uploadFixture()
+  run.omitAcceptedFromProjection()
+  try {
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'attachment', upload.batch)
+    const started = Date.now()
+    upload.finish()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(run.writes, ['attachment'])
+    assert.ok(run.sendTimes[0] >= started && run.sendTimes[0] <= Date.now())
+    assert.equal(run.files.size, 0)
+    assert.equal(run.queue.hasBackgroundSend(), false)
+  } finally {
+    upload.finish()
+    run.queue.clearAll()
+  }
+})

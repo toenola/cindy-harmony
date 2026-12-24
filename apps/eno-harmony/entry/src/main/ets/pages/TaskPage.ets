@@ -11123,6 +11123,7 @@ export struct TaskPageContent {
     if (item.phase === 'sending') return '正在发送…';
     if (item.phase === 'waiting') return '等待任务创建后发送…';
     if (item.phase === 'connection-waiting') return '等待连接恢复后发送…';
+    if (item.phase === 'previous-waiting') return '等待上一条消息发送…';
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
     if (item.phase === 'queued' || item.phase === 'paused') {
@@ -11325,30 +11326,31 @@ export struct TaskPageContent {
               TaskQueueInlineAction({ label: this.v12String('v132_delivery_check'), symbol: $r('sys.symbol.arrow_clockwise'), cta: false,
                 actionEnabled: !this.queueBusy, action: () => void this.recheckQueueDelivery(item.clientId) })
             }
-          } else if (item.phase === 'connection-waiting' &&
+          } else if ((item.phase === 'connection-waiting' || item.phase === 'previous-waiting') &&
             AppServices.instance.inputQueue.editableConnectionInput(this.deviceId, this.sessionId, item.clientId) !== undefined) {
             TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
               actionEnabled: !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
           } else if (item.phase === 'queued' || item.phase === 'paused') {
             TaskQueueInlineAction({ label: '上移', symbol: $r('sys.symbol.chevron_up'), cta: false,
-              actionEnabled: item.queueIndex > 1 && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, -1) })
+              actionEnabled: item.queueIndex > 1 && !this.remoteControlsUnavailable && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, -1) })
             TaskQueueInlineAction({ label: '下移', symbol: $r('sys.symbol.chevron_down'), cta: false,
               actionEnabled: item.queueIndex < AppServices.instance.inputQueue
                 .getProjection(this.sessionId, this.deviceId).pendingQueue.length
-                && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, 1) })
+                && !this.remoteControlsUnavailable && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, 1) })
             TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
-              actionEnabled: !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
+              actionEnabled: !this.remoteControlsUnavailable && !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
             if (item.hold === 'available' || item.hold === 'held') {
               TaskQueueInlineAction({ label: this.v12String(item.hold === 'held' ? 'v131_continue' : 'v142_automation_pause'),
                 symbol: item.hold === 'held' ? $r('sys.symbol.play') : $r('sys.symbol.pause'), cta: false,
-                actionEnabled: !this.queueActionBlocked(), action: () => void this.changeQueueHold(item) })
+                actionEnabled: !this.remoteControlsUnavailable && !this.queueActionBlocked(), action: () => void this.changeQueueHold(item) })
             }
             TaskQueueInlineAction({ label: '插话', symbol: $r('sys.symbol.arrow_up'), cta: true,
-              actionEnabled: item.hold !== 'held' && item.hold !== 'stop' && this.sessionStreaming && !this.queueExecutionPaused && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
+              actionEnabled: item.hold !== 'held' && item.hold !== 'stop' && this.sessionStreaming && !this.queueExecutionPaused && !this.remoteControlsUnavailable && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
             TaskQueueInlineAction({ label: this.v12String('v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
-              actionEnabled: !this.queueActionBlocked(), action: () => void this.confirmPendingDelete(item) })
+              actionEnabled: !this.queueActionBlocked() && (!this.remoteControlsUnavailable || item.phase === 'connection-waiting' || item.phase === 'previous-waiting'),
+              action: () => void this.confirmPendingDelete(item) })
           }
         }
         .width('100%')
@@ -18734,7 +18736,8 @@ export struct TaskPageContent {
     if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.deviceId !== deviceId || this.sessionId !== sessionId) return false;
     this.sessionActionBusy = false;
     if (outcome.state !== 'confirmed') {
-      const key = outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
+      const key = outcome.code === 'DEVICE_OFFLINE' ? 'v160_device_offline'
+        : outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
         : outcome.state === 'unknown' ? (patch.status === 'deleted' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown')
           : 'task_mutation_rejected';
       uiToast(this.getUIContext(), this.v12String(key));

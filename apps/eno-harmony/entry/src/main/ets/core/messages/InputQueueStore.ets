@@ -794,7 +794,7 @@ export class InputQueueStore {
   }
 
   getProjection(sessionId: string, deviceId: string = ''): InputProjectionState {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) {
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) {
       const empty = new InputProjectionState();
       empty.sessionId = sessionId;
       return empty;
@@ -1201,6 +1201,8 @@ export class InputQueueStore {
       bubbles.push(bubble);
     }
     const connectionWaiting = this.connectionWaitingBySession.get(sessionId) ?? [];
+    const waitingDevice = deviceId || this.sessionDevices.get(sessionId) || '';
+    const connectionReady = this.client?.getStatus(waitingDevice) === 'online' && !this.pausedDevices.has(waitingDevice);
     for (let i = 0; i < connectionWaiting.length; i++) {
       const item = connectionWaiting[i];
       const bubble = new PendingQueueBubble();
@@ -1209,8 +1211,12 @@ export class InputQueueStore {
       bubble.queueIndex = projection.pendingQueue.length + deferred.length + i + 1;
       bubble.images = item.images;
       bubble.files = item.files;
-      bubble.phase = this.enqueueingClientIds.has(item.clientId)
-        ? 'sending' : 'connection-waiting';
+      bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';
+      if (bubble.errorText) bubble.phase = 'failed';
+      else if (!connectionReady) bubble.phase = 'connection-waiting';
+      else if (i > 0) bubble.phase = 'previous-waiting';
+      else if (this.enqueueingClientIds.has(item.clientId) || this.preparingUploads.has(item.clientId)) bubble.phase = 'sending';
+      else bubble.phase = 'connection-waiting';
       bubbles.push(bubble);
     }
     for (const item of this.recoveredInputs(deviceId, sessionId)) {
@@ -1664,7 +1670,7 @@ export class InputQueueStore {
   activateSession(deviceId: string, sessionId: string): void {
     if (deviceId.length === 0 || sessionId.length === 0) return;
     this.rememberSessionDevice(deviceId, sessionId);
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return;
     const target = this.activeTargets.get(sessionId) ?? new ActiveInputTarget();
     target.deviceId = deviceId;
     target.references += 1;
@@ -2003,6 +2009,12 @@ export class InputQueueStore {
     raw['chatMessage'] = chat;
     raw['persistedContent'] = JSON.stringify(persisted);
     outbox.put(deviceId, sessionId, raw, false);
+    const connectionWaiting = this.connectionWaitingBySession.get(sessionId);
+    if (connectionWaiting) {
+      const next = parseQueuedInputItem(raw);
+      if (next !== null) this.replaceConnectionWaiting(sessionId, connectionWaiting.map(
+        (item: QueuedInputItem): QueuedInputItem => item.clientId === clientId ? next : item));
+    }
     const waiting = this.deferredBySession.get(sessionId);
     if (waiting) {
       const next = parseQueuedInputItem(raw);
@@ -2022,13 +2034,13 @@ export class InputQueueStore {
   }
 
   discardReserved(deviceId: string, sessionId: string, clientId: string): void {
-    const editing = this.connectionEditLeases.has(clientId);
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     const record = this.outbox(deviceId).forSession(deviceId, sessionId).find((record): boolean => record.item['clientId'] === clientId);
     if (record?.sendStarted || this.enqueueingClientIds.has(clientId) || this.deferredDispatchClientIds.has(clientId)
       || (delivery !== undefined && (delivery.deviceId !== deviceId || delivery.sendingAttempts > 0 || delivery.hostObserved))) {
       throw new Error('INPUT_RESERVATION_DISPATCH_UNKNOWN');
     }
+    const held = this.connectionEditLeases.has(clientId) || record?.item['pendingUpload'] === true;
     // Disk first: a failed deletion must leave all in-memory ownership intact.
     this.outbox(deviceId).removeReservedStrict(deviceId, sessionId, clientId);
     const batch = this.uploads.get(clientId);
@@ -2044,7 +2056,7 @@ export class InputQueueStore {
     this.localDeliveries.get(sessionId)?.delete(clientId);
     this.clearTransientClient(clientId); this.bumpAuthorityEpoch(sessionId); this.notify();
     if (record?.deferredOrdinal) void this.pumpDeferred(sessionId);
-    if (editing && this.client?.getStatus(deviceId) === 'online') void this.pumpConnectionWaiting(sessionId);
+    if (held && this.client?.getStatus(deviceId) === 'online') void this.pumpConnectionWaiting(sessionId);
   }
 
   async enqueueDocument(
@@ -2181,24 +2193,20 @@ export class InputQueueStore {
   adoptUploads(deviceId: string, session: RemoteSession, serialized: SerializedComposerDocument,
     clientId: string, batch: NewSessionAttachments, deferred: boolean = false): void {
     this.rememberSessionDevice(deviceId, session.id);
-    if (!this.sessionDeviceMatches(session.id, deviceId)) throw new Error('OUTBOX_STALE_WRITE');
+    if (!this.sessionDeviceMatches(session.id, deviceId, true)) throw new Error('OUTBOX_STALE_WRITE');
     const item = this.buildQueuedMessage(session, serialized, batch.previewImages(), batch.previewFiles(), clientId);
     item.raw['pendingUpload'] = true;
     item.raw['uploadIds'] = batch.transferIds();
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false, deferred);
-    if (deferred) {
-      this.ownInputDelivery(deviceId, session.id, clientId);
-      this.deferredBySession.set(session.id, (this.deferredBySession.get(session.id) ?? []).concat([item]));
-    }
+    this.ownInputDelivery(deviceId, session.id, clientId);
     batch.claim();
     this.uploads.set(clientId, batch);
+    if (deferred) this.deferredBySession.set(session.id, (this.deferredBySession.get(session.id) ?? []).concat([item]));
+    else this.parkForConnection(deviceId, session.id, item, session);
     void this.prepareUpload(deviceId, session.id, clientId, batch).then((ready: boolean): void => {
-      if (deferred) {
-        if (ready) void this.pumpDeferred(session.id);
-        return;
-      }
-      if (ready && this.hasPersistedDocument(deviceId, session.id, clientId)) void this.enqueueDocument(deviceId, session, serialized, batch.previewImages(), batch.previewFiles(), clientId)
-        .catch((): void => {});
+      if (!ready) return;
+      if (deferred) void this.pumpDeferred(session.id);
+      else if (this.client?.getStatus(deviceId) === 'online') void this.pumpConnectionWaiting(session.id);
     });
   }
 
@@ -2208,7 +2216,7 @@ export class InputQueueStore {
     const account = this.creationAccountId;
     const current = (): boolean => scope === this.usageLimitScopeGeneration && account === this.creationAccountId
       && this.uploads.get(clientId) === batch && this.hasPersistedDocument(deviceId, sessionId, clientId)
-      && this.sessionDeviceMatches(sessionId, deviceId);
+      && this.sessionDeviceMatches(sessionId, deviceId, true);
     this.preparingUploads.add(clientId);
     this.failedByClientId.delete(clientId);
     this.notify();
@@ -2281,6 +2289,10 @@ export class InputQueueStore {
       batch.restoreTransferIds(pending.item['uploadIds']);
       this.uploads.set(clientId, batch);
       if (!await this.prepareUpload(deviceId, sessionId, clientId, batch) || !this.hasPersistedDocument(deviceId, sessionId, clientId)) return;
+      if (this.connectionWaitingBySession.get(sessionId)?.some((row: QueuedInputItem): boolean => row.clientId === clientId)) {
+        await this.pumpConnectionWaiting(sessionId);
+        return;
+      }
     }
     if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
     if (this.deferredBySession.get(sessionId)?.some((row: QueuedInputItem): boolean => row.clientId === clientId)) {
@@ -2622,7 +2634,7 @@ export class InputQueueStore {
     if (!this.sessionDeviceMatches(sessionId, deviceId, true)
       || this.describePendingDeletion(deviceId, sessionId, clientId)?.effect !== 'local') return undefined;
     return this.connectionWaitingBySession.get(sessionId)?.find((item: QueuedInputItem): boolean =>
-      item.clientId === clientId);
+      item.clientId === clientId && item.raw['pendingUpload'] !== true);
   }
 
   async setEditLock(deviceId: string, sessionId: string, clientId: string, locked: boolean,
@@ -3271,7 +3283,7 @@ export class InputQueueStore {
         }
         if (!this.sessionDeviceMatches(sessionId, currentTarget.deviceId)) return;
         const item = waiting[0];
-        if (this.connectionEditLeases.has(item.clientId)) return;
+        if (this.connectionEditLeases.has(item.clientId) || item.raw['pendingUpload'] === true) return;
         const delivery = this.localDeliveries.get(sessionId)?.get(item.clientId);
         if (delivery === undefined
           || !this.canSendInputDelivery(currentTarget.deviceId, sessionId, item.clientId)) return;
@@ -3300,6 +3312,7 @@ export class InputQueueStore {
           this.consumeConnectionWaitingHead(sessionId, item.clientId);
           this.enqueueingClientIds.delete(item.clientId);
           this.failedByClientId.delete(item.clientId);
+          this.outbox(currentTarget.deviceId).remove(currentTarget.deviceId, sessionId, item.clientId);
           this.notify();
           this.emitInputAccepted(currentTarget.deviceId, sessionId, item.clientId);
         } catch (e) {

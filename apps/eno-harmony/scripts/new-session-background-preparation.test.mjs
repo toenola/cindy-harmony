@@ -202,7 +202,7 @@ test('the actual outbox attachment replacement preserves document metadata and a
  const Page=Function('readObj','recordOrEmpty','readStr',stripTypeScriptTypes('class Queue{'+body+'}')+';return Queue;')((r,k)=>r[k]??{},r=>r,(r,k)=>r[k]);
  let disk={clientId:'first',text:'hello',persistedContent:JSON.stringify({text:'hello',quotesEncoded:true,images:[{url:'file://old'}]})};
  const outbox={forSession:()=>[{item:disk,sendStarted:false}],put:(device,session,raw)=>{disk=JSON.parse(JSON.stringify(raw));}};
- const queue=Object.assign(new Page(),{deferredBySession:new Map(),outbox:()=>outbox,writeQueuedAttachments:(raw,chat,persisted,id,images,files)=>{raw.images=images;persisted.images=images;persisted.files=files;}});
+ const queue=Object.assign(new Page(),{connectionWaitingBySession:new Map(),deferredBySession:new Map(),outbox:()=>outbox,writeQueuedAttachments:(raw,chat,persisted,id,images,files)=>{raw.images=images;persisted.images=images;persisted.files=files;}});
  queue.updateReservedAttachments('pc','session','first',[{url:'oss://ready'}],[]);
  const restored=JSON.parse(disk.persistedContent);assert.equal(restored.images[0].url,'oss://ready');assert.equal(restored.quotesEncoded,true);assert.equal(disk.text,'hello');
 });

@@ -2596,7 +2596,8 @@ struct TaskListPage {
     const outcome = await AppServices.instance.tasks.patchSessionOutcome(entry.deviceId, entry.session.id, patch);
     if (!this.pageActive || lifecycleGeneration !== this.pageLifecycleGeneration) return false;
     if (outcome.state !== 'confirmed') uiToast(this.getUIContext(), this.v12String(
-      outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
+      outcome.code === 'DEVICE_OFFLINE' ? 'v160_device_offline'
+        : outcome.code === 'ARCHIVE_RUNNING' ? 'task_mutation_archive_running'
         : outcome.state === 'unknown' ? (patch.status === 'deleted' ? 'task_mutation_delete_unknown' : 'task_mutation_update_unknown')
           : 'task_mutation_rejected'));
     return outcome.state === 'confirmed';
