@@ -115,3 +115,28 @@ test('ordinary typing finds its changed range once and keeps oversized pasted te
   if (!baseline) assert.equal(inspections, 16001)
   console.log(JSON.stringify({ test: 'typing', inspections }))
 })
+
+test('editing inside a long paste changes only the edited part', () => {
+  const { reconcileComposerProjectedText: edit, emptyComposerDocument, composerDocumentProjectedText: shown } = evaluate(
+    clean(read('core/messages/ComposerDocument.ets')),
+    '{ reconcileComposerProjectedText, emptyComposerDocument, composerDocumentProjectedText }')
+  const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`)
+  const pasted = edit(edit(emptyComposerDocument(), 'ask: ', true), 'ask: ' + lines.join('\n'), true)
+  assert.deepEqual(pasted.nodes.map(node => node.type), ['text', 'pasted-text'])
+
+  const check = (from, next, types) => {
+    const result = edit(from, next, true)
+    assert.equal(shown(result), next)
+    assert.deepEqual(result.nodes.map(node => node.type), types)
+    return result
+  }
+  const full = shown(pasted)
+  check(pasted, full.slice(0, -1), ['text', 'pasted-text'])
+  check(pasted, full.replace('line 12', 'line 12!'), ['text', 'pasted-text'])
+  const shorter = check(pasted, full.replace('line 3\nline 4\n', ''), ['text', 'pasted-text'])
+  assert.match(shorter.nodes[1].display, /28/)
+  check(pasted, full.slice(3), ['text', 'pasted-text'])
+  check(pasted, 'as' + full.slice(8), ['text', 'pasted-text'])
+  check(pasted, 'ask: ' + lines.slice(0, 5).join('\n'), ['text'])
+  check(pasted, 'ask: ', ['text'])
+})

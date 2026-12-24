@@ -261,12 +261,21 @@ export function reconcileComposerProjectedText(document: ComposerDocument, nextT
   return replaceComposerTextRange(document, prefix, previousText.length - suffix, nodes);
 }
 
+function isPlainComposerText(node: ComposerNode): boolean {
+  return node.type === 'pasted-text' || (node.type === 'text' && node.slashCommand.length === 0);
+}
+
+function remainingTextNode(source: ComposerNode, text: string): ComposerNode {
+  return source.type === 'pasted-text' && isLongComposerPaste(text) ? pastedTextNode(text) : textNode(text);
+}
+
 export function replaceComposerTextRange(document: ComposerDocument, from: number, to: number,
   replacement: ComposerNode[]): ComposerDocument {
   const start = Math.max(0, Math.min(from, to));
   const end = Math.max(start, Math.max(from, to));
   const before: ComposerNode[] = [];
   const after: ComposerNode[] = [];
+  let inserted: ComposerNode[] = replacement;
   let offset = 0;
   for (let i = 0; i < document.nodes.length; i++) {
     const node = document.nodes[i];
@@ -282,16 +291,22 @@ export function replaceComposerTextRange(document: ComposerDocument, from: numbe
       after.push(node);
       continue;
     }
-    if (node.type === 'text') {
-      const localStart = Math.max(0, start - nodeStart);
-      const localEnd = Math.min(text.length, end - nodeStart);
-      if (localStart > 0) before.push(textNode(text.slice(0, localStart)));
-      if (localEnd < text.length) after.unshift(textNode(text.slice(localEnd)));
+    if (node.type === 'text' || node.type === 'pasted-text') {
+      const head = text.slice(0, Math.max(0, start - nodeStart));
+      const tail = text.slice(Math.min(text.length, end - nodeStart));
+      const insideOnePaste = node.type === 'pasted-text' && start >= nodeStart && end <= nodeEnd
+        && head.length + tail.length > 0;
+      if (insideOnePaste && replacement.every(isPlainComposerText)) {
+        inserted = [remainingTextNode(node, head + replacement.map(projectedNodeText).join('') + tail)];
+        continue;
+      }
+      if (head.length > 0) before.push(remainingTextNode(node, head));
+      if (tail.length > 0) after.unshift(remainingTextNode(node, tail));
     }
   }
   const out = new ComposerDocument();
   out.incomingShareBatchIds = document.incomingShareBatchIds.slice();
-  out.nodes = before.concat(replacement).concat(after);
+  out.nodes = before.concat(inserted).concat(after);
   return normalizeComposerDocument(out);
 }
 
