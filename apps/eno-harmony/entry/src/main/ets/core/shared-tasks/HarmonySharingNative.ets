@@ -35,7 +35,7 @@ class NativeSharingWire implements SharingWireSocket {
       try { current(); if (error) callbacks.error(0); else callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string'); }
       catch { this.close(); }
     });
-    this.wire.on('error', (error: BusinessError): void => { if (this.active) callbacks.error(Number((error as BusinessError<string>).data ?? '0')); });
+    this.wire.on('error', (error: BusinessError): void => { if (this.active) callbacks.error(Number((error as Object as BusinessError<string>).data ?? '0')); });
     this.wire.on('close', (_error: BusinessError, result: webSocket.CloseResult): void => { if (this.active) { this.active = false; callbacks.close(result.code); } });
     const options: webSocket.WebSocketRequestOptions = { header: JSON.parse(headers) as Record<string, string> };
     void this.wire.connect(address, options).catch((): void => { if (this.active) callbacks.error(0); });

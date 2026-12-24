@@ -6,7 +6,7 @@ import { HostCard, privateTasks, planAllowed } from '../main/ets/core/chat/HostC
 import { ChatResource } from '../main/ets/core/chat/ChatResourceAdapter';
 import { Candidate, groupCandidates, importConfirmation } from '../main/ets/core/tasks/ImportStore';
 import { ImportItem, toggleCompanionImportEntries } from '../main/ets/core/tasks/importActions';
-import { inboxAutomationFacts } from '../main/ets/core/scheduler/automationPortable';
+import { AutoRunTiming, inboxAutomationFacts } from '../main/ets/core/scheduler/automationPortable';
 import { projectAliasComparisonKey } from '../main/ets/core/tasks/homeActions';
 import { snapshotInboxPolicy, SessionLiveActivity } from '../main/ets/core/tasks/TaskStore';
 import { describe, expect, it } from '@ohos/hypium';
@@ -239,7 +239,8 @@ export default function homeTaskProjectionTests(): void {
       const entry = row('a', new Date(delivered).toISOString());
       const signals = new InboxSignals();
       signals.status = 'done';
-      signals.automation = { failed: false, autoRuns: [{ nextFireAt: next }] };
+      const timing: AutoRunTiming = { nextFireAt: next };
+      signals.automation = { failed: false, autoRuns: [timing] };
       expect(inboxAutoRunWakeAt(entry.session, signals)).assertEqual(next + 60000);
       const held = inboxSections([entry], next + 59999, () => signals);
       expect(held[0].rows.length).assertEqual(0);
@@ -254,7 +255,8 @@ export default function homeTaskProjectionTests(): void {
       const delivered = Date.parse('2026-01-03T00:00:00Z');
       const entry = row('a', new Date(delivered).toISOString());
       const signals = new InboxSignals();
-      signals.automation = { failed: false, autoRuns: [{ nextFireAt: delivered + 300000 }] };
+      const timing: AutoRunTiming = { nextFireAt: delivered + 300000 };
+      signals.automation = { failed: false, autoRuns: [timing] };
       signals.status = 'waiting';
       expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
       signals.status = 'error';
@@ -267,9 +269,12 @@ export default function homeTaskProjectionTests(): void {
       const entry = row('a', new Date(delivered).toISOString());
       const signals = new InboxSignals();
       signals.status = 'done';
-      const schedules: Record<string, Object>[] = [{ id: 'timed', status: 'active', targetSessionId: 'a', nextFireAt: delivered + 300000 },
-        { id: 'manual', status: 'active', manual: true, targetSessionId: 'a', nextFireAt: delivered + 300000 }];
-      const failure: Record<string, Object> = { runId: 'bad', scheduleId: 'timed', status: 'failed', firedAt: delivered - 2000 };
+      const timed: Record<string, Object> = { 'id': 'timed', 'status': 'active', 'targetSessionId': 'a',
+        'nextFireAt': delivered + 300000 };
+      const manual: Record<string, Object> = { 'id': 'manual', 'status': 'active', 'manual': true,
+        'targetSessionId': 'a', 'nextFireAt': delivered + 300000 };
+      const schedules: Record<string, Object>[] = [timed, manual];
+      const failure: Record<string, Object> = { 'runId': 'bad', 'scheduleId': 'timed', 'status': 'failed', 'firedAt': delivered - 2000 };
       signals.automation = inboxAutomationFacts(schedules, [failure]).get(entry.session.id);
       expect(signals.automation?.autoRuns.length).assertEqual(0);
       expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
@@ -279,7 +284,7 @@ export default function homeTaskProjectionTests(): void {
       entry.session.inboxHandledAt = entry.session.lastActivityAt;
       expect(inboxGroup(entry.session, signals, delivered)).assertEqual('working');
       signals.status = 'done';
-      const recovered: Record<string, Object> = { runId: 'good', scheduleId: 'timed', status: 'success', firedAt: delivered - 1000 };
+      const recovered: Record<string, Object> = { 'runId': 'good', 'scheduleId': 'timed', 'status': 'success', 'firedAt': delivered - 1000 };
       signals.automation = inboxAutomationFacts(schedules, [failure, recovered]).get(entry.session.id);
       expect(signals.automation?.autoRuns.length).assertEqual(1);
       expect(inboxGroup(entry.session, signals, delivered)).assertEqual('working');

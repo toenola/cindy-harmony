@@ -90,7 +90,7 @@ class AgentNetWire implements WireSocket {
       if (_error) { fail(0); return; }
       callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string');
     });
-    this.socket.on('error', (error: BusinessError): void => { fail(Number((error as BusinessError<string>).data ?? '0')); });
+    this.socket.on('error', (error: BusinessError): void => { fail(Number((error as Object as BusinessError<string>).data ?? '0')); });
     this.socket.on('close', (_error: BusinessError, result: webSocket.CloseResult) => {
       if (!this.active) return;
       this.active = false;
@@ -331,7 +331,10 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
       JSON.parse(headers) as Record<string, string>, body || undefined, 12000, true);
     this.check();
     const result: Record<string, Object> = { 'status': response.statusCode, 'body': response.body };
-    if (response.date) result['headers'] = { 'date': response.date };
+    if (response.date) {
+      const responseHeaders: Record<string, string> = { 'date': response.date };
+      result['headers'] = responseHeaders;
+    }
     return JSON.stringify(result);
   }
   /** Every address of this phone's networks (Mobile's localIpAddresses); the bundle keeps the usable ones. */
