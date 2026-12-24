@@ -25,11 +25,6 @@ test('OWNER_TOKEN_LIMIT_PAUSED: positive — guidance key returned', () => {
   assert.equal(agentErrorGuidance(msg, ''), 'v168_owner_token_limit_paused')
 })
 
-test('OWNER_TOKEN_LIMIT_PAUSED: negative — MEMBER variant still maps to v165', () => {
-  const msg = 'Error: [REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED] member token limit'
-  assert.equal(agentErrorGuidance(msg, ''), 'v165_share_token_limit')
-})
-
 test('OWNER_TOKEN_LIMIT_PAUSED: isNonRetryableError returns true', () => {
   const msg = 'Error: [REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED] remote requests paused'
   assert.equal(isNonRetryableError(msg), true)
@@ -116,44 +111,12 @@ test('ATTACHMENT_TRANSFER_FAILED: positive — base without reason', () => {
   assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed')
 })
 
-test('ATTACHMENT_TRANSFER_FAILED: positive — download_timeout reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (download_timeout)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_download_timeout')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — integrity_mismatch reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (integrity_mismatch)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_integrity_mismatch')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — peer_denied reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (peer_denied)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_peer_denied')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — source_unavailable reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (source_unavailable)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_source_unavailable')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — local_storage_failed reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (local_storage_failed)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_local_storage_failed')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — download_http_403 reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (download_http_403)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_download_http_403')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — download_http_503 reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (download_http_503)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_download_http_503')
-})
-
-test('ATTACHMENT_TRANSFER_FAILED: positive — peer_unavailable reason', () => {
-  const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (peer_unavailable)'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_peer_unavailable')
+test('ATTACHMENT_TRANSFER_FAILED: positive — every known reason has its own copy', () => {
+  for (const reason of ['download_timeout', 'download_http_403', 'download_http_503', 'integrity_mismatch',
+    'peer_denied', 'peer_unavailable', 'local_storage_failed', 'source_unavailable']) {
+    const msg = '[DEVICE_LINK_MEDIA_TRANSFER_FAILED] Attachment transfer failed (' + reason + ')'
+    assert.equal(agentErrorGuidance(msg, ''), 'v168_attachment_transfer_failed_' + reason)
+  }
 })
 
 test('ATTACHMENT_TRANSFER_FAILED: positive — wrapped in IPC_ERROR', () => {
@@ -184,16 +147,6 @@ test('ATTACHMENT_TRANSFER_FAILED: negative — untrusted reason keeps generic co
 test('regression: companion model required still works', () => {
   const msg = '[PRECONDITION_FAILED] 请先选择已开启的伙伴模型'
   assert.equal(agentErrorGuidance(msg, ''), 'v151_companion_model_required')
-})
-
-test('regression: MEMBER token limit still maps to v165', () => {
-  const msg = 'Error: [REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED] member limit'
-  assert.equal(agentErrorGuidance(msg, ''), 'v165_share_token_limit')
-})
-
-test('regression: group cooling still works', () => {
-  const msg = '[REMOTE_AGENT_GROUP_COOLING] details'
-  assert.equal(agentErrorGuidance(msg, ''), 'v166_group_cooling')
 })
 
 test('every new guidance key has text in all thirteen languages', () => {

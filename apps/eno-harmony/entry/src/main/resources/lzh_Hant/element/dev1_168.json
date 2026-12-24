@@ -6,11 +6,11 @@
     },
     {
       "name": "v168_workdir_missing",
-      "value": "此差事之工作目錄已亡，此訊未發。復原目錄後再試，或另開新差事以續之。"
+      "value": "此差事之工作目錄已亡，此信未發。復原目錄後再試，或另開新差事以續之。"
     },
     {
       "name": "v168_target_model_window_unverified",
-      "value": "所易型號之視窗暫未能驗，故未易。可於模型清單中改擇可用之型號，再續遣侇列。"
+      "value": "所易型號之視窗暫未能驗，故未易。可於模型清單中改擇可用之型號，再續遣佇列。"
     },
     {
       "name": "v168_acp_model_not_offered",
@@ -26,15 +26,15 @@
     },
     {
       "name": "v168_attachment_transfer_failed_download_timeout",
-      "value": "附件下载逾時，訊未遣出。請察網路。若復不成，請移除附件而重納之。"
+      "value": "附件下載逾時，訊未遣出。請察網路。若復不成，請移除附件而重納之。"
     },
     {
       "name": "v168_attachment_transfer_failed_download_http_403",
-      "value": "附件下载見拒（HTTP 403），訊未遣出。請移除附件而重納之。"
+      "value": "附件下載見拒（HTTP 403），訊未遣出。請移除附件而重納之。"
     },
     {
       "name": "v168_attachment_transfer_failed_download_http_503",
-      "value": "附件下载之服務暫不可用（HTTP 503），訊未遣出。請稍後再試。"
+      "value": "附件下載之服務暫不可用（HTTP 503），訊未遣出。請稍後再試。"
     },
     {
       "name": "v168_attachment_transfer_failed_integrity_mismatch",
