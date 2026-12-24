@@ -1,17 +1,29 @@
 import { DeliveredFile, FILE_SHARE_BATCH_LIMIT } from '../../core/messages/DeliveredFiles';
+import { attachmentCategoryForName } from '../../core/attachments/AttachmentFileTypes';
 import { attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidate';
 import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { uiAccessibleString } from '../common/UiAccessibility';
 import { UiListGroup, UiListRow } from '../common/UiList';
-import { UI_FONT_CAPTION, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../UiKit';
+import { UI_FONT_CAPTION, UI_ICON_SIZE_STANDARD, UI_RADIUS_SMALL_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../UiKit';
 import { CONVERSATION_CONTEXT_HEADER_DIVIDER } from '../common/UiSurfaceTokens';
+
+const THUMBNAIL_SIZE: number = 36;
+const ROW_MIN_HEIGHT: number = 48;
+
+function isImageFile(file: DeliveredFile): boolean {
+  return attachmentCategoryForName(file.name || file.title) === 'image';
+}
 
 @Component
 export struct DeliveredFilesCard {
   @Require @Prop files: DeliveredFile[] = [];
+  @Require @Prop thumbnailSources: Map<string, string> = new Map();
+  @Require @Prop thumbnailStatus: Map<string, string> = new Map();
   onOpen: (file: DeliveredFile) => void = () => {};
   onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void) => Promise<void> =
     () => Promise.resolve();
+  onExpand: (files: DeliveredFile[]) => void = () => {};
+  onThumbnailError: (file: DeliveredFile) => void = () => {};
   @State private expanded: boolean = false;
   @State private sharing: boolean = false;
   @State private progress: string = '';
@@ -22,6 +34,14 @@ export struct DeliveredFilesCard {
     this.shareGeneration += 1;
     this.sharing = false;
     this.progress = '';
+  }
+
+  private thumbnailSource(file: DeliveredFile): string {
+    return this.thumbnailSources.get(file.url) ?? '';
+  }
+
+  private thumbnailState(file: DeliveredFile): string {
+    return this.thumbnailStatus.get(file.url) ?? 'idle';
   }
 
   private detail(file: DeliveredFile): string {
@@ -63,6 +83,36 @@ export struct DeliveredFilesCard {
     }
   }
 
+  private hasImages(): boolean {
+    for (let i = 0; i < this.files.length; i++) {
+      if (isImageFile(this.files[i])) return true;
+    }
+    return false;
+  }
+
+  @Builder
+  leadingSlot(file: DeliveredFile) {
+    if (this.thumbnailSource(file).length > 0) {
+      Image(this.thumbnailSource(file))
+        .width(THUMBNAIL_SIZE)
+        .height(THUMBNAIL_SIZE)
+        .objectFit(ImageFit.Cover)
+        .borderRadius(UI_RADIUS_SMALL_CONTROL)
+        .clip(true)
+        .onError(() => this.onThumbnailError(file))
+    } else if (isImageFile(file) && this.thumbnailState(file) !== 'error') {
+      Stack()
+        .width(THUMBNAIL_SIZE)
+        .height(THUMBNAIL_SIZE)
+        .borderRadius(UI_RADIUS_SMALL_CONTROL)
+        .backgroundColor($r('app.color.bg_chip'))
+    } else {
+      SymbolGlyph($r('sys.symbol.doc'))
+        .fontSize(UI_ICON_SIZE_STANDARD)
+        .fontColor([$r('app.color.text_secondary')])
+    }
+  }
+
   build() {
     UiListGroup({ outlined: true, heading: '', headingHidden: true }) {
       Column() {
@@ -71,7 +121,14 @@ export struct DeliveredFilesCard {
             Divider().strokeWidth(CONVERSATION_CONTEXT_HEADER_DIVIDER).color($r('app.color.border'))
           }
           Row() {
+            Stack() {
+              this.leadingSlot(file)
+            }
+            .width(this.hasImages() ? THUMBNAIL_SIZE : UI_ICON_SIZE_STANDARD)
+            .height(this.hasImages() ? THUMBNAIL_SIZE : UI_ICON_SIZE_STANDARD)
+            .onClick((): void => this.onOpen(file))
             UiListRow({ label: file.title, detail: this.detail(file) || undefined, showChevron: true,
+              rowMinHeight: ROW_MIN_HEIGHT,
               onRowClick: (): void => this.onOpen(file) })
               .layoutWeight(1)
             UiIconButton({ label: this.text($r('app.string.v167_delivery_share')) + ' ' + file.name,
@@ -79,12 +136,12 @@ export struct DeliveredFilesCard {
               onAction: (): void => { void this.share([file]); } })
           }
           .width('100%')
-          .padding({ right: UI_SPACE_INLINE })
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_INLINE })
         }, (file: DeliveredFile): string => JSON.stringify([file.url, file.title, file.bytes]))
         if (!this.expanded && this.files.length > 5) {
           UiActionButton({ compact: true,
             label: this.text($r('app.string.v167_delivery_show_all')) + ' (' + this.files.length + ')',
-            onAction: (): void => { this.expanded = true; } })
+            onAction: (): void => { this.expanded = true; this.onExpand(this.files); } })
         }
         if (this.failed.length > 0) {
           Text(this.failed + ' · ' + this.text($r('app.string.v167_delivery_share_failed')))

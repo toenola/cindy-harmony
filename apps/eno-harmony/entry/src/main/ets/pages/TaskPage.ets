@@ -218,7 +218,7 @@ import { isTextFileReference, splitFileReferenceLocation } from '../core/files/F
 import { RemoteFileService, generatedFileTarget, shareDeliveredFiles, shareFailureKind } from '../core/files/RemoteFileService';
 import { DeliveredFilesCard } from '../components/task/DeliveredFilesCard';
 import { DeliveredFile } from '../core/messages/DeliveredFiles';
-import { composerFileMimeType } from '../core/attachments/AttachmentFileTypes';
+import { attachmentCategoryForName, composerFileMimeType } from '../core/attachments/AttachmentFileTypes';
 import { presignGet } from '../core/attachments/AttachmentUpload';
 import {
   RemoteImageRef,
@@ -13602,9 +13602,13 @@ export struct TaskPageContent {
     Column({ space: 6 }) {
       if (item.files.length > 0) {
         DeliveredFilesCard({ files: item.files,
+          thumbnailSources: this.deliveredFileThumbnailSources(item.files),
+          thumbnailStatus: this.deliveredFileThumbnailStatus(item.files),
           onOpen: (file: DeliveredFile): void => this.openDeliveredFile(file),
           onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void): Promise<void> =>
-            this.shareDeliveredFileSelection(files, current, progress) })
+            this.shareDeliveredFileSelection(files, current, progress),
+          onExpand: (files: DeliveredFile[]): void => this.ensureDeliveredFileThumbnails(files),
+          onThumbnailError: (file: DeliveredFile): void => this.handleDeliveredFileThumbnailError(file) })
       }
       ForEach(item.cardIds, (id: string) => {
         PluginResultCard({ device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
@@ -15198,9 +15202,7 @@ export struct TaskPageContent {
   private openDeliveredFile(file: DeliveredFile): void {
     const mimeType = composerFileMimeType(file.name, '');
     if (isImageMimeType(mimeType)) {
-      const ref = new RemoteImageRef();
-      ref.url = AppServices.instance.isSharedTaskPeer(this.deviceId)
-        ? file.url : this.normalizeMarkdownImageUrl(file.path);
+      const ref = this.deliveredFileImageRef(file);
       this.openImagePreview(ref, [ref]);
       return;
     }
@@ -19098,6 +19100,7 @@ export struct TaskPageContent {
           const ref = media.images[j];
           this.ensureImageSource(ref.url, ref);
         }
+        this.ensureDeliveredFileThumbnails(media.files.slice(0, 5));
         continue;
       }
       if (item.type !== 'message') continue;
@@ -19147,6 +19150,51 @@ export struct TaskPageContent {
       const ref = this.markdownImageRef(token);
       this.ensureImageSource(token.url, ref);
     }
+  }
+
+  private ensureDeliveredFileThumbnails(files: DeliveredFile[]): void {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      const ref = this.deliveredFileImageRef(file);
+      this.ensureImageSource(ref.url, ref);
+    }
+  }
+
+  private deliveredFileImageRef(file: DeliveredFile): RemoteImageRef {
+    const ref = new RemoteImageRef();
+    ref.url = AppServices.instance.isSharedTaskPeer(this.deviceId)
+      ? file.url : this.normalizeMarkdownImageUrl(file.path);
+    ref.originalName = file.name;
+    ref.name = file.title;
+    return ref;
+  }
+
+  private deliveredFileThumbnailSources(files: DeliveredFile[]): Map<string, string> {
+    const result: Map<string, string> = new Map();
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      const ref = this.deliveredFileImageRef(file);
+      result.set(file.url, this.imageSources.get(ref.url) ?? '');
+    }
+    return result;
+  }
+
+  private deliveredFileThumbnailStatus(files: DeliveredFile[]): Map<string, string> {
+    const result: Map<string, string> = new Map();
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      const ref = this.deliveredFileImageRef(file);
+      result.set(file.url, this.imageStatus(ref.url));
+    }
+    return result;
+  }
+
+  private handleDeliveredFileThumbnailError(file: DeliveredFile): void {
+    const ref = this.deliveredFileImageRef(file);
+    this.handleNativeImageError(ref.url, ref);
   }
 
   private ensureImageSource(key: string, ref: RemoteImageRef): void {

@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { setImmediate } from 'node:timers/promises'
+import test from 'node:test'
+
+const read = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8')
+const source = read('pages/TaskPage')
+const media = read('core/messages/RemoteMediaState').replaceAll('export ', '')
+const protocol = read('core/device-link/DlProtocol')
+const errorStart = protocol.indexOf('export class DlError')
+const errorClass = protocol.slice(errorStart, protocol.indexOf('\n}', errorStart) + 2).replace('export ', '')
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'heic', 'heif', 'tiff', 'tif', 'avif']
+const helperStubs = `
+class RemoteImageRef {
+  url = ''; base64 = ''; originalName = ''; name = ''; mimeType = ''; size = 0; sha256 = '';
+}
+function attachmentCategoryForName(name) {
+  const lower = name.toLowerCase();
+  const ext = lower.slice(lower.lastIndexOf('.') + 1);
+  if (lower.includes('.') && ${JSON.stringify(IMAGE_EXTENSIONS)}.includes(ext)) return 'image';
+  return 'file';
+}
+function isAbsoluteMediaPath(value) {
+  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
+}
+function splitFileReferenceLocation(raw) {
+  return { path: raw.trim() };
+}
+function queryValue(query, key) {
+  const pairs = query.split('&');
+  for (const pair of pairs) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0 || pair.slice(0, eq) !== key) continue;
+    try { return decodeURIComponent(pair.slice(eq + 1)); } catch { return ''; }
+  }
+  return '';
+}
+function recordOrEmpty(value) {
+  if (value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)) return value;
+  return {};
+}
+function readStr(obj, key) {
+  if (obj === undefined || obj === null) return '';
+  const v = obj[key];
+  return typeof v === 'string' ? v : '';
+}
+`
+const subscription = source.slice(source.indexOf('    this.pickerFavoriteUnsubscribe ='), source.indexOf('    this.registerComposerBack?.('))
+const methods = source.slice(source.indexOf('  private ensureImageSource('), source.indexOf('  private markdownImageRef('))
+  + source.slice(source.indexOf('  private resolveImageUrl('), source.indexOf('  private ossUrlRouteGeneration'))
+const deliveredMethods = source.slice(source.indexOf('  private ensureDeliveredFileThumbnails('), source.indexOf('  private ensureImageSource('))
+const normalizeMethod = source.slice(source.indexOf('  private normalizeMarkdownImageUrl('), source.indexOf('  private resolveImageUrl('))
+const imageUrlsMethod = source.slice(source.indexOf('  private ensureImageUrls('), source.indexOf('  private ensureDeliveredFileThumbnails('))
+const allMethods = methods + imageUrlsMethod + deliveredMethods + normalizeMethod
+const create = Function('AppServices', 'hilog', 'normalizeImageUrlScheme', 'parseAttachmentOssRef', 'isImageMimeType',
+  stripTypeScriptTypes(errorClass + '\n' + media + '\n' + helperStubs + '\nclass Page { subscribe() {\n' + subscription + '\n}\n' + allMethods +
+    '\n}\n') + 'return { Page, DlError }')
+
+function makePage(isShared = false) {
+  const calls = []
+  let listener
+  let connection = 'initial'
+  let linked = false
+  const sharedFetchCalls = []
+  const app = {
+    client: { connectionIdentity: () => connection },
+    hasDeviceLink: () => linked, isSharedTaskPeer: () => isShared,
+    localAttachmentPreviews: { read() {} },
+    onModulePush(callback) { listener = callback },
+    sharedGuest(device) {
+      return {
+        fetch(url) {
+          const request = Promise.withResolvers()
+          sharedFetchCalls.push({ ...request, device, url })
+          return request.promise
+        }
+      }
+    },
+    messages: { fetchRemoteMedia(device, url, thumbnail, skipCache) {
+      const request = Promise.withResolvers()
+      calls.push({ ...request, device, url, thumbnail, skipCache })
+      return request.promise
+    } },
+  }
+  const { Page, DlError } = create({ instance: app }, { info() {}, debug() {} }, url => url, () => null, () => true)
+  const page = Object.assign(new Page(), {
+    deviceId: 'host', imageStates: new Map(), imageSources: new Map(), imageResolutions: new Map(),
+    interruptedImages: new Map(), syncCloudStall() {},
+    session() { return { workingDir: '/task', remoteHostId: '' } },
+  })
+  page.subscribe()
+  return { calls, page, app, DlError, sharedFetchCalls,
+    async succeed(index, value) {
+      calls[index].resolve({ inlineBase64: value, mimeType: 'image/webp' })
+      await setImmediate()
+    },
+    async fail(index, code) {
+      calls[index].reject(new DlError(code, 'request failed', true))
+      await setImmediate()
+    },
+    async succeedShared(index, getUrl) {
+      sharedFetchCalls[index].resolve({ getUrl })
+      await setImmediate()
+    },
+  }
+}
+
+function makeFile(name, url, path) {
+  return { url, path, title: name, name, bytes: 1024, delivery: 'explicit' }
+}
+
+test('thumbnail sources map uses file.url as key after download completes', async () => {
+  const f = makePage(false)
+  const file = makeFile('a (1).png', 'xdt-file://local/?path=%2Ftask%2Fa%20(1).png', '/task/a (1).png')
+  f.page.ensureDeliveredFileThumbnails([file])
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].url, f.page.deliveredFileImageRef(file).url)
+  await f.succeed(0, 'thumbdata')
+  const sources = f.page.deliveredFileThumbnailSources([file])
+  assert.equal(sources.get(file.url), 'data:image/webp;base64,thumbdata')
+  const status = f.page.deliveredFileThumbnailStatus([file])
+  assert.equal(status.get(file.url), 'ready')
+})
+
+test('shared task uses file.url directly as image key', async () => {
+  const f = makePage(true)
+  const file = makeFile('photo.jpg', 'xdt-file://local/?path=%2Ftask%2Fphoto.jpg', '/task/photo.jpg')
+  f.page.ensureDeliveredFileThumbnails([file])
+  assert.equal(f.calls.length, 0)
+  assert.equal(f.sharedFetchCalls.length, 1)
+  const ref = f.page.deliveredFileImageRef(file)
+  assert.equal(ref.url, file.url)
+  await f.succeedShared(0, 'shared-thumb-url')
+  const sources = f.page.deliveredFileThumbnailSources([file])
+  assert.equal(sources.get(file.url), 'shared-thumb-url')
+})
+
+test('non-image files do not trigger thumbnail download', () => {
+  const f = makePage(false)
+  const files = [
+    makeFile('report.pdf', 'xdt-file://local/?path=%2Ftask%2Freport.pdf', '/task/report.pdf'),
+    makeFile('data.xlsx', 'xdt-file://local/?path=%2Ftask%2Fdata.xlsx', '/task/data.xlsx'),
+  ]
+  f.page.ensureDeliveredFileThumbnails(files)
+  assert.equal(f.calls.length, 0)
+  const sources = f.page.deliveredFileThumbnailSources(files)
+  assert.equal(sources.size, 0)
+  const status = f.page.deliveredFileThumbnailStatus(files)
+  assert.equal(status.size, 0)
+})
+
+test('more than five files requests only first five images on initial load', () => {
+  const f = makePage(false)
+  const files = []
+  for (let i = 0; i < 8; i++) {
+    files.push(makeFile(`img${i}.png`, `xdt-file://local/?path=%2Ftask%2Fimg${i}.png`, `/task/img${i}.png`))
+  }
+  f.page.ensureImageUrls([{ type: 'tool_media', images: [], files }])
+  assert.equal(f.calls.length, 5)
+  for (let i = 0; i < 5; i++) {
+    assert.equal(f.calls[i].url, f.page.deliveredFileImageRef(files[i]).url)
+  }
+})
