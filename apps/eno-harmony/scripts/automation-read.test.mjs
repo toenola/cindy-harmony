@@ -1,7 +1,7 @@
 // Tier 1: production controller over deterministic RPC gates, no network or timers.
 // Covers progressive peer rendering, summary/full separation, paging and owner fences.
 import { test } from 'node:test';
-import { activeScheduleFailures, isUnreadScheduleRun, SCHEDULE_STATUS_RANK } from '../entry/src/main/ets/core/scheduler/automationPortable.js';
+import { activeScheduleFailures, inboxAutomationFacts, isTimedAutoRun, isUnreadScheduleRun, SCHEDULE_STATUS_RANK } from '../entry/src/main/ets/core/scheduler/automationPortable.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -12,9 +12,9 @@ const readStr = (row, key) => typeof row?.[key] === 'string' ? row[key] : '';
 const readNum = (row, key, fallback) => typeof row?.[key] === 'number' ? row[key] : fallback;
 const recordOrEmpty = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const { automationError, AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns } = new Function(
-  'activeScheduleFailures', 'isUnreadScheduleRun', 'SCHEDULE_STATUS_RANK', 'readObj', 'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
+  'activeScheduleFailures', 'inboxAutomationFacts', 'isTimedAutoRun', 'isUnreadScheduleRun', 'SCHEDULE_STATUS_RANK', 'readObj', 'invokeErrorCode', 'readStr', 'readNum', 'recordOrEmpty', stripTypeScriptTypes(source.replace(/^import .*;$/gm, '').replaceAll('export ', ''), { mode: 'transform' }) +
   '\nreturn { automationError, AutomationReadStore, parseAutomationSchedules, parseAutomationRuns, activeAutomationFailure, displayAutomationRuns };'
-)(activeScheduleFailures, isUnreadScheduleRun, SCHEDULE_STATUS_RANK, (row, key) => recordOrEmpty(row[key]), invokeErrorCode, readStr, readNum, recordOrEmpty);
+)(activeScheduleFailures, inboxAutomationFacts, isTimedAutoRun, isUnreadScheduleRun, SCHEDULE_STATUS_RANK, (row, key) => recordOrEmpty(row[key]), invokeErrorCode, readStr, readNum, recordOrEmpty);
 const device = id => ({ deviceId: id, deviceName: id, platform: 'macos', remoteControlEnabled: true, online: true });
 function gate() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 
@@ -36,6 +36,32 @@ test('fast computer renders while slow peer is pending; retry only reads that pe
   failSlow = false; await store.loadComputer('slow');
   assert.equal(store.computers[1].schedules[0].id, 'slow');
   assert.equal(calls.filter(call => call.peer === 'fast').length, 1);
+});
+
+test('inbox keeps the last compact run facts when a refresh only updates schedules', async () => {
+  const firstLoad = gate();
+  let title = 'Before';
+  let indexReads = 0;
+  const store = new AutomationReadStore(async (_device, channel) => {
+    if (channel === 'maker:schedule:list') {
+      return [{ id: 'schedule', name: title, status: 'active', targetSessionId: 'session' }];
+    }
+    assert.equal(channel, 'maker:schedule:list-sidebar-index-runs');
+    if (++indexReads === 2) throw new Error('index unavailable');
+    return { runs: [{ runId: 'failed', scheduleId: 'schedule', status: 'failed', firedAt: 1 }] };
+  }, () => {
+    if (store.computers[0]?.loaded) firstLoad.resolve();
+  }, true);
+  store.configure('owner', true, [device('pc')]);
+  await firstLoad.promise;
+  const computer = store.computers[0];
+  const facts = computer.inboxFacts;
+  assert.deepEqual(facts.get('session'), { failed: true, autoRuns: [] });
+  title = 'After';
+  await store.loadComputer('pc', true);
+  assert.equal(indexReads, 2);
+  assert.equal(computer.inboxFacts, facts);
+  assert.equal(computer.schedules[0].name, 'After');
 });
 
 test('opening a summary fetches full configuration; histories grow 15, 40, 65, 90, 100', async () => {

@@ -129,7 +129,6 @@ export function inboxGroup(s: RemoteSession, signals: InboxSignals, now: number)
   if (s.source === 'bot' && ['routine', 'channel', 'group'].includes(s.companionRole)) return '';
   if (s.source === 'scheduler' && /[\\/]owners[\\/][^\\/]+[\\/]bots[\\/][^\\/]+[\\/]workspace[\\/]*$/.test(sessionProjectDirectory(s))) return '';
   if (signals.policy === 'silent' || (signals.muted && signals.policy !== 'notify')) return '';
-  if (signals.automation?.failed) return 'pending';
   if (inboxAutoRunWakeAt(s, signals) > now) return 'working';
   if (signals.status === 'done') return 'pending';
   const handled = Date.parse(s.inboxHandledAt ?? '');

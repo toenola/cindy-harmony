@@ -273,6 +273,12 @@ export default function homeTaskProjectionTests(): void {
       signals.automation = inboxAutomationFacts(schedules, [failure]).get(entry.session.id);
       expect(signals.automation?.autoRuns.length).assertEqual(0);
       expect(inboxGroup(entry.session, signals, delivered)).assertEqual('pending');
+      expect(signals.automation?.failed).assertTrue();
+      signals.following = true;
+      signals.status = 'time';
+      entry.session.inboxHandledAt = entry.session.lastActivityAt;
+      expect(inboxGroup(entry.session, signals, delivered)).assertEqual('working');
+      signals.status = 'done';
       const recovered: Record<string, Object> = { runId: 'good', scheduleId: 'timed', status: 'success', firedAt: delivered - 1000 };
       signals.automation = inboxAutomationFacts(schedules, [failure, recovered]).get(entry.session.id);
       expect(signals.automation?.autoRuns.length).assertEqual(1);

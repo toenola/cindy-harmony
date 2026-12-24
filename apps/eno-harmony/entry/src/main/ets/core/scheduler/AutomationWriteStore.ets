@@ -10,7 +10,7 @@ const PROBE_FATAL_CODES: string[] = ['DEVICE_OFFLINE', 'NOT_CONNECTED', 'TRANSPO
 
 export async function automationWritePayload(payload: Record<string, Object>, probe: ScheduleCapabilityProbe,
   current: () => boolean): Promise<Record<string, Object>> {
-  if (readObj(payload, 'notify')['desktop'] !== true || !current()) return payload;
+  if (readObj(payload, 'notify')['desktop'] !== true) return payload;
   const builtins = ['claude-code', 'codex', 'pi'];
   const modelAgent = readStr(payload, 'modelAgentKind');
   const scheduleAgent = readStr(payload, 'agentKind');

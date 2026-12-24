@@ -229,12 +229,11 @@ export class AutomationReadStore {
           const request: Record<string, Object> = { 'compact': true };
           try {
             const snapshot = recordOrEmpty(await this.invoke(device, 'maker:schedule:list-sidebar-index-runs', [request]));
-            if (!this.current(generation, device)) return;
             if (Array.isArray(snapshot['runs'])) {
               inboxFacts = inboxAutomationFacts(schedules.map((schedule: AutomationSchedule): Object => schedule.raw),
                 snapshot['runs'] as Object[]);
             }
-          } catch {}
+          } catch { inboxFacts = computer.inboxFacts; }
         }
         if (!this.current(generation, device)) return;
         computer.inboxFacts = inboxFacts;

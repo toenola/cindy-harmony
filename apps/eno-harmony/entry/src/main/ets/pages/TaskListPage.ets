@@ -612,7 +612,12 @@ struct TaskListPage {
         if (this.actionTarget.deviceId === device) this.shortcuts = next.tags;
       }
       if (channel === 'app-foreground' || channel === 'app-network-unavailable') this.configureInbox();
-      if (channel === 'maker:schedule:event') void this.inboxSchedules.loadComputer(device, true);
+      if (channel === 'maker:schedule:event') {
+        const type = readStr(recordOrEmpty(value), 'type');
+        if (!['runtime-state', 'silenced', 'notified', 'deferred'].includes(type)) {
+          void this.inboxSchedules.loadComputer(device, true);
+        }
+      }
     }));
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
       this.scheduleErrorExpiry();
