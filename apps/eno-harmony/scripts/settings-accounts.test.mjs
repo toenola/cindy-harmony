@@ -338,3 +338,35 @@ test('warm file and usage wants return to the existing home and keep only one ho
     assert.deepEqual(stack, [home])
   }
 })
+
+test('returning to the resident home runs a launcher quick action once', async () => {
+  const homeUrl = 'pages/TaskListPage';
+  const stack = [homeUrl, 'pages/SettingsPage', 'pages/FileBrowserPage'];
+  const launched = [];
+  const services = {
+    taskAccountTransition: { active: false }, auth: { isLoggedIn: true, sessionEpoch: 1 }, usageCardOwner: 'owner',
+    providerShareLinks: { takePresentation: () => false }, hasGiftUri: () => false, consumeSharedTaskOpen: () => null,
+    consumeModuleInvitation: () => null, hasPendingRelayLink: () => false, peekPendingDeepLink: () => null,
+    tasks: { deviceList: [] },
+  };
+  const router = {
+    getState: () => ({ name: stack.at(-1).split('/').at(-1) }),
+    getStateByUrl: url => stack.filter(page => page === url),
+    back: ({ url }) => { stack.splice(stack.lastIndexOf(url) + 1); home.onPageShow(); },
+  };
+  const quick = read('core/shortcuts/QuickAction.ets').replace(/^export /gm, '');
+  const source = quick + '\nclass Home {' + methods('pages/TaskListPage.ets', ['onPageShow', 'tryOpenPendingDeepLink', 'openQuick']) +
+    '}\nclass Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant', 'acceptUsageCardWant']) + '}';
+  const { Home, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', '$r',
+    stripTypeScriptTypes(source) + ';return { Home, Ability }')({ instance: services }, router, () => false, key => key);
+  const home = Object.assign(new Home(), {
+    pageActive: true, selectedDeviceId: '', tryOpenUsageCard() {}, scheduleErrorExpiry() {}, adoptSplitRouteSelection() {}, configureInbox() {},
+    openNewSession: device => launched.push(device),
+  });
+  new Ability().onNewWant({ parameters: { quickAction: 'new' } });
+  await Promise.resolve();
+  assert.deepEqual(stack, [homeUrl]);
+  assert.deepEqual(launched, ['']);
+  home.onPageShow();
+  assert.deepEqual(launched, ['']);
+});

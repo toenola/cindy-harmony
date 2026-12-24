@@ -67,16 +67,38 @@ test('opening the owner ledger cleans old empty imports but preserves text and u
   assert.deepEqual(restarted.pendingInputIds(second), ['client'])
 })
 
-test('removing shared text keeps other typed text and retires only that receipt', async () => {
+for (const editOwnText of [false, true]) {
+  test('removing shared text retires its receipt and preserves other text after ' +
+    (editOwnText ? 'an unrelated edit' : 'deleting one character'), async () => {
+    const { bridge, documents } = await setup()
+    await bridge.adopt('text', target, 'Shared text', [])
+    const delivery = await bridge.consume(target, documents)
+    bridge.ack(delivery, [])
+    let before = await documents.read()
+    if (editOwnText) {
+      const edited = textComposerDocument('Edited by me\n\nShared text')
+      edited.incomingShareBatchIds = before.incomingShareBatchIds
+      bridge.removeDraftText(target, before, edited)
+      assert.equal(bridge.pendingTargets().length, 1)
+      before = edited
+    }
+    const after = textComposerDocument(editOwnText ? 'Edited by me' : 'My existing draft\n\nShared tex')
+    after.incomingShareBatchIds = before.incomingShareBatchIds
+    bridge.removeDraftText(target, before, after)
+    assert.deepEqual(bridge.pendingTargets(), [])
+    assert.equal(bridge.retainDraftDelivery(delivery), null)
+    assert.equal(composerDocumentProjectedText(bridge.clearDiscardedReceipts(target, after)),
+      editOwnText ? 'Edited by me' : 'My existing draft\n\nShared tex')
+  })
+}
+
+test('removing shared text alone retains the imported attachment until it is removed', async () => {
   const { bridge, documents } = await setup()
-  await bridge.adopt('text', target, 'Shared text', [])
+  await bridge.adopt('both', target, 'Shared text', [sourceFile('file.txt')])
   const delivery = await bridge.consume(target, documents)
-  bridge.ack(delivery, [])
-  const before = await documents.read()
-  const partial = textComposerDocument('My existing draft\n\nShared tex')
-  bridge.removeDraftText(target, before, partial)
+  bridge.ack(delivery, delivery.files.map(file => file.uri))
+  bridge.removeDraftText(target, await documents.read(), textComposerDocument('My existing draft\n\nShared tex'))
   assert.equal(bridge.pendingTargets().length, 1)
-  bridge.removeDraftText(target, before, textComposerDocument('My existing draft'))
+  await bridge.removeFile(target, delivery.files[0].id)
   assert.deepEqual(bridge.pendingTargets(), [])
-  assert.equal(bridge.retainDraftDelivery(delivery), null)
 })

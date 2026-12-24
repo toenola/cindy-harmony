@@ -5577,8 +5577,13 @@ export struct TaskPageContent {
     void this.consumeIncomingShare();
   }
 
+  private canDeletePendingInput(item: PendingQueueBubble): boolean {
+    return !this.queueActionBlocked() && (!this.remoteControlsUnavailable ||
+      AppServices.instance.inputQueue.describePendingDeletion(this.deviceId, this.sessionId, item.clientId)?.effect === 'local');
+  }
+
   private async confirmPendingDelete(item: PendingQueueBubble): Promise<void> {
-    if (this.queueActionBlocked()) return;
+    if (!this.canDeletePendingInput(item)) return;
     if (item.phase !== 'unsent' && !this.ownsSharedInput(item.clientId)) return;
     const queue = AppServices.instance.inputQueue;
     const lifecycle = this.pageLifecycleGeneration;
@@ -5593,7 +5598,7 @@ export struct TaskPageContent {
         this.v12String('v143_pending_delete_title'),
         this.v12String(intent.effect === 'local' ? 'v143_pending_delete_local' : 'v143_pending_delete_host'),
         this.v12String('v143_pending_delete_confirm'), this.v12String('v143_pending_delete_cancel'), true));
-      if (!confirmed || !current() || this.queueActionBlocked()) return;
+      if (!confirmed || !current() || !this.canDeletePendingInput(item)) return;
       this.queueBusy = true;
       this.selectedQueueClientId = '';
       if (this.editingQueueClientId === clientId) this.cancelQueueEdit();
@@ -11377,7 +11382,7 @@ export struct TaskPageContent {
           }
           if (!this.isCreateFailureBubble(item)) {
             TaskQueueInlineAction({ label: this.v12String('v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
-              actionEnabled: !this.queueActionBlocked() && (!this.remoteControlsUnavailable || item.phase === 'connection-waiting' || item.phase === 'previous-waiting'),
+              actionEnabled: this.canDeletePendingInput(item),
               action: () => void this.confirmPendingDelete(item) })
           }
         }

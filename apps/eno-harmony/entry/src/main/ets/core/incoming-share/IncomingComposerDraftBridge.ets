@@ -264,14 +264,7 @@ export class IncomingComposerDraftBridge implements IncomingShareDraftPort {
     for (const batch of next.batches) {
       if (incomingComposerTargetKey(batch.target) !== key || batch.phase !== 'acknowledged'
         || !batch.text || !receipts.includes(batch.batchId)) continue;
-      const merged = parseStoredComposerDocument(batch.mergedDocument);
-      const imported = merged === null ? '' : composerDocumentProjectedText(merged);
-      const prefix = imported.slice(0, imported.length - batch.text.length);
-      const suffix = previousText.slice(imported.length);
-      const exactRemoval = imported.endsWith(batch.text) && previousText.startsWith(imported)
-        && previousText.indexOf(batch.text) === previousText.lastIndexOf(batch.text)
-        && (text === prefix + suffix || (prefix.endsWith('\n\n') && text === prefix.slice(0, -2) + suffix));
-      if (text.length !== 0 && !exactRemoval) continue;
+      if (text.includes(batch.text)) continue;
       batch.text = ''; changed = true;
     }
     if (!changed) return;

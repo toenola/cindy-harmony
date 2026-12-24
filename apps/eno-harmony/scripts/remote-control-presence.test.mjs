@@ -308,17 +308,27 @@ async function reviewedQueue() {
   let pendingQueue = []
   let nextSend
   let projectAccepted = true
+  let enqueueRefusal = ''
+  let removeReply
+  const removals = []
   queue.attach({
     getStatus: () => 'online',
     connectionIdentity: () => 'owner-link',
     async invoke(_peer, options) {
       options.preSend?.()
       if (options.channel === 'maker:input:get-projection') reads++
-      else {
+      else if (options.channel === 'maker:input:remove') {
+        removals.push(options.args[1])
+        pendingQueue = pendingQueue.filter(row => row.clientId !== options.args[1])
+        if (removeReply) return removeReply
+      } else {
         assert.equal(options.channel, 'maker:input:enqueue')
         writes.push(options.args[1].clientId)
         sendTimes.push(options.args[2].sendAtMs)
         if (nextSend) await nextSend
+        if (enqueueRefusal === options.args[1].clientId) {
+          return { payload: { ok: false, error: { code: 'INVALID_PARAMS', message: 'attachment rejected' } } }
+        }
         if (projectAccepted) pendingQueue = pendingQueue.concat(options.args[1])
       }
       return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue } } }
@@ -335,7 +345,9 @@ async function reviewedQueue() {
     return work
   }
   return {
-    queue, session, writes, sendTimes, files, reads: () => reads,
+    queue, session, writes, sendTimes, files, removals, reads: () => reads,
+    refuseEnqueue: id => { enqueueRefusal = id },
+    replyToRemove: reply => { removeReply = reply },
     setProjection: rows => { pendingQueue = rows },
     holdNextSend: promise => { nextSend = promise },
     omitAcceptedFromProjection: () => { projectAccepted = false },
@@ -506,6 +518,109 @@ test('ordinary online attachment sends with its reserved client ID and clears th
     assert.ok(run.sendTimes[0] >= started && run.sendTimes[0] <= Date.now())
     assert.equal(run.files.size, 0)
     assert.equal(run.queue.hasBackgroundSend(), false)
+  } finally {
+    upload.finish()
+    run.queue.clearAll()
+  }
+})
+
+for (const outcome of ['accepted', 'not found', 'reply lost']) {
+  test('removing a refused attachment releases its follower once after ' + outcome, async () => {
+    const run = await reviewedQueue()
+    const upload = uploadFixture()
+    try {
+      run.refuseEnqueue('upload')
+      run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'upload', upload.batch)
+      await run.queue.enqueueText('a', run.session, 'following', [], 'text')
+      upload.finish()
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(run.writes, ['upload'])
+      const intent = run.queue.describePendingDeletion('a', 'a-session', 'upload')
+      assert.equal(intent?.effect, 'host')
+      const reads = run.reads()
+      if (outcome === 'not found') {
+        run.replyToRemove({ payload: { ok: false, error: { code: 'NOT_FOUND', message: 'already removed' } } })
+      } else if (outcome === 'reply lost') {
+        run.replyToRemove({ payload: { ok: false, error: { code: 'INVOKE_TIMEOUT', message: 'reply lost' } } })
+      }
+      assert.equal(await run.queue.confirmPendingDeletion(intent, () => true), 'submitted')
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(run.removals, ['upload'])
+      assert.deepEqual(run.writes, ['upload', 'text'])
+      assert.equal(run.reads() - reads, outcome === 'reply lost' ? 1 : 0)
+    } finally {
+      upload.finish()
+      run.queue.clearAll()
+    }
+  })
+}
+
+for (const succeeds of [true, false]) {
+  test('reconnect retries the interrupted head upload once when the retry ' + (succeeds ? 'succeeds' : 'fails'), async () => {
+    const run = await reviewedQueue()
+    const upload = uploadFixture()
+    const first = upload.batch.prepare
+    let attempts = 0
+    upload.batch.restoreTransferIds = () => {}
+    upload.batch.prepare = async current => {
+      if (++attempts === 1) return first(current)
+      assert.equal(current(), true)
+      if (!succeeds) throw new Error('upload failed again')
+    }
+    try {
+      run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'upload', upload.batch)
+      run.offline()
+      await run.queue.enqueueText('a', run.session, 'following', [], 'text')
+      upload.fail()
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(run.queue.getBubbles('a-session', 'a')[0]?.phase, 'failed')
+      assert.deepEqual(run.writes, [])
+      await run.recover()
+      await run.recover()
+      assert.equal(attempts, 2)
+      assert.deepEqual(run.writes, succeeds ? ['upload', 'text'] : [])
+      if (!succeeds) assert.equal(run.queue.getBubbles('a-session', 'a')[0]?.phase, 'failed')
+    } finally {
+      upload.finish()
+      run.queue.clearAll()
+    }
+  })
+}
+
+test('the offline queue delete action is enabled only for a locally owned failed upload', async () => {
+  const run = await reviewedQueue()
+  const upload = uploadFixture()
+  upload.batch.discardUploads = async () => {}
+  const action = read('pages/TaskPage').match(
+    /label: this\.v12String\('v143_ui_delete_message'\)[^\n]*\n\s*actionEnabled: (.*),\n\s*action: \(\) => void this\.confirmPendingDelete\(item\)/)
+  assert.ok(action)
+  const source = methods('pages/TaskPage', ['confirmPendingDelete'])
+  const permission = read('pages/TaskPage').match(/  private canDeletePendingInput\([\s\S]*?\n  }/)?.[0] ?? ''
+  const { Page } = build('class Page {\n' + source + permission + '\ncanDelete(item) { return ' +
+    action[1] + ' }\n}', {
+    AppServices: { instance: { inputQueue: run.queue } },
+    uiConfirm: async () => true, uiConfirmCopy: () => ({}),
+  }, 'Page')
+  const page = Object.assign(new Page(), {
+    deviceId: 'a', sessionId: 'a-session', remoteControlsUnavailable: true,
+    queueActionBlocked: () => false, ownsSharedInput: () => true,
+    isCurrentPageLifecycle: () => true, getUIContext() {}, v12String: key => key,
+  })
+  try {
+    await run.queue.enqueueText('a', run.session, 'accepted by host', [], 'remote')
+    run.queue.adoptUploads('a', run.session, new SerializedComposerDocument(), 'local', upload.batch)
+    run.offline()
+    upload.fail()
+    await new Promise(resolve => setImmediate(resolve))
+    const rows = run.queue.getBubbles('a-session', 'a')
+    const local = rows.find(row => row.clientId === 'local')
+    const remote = rows.find(row => row.clientId === 'remote')
+    assert.equal(local.phase, 'failed')
+    assert.equal(page.canDelete(remote), false)
+    assert.equal(page.canDelete(local), true)
+    await page.confirmPendingDelete(local)
+    assert.deepEqual(run.queue.getBubbles('a-session', 'a').map(row => row.clientId), ['remote'])
+    assert.deepEqual(run.removals, [])
   } finally {
     upload.finish()
     run.queue.clearAll()

@@ -1739,7 +1739,12 @@ export class InputQueueStore {
         await this.retry(deviceId, sessionId, delivery.clientId, delivery.autoRetryUntil).catch(() => undefined);
       }
     }
-    await this.pumpConnectionWaiting(sessionId);
+    const head = this.connectionWaitingBySession.get(sessionId)?.[0];
+    if (head?.raw['pendingUpload'] === true && this.failedByClientId.has(head.clientId)) {
+      await this.retry(deviceId, sessionId, head.clientId);
+    } else {
+      await this.pumpConnectionWaiting(sessionId);
+    }
   }
 
   pauseDevice(deviceId: string): void {
@@ -2539,6 +2544,7 @@ export class InputQueueStore {
       this.deferredDispatchClientIds.delete(clientId);
       this.notify();
       void this.pumpDeferred(sessionId);
+      void this.pumpConnectionWaiting(sessionId);
     } catch (e) {
       if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) return;
       if ((e instanceof DlError && e.code === 'NOT_FOUND')
@@ -2547,6 +2553,7 @@ export class InputQueueStore {
         this.clearTransientClient(clientId);
         this.notify();
         void this.pumpDeferred(sessionId);
+        void this.pumpConnectionWaiting(sessionId);
         return;
       }
       // Desktop 可能已先 emit 删除后的 projection、仅 RPC ACK 丢失。先权威补拉，
@@ -2558,6 +2565,7 @@ export class InputQueueStore {
         this.clearTransientClient(clientId);
         this.notify();
         void this.pumpDeferred(sessionId);
+        void this.pumpConnectionWaiting(sessionId);
         return;
       }
       if (this.findItem(sessionId, clientId, deviceId) !== null) {
