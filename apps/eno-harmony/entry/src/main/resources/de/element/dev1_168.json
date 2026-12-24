@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "Das 30-Tage-Nutzungslimit dieses Anbieters blockiert Remote-Anfragen. Prüfe die Nutzung unter „Remote & Freigabe“. Erhöhe oder deaktiviere das Limit und sende die Nachricht erneut."
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "Das Arbeitsverzeichnis dieser Aufgabe existiert nicht mehr, daher wurde deine Nachricht nicht gesendet. Stelle das Verzeichnis wieder her und versuche es erneut, oder starte eine neue Aufgabe."
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "Das Kontextfenster des Zielmodells lässt sich gerade nicht bestätigen, daher wurde das Modell nicht gewechselt. Wähle in der Modellliste ein verfügbares Modell und setze dann das Senden der Warteschlange fort."
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "Die Plugin-Engine hat das ausgewählte Modell nicht angeboten. Wem die Aufgabe gehört, kann neben dem Eingabefeld ein anderes Modell ausprobieren und es dann erneut versuchen. Falls kein Modell verfügbar ist, prüfe die Verbindung der Engine."
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "Das ausgewählte Modell ist nicht verfügbar. Wähle ein Modell für diese Aufgabe."
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "Übertragung des Anhangs fehlgeschlagen; die Nachricht wurde nicht gesendet. Versuch es erneut."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "Zeitüberschreitung beim Herunterladen des Anhangs. Die Nachricht wurde nicht gesendet. Prüfe das Netzwerk. Falls es erneut fehlschlägt, entferne den Anhang und füge ihn neu hinzu."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "Das Herunterladen des Anhangs wurde abgelehnt (HTTP 403). Die Nachricht wurde nicht gesendet. Entferne den Anhang und füge ihn neu hinzu."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "Der Download-Dienst für Anhänge ist vorübergehend nicht verfügbar (HTTP 503). Die Nachricht wurde nicht gesendet. Versuch es später erneut."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "Die Integritätsprüfung des Anhangs ist fehlgeschlagen. Die Nachricht wurde nicht gesendet. Entferne den Anhang und füge ihn neu hinzu."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "Die Anfrage zur Übertragung des Anhangs wurde abgelehnt. Die Nachricht wurde nicht gesendet. Entferne den Anhang und füge ihn neu hinzu."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "Die Quelle des Anhangs ist vorübergehend nicht verfügbar. Die Nachricht wurde nicht gesendet. Prüfe die Geräteverbindung. Falls es erneut fehlschlägt, entferne den Anhang und füge ihn neu hinzu."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "Auf dem Computer, der den Anhang verarbeitet, ist ein Speicherfehler aufgetreten. Die Nachricht wurde nicht gesendet. Prüfe zuerst Speicherplatz und Zustand des Datenträgers auf diesem Computer."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "Die Datei des Anhangs wurde nicht gefunden. Die Nachricht wurde nicht gesendet. Entferne den Anhang und füge ihn neu hinzu."
+    }
+  ]
+}

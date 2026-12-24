@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "此供方受近三十日用量之限，遠端呼叫已暫停。請於「遠端與分享」查看用量，調高或解除上限後再發。"
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "此差事之工作目錄已亡，此訊未發。復原目錄後再試，或另開新差事以續之。"
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "所易型號之視窗暫未能驗，故未易。可於模型清單中改擇可用之型號，再續遣侇列。"
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "法器引擎未備所選型號。差事擁有者可試於輸入框旁改擇他型號，而後再試。若無可用之型號，請察引擎連線。"
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "所擇模型今不可用，請為此差另擇模型"
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "附件傳輸未成，訊未遣出。請再試。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "附件下载逾時，訊未遣出。請察網路。若復不成，請移除附件而重納之。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "附件下载見拒（HTTP 403），訊未遣出。請移除附件而重納之。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "附件下载之服務暫不可用（HTTP 503），訊未遣出。請稍後再試。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "附件驗證未過，訊未遣出。請移除附件而重納之。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "附件傳輸之請見拒，訊未遣出。請移除附件而重納之。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "附件來源暫不可用，訊未遣出。請察器之連線。若復不成，請移除附件而重納之。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "處理附件之機儲存有誤，訊未遣出。請先察其磁碟空間與狀態。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "附件之卷未見，訊未遣出。請移除附件而重納之。"
+    }
+  ]
+}

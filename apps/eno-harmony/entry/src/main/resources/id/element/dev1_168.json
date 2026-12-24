@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "Permintaan jarak jauh dijeda oleh batas penggunaan 30 hari penyedia ini. Periksa penggunaan di Remote & Sharing, naikkan atau nonaktifkan batasnya, lalu kirim ulang pesan."
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "Direktori kerja tugas ini sudah tidak ada, sehingga pesanmu tidak terkirim. Pulihkan direktori lalu coba lagi, atau mulai tugas baru."
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "Jendela konteks model tujuan belum dapat diverifikasi saat ini, jadi model tidak diganti. Pilih model yang tersedia dari daftar model, lalu lanjutkan pengiriman antrean."
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "Mesin plugin tidak menyediakan model yang dipilih. Pemilik tugas dapat mencoba memilih model lain di samping kotak pesan, lalu mencoba lagi. Jika tidak ada model yang tersedia, periksa koneksi mesin."
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "Model yang dipilih tidak tersedia. Pilih model untuk tugas ini."
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "Transfer lampiran gagal; pesan tidak dikirim. Silakan coba lagi."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "Unduhan lampiran habis waktu. Pesan tidak dikirim. Periksa jaringan. Jika gagal lagi, hapus lampiran lalu tambahkan kembali."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "Unduhan lampiran ditolak (HTTP 403). Pesan tidak dikirim. Hapus lampiran lalu tambahkan kembali."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "Layanan unduhan lampiran sedang tidak tersedia (HTTP 503). Pesan tidak dikirim. Coba lagi nanti."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "Lampiran gagal dalam pemeriksaan integritas. Pesan tidak dikirim. Hapus lampiran lalu tambahkan kembali."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "Permintaan transfer lampiran ditolak. Pesan tidak dikirim. Hapus lampiran lalu tambahkan kembali."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "Sumber lampiran sedang tidak tersedia. Pesan tidak dikirim. Periksa koneksi perangkat. Jika gagal lagi, hapus lampiran lalu tambahkan kembali."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "Komputer yang memproses lampiran mengalami kesalahan penyimpanan. Pesan tidak dikirim. Periksa dahulu ruang dan kondisi disk komputer tersebut."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "Berkas lampiran tidak ditemukan. Pesan tidak dikirim. Hapus lampiran lalu tambahkan kembali."
+    }
+  ]
+}

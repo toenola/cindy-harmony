@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "Remote requests are paused by this provider’s 30-day usage limit. Check usage in Remote & sharing, then raise or turn off the limit and resend your message."
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "This session’s working directory no longer exists, so your message wasn’t sent. Restore the directory and retry, or start a new session."
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "The target model’s context window can’t be verified right now, so the model wasn’t switched. Choose an available model from the model list, then resume sending the queue."
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "The plugin engine didn’t offer the selected model. The session owner can try choosing another model next to the message box, then retry. If no models are available, check the engine’s connection."
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "The selected model is unavailable. Choose a model for this session."
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "Attachment transfer failed; the message was not sent. Try again."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "Attachment download timed out. The message was not sent. Check the network. If it fails again, remove the attachment and add it again."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "Attachment download was refused (HTTP 403). The message was not sent. Remove the attachment and add it again."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "The attachment download service is temporarily unavailable (HTTP 503). The message was not sent. Try again later."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "The attachment failed its integrity check. The message was not sent. Remove the attachment and add it again."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "The attachment transfer request was refused. The message was not sent. Remove the attachment and add it again."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "The attachment source is temporarily unavailable. The message was not sent. Check the device connection. If it fails again, remove the attachment and add it again."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "The computer processing the attachment had a storage error. The message was not sent. Check that computer’s disk space and status first."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "The attachment file could not be found. The message was not sent. Remove the attachment and add it again."
+    }
+  ]
+}

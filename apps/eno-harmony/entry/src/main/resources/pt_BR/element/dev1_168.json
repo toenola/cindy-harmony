@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "O limite de uso de 30 dias deste provedor pausou as solicitações remotas. Confira o uso em Acesso remoto e compartilhamento, aumente ou desative o limite e reenvie a mensagem."
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "O diretório de trabalho desta tarefa não existe mais, então sua mensagem não foi enviada. Restaure o diretório e tente novamente, ou inicie uma nova tarefa."
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "Não foi possível verificar agora a janela de contexto do modelo de destino, então o modelo não foi trocado. Escolha um modelo disponível na lista de modelos e retome o envio da fila."
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "O mecanismo do plugin não ofereceu o modelo selecionado. O proprietário da tarefa pode experimentar escolher outro modelo ao lado do campo de mensagem e tentar novamente. Se não houver modelos disponíveis, verifique a conexão do mecanismo."
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "O modelo selecionado está indisponível. Escolha um modelo para esta tarefa."
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "Falha na transferência do anexo; a mensagem não foi enviada. Tente novamente."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "O tempo de download do anexo esgotou. A mensagem não foi enviada. Verifique a rede. Se falhar novamente, remova o anexo e adicione-o de novo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "O download do anexo foi recusado (HTTP 403). A mensagem não foi enviada. Remova o anexo e adicione-o de novo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "O serviço de download de anexos está temporariamente indisponível (HTTP 503). A mensagem não foi enviada. Tente novamente mais tarde."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "O anexo falhou na verificação de integridade. A mensagem não foi enviada. Remova o anexo e adicione-o de novo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "A solicitação de transferência do anexo foi recusada. A mensagem não foi enviada. Remova o anexo e adicione-o de novo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "A origem do anexo está temporariamente indisponível. A mensagem não foi enviada. Verifique a conexão do dispositivo. Se falhar novamente, remova o anexo e adicione-o de novo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "O computador que processa o anexo teve um erro de armazenamento. A mensagem não foi enviada. Primeiro, verifique o espaço e o estado do disco desse computador."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "O arquivo do anexo não foi encontrado. A mensagem não foi enviada. Remova o anexo e adicione-o de novo."
+    }
+  ]
+}

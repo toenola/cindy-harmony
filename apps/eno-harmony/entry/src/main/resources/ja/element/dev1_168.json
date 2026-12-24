@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "このプロバイダーの直近 30 日間の使用量上限により、リモート呼び出しが停止中です「リモートと共有」で使用量を確認し、上限を引き上げるか無効にしてから再送してください。"
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "このタスクの作業ディレクトリは存在しないため、メッセージは送信されませんでした。ディレクトリを復元して再試行するか、新しいタスクを始めてください。"
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "切り替え先モデルのコンテキストウィンドウを現在確認できないため、モデルは切り替えていません。モデル一覧で利用できるモデルを選び直してから、キューの送信を再開してください。"
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "選択したモデルはプラグインエンジンから提供されませんでした。タスクの所有者は、入力欄の横で別のモデルを選んでから再試行してみてください。利用できるモデルがない場合は、エンジンの接続を確認してください。"
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "選択されたモデルは利用できません。このタスクのモデルを選択してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "添付ファイルの転送に失敗しました。メッセージは送信されていません。もう一度お試しください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "添付ファイルのダウンロードがタイムアウトしました。メッセージは送信されていません。ネットワークを確認し、再び失敗する場合は添付ファイルを削除して追加し直してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "添付ファイルのダウンロードが拒否されました（HTTP 403）。メッセージは送信されていません。添付ファイルを削除して追加し直してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "添付ファイルのダウンロードサービスを一時的に利用できません（HTTP 503）。メッセージは送信されていません。しばらくしてからお試しください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "添付ファイルの整合性を確認できませんでした。メッセージは送信されていません。添付ファイルを削除して追加し直してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "添付ファイルの転送リクエストが拒否されました。メッセージは送信されていません。添付ファイルを削除して追加し直してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "添付ファイルの取得元を一時的に利用できません。メッセージは送信されていません。デバイスの接続を確認し、再び失敗する場合は添付ファイルを削除して追加し直してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "添付ファイルを処理するパソコンでストレージエラーが発生しました。メッセージは送信されていません。まずそのパソコンのディスクの空き容量と状態を確認してください。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "添付ファイルが見つかりません。メッセージは送信されていません。添付ファイルを削除して追加し直してください。"
+    }
+  ]
+}
