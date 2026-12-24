@@ -1,17 +1,10 @@
 import { ColorMetrics } from '@kit.ArkUI';
-import { RAISED_BLUR_RADIUS, FLOATING_GLASS_LEVEL, GlassLevel, glassLevelStrength, glassTintStrength, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
+import { DRAWER_GLASS_LEVEL, FLOATING_GLASS_LEVEL, GlassLevel, glassBlurRadius, SHEET_GLASS_LEVEL, GLASS_CARD_SHEEN_STOP,
+  PANE_GLASS_BRIGHTNESS_DARK, PANE_GLASS_BRIGHTNESS_LIGHT, PANE_GLASS_LEVEL,
   GLASS_LOCAL_SHADOW_OFFSET_Y, GLASS_LOCAL_SHADOW_RADIUS, GLASS_RIM_WIDTH, GLASS_SHADOW_OFFSET_Y, GLASS_SHADOW_RADIUS,
   LOCAL_STATUS_BORDER_WIDTH, STATUS_CAPSULE_BORDER_WIDTH, SURFACE_DISABLED_CONTENT_OPACITY,
   SURFACE_HOVER_OPACITY, SURFACE_PRESSED_OPACITY, SURFACE_SELECTED_OPACITY,
   UI_RADIUS_CARD, UI_RADIUS_CONTENT, UI_RADIUS_NONE, UI_RADIUS_PILL, UI_RADIUS_SHEET_TOP } from './UiSurfaceTokens';
-
-const GLASS_BLUR_STYLES: BlurStyle[] = [
-  BlurStyle.COMPONENT_ULTRA_THIN,
-  BlurStyle.COMPONENT_THIN,
-  BlurStyle.COMPONENT_REGULAR,
-  BlurStyle.COMPONENT_THICK,
-  BlurStyle.COMPONENT_ULTRA_THICK,
-];
 
 const GLASS_TINTS: Resource[] = [
   $r('app.color.glass_tint_ultra_thin'),
@@ -32,22 +25,20 @@ export function glassTint(level: GlassLevel, colorMode: number): string {
   const cached = glassTintCache.get(level);
   if (cached !== undefined) return cached;
   const tint = ColorMetrics.resourceColor(GLASS_TINTS[level - 1]);
-  const color = ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha * glassTintStrength(level) / 255).color;
+  const color = ColorMetrics.rgba(tint.red, tint.green, tint.blue, tint.alpha / 255).color;
   glassTintCache.set(level, color);
   return color;
 }
 
-export function glassBlurStyle(level?: GlassLevel): BlurStyle {
-  return level === undefined ? BlurStyle.NONE : GLASS_BLUR_STYLES[level - 1];
-}
-
 function applyGlassMaterial(target: CommonAttribute, level: GlassLevel | undefined): void {
-  const scale = level === undefined ? undefined : glassLevelStrength(level);
-  target.backgroundBlurStyle(glassBlurStyle(level), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT, scale });
+  target.backgroundEffect(level === undefined ? { radius: 0 }
+    : { radius: vp2px(glassBlurRadius(level)), color: GLASS_TINTS[level - 1] });
 }
 
-function applyRaisedSurface(target: CommonAttribute): void {
-  target.backgroundEffect({ radius: vp2px(RAISED_BLUR_RADIUS), color: $r('app.color.raised_luminance') });
+function applyPaneGlass(target: CommonAttribute, level: GlassLevel, tint: Resource, colorMode: number): void {
+  target.backgroundEffect({ radius: vp2px(glassBlurRadius(level)),
+    brightness: colorMode === 0 ? PANE_GLASS_BRIGHTNESS_DARK : PANE_GLASS_BRIGHTNESS_LIGHT,
+    color: tint });
 }
 
 function applyGlassSurface(target: CommonAttribute, level: GlassLevel | undefined, underlayTint: string | undefined): void {
@@ -110,9 +101,15 @@ export function glassSurfaceShadow(floating: boolean): ShadowOptions {
 }
 
 export class SheetBase implements AttributeModifier<CommonAttribute> {
+  private colorMode: number;
+
+  constructor(colorMode: number) {
+    this.colorMode = colorMode;
+  }
+
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius(sheetSurfaceCorners());
-    applyRaisedSurface(target);
+    applyPaneGlass(target, PANE_GLASS_LEVEL, $r('app.color.pane_glass_tint'), this.colorMode);
     target.border({ width: { top: GLASS_RIM_WIDTH, left: GLASS_RIM_WIDTH,
       right: GLASS_RIM_WIDTH, bottom: 0 }, color: glassRim(false) });
     target.shadow(glassSurfaceShadow(false));
@@ -243,13 +240,17 @@ export function surfaceContentOpacity(enabled: boolean): number {
 
 export class DrawerSurface implements AttributeModifier<CommonAttribute> {
   private right: boolean;
+  private colorMode: number;
 
-  constructor(right: boolean = false) { this.right = right; }
+  constructor(right: boolean, colorMode: number) {
+    this.right = right;
+    this.colorMode = colorMode;
+  }
 
   applyNormalAttribute(target: CommonAttribute): void {
     target.borderRadius({ topLeft: this.right ? UI_RADIUS_SHEET_TOP : 0, bottomLeft: this.right ? UI_RADIUS_SHEET_TOP : 0,
       topRight: this.right ? 0 : UI_RADIUS_SHEET_TOP, bottomRight: this.right ? 0 : UI_RADIUS_SHEET_TOP });
-    applyRaisedSurface(target);
+    applyPaneGlass(target, DRAWER_GLASS_LEVEL, $r('app.color.drawer_glass_tint'), this.colorMode);
     target.shadow(glassSurfaceShadow(false));
     target.border({ width: { left: this.right ? GLASS_RIM_WIDTH : 0, right: this.right ? 0 : GLASS_RIM_WIDTH }, color: glassRim(false) });
     target.clip(true);

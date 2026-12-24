@@ -192,6 +192,7 @@ import {
   UI_LIST_CLICK_EFFECT,
   UI_CURVE_MOVE,
   UI_ICON_SIZE_COMPACT,
+  UI_CURVE_ENTER,
   UI_MOTION_FAST,
   UI_RADIUS_CONTAINER,
   UI_RADIUS_CONTROL,
@@ -3171,7 +3172,8 @@ struct TaskListPage {
         .onGestureJudgeBegin(() => this.moduleRequest !== null || !DrawerGesture.accepts(this.drawerStartX, this.foregroundWidth()) ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
         Column().height('100%').width('100%')
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-          .backgroundColor($r('app.color.overlay')).opacity(this.drawerProgress)
+          .backgroundColor(this.homeOptionsOpen || this.projectFolderOpen ? Color.Transparent : $r('app.color.overlay'))
+          .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER }).opacity(this.drawerProgress)
           .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
           .accessibilityLevel('no')
           .onClick(() => this.setDrawer(false))
@@ -3258,7 +3260,7 @@ struct TaskListPage {
     Stack() {
       Column().width('100%').height('100%')
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-        .attributeModifier(new DrawerSurface(this.drawerRight))
+        .attributeModifier(new DrawerSurface(this.drawerRight, this.colorMode))
       this.drawerBody()
     }
     .width(this.listPaneWidth()).height('100%')

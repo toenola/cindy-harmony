@@ -4,7 +4,7 @@ import { UI_GLASS_SCOPE } from './UiGlassScope';
 import { PANE_SHEET_HANDLE_EXTENT, PaneSheetDrag, paneSheetDragLimit,
   paneSheetInputScrollDelta, paneSheetRestExtent, paneSheetScrimScale, paneSheetUsesEdgePan } from './PaneSheetExtent';
 import { PaneSheetScrollConnection, paneSheetScroll } from './PaneSheetScroll';
-import { UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
+import { UI_COLOR_MODE_STORAGE_KEY, UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
   UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
 
 let paneSheetNodeSequence: number = 0;
@@ -37,7 +37,7 @@ export struct UiPaneSheet {
   @Prop @Watch('syncKeyboardGap') keyboardInset: number = 0;
   @Prop alignToKeyboardTop: boolean = false;
   @Prop windowScrim: boolean = false;
-  @Prop statusBarScrim: boolean = false;
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop useWindowKeyboardInset: boolean = false;
   @Prop @Watch('scheduleInputReveal') focusedInputId: string = '';
   @Prop extendSystemBottom: boolean = true;
@@ -124,10 +124,7 @@ export struct UiPaneSheet {
         ? [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.END, SafeAreaEdge.BOTTOM]
         : [SafeAreaEdge.TOP, SafeAreaEdge.START, SafeAreaEdge.END];
     }
-    if (this.statusBarScrim) {
-      return this.coversSystemBottom() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP];
-    }
-    return this.coversSystemBottom() ? [SafeAreaEdge.BOTTOM] : [];
+    return this.coversSystemBottom() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP];
   }
 
   private scheduleInputReveal(): void {
@@ -352,7 +349,7 @@ export struct UiPaneSheet {
     }
     .width('100%')
     .height(this.panelExtent())
-    .attributeModifier(new SheetBase())
+    .attributeModifier(new SheetBase(this.glassColorMode))
     .translate({ y: this.panelOffset() })
     .customProperty(UI_GLASS_SCOPE, true)
     .clip(false)
@@ -379,7 +376,7 @@ export struct UiPaneSheet {
       Row().width('100%').height('100%')
         .backgroundColor($r('app.color.overlay'))
         .scale({ y: paneSheetScrimScale(this.paneExtent, this.keyboardGap), centerY: 0 })
-        .expandSafeArea(this.windowScrim || this.statusBarScrim ? [SafeAreaType.SYSTEM, SafeAreaType.CUTOUT] : [SafeAreaType.SYSTEM],
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
           this.scrimEdges())
         .accessibilityLevel('no')
         .onClick(() => this.onRequestClose())

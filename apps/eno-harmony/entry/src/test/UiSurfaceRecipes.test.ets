@@ -1,17 +1,16 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { glassBlurStyle, glassSurfaceShadow, sheetSurfaceCorners,
+import { glassSurfaceShadow, sheetSurfaceCorners,
   surfaceContentOpacity, surfaceStateLayerOpacity } from '../main/ets/components/common/UiSurfaceModifiers';
-import { GlassLevel } from '../main/ets/components/common/UiSurfaceTokens';
+import { glassBlurRadius, GlassLevel } from '../main/ets/components/common/UiSurfaceTokens';
 
 export default function uiSurfaceRecipesTests(): void {
   describe('uiSurfaceRecipes', (): void => {
-    it('maps the five grades to ArkUI and clears sampling when a surface has no grade', 0, (): void => {
-      expect(glassBlurStyle(GlassLevel.UltraThin)).assertEqual(BlurStyle.COMPONENT_ULTRA_THIN);
-      expect(glassBlurStyle(GlassLevel.Thin)).assertEqual(BlurStyle.COMPONENT_THIN);
-      expect(glassBlurStyle(GlassLevel.Regular)).assertEqual(BlurStyle.COMPONENT_REGULAR);
-      expect(glassBlurStyle(GlassLevel.Thick)).assertEqual(BlurStyle.COMPONENT_THICK);
-      expect(glassBlurStyle(GlassLevel.UltraThick)).assertEqual(BlurStyle.COMPONENT_ULTRA_THICK);
-      expect(glassBlurStyle()).assertEqual(BlurStyle.NONE);
+    it('blurs more as the glass grade rises', 0, (): void => {
+      expect(glassBlurRadius(GlassLevel.UltraThin)).assertEqual(4);
+      expect(glassBlurRadius(GlassLevel.Thin)).assertEqual(8);
+      expect(glassBlurRadius(GlassLevel.Regular)).assertEqual(12);
+      expect(glassBlurRadius(GlassLevel.Thick)).assertEqual(16);
+      expect(glassBlurRadius(GlassLevel.UltraThick)).assertEqual(20);
     });
 
     it('uses one feedback layer and dims only disabled content', 0, (): void => {

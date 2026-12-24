@@ -19,34 +19,18 @@ export enum GlassLevel {
   UltraThick,
 }
 
-export const GLASS_STRENGTH = 0.3;
-const GLASS_ULTRA_THIN_STRENGTH = GLASS_STRENGTH;
-const GLASS_THIN_STRENGTH = GLASS_STRENGTH;
-const GLASS_REGULAR_STRENGTH = GLASS_STRENGTH;
-const GLASS_THICK_STRENGTH = GLASS_STRENGTH;
-const GLASS_ULTRA_THICK_STRENGTH = GLASS_STRENGTH;
+const GLASS_BLUR_RADII: number[] = [4, 8, 12, 16, 20];
 
-const GLASS_LEVEL_STRENGTHS: number[] = [
-  GLASS_ULTRA_THIN_STRENGTH,
-  GLASS_THIN_STRENGTH,
-  GLASS_REGULAR_STRENGTH,
-  GLASS_THICK_STRENGTH,
-  GLASS_ULTRA_THICK_STRENGTH,
-];
-
-export function glassLevelStrength(level: GlassLevel): number {
-  return GLASS_LEVEL_STRENGTHS[level - 1];
+export function glassBlurRadius(level: GlassLevel): number {
+  return GLASS_BLUR_RADII[level - 1];
 }
 
 export const SHEET_GLASS_LEVEL = GlassLevel.Thin;
-
-export function glassTintStrength(level: GlassLevel): number {
-  return level === SHEET_GLASS_LEVEL ? 1 : glassLevelStrength(level);
-}
-
 export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
-export const RAISED_BLUR_RADIUS = 24;
-export const DRAWER_GLASS_LEVEL = GlassLevel.Thick;
+export const PANE_GLASS_LEVEL = GlassLevel.Thick;
+export const PANE_GLASS_BRIGHTNESS_LIGHT = 1.31;
+export const PANE_GLASS_BRIGHTNESS_DARK = 1.13;
+export const DRAWER_GLASS_LEVEL = GlassLevel.UltraThick;
 
 export const UI_MOTION_FEEDBACK_MS = 80;
 export const UI_MOTION_REVEAL_MS = 150;

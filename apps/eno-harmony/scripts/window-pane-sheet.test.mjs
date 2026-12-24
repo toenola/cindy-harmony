@@ -107,17 +107,30 @@ const method = (code, name) => code.match(new RegExp(`^  (?:private )?(?:async )
 const composer = source('components/ConversationComposer');
 const previewExit = composer.match(/^class ComposerPreviewExit[\s\S]*?\n}/m)[0];
 
-test('settings pane scrims can cover the status bar and keep their original lateral bounds', () => {
-  const scrimEdges = method(source('components/common/UiPaneSheet'), 'scrimEdges');
+test('pane scrims cover their own status bar without widening into an adjacent pane', () => {
+  const paneSource = source('components/common/UiPaneSheet');
+  const scrimEdges = method(paneSource, 'scrimEdges');
+  assert.doesNotMatch(paneSource, /statusBarScrim/);
   const edges = { TOP: 'top', BOTTOM: 'bottom', START: 'start', END: 'end' };
   const Pane = Function('SafeAreaEdge', stripTypeScriptTypes(`class Pane { ${scrimEdges} }`) + '\nreturn Pane;')(edges);
   const pane = new Pane();
   pane.coversSystemBottom = () => true;
-  assert.deepEqual(pane.scrimEdges(), ['bottom']);
-  pane.statusBarScrim = true;
   assert.deepEqual(pane.scrimEdges(), ['top', 'bottom']);
+  pane.coversSystemBottom = () => false;
+  assert.deepEqual(pane.scrimEdges(), ['top']);
   pane.windowScrim = true;
+  pane.coversSystemBottom = () => true;
   assert.deepEqual(pane.scrimEdges(), ['top', 'start', 'end', 'bottom']);
+});
+
+test('a sheet above the open drawer replaces the drawer scrim instead of dimming the page twice', () => {
+  const list = source('pages/TaskListPage');
+  const sheets = [...list.matchAll(/if \(this\.(\w+)\) \{\s*(?:Column\(\) \{\s*)?UiPaneSheet\(/g)].map(match => match[1]);
+  const fill = list.match(/\.backgroundColor\(([^?]+) \? Color\.Transparent : \$r\('app\.color\.overlay'\)\)\s*\.animation\([^)]*\)\.opacity\(this\.drawerProgress\)/)[1];
+  assert.deepEqual(sheets, ['homeOptionsOpen', 'projectFolderOpen']);
+  const cleared = Function('return function(){ return ' + fill + ' }')();
+  for (const sheet of sheets) assert.ok(cleared.call({ [sheet]: true }), sheet);
+  assert.ok(!cleared.call({}));
 });
 
 function windowTransitionCallback(owner) {

@@ -639,13 +639,13 @@ export struct DeviceManagementPanel {
         }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
       }.width('100%').height('100%')
       if (this.iconEditing) {
-        UiPaneSheet({ heading: $r('app.string.v167_dev_icon_change'), statusBarScrim: true,
+        UiPaneSheet({ heading: $r('app.string.v167_dev_icon_change'),
           onRequestClose: (): void => { this.iconEditing = null; }, content: (): void => this.iconChoices() })
       }
       if (this.renaming) {
         Column() {
           UiPaneSheet({ heading: $r('app.string.v12_interaction_rename_label'), showHeaderClose: false,
-            statusBarScrim: true, keyboardInset: this.keyboardOverlap,
+            keyboardInset: this.keyboardOverlap,
             onRequestClose: (): void => { this.renaming = null; }, content: (): void => this.nameEditor() })
         }.width('100%').height('100%').padding({ bottom: this.keyboardOverlap })
       }

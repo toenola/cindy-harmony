@@ -38,7 +38,7 @@ test('cards find the nearest sheet through rendered wrappers without changing th
 test('sheet cards share the L2 recipe and sheet builders do not declare opaque card fills', () => {
   const list = common('UiList')
   const style = common('UiSurfaceModifiers')
-  assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\(\)\)\s*\.translate\(\{ y: this\.panelOffset\(\) \}\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
+  assert.match(common('UiPaneSheet'), /\.attributeModifier\(new SheetBase\([^)]*\)\)\s*\.translate\(\{ y: this\.panelOffset\(\) \}\)\s*\.customProperty\(UI_GLASS_SCOPE, true\)/)
   assert.match(list, /new UiCardSurface\(this\.onGlass, this\.outlined, this\.glassColorMode\)/)
   assert.match(list, /this\.onGlass = cardIsOnGlass\(this\.getUIContext\(\), this\.surfaceId\)/)
   assert.match(list, /UiCard\(\{ inset: 0, outlined: this\.outlined \}\)/)
@@ -87,8 +87,8 @@ test('sheet cards share the L2 recipe and sheet builders do not declare opaque c
   }
 })
 
-const blurNames = ['COMPONENT_ULTRA_THIN', 'COMPONENT_THIN', 'COMPONENT_REGULAR', 'COMPONENT_THICK', 'COMPONENT_ULTRA_THICK']
-const BlurStyle = Object.fromEntries([...blurNames, 'NONE'].map(name => [name, name]))
+const blurRadii = [4, 8, 12, 16, 20]
+const tintNames = ['ultra_thin', 'thin', 'regular', 'thick', 'ultra_thick']
 const tokens = common('UiSurfaceTokens')
 const levels = tokens.slice(tokens.indexOf('export enum GlassLevel'), tokens.indexOf('export const UI_MOTION_FEEDBACK_MS'))
 const geometry = tokens.replace(levels, '').match(/^export const (?:GLASS_[A-Z_]+|UI_RADIUS_(?:CONTENT|CARD|NONE|PILL|CAPSULE|SHEET_TOP)|LOCAL_STATUS_BORDER_WIDTH|STATUS_CAPSULE_BORDER_WIDTH) = .*$/gm)
@@ -109,10 +109,10 @@ function materialRecipes(mode = 'base', levelTokens = levels) {
       return { color: JSON.stringify([red, green, blue, Math.round(alpha * 25500) / 100]) }
     },
   }
-  const recipes = Function('$r', 'Color', 'BlurStyle', 'ThemeColorMode', 'AdaptiveColor', 'GradientDirection', 'ColorMetrics', 'vp2px',
+  const recipes = Function('$r', 'Color', 'GradientDirection', 'ColorMetrics', 'vp2px',
     stripTypeScriptTypes([levelTokens, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
     '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
-    key => key.split('.').pop(), { Transparent: 'transparent' }, BlurStyle, { SYSTEM: 'system' }, { DEFAULT: 'default' }, { Bottom: 'bottom' }, colorMetrics, value => value * 3)
+    key => key.split('.').pop(), { Transparent: 'transparent' }, { Bottom: 'bottom' }, colorMetrics, value => value * 3)
   return Object.assign(recipes, {
     usePalette: mode => { colors = palette(mode) },
     resourceReads: () => reads,
@@ -129,30 +129,19 @@ function attributes(modifier) {
   return result
 }
 
-test('glass grades share the default scale while sheet content keeps its full tint', () => {
+test('glass grades use their own blur radius and a tint that needs no separate strength', () => {
   for (const [index, level] of glassLevels.entries()) {
     assert.deepEqual(attributes(new GlassMaterial(level)), {
-      backgroundBlurStyle: [blurNames[index], { colorMode: 'system', adaptiveColor: 'default', scale: 0.3 }],
+      backgroundEffect: [{ radius: blurRadii[index] * 3, color: 'glass_tint_' + tintNames[index] }],
     })
   }
+  assert.doesNotMatch(tokens + modifiers, /strength|BlurStyle/i)
   for (const [mode, expected] of [
-    ['base', [[255, 255, 255, 7.5], [255, 255, 255, 204], [255, 255, 255, 45.9], [241, 243, 245, 61.2], [255, 255, 255, 68.7]]],
-    ['dark', [[0, 0, 0, 7.5], [255, 255, 255, 20], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [46, 48, 51, 68.7]]],
+    ['base', [[255, 255, 255, 8], [255, 255, 255, 204], [255, 255, 255, 46], [241, 243, 245, 61], [255, 255, 255, 69]]],
+    ['dark', [[0, 0, 0, 8], [255, 255, 255, 20], [0, 0, 0, 31], [0, 0, 0, 31], [46, 48, 51, 69]]],
   ]) {
     const recipes = materialRecipes(mode)
     assert.deepEqual(glassLevels.map(level => JSON.parse(recipes.glassTint(level, mode === 'dark' ? 0 : 1))), expected)
-  }
-})
-
-test('a single-grade override changes only that grade in both the material and its matching tint', () => {
-  const regularOverride = levels.replace(
-    'const GLASS_REGULAR_STRENGTH = GLASS_STRENGTH;', 'const GLASS_REGULAR_STRENGTH = 0.4;')
-  const recipes = materialRecipes('base', regularOverride)
-  const scales = glassLevels.map(level => attributes(new recipes.GlassMaterial(level)).backgroundBlurStyle[1].scale)
-  assert.deepEqual(scales, [0.3, 0.3, 0.4, 0.3, 0.3])
-  assert.deepEqual(JSON.parse(recipes.glassTint(GlassLevel.Regular, 1)), [255, 255, 255, 61.2])
-  for (const level of glassLevels.filter(level => level !== GlassLevel.Regular)) {
-    assert.equal(recipes.glassTint(level, 1), glassTint(level, 1))
   }
 })
 
@@ -163,30 +152,37 @@ test('each independent surface applies its glass grade without a second tint or 
     [new GlassMaterial(GlassLevel.UltraThick), GlassLevel.UltraThick],
   ]) {
     const props = attributes(modifier)
-    assert.equal(props.backgroundBlurStyle[0], blurNames[level - 1])
-    assert.equal(props.backgroundBlurStyle[1].scale, 0.3)
-    for (const key of ['backgroundColor', 'backdropBlur', 'backgroundEffect', 'linearGradient']) {
+    assert.equal(props.backgroundEffect[0].radius, blurRadii[level - 1] * 3)
+    for (const key of ['backgroundColor', 'backdropBlur', 'backgroundBlurStyle', 'linearGradient']) {
       assert.ok(!(key in props), modifier.constructor.name + ' · ' + key)
     }
   }
 })
 
-test('surfaces above a scrim carry their own luminance and stay brighter than the dimmed page', () => {
-  for (const modifier of [new SheetBase(), new DrawerSurface(), new DrawerSurface(true)]) {
-    const props = attributes(modifier)
-    assert.deepEqual(props.backgroundEffect, [{ radius: 72, color: 'raised_luminance' }])
-    assert.ok(!('backgroundBlurStyle' in props) && !('backgroundColor' in props), modifier.constructor.name)
+test('sheets use grade four, the drawer uses grade five and both lift the dimmed page behind them', () => {
+  for (const [mode, brightness] of [[1, 1.31], [0, 1.13]]) {
+    for (const [modifier, radius, color] of [
+      [new SheetBase(mode), 48, 'pane_glass_tint'],
+      [new DrawerSurface(false, mode), 60, 'drawer_glass_tint'], [new DrawerSurface(true, mode), 60, 'drawer_glass_tint'],
+    ]) {
+      const props = attributes(modifier)
+      assert.deepEqual(props.backgroundEffect, [{ radius, brightness, color }])
+      assert.ok(!('backgroundBlurStyle' in props) && !('backgroundColor' in props), modifier.constructor.name)
+    }
   }
   const luminance = ([, red, green, blue]) => (red + green + blue) / 3
   const over = (top, below) => (top[0] * luminance(top) + (255 - top[0]) * below) / 255
-  for (const [mode, page] of [['base', 255], ['dark', 0]]) {
+  for (const [mode, page, brightness] of [['base', 255, 1.31], ['dark', 0, 1.13]]) {
     const colors = new Map(JSON.parse(source('../resources/' + mode + '/element/color.json')).color.map(row => [row.name, row.value]))
     const argb = name => colors.get(name).slice(1).match(/../g).map(byte => Number.parseInt(byte, 16))
     const dimmed = over(argb('overlay'), page)
-    const sheet = over(argb('raised_luminance'), dimmed)
+    const lifted = Math.min(255, dimmed + (brightness - 1) * 255)
+    const sheet = over(argb('pane_glass_tint'), lifted)
+    const drawer = over(argb('drawer_glass_tint'), lifted)
     const card = over(argb('glass_tint_thin'), sheet)
-    assert.ok(sheet > dimmed + 20, mode)
-    assert.ok(card > sheet + 8, mode)
+    assert.ok(sheet > dimmed + 15 && sheet < 255, mode)
+    assert.ok(drawer > dimmed + 15 && drawer < 255, mode)
+    assert.ok(card > sheet + 4, mode)
   }
 })
 
@@ -203,8 +199,8 @@ test('glass content layers use their underlay tint without sampling the backgrou
   ]) {
     const props = attributes(modifier)
     assert.equal(props.backgroundColor[0], tint)
-    assert.ok(!props.backgroundBlurStyle || props.backgroundBlurStyle[0] === 'NONE')
-    assert.ok(!props.backgroundEffect && !props.backdropBlur)
+    assert.ok(!props.backgroundEffect || props.backgroundEffect[0].radius === 0)
+    assert.ok(!props.backgroundBlurStyle && !props.backdropBlur)
   }
   const card = attributes(new GlassCardStyle(1))
   assert.ok(card.linearGradient && card.border && card.shadow)
@@ -228,9 +224,9 @@ test('existing glass surfaces can repaint in the new palette with one resource r
       tintOf(new recipes.StatusSurface('thinking', regular)),
     ]
   }
-  const light = [[255, 255, 255, 204], [255, 255, 255, 204], [255, 255, 255, 204], [241, 243, 245, 61.2], [255, 255, 255, 45.9],
-    [255, 255, 255, 204], [255, 255, 255, 45.9]]
-  const dark = [[255, 255, 255, 20], [255, 255, 255, 20], [255, 255, 255, 20], [0, 0, 0, 30.6], [0, 0, 0, 30.6], [255, 255, 255, 20], [0, 0, 0, 30.6]]
+  const light = [[255, 255, 255, 204], [255, 255, 255, 204], [255, 255, 255, 204], [241, 243, 245, 61], [255, 255, 255, 46],
+    [255, 255, 255, 204], [255, 255, 255, 46]]
+  const dark = [[255, 255, 255, 20], [255, 255, 255, 20], [255, 255, 255, 20], [0, 0, 0, 31], [0, 0, 0, 31], [255, 255, 255, 20], [0, 0, 0, 31]]
   assert.deepEqual(paint(1), light)
   assert.deepEqual(paint(1), light)
   assert.equal(recipes.resourceReads(), 3)
@@ -246,9 +242,9 @@ test('existing glass surfaces can repaint in the new palette with one resource r
 test('composer and outlined L0 surfaces use only the attributes their hosts need', () => {
   const plain = attributes(new ComposerInputSurface(false))
   assert.equal(plain.backgroundColor[0], 'composer_surface')
-  assert.equal(plain.backgroundBlurStyle, undefined)
+  assert.equal(plain.backgroundEffect, undefined)
   const floating = attributes(new ComposerInputSurface(true))
-  assert.equal(floating.backgroundBlurStyle[0], 'COMPONENT_REGULAR')
+  assert.equal(floating.backgroundEffect[0].radius, 36)
   assert.equal(floating.backgroundColor, undefined)
   const card = attributes(new UiCardSurface(false, true))
   assert.equal(card.backgroundColor[0], 'bg_card')
