@@ -22,39 +22,39 @@
     },
     {
       "name": "v168_attachment_transfer_failed",
-      "value": "Échec du transfert de la pièce jointe ; le message n’a pas été envoyé. Veuillez réessayer."
+      "value": "Échec du transfert de la pièce jointe ; le message n'a pas été envoyé. Veuillez réessayer."
     },
     {
       "name": "v168_attachment_transfer_failed_download_timeout",
-      "value": "Le téléchargement de la pièce jointe a expiré. Le message n’a pas été envoyé. Vérifiez le réseau. En cas de nouvel échec, retirez la pièce jointe et ajoutez-la de nouveau."
+      "value": "Le téléchargement de la pièce jointe a expiré. Le message n'a pas été envoyé. Vérifiez le réseau. En cas de nouvel échec, retirez la pièce jointe et ajoutez-la de nouveau."
     },
     {
       "name": "v168_attachment_transfer_failed_download_http_403",
-      "value": "Le téléchargement de la pièce jointe a été refusé (HTTP 403). Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+      "value": "Le téléchargement de la pièce jointe a été refusé (HTTP 403). Le message n'a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
     },
     {
       "name": "v168_attachment_transfer_failed_download_http_503",
-      "value": "Le service de téléchargement des pièces jointes est temporairement indisponible (HTTP 503). Le message n’a pas été envoyé. Réessayez plus tard."
+      "value": "Le service de téléchargement des pièces jointes est temporairement indisponible (HTTP 503). Le message n'a pas été envoyé. Réessayez plus tard."
     },
     {
       "name": "v168_attachment_transfer_failed_integrity_mismatch",
-      "value": "La pièce jointe n’a pas passé le contrôle d’intégrité. Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+      "value": "La pièce jointe n'a pas passé le contrôle d'intégrité. Le message n'a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
     },
     {
       "name": "v168_attachment_transfer_failed_peer_denied",
-      "value": "La demande de transfert de la pièce jointe a été refusée. Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+      "value": "La demande de transfert de la pièce jointe a été refusée. Le message n'a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
     },
     {
       "name": "v168_attachment_transfer_failed_peer_unavailable",
-      "value": "La source de la pièce jointe est temporairement indisponible. Le message n’a pas été envoyé. Vérifiez la connexion de l’appareil. En cas de nouvel échec, retirez la pièce jointe et ajoutez-la de nouveau."
+      "value": "La source de la pièce jointe est temporairement indisponible. Le message n'a pas été envoyé. Vérifiez la connexion de l'appareil. En cas de nouvel échec, retirez la pièce jointe et ajoutez-la de nouveau."
     },
     {
       "name": "v168_attachment_transfer_failed_local_storage_failed",
-      "value": "L’ordinateur qui traite la pièce jointe a rencontré une erreur de stockage. Le message n’a pas été envoyé. Vérifiez d’abord l’espace et l’état du disque de cet ordinateur."
+      "value": "L'ordinateur qui traite la pièce jointe a rencontré une erreur de stockage. Le message n'a pas été envoyé. Vérifiez d'abord l'espace et l'état du disque de cet ordinateur."
     },
     {
       "name": "v168_attachment_transfer_failed_source_unavailable",
-      "value": "Le fichier de la pièce jointe est introuvable. Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+      "value": "Le fichier de la pièce jointe est introuvable. Le message n'a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
     }
   ]
 }

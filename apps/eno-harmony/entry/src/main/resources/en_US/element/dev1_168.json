@@ -50,7 +50,7 @@
     },
     {
       "name": "v168_attachment_transfer_failed_local_storage_failed",
-      "value": "The computer processing the attachment had a storage error. The message was not sent. Check that computer’s disk space and status first."
+      "value": "The computer processing the attachment had a storage error. The message was not sent. Check that computer's disk space and status first."
     },
     {
       "name": "v168_attachment_transfer_failed_source_unavailable",
