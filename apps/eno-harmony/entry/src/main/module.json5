@@ -204,6 +204,9 @@
               { "scheme": "cindy", "host": "shared-task" },
               { "scheme": "cindycn", "host": "shared-task" },
               { "scheme": "cindydev", "host": "shared-task" },
+              { "scheme": "cindy", "host": "provider-share" },
+              { "scheme": "cindycn", "host": "provider-share" },
+              { "scheme": "cindydev", "host": "provider-share" },
               { "scheme": "cindy", "host": "shared-session" },
               { "scheme": "cindycn", "host": "shared-session" },
               { "scheme": "cindydev", "host": "shared-session" }

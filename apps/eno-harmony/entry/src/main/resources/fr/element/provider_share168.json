@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "Partage de fournisseurs"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s vous invite à utiliser %2$s"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "Acceptation sur %1$s. Vos conversations et les contenus des fichiers lus transitent par l’ordinateur de la personne qui partage le fournisseur. L’utilisation est imputée à son compte."
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "Accepter le partage"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "Choisissez un ordinateur pour accepter le partage"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "Connectez-vous, puis ouvrez à nouveau le lien."
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "Gardez un ordinateur de votre compte en ligne avec le contrôle à distance activé, puis réessayez."
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "Mettez à jour Cindy sur l’ordinateur choisi ou copiez le lien et ouvrez-le sur cet ordinateur."
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "Lien invalide ou expiré. Demandez un nouveau lien."
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "C’est votre propre fournisseur. Vous y avez déjà accès."
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "Partage accepté. Choisissez le fournisseur dans la liste des modèles de %1$s."
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "En attente d’approbation. Votre code de jumelage est %1$s."
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "Acceptation non confirmée. Vérifiez d’abord la liste des modèles sur votre ordinateur."
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "Les liens expirent 24 heures après leur création et ne fonctionnent qu’une fois."
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "Impossible de charger les détails du partage. Réessayez dans un instant."
+    }
+  ]
+}

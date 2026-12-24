@@ -1,5 +1,5 @@
 import { AgentNetSharingClient } from '../../../../../../../../../packages/agent-net/src/sharingClient.ts';
-import { AgentNetSharingTransport } from '../../../../../../../../../packages/agent-net/src/sharingTransport.ts';
+import { AgentNetSharingTransport, isAgentNetGuestAuthRejection, isAgentNetDelegationExpired } from '../../../../../../../../../packages/agent-net/src/sharingTransport.ts';
 import { parseAgentNetSharingInvitation, buildAgentNetSharingInvitation } from '../../../../../../../../../packages/agent-net/src/sharingInvitation.ts';
 import { PortableAgentNetClient } from '../../../../../../../../../packages/agent-net/src/portableClient.ts';
 import { AgentNetSocket } from '../../../../../../../../../packages/agent-net/src/portableSocket.ts';
@@ -8,7 +8,7 @@ import { uploadNativeMedia, readNativeMedia } from '../../../../../../../../../p
 import { sharedTaskHostPeer } from '../../../../../../../../../packages/device-link/src/sharedTaskPeer.ts';
 import { buildAgentNetMediaKey, parseAgentNetMediaKey, agentNetMediaBinding } from '../../../../../../../../../packages/agent-net-protocol/src/index.ts';
 import { fromBase64Url, toBase64Url } from '../../../../../../../../../packages/agent-net/src/portableBytes.ts';
-import { certificatePayload, certificatePolicyValid, delegationPayload, delegationPolicyValid, agentNetSharingSubject }
+import { certificatePayload, certificatePolicyValid, delegationPayload, delegationPolicyValid, agentNetSharingSubject, agentNetProofNow }
   from '../../../../../../../../../packages/agent-net-protocol/src/index.ts';
 import '../../../../../../../native/portable/polyfill.ts';
 
@@ -54,9 +54,10 @@ export async function createAgentNetSharing(configText, host) {
       binary ? toBase64Url(options.body) : options.body || '', binary));
     guard(); if (options.signal?.aborted) throw new Error('AGENT_NET_CANCELLED');
     const bytes = fromBase64Url(response.body);
+    const text = async () => new TextDecoder().decode(bytes);
     return { ok: response.status >= 200 && response.status < 300, status: response.status,
       headers: { get(name) { const key = Object.keys(response.headers || {}).find(k => k.toLowerCase() === name.toLowerCase()); return key ? response.headers[key] : null; } },
-      json: async () => JSON.parse(new TextDecoder().decode(bytes)), arrayBuffer: async () => bytes.buffer };
+      text, json: async () => JSON.parse(await text()), arrayBuffer: async () => bytes.buffer };
   };
   const wires = new Set();
   const createWebSocket = (address, headers) => {
@@ -66,7 +67,7 @@ export async function createAgentNetSharing(configText, host) {
       close() { wire.close(); wires.delete(wire); } };
     const wire = host.socket(address, JSON.stringify(headers), {
       open() { socket.readyState = 1; }, message(data, binary) { if (!closed) socket.onmessage?.({ data: binary ? fromBase64Url(data).buffer : data }); },
-      error() { socket.onerror?.({ message: 'AGENT_NET_SHARING_NETWORK_ERROR' }); },
+      error(status) { socket.onerror?.({ message: status === 401 || status === 403 ? 'HTTP ' + status : 'AGENT_NET_SHARING_NETWORK_ERROR' }); },
       close(code) { socket.readyState = 3; socket.onclose?.({ code }); } });
     wires.add(wire); return socket;
   };
@@ -74,7 +75,7 @@ export async function createAgentNetSharing(configText, host) {
     privateSharing: config.v === 3, ownerPinnedHttp: config.ownerPinnedHttp === true, signer: businessSigner, assertCurrent: guard,
     hash: bytes => fromBase64Url(host.sha256(toBase64Url(bytes))), fetch,
     getIdentityCard: async nonce => JSON.parse(await host.identityCard(nonce)),
-    ...(config.privateMember ? { memberAuthorization: (method, path, body) => host.memberAuthorization(method, path, body) } : {}) });
+    ...(config.privateMember ? { memberAuthorization: (method, path, body) => host.memberAuthorization(method, path, body, agentNetProofNow(config.server)) } : {}) });
   const guestSubject = config.v === 3 ? 'guest:' + businessSigner.identity.signingKey
     : agentNetSharingSubject(config.accountId, config.localRegion, config.region);
   const mediaEngine = { command: async input => command('applicant', input), assertCurrent: guard };
@@ -90,12 +91,22 @@ export async function createAgentNetSharing(configText, host) {
     if (closed) return; closed = true; clearTimeout(renewal); live?.socket.close(); lease?.close(); business.close();
     for (const wire of wires) wire.close(); wires.clear(); host.destroy();
   };
+  const deferRejectedTransport = error => {
+    const expired = isAgentNetDelegationExpired(error);
+    if (!expired && !isAgentNetGuestAuthRejection(error) && ![401, 403, 404].includes(error?.status)) return false;
+    host.deferTransport?.(Date.now() + (expired ? 5_000 : 60_000));
+    return true;
+  };
   const renew = async () => {
     try {
       guard(); const delegation = await lease.acquire(); guard(); const api = guestApi(delegation);
       await live.socket.replaceClient(api); guard(); live.api = api;
       renewal = setTimeout(renew, Math.max(1000, delegation.expiresAt - Date.now() - 60000));
-    } catch { if (!closed) renewal = setTimeout(renew, 5000); }
+    } catch (error) {
+      if (closed) return;
+      if (deferRejectedTransport(error)) live.socket.close(1006);
+      else renewal = setTimeout(renew, 5000);
+    }
   };
   return {
     subject() { return config.privateMember ? config.subject : guestSubject; },
@@ -120,13 +131,18 @@ export async function createAgentNetSharing(configText, host) {
         const delegation = await lease.acquire(); guard(); const api = guestApi(delegation);
         const engine = { command: async input => command('transport', input), assertCurrent: guard, destroy: async () => host.destroyEngine('transport') };
         const socket = await AgentNetSocket.openWithBindings({ client: api, scoped: true, userId: config.accountId, assertCurrent: guard,
+          onRelayClosed: code => { deferRejectedTransport(new Error('AGENT_NET_CLOSED_' + code)); },
           bindings: { verifyCertificate, verifyDelegation, createTransport: options => NativeTransport.create(engine, options) } });
         guard(); live = { socket, api };
         socket.on('message', message => { if (!closed) host.message(typeof message === 'string' ? message : message.toString()); });
-        socket.on('close', code => { if (!closed) { clearTimeout(renewal); host.close(code || 1006); } });
+        socket.on('close', code => {
+          if (closed) return;
+          clearTimeout(renewal);
+          host.close(code || 1006);
+        });
         socket.on('error', () => { if (!closed) host.error(); });
         renewal = setTimeout(renew, Math.max(1000, delegation.expiresAt - Date.now() - 60000));
-      } catch (error) { stop(); throw error; }
+      } catch (error) { deferRejectedTransport(error); stop(); throw error; }
     },
     async upload(size, contentType, read) {
       guard(); if (!live || mediaActive >= 2) throw new Error('AGENT_NET_MEDIA_PEER_UNAVAILABLE');
@@ -178,8 +194,6 @@ export function installSharingWebApis(parseUrl, queryPairs) {
   if (typeof globalThis.URL !== 'function') globalThis.URL = class {
     constructor(value) { Object.assign(this, JSON.parse(parseUrl(String(value)))); }
   };
-  if (!Object.getOwnPropertyDescriptor(globalThis.URL.prototype, 'origin'))
-    Object.defineProperty(globalThis.URL.prototype, 'origin', { get() { return this.protocol + '//' + this.host; }, configurable: true });
   if (!Object.getOwnPropertyDescriptor(globalThis.URL.prototype, 'searchParams'))
     Object.defineProperty(globalThis.URL.prototype, 'searchParams', { get() { return new SharingSearchParams((this.search || '').replace(/^\?/, '')); }, configurable: true });
 }

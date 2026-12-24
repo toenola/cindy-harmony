@@ -48,6 +48,14 @@ export default class EntryAbility extends UIAbility {
     // The destination home consumes a warm-start invitation. Its predecessor must not consume it before replacement.
     const card = this.acceptUsageCardWant(want);
     const services = AppServices.instance;
+    if (!card && typeof want.uri === 'string' && services.acceptProviderShareUri(want.uri)) {
+      const page = router.getState().name;
+      if (page !== 'Index' && page !== 'ProviderShareInvitationPage' &&
+        services.providerShareLinks.takePresentation(services.providerShareOwner)) {
+        void router.pushUrl({ url: 'pages/ProviderShareInvitationPage' });
+      }
+      return;
+    }
     if (card && services.visibleUsageSettings && router.getState().name === 'SettingsPage') {
       const target = services.consumeUsageCardTarget();
       if (target) {

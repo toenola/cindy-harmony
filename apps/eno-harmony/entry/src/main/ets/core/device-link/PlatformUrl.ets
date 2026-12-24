@@ -7,7 +7,7 @@ export function installPlatformUrl(): void {
     const properties: Record<string, string> = {
       'protocol': parsed.protocol, 'hostname': parsed.hostname, 'host': parsed.host,
       'username': parsed.username, 'password': parsed.password, 'search': parsed.search,
-      'hash': parsed.hash, 'pathname': parsed.pathname, 'href': parsed.href,
+      'hash': parsed.hash, 'pathname': parsed.pathname, 'href': parsed.href, 'origin': parsed.origin,
     };
     return JSON.stringify(properties);
   }, (value: string): string => {

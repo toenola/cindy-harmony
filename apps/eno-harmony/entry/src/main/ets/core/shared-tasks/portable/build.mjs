@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const harmony = path.resolve(here, '../../../../../../..');
 const root = path.resolve(harmony, '../..');
-const upstream = '92a7f2a1dd';
+const upstream = 'da4d1b1d75';
 const snapshot = path.join(harmony, '.cache/shared-task-portable-' + upstream);
 mkdirSync(snapshot, { recursive: true });
 const archive = spawnSync('git', ['archive', upstream, 'packages/agent-net/src', 'packages/agent-net-protocol/src',
@@ -23,11 +23,13 @@ const polyfill = path.join(snapshot, 'apps/eno-harmony/native/portable/polyfill.
 mkdirSync(path.dirname(polyfill), { recursive: true }); copyFileSync(path.join(harmony, 'native/portable/polyfill.ts'), polyfill);
 const peers = path.join(snapshot, 'peers.ts');
 const clientSource = readFileSync(path.join(snapshot, 'packages/device-link/src/client.ts'), 'utf8');
+const retryMax = clientSource.match(/^export const SERVER_RETRY_MAX_WAIT_MS = .+;$/m)?.[0];
+if (!retryMax) throw new Error('SHARING_SNAPSHOT_RETRY_MAX_MISSING');
 const linkOpenLost = clientSource.match(/^export const LINK_OPEN_LOST = .+;$/m)?.[0];
 const cooldown = clientSource.match(/export function computeDuplicateIdentityCooldownMs\([\s\S]*?\n}\n/)?.[0];
 if (!cooldown) throw new Error('SHARING_SNAPSHOT_COOLDOWN_MISSING');
 if (!linkOpenLost) throw new Error('SHARING_SNAPSHOT_LINK_OPEN_LOST_MISSING');
-writeFileSync(peers, "export {byteLength} from './packages/device-link/src/transport.ts';\nexport {parseSharedTaskPeer,sharedTaskGuestPeer,sharedTaskHostPeer} from './packages/device-link/src/sharedTaskPeer.ts';\nexport {parseProviderSharePeer,providerShareGuestPeer,providerShareHostPeer} from './packages/device-link/src/providerSharePeer.ts';\nexport {decodeBase64Url,encodeBase64Url,utf8Bytes} from './packages/device-link/src/selfHostedRelayAuth.ts';\n" + cooldown + "\n" + linkOpenLost + "\n");
+writeFileSync(peers, "export {byteLength} from './packages/device-link/src/transport.ts';\nexport {parseSharedTaskPeer,sharedTaskGuestPeer,sharedTaskHostPeer} from './packages/device-link/src/sharedTaskPeer.ts';\nexport {parseProviderSharePeer,providerShareGuestPeer,providerShareHostPeer} from './packages/device-link/src/providerSharePeer.ts';\nexport {decodeBase64Url,encodeBase64Url,utf8Bytes} from './packages/device-link/src/selfHostedRelayAuth.ts';\n" + cooldown + "\n" + linkOpenLost + "\n" + retryMax + "\n");
 const command = ['exec', ...(process.argv.includes('--allow-download') ? ['--yes'] : ['--offline']), '--cache', '.cache/npm',
   '--package', 'esbuild@0.28.2', '--', 'esbuild', entry, '--bundle', '--format=esm', '--platform=neutral', '--target=es2020',
   '--alias:@cindy/agent-net-protocol=' + path.join(snapshot, 'packages/agent-net-protocol/src/index.ts'),

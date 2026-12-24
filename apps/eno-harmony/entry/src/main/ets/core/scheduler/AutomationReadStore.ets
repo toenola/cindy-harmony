@@ -1,4 +1,4 @@
-import { activeScheduleFailures, isUnreadScheduleRun, SCHEDULE_STATUS_RANK } from './automationPortable';
+import { activeScheduleFailures, InboxAutomationFacts, inboxAutomationFacts, isTimedAutoRun, isUnreadScheduleRun, SCHEDULE_STATUS_RANK } from './automationPortable';
 import { invokeErrorCode } from '../device-link/InvokeError';
 import { readStr, readNum, readObj, recordOrEmpty } from '../tasks/TaskModels';
 import { PresenceSnapshot } from '../device-link/DlProtocol';
@@ -150,6 +150,7 @@ export class AutomationComputer {
   loaded: boolean = false;
   error: string = '';
   schedules: AutomationSchedule[] = [];
+  inboxFacts: Map<string, InboxAutomationFacts> = new Map();
 }
 export type AutomationInvoke = (device: string, channel: string, args: Object[]) => Promise<Object | undefined>;
 export class AutomationReadStore {
@@ -174,7 +175,10 @@ export class AutomationReadStore {
   private pendingRuns: boolean = false;
   private invoke: AutomationInvoke;
   private changed: () => void;
-  constructor(invoke: AutomationInvoke, changed: () => void) { this.invoke = invoke; this.changed = changed; }
+  private inbox: boolean;
+  constructor(invoke: AutomationInvoke, changed: () => void, inbox: boolean = false) {
+    this.invoke = invoke; this.changed = changed; this.inbox = inbox;
+  }
   configure(scope: string, visible: boolean, devices: PresenceSnapshot[]): void {
     if (scope !== this.scope) {
       this.generation++; this.scope = scope; this.computers = []; this.loads.clear(); this.pending.clear(); this.closeDetail();
@@ -218,7 +222,23 @@ export class AutomationReadStore {
       const args = JSON.parse(JSON.stringify([null, options])) as Object[];
       const result = await this.invoke(device, 'maker:schedule:list', args);
       if (!this.current(generation, device)) return;
-      computer.schedules = parseAutomationSchedules(result); computer.loaded = true;
+      const schedules = parseAutomationSchedules(result);
+      if (this.inbox) {
+        let inboxFacts = new Map<string, InboxAutomationFacts>();
+        if (schedules.some((schedule: AutomationSchedule): boolean => !!schedule.targetSessionId && isTimedAutoRun(schedule))) {
+          const request: Record<string, Object> = { 'compact': true };
+          try {
+            const snapshot = recordOrEmpty(await this.invoke(device, 'maker:schedule:list-sidebar-index-runs', [request]));
+            if (Array.isArray(snapshot['runs'])) {
+              inboxFacts = inboxAutomationFacts(schedules.map((schedule: AutomationSchedule): Object => schedule.raw),
+                snapshot['runs'] as Object[]);
+            }
+          } catch { inboxFacts = computer.inboxFacts; }
+        }
+        if (!this.current(generation, device)) return;
+        computer.inboxFacts = inboxFacts;
+      }
+      computer.schedules = schedules; computer.loaded = true;
     } catch (error) {
       if (this.current(generation, device)) { computer.error = automationError(error as Error); computer.loaded = true; }
     } finally {

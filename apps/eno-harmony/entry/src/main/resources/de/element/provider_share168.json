@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "Anbieterfreigabe"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s lädt dich ein, %2$s zu nutzen"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "Annahme auf %1$s. Gespräche und gelesene Dateiinhalte laufen über den Computer der anderen Person. Die Nutzung zählt für ihr Konto."
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "Freigabe annehmen"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "Computer für die Annahme wählen"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "Melde dich an und öffne den Link erneut."
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "Lass einen Computer deines Kontos mit aktivierter Fernsteuerung online und versuche es erneut."
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "Aktualisiere Cindy auf dem empfangenden Computer oder öffne den kopierten Link dort."
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "Der Link ist ungültig oder abgelaufen. Bitte um einen neuen Link."
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "Dies ist dein eigener Anbieter. Du hast bereits Zugriff."
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "Freigabe angenommen. Wähle den Anbieter in der Modellliste auf %1$s."
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "Warten auf Zustimmung. Dein Kopplungscode ist %1$s."
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "Annahme unbestätigt. Prüfe zuerst die Modellliste auf deinem Computer."
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "Freigabelinks laufen 24 Stunden nach der Erstellung ab und funktionieren nur einmal."
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "Die Freigabedetails konnten nicht geladen werden. Versuche es gleich erneut."
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "プロバイダー共有"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s さんが %2$s の利用に招待しています"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "「%1$s」で受け取ります。利用時には会話や読み取ったファイルの内容が共有者のパソコンを経由し、使用量は共有者のアカウントに計上されます。"
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "共有を受け入れる"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "共有を受け取るパソコンを選択"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "ログインしてからリンクを開き直してください。"
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "同じアカウントのパソコンをオンラインにし、リモート操作を許可してから再試行してください。"
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "受け取るパソコンの Cindy を更新するか、リンクをコピーしてパソコンで開いてください。"
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "リンクが無効または期限切れです。新しいリンクを依頼してください。"
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "自分のプロバイダーなので受け入れる必要はありません。"
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "共有に参加しました。「%1$s」のモデル一覧でプロバイダーを選べます。"
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "承認待ちです。ペアリングコードは %1$s です。"
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "受け取りを確認できません。先にパソコンのモデル一覧を確認してください。"
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "共有リンクは作成から 24 時間有効で、1 回のみ使用できます。"
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "共有情報を読み込めませんでした。しばらくしてからもう一度お試しください。"
+    }
+  ]
+}

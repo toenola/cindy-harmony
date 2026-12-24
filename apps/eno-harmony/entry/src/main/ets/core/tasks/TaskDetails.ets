@@ -16,7 +16,7 @@ export function contextOptions(session: RemoteSession): Record<string, Object> {
 }
 
 export async function readTaskDetail(device: string, channel: string, args: Object[],
-  current: () => boolean): Promise<Object | undefined> {
+  current: () => boolean, timeoutMs?: number, background?: boolean): Promise<Object | undefined> {
   const app = AppServices.instance;
   const scope = app.moduleScope;
   const check = (): void => {
@@ -28,6 +28,8 @@ export async function readTaskDetail(device: string, channel: string, args: Obje
   const options = new DlInvokeOptions();
   options.channel = channel;
   options.args = args;
+  options.timeoutMs = timeoutMs;
+  options.background = background;
   options.preSend = check;
   const reply = await app.client.invoke(device, options);
   check();

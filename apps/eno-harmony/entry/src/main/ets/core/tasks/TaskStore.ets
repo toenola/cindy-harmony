@@ -1358,6 +1358,7 @@ export class TaskStore {
     out['pinnedAt'] = s.pinnedAt;
     out['userSendAt'] = s.userSendAt;
     out['lastActivityAt'] = s.lastActivityAt;
+    out['lastTurnInboxPolicy'] = s.lastTurnInboxPolicy;
     out['createdAt'] = s.createdAt;
     out['updatedAt'] = s.updatedAt;
     out['clearedAt'] = s.clearedAt;

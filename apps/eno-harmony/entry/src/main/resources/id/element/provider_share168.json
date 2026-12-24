@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "Berbagi penyedia"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s mengundang Anda menggunakan %2$s"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "Terima di %1$s. Percakapan dan isi file yang dibaca akan melalui komputer pemilik penyedia. Penggunaan dihitung pada akunnya."
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "Terima undangan"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "Pilih komputer untuk menerima undangan"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "Masuk lalu buka kembali tautan."
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "Pastikan komputer di akun Anda online dan mengizinkan kontrol jarak jauh, lalu coba lagi."
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "Perbarui Cindy di komputer penerima atau salin dan buka tautan di sana."
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "Tautan tidak valid atau kedaluwarsa. Minta tautan baru."
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "Ini penyedia Anda sendiri. Anda sudah memiliki akses."
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "Undangan diterima. Pilih penyedia di daftar model pada %1$s."
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "Menunggu persetujuan. Kode pemasangan Anda adalah %1$s."
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "Penerimaan belum dikonfirmasi. Periksa daftar model di komputer Anda terlebih dahulu."
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "Tautan berbagi kedaluwarsa 24 jam setelah dibuat dan hanya berlaku sekali."
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "Detail berbagi tidak bisa dimuat. Coba lagi sebentar lagi."
+    }
+  ]
+}

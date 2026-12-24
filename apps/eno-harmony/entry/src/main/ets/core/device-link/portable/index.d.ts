@@ -9,7 +9,7 @@ export interface WireCallbacks {
   open(): void;
   message(data: string, binary: boolean): void;
   close(code: number): void;
-  error(): void;
+  error(status: number): void;
 }
 export interface WireSocket {
   send(data: string, binary: boolean): void;
@@ -77,3 +77,5 @@ export function resolveInvokePriority(channel: string, background: boolean | und
 export function isViewPackageBlockRequest(channel: string, args: Object[]): boolean;
 
 export function providerGroupCoolingModel(value: string | undefined): string | undefined;
+export const PROVIDER_SHARE_LINK_TTL_MS: number;
+export function providerShareDeepLink(input: string): string | null;

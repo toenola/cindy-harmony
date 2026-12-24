@@ -2,6 +2,8 @@ import { RemoteSession, readNum, sessionProjectDirectory } from '../core/tasks/T
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, taskVisibleInTaskList } from './TaskListPresentation';
 
+import { AutoRunTask, InboxAutomationFacts, autoRunHoldUntil } from '../core/scheduler/automationPortable';
+
 const IM_SOURCES: string[] = ['feishu', 'slack', 'telegram', 'x', 'discord', 'discord-hook', 'wechat',
   'dingtalk', 'wecom', 'imessage'];
 
@@ -109,6 +111,13 @@ export class InboxSignals {
   following: boolean = false;
   muted: boolean = false;
   policy: string = '';
+  automation?: InboxAutomationFacts;
+}
+
+export function inboxAutoRunWakeAt(s: RemoteSession, signals: InboxSignals): number {
+  if (!signals.automation || signals.automation.failed || signals.policy === 'notify') return 0;
+  const task: AutoRunTask = { lastActivityAt: s.lastActivityAt || null, userSendAt: s.userSendAt };
+  return autoRunHoldUntil(task, signals.automation.autoRuns);
 }
 
 export function inboxGroup(s: RemoteSession, signals: InboxSignals, now: number): string {
@@ -120,6 +129,7 @@ export function inboxGroup(s: RemoteSession, signals: InboxSignals, now: number)
   if (s.source === 'bot' && ['routine', 'channel', 'group'].includes(s.companionRole)) return '';
   if (s.source === 'scheduler' && /[\\/]owners[\\/][^\\/]+[\\/]bots[\\/][^\\/]+[\\/]workspace[\\/]*$/.test(sessionProjectDirectory(s))) return '';
   if (signals.policy === 'silent' || (signals.muted && signals.policy !== 'notify')) return '';
+  if (inboxAutoRunWakeAt(s, signals) > now) return 'working';
   if (signals.status === 'done') return 'pending';
   const handled = Date.parse(s.inboxHandledAt ?? '');
   const shown = Date.parse(s.lastActivityAt || s.userSendAt);

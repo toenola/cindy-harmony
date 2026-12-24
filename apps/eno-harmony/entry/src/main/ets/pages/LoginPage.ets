@@ -79,6 +79,13 @@ struct LoginPage {
     this.deletionPollTimer = setInterval(() => void this.refreshAccountDeletionStatus(), 30000);
   }
 
+  onPageShow(): void {
+    const services = AppServices.instance;
+    if (services.providerShareLinks.takePresentation(services.providerShareOwner)) {
+      void router.pushUrl({ url: 'pages/ProviderShareInvitationPage' });
+    }
+  }
+
   aboutToDisappear(): void {
     this.active = false;
     this.unsubscribe?.();

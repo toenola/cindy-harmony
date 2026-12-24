@@ -23,7 +23,7 @@ class NativeFixture implements SharingNativeHost {
   command(_engine: string, _input: string): string { throw new Error('native crypto must not run'); }
   sha256(_input: string): string { throw new Error('native crypto must not run'); }
   async identityCard(_nonce: string): Promise<string> { throw new Error('identity card must not run'); }
-  async memberAuthorization(_method: string, _path: string, _body: string): Promise<string> { throw new Error('signing must not run'); }
+  async memberAuthorization(_method: string, _path: string, _body: string, _at: number): Promise<string> { throw new Error('signing must not run'); }
   async request(_url: string, _method: string, _headers: string, _body: string, _binary: boolean): Promise<string> { throw new Error('network must not run'); }
   socket(_url: string, _headers: string, _callbacks: SharingWireCallbacks): SharingWireSocket { throw new Error('network must not run'); }
   message(_text: string): void {}

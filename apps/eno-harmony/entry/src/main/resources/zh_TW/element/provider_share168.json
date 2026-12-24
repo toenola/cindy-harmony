@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "供應商分享"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s 邀請你使用 %2$s"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "由「%1$s」接收。使用時，對話和讀取的檔案內容會經過分享者的電腦，用量計入對方的帳號。"
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "接受分享"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "選擇接收分享的電腦"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "請先登入，再開啟分享連結。"
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "請讓一台同帳號電腦保持上線並允許遠端控制，然後重試。"
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "請更新接收電腦上的 Cindy，或複製連結到電腦開啟。"
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "連結無效或已失效，請向分享者索取新連結。"
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "這是你自己的供應商，無需接受分享。"
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "已加入分享。你可以在「%1$s」的模型清單中選擇這個供應商。"
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "等待分享者同意。如需核對，配對碼為 %1$s。"
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "無法確認接收結果，請先查看電腦上的模型清單。"
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "分享連結產生後 24 小時內有效，只能使用一次。"
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "分享資訊沒有載入，請稍後重試。"
+    }
+  ]
+}

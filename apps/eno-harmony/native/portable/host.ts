@@ -7,7 +7,7 @@ import { buildAgentNetMediaKey, parseAgentNetMediaKey } from '../../../../packag
 import { AgentNetSocket } from '../../../../packages/agent-net/src/portableSocket';
 import { PortableAgentNetClient } from '../../../../packages/agent-net/src/portableClient';
 import { NativeTransport } from '../../../../packages/agent-net/src/nativeTransport';
-import { agentNetStunServer, certificatePayload, certificatePolicyValid } from '../../../../packages/agent-net-protocol/src/index';
+import { agentNetStunServer, certificatePayload, certificatePolicyValid, extractDateHeader, syncAgentNetClockOffset } from '../../../../packages/agent-net-protocol/src/index';
 import { fromBase64Url, toBase64Url } from '../../../../packages/agent-net/src/portableBytes';
 import { isIpv4Literal, resolveUdpServerCandidatesPortable } from '../../../../packages/agent-net/src/doh';
 import { isUsableIpv6Candidate } from '../../../../packages/agent-net/src/types';
@@ -80,7 +80,7 @@ export async function connect(configText, host) {
     const wire = host.socket(url, JSON.stringify(headers), {
       open() { ws.readyState=1; },
       message(data,binary) { if(!closed) ws.onmessage?.({data:binary ? fromBase64Url(data).buffer : data}); },
-      error() { ws.onerror?.({message:'AGENT_NET_NETWORK_ERROR'}); },
+      error(status) { ws.onerror?.({message: status === 401 || status === 403 ? 'HTTP ' + status : 'AGENT_NET_NETWORK_ERROR'}); },
       close(code) { ws.readyState=3; ws.onclose?.({code}); }
     });
     sockets.add(wire);
@@ -134,10 +134,10 @@ export async function connect(configText, host) {
             async () => sanitizeCandidateIps(JSON.parse(await host.localAddresses())),true);
           const created = transport;
           if (created.supports('stun') || created.supports('relay-udp-v2')) {
-            void host.request(config.baseUrl+'/api/agent-net/info','GET','{}','').then(text => {
+            void host.request(config.baseUrl + '/api/agent-net/info', 'GET', '{}', '').then(text => {
               guard();
               const reply = JSON.parse(text);
-              // host.request hands the response body back as text.
+              syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
               const server = reply.status === 200 && reply.body
                 ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
               if (server) return created.configureUdpServer(server);
@@ -250,3 +250,25 @@ export function listingFlightKey(channel: string, args: unknown[]): string {
 }
 
 export { providerGroupCoolingModel } from '../../../../packages/maker-shared/src/errorRedaction';
+
+import { buildProviderShareLink, parseProviderShareInvitationIntent, parseProviderShareLink, PROVIDER_SHARE_LINK_TTL_MS }
+  from '../../../../packages/device-link/src/providerShareInvitation';
+import { buildAgentNetSharingInvitation, parseAgentNetSharingInvitation } from '../../../../packages/agent-net/src/sharingInvitation';
+export { PROVIDER_SHARE_LINK_TTL_MS };
+
+export function providerShareDeepLink(input: string): string | null {
+  try {
+    const url = new URL(input);
+    const custom = ['cindy:', 'cindycn:', 'cindydev:'].includes(url.protocol);
+    const web = url.protocol === 'https:' || url.protocol === 'http:';
+    if (!(custom && url.host === 'provider-share') && !(web && url.pathname.endsWith('/provider-share/join'))) return null;
+    const app = url.protocol === 'cindycn:' || input.endsWith('?app=cindycn') ? 'cindycn'
+      : url.protocol === 'cindydev:' || input.endsWith('?app=cindydev') ? 'cindydev' : 'cindy';
+    const encrypted = parseAgentNetSharingInvitation(input, 'provider-share');
+    if (encrypted) return buildAgentNetSharingInvitation(encrypted.receipt, encrypted.server, app);
+    const parsed = custom ? parseProviderShareInvitationIntent(input) : parseProviderShareLink(input);
+    return parsed ? buildProviderShareLink(parsed.invitation, parsed.server, app) : '';
+  } catch {
+    return null;
+  }
+}
