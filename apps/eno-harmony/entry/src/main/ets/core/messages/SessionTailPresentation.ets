@@ -153,6 +153,7 @@ export function isAgentContextOverflow(text: string, reason: string): boolean {
 
 function isNonRetryableError(text: string): boolean {
   if (text.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return true;
+  if (text.includes('[REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED]')) return true;
   return /thread not found|invalid_encrypted_content|not authenticated|unauthorized|please login/i.test(text);
 }
 
@@ -164,6 +165,7 @@ function nonRetryableGuidance(text: string): string {
 
 export function requiresAgentErrorConfigurationChange(message: string): boolean {
   if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return true;
+  if (message.includes('[REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED]')) return true;
   const prefix = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?(?=\[)/.exec(message);
   if (prefix === null) return false;
   const error = message.slice(prefix.index + prefix[0].length);
@@ -178,15 +180,51 @@ export function requiresAgentErrorConfigurationChange(message: string): boolean 
       && /^this conversation cannot be resumed on this computer\.?$/i.test(error.slice(error.indexOf(']') + 1).trim()));
 }
 
+const TARGET_MODEL_WINDOW_UNVERIFIED_RE =
+  /^(?:\[PRECONDITION_FAILED\]\s*|PRECONDITION_FAILED:\s*)?target context window could not be verified(?: \([^()]*\))?; runtime selection was not changed(?!\w)/;
+const DIAGNOSTIC_MODEL = String.raw`(?:\[redacted\]|[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*(?::[A-Za-z0-9][\w.-]*)?)?)`;
+const REMOTE_MODEL_WINDOW_REFUSAL_RE = new RegExp(
+  String.raw`^(?:\[PRECONDITION_FAILED\]\s*|PRECONDITION_FAILED:\s*)?Cannot switch (?:from ${DIAGNOSTIC_MODEL} )?to ${DIAGNOSTIC_MODEL}\. `
+    + String.raw`(?:The remote model catalog is stale\. Select the previous model or retry after the catalog refreshes\.`
+    + String.raw`|(?:The target context window could not be verified in the remote catalog|The remote catalog could not be checked)\. `
+    + String.raw`Select the previous model or one with a known context window\.)$`,
+);
+
+function isTargetModelWindowUnverifiedError(error: string): boolean {
+  const text = error.trim();
+  return TARGET_MODEL_WINDOW_UNVERIFIED_RE.test(text) || REMOTE_MODEL_WINDOW_REFUSAL_RE.test(text);
+}
+
+function isAcpModelNotOfferedStartupError(message: string): boolean {
+  const detail = /^(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED): (.+)$/.exec(message)?.[1];
+  return detail === '[ACP_MODEL_NOT_OFFERED] The agent does not offer the selected model for this session.'
+    || /^The agent does not offer model "[^"\r\n]+"$/.test(detail ?? '');
+}
+
+function isPiCatalogMissError(message: string): boolean {
+  return /^LAZY_CREATE_FAILED: Model '[A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.-]*)*' is unavailable in the current Pi catalog\.(?: Choose a different model for this task\.)?(?![\s\S])/.test(message);
+}
+
+const ATTACHMENT_TRANSFER_REASON_RE = /^Attachment transfer failed \((download_timeout|download_http_403|download_http_503|integrity_mismatch|peer_denied|peer_unavailable|local_storage_failed|source_unavailable)\)$/;
+
 export function agentErrorGuidance(message: string, reason: string): string {
   const refusal = '[PRECONDITION_FAILED] 请先选择已开启的伙伴模型';
   const text = message.trim();
   if (text === refusal || text === '[IPC_ERROR] ' + refusal) return 'v151_companion_model_required';
   if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return 'v165_share_token_limit';
+  if (message.includes('[REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED]')) return 'v168_owner_token_limit_paused';
+  if (message.startsWith('WORKDIR_MISSING: ')) return 'v168_workdir_missing';
+  if (isTargetModelWindowUnverifiedError(message)) return 'v168_target_model_window_unverified';
+  if (isAcpModelNotOfferedStartupError(message)) return 'v168_acp_model_not_offered';
+  if (isPiCatalogMissError(message)) return 'v168_draft_model_unavailable';
   if (reason === 'worktree-reservation-conflict') return 'v166_worktree_reservation_conflict';
   if (reason === 'request_budget_exceeded') return 'v152_request_budget_exceeded';
   if (message.includes('[MODEL_IMAGE_INPUT_UNSUPPORTED]')) return 'v152_model_image_input_unsupported';
   const coded = /(?:^|: Error: )(?:\[IPC_ERROR\]\s*)?(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?\[([A-Z0-9_]+)\]\s*([\s\S]*)$/.exec(message);
+  if (coded !== null && coded[1] === 'DEVICE_LINK_MEDIA_TRANSFER_FAILED') {
+    const transferReason = ATTACHMENT_TRANSFER_REASON_RE.exec(coded[2]);
+    return transferReason === null ? 'v168_attachment_transfer_failed' : 'v168_attachment_transfer_failed_' + transferReason[1];
+  }
   if (coded !== null && coded[1] === 'REMOTE_AGENT_GROUP_COOLING') return 'v166_group_cooling';
   if (coded !== null && coded[1] === 'PLUGIN_ENGINE_RESUME_TIMEOUT') return 'v152_plugin_engine_resume_timeout';
   if (coded !== null && coded[1] === 'PLUGIN_ENGINE_POOL_UNAVAILABLE') {

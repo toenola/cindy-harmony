@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "El límite de uso de 30 días de este proveedor ha pausado las solicitudes remotas. Revisa el uso en «Remoto y compartido», aumenta o desactiva el límite y vuelve a enviar el mensaje."
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "El directorio de trabajo de esta tarea ya no existe, así que tu mensaje no se envió. Restaura el directorio y vuelve a intentarlo, o inicia una nueva tarea."
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "Ahora no se puede verificar la ventana de contexto del modelo de destino, así que no se cambió el modelo. Elige un modelo disponible en la lista de modelos y luego reanuda el envío de la cola."
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "El motor del complemento no ofreció el modelo seleccionado. El propietario de la tarea puede probar a elegir otro modelo junto al cuadro de mensaje y volver a intentarlo. Si no hay modelos disponibles, comprueba la conexión del motor."
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "El modelo seleccionado no está disponible. Elige un modelo para esta tarea."
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "La transferencia del archivo adjunto falló; el mensaje no se envió. Inténtalo de nuevo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "Se agotó el tiempo de descarga del archivo adjunto. El mensaje no se envió. Comprueba la red. Si vuelve a fallar, quita el archivo adjunto y agrégalo de nuevo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "Se rechazó la descarga del archivo adjunto (HTTP 403). El mensaje no se envió. Quita el archivo adjunto y agrégalo de nuevo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "El servicio de descarga de archivos adjuntos no está disponible temporalmente (HTTP 503). El mensaje no se envió. Inténtalo más tarde."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "El archivo adjunto no superó la comprobación de integridad. El mensaje no se envió. Quita el archivo adjunto y agrégalo de nuevo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "Se rechazó la solicitud de transferencia del archivo adjunto. El mensaje no se envió. Quita el archivo adjunto y agrégalo de nuevo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "El origen del archivo adjunto no está disponible temporalmente. El mensaje no se envió. Comprueba la conexión del dispositivo. Si vuelve a fallar, quita el archivo adjunto y agrégalo de nuevo."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "La computadora que procesa el archivo adjunto tuvo un error de almacenamiento. El mensaje no se envió. Comprueba primero el espacio y el estado del disco de esa computadora."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "No se encontró el archivo adjunto. El mensaje no se envió. Quita el archivo adjunto y agrégalo de nuevo."
+    }
+  ]
+}

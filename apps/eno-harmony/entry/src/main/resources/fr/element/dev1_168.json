@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "La limite d’utilisation sur 30 jours de ce fournisseur suspend les requêtes à distance. Vérifiez votre consommation dans « Accès distant et partage », augmentez ou désactivez la limite, puis renvoyez le message."
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "Le répertoire de travail de cette tâche n’existe plus, ton message n’a donc pas été envoyé. Restaure le répertoire et réessaie, ou démarre une nouvelle tâche."
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "La fenêtre de contexte du modèle cible ne peut pas être vérifiée pour le moment, donc le modèle n’a pas été changé. Choisissez un modèle disponible dans la liste des modèles, puis reprenez l’envoi de la file d’attente."
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "Le moteur du plugin n’a pas proposé le modèle sélectionné. Le propriétaire de la tâche peut essayer de choisir un autre modèle à côté du champ de saisie, puis réessayer. Si aucun modèle n’est disponible, vérifiez la connexion du moteur."
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "Le modèle sélectionné est indisponible. Choisissez un modèle pour cette tâche."
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "Échec du transfert de la pièce jointe ; le message n’a pas été envoyé. Veuillez réessayer."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "Le téléchargement de la pièce jointe a expiré. Le message n’a pas été envoyé. Vérifiez le réseau. En cas de nouvel échec, retirez la pièce jointe et ajoutez-la de nouveau."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "Le téléchargement de la pièce jointe a été refusé (HTTP 403). Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "Le service de téléchargement des pièces jointes est temporairement indisponible (HTTP 503). Le message n’a pas été envoyé. Réessayez plus tard."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "La pièce jointe n’a pas passé le contrôle d’intégrité. Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "La demande de transfert de la pièce jointe a été refusée. Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "La source de la pièce jointe est temporairement indisponible. Le message n’a pas été envoyé. Vérifiez la connexion de l’appareil. En cas de nouvel échec, retirez la pièce jointe et ajoutez-la de nouveau."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "L’ordinateur qui traite la pièce jointe a rencontré une erreur de stockage. Le message n’a pas été envoyé. Vérifiez d’abord l’espace et l’état du disque de cet ordinateur."
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "Le fichier de la pièce jointe est introuvable. Le message n’a pas été envoyé. Retirez la pièce jointe et ajoutez-la de nouveau."
+    }
+  ]
+}

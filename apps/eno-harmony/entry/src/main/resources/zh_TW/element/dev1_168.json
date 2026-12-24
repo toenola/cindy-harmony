@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "v168_owner_token_limit_paused",
+      "value": "此供應商因近 30 天用量上限而暫停遠端呼叫。請在「遠端與分享」中查看用量，調高或關閉上限後重新傳送。"
+    },
+    {
+      "name": "v168_workdir_missing",
+      "value": "該任務的工作目錄已不存在，訊息未送出。恢復原目錄後重試，或新建任務繼續。"
+    },
+    {
+      "name": "v168_target_model_window_unverified",
+      "value": "目標型號的視窗大小暫時無法確認，因此未切換型號。可在模型清單中改選可用的型號，再繼續傳送侇列。"
+    },
+    {
+      "name": "v168_acp_model_not_offered",
+      "value": "插件引擎未提供所選型號。任務擁有者可嘗試在輸入框旁改選其他型號後重試。若沒有可用型號，請檢查引擎連線。"
+    },
+    {
+      "name": "v168_draft_model_unavailable",
+      "value": "所選模型無法使用，請為本次任務選擇模型"
+    },
+    {
+      "name": "v168_attachment_transfer_failed",
+      "value": "附件傳輸失敗，訊息未傳送。請重試。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_timeout",
+      "value": "附件下載逾時，訊息未傳送。請檢查網路。若再次失敗，請移除附件後重新加入。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_403",
+      "value": "附件下載遭拒絕（HTTP 403），訊息未傳送。請移除附件後重新加入。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_download_http_503",
+      "value": "附件下載服務暫時無法使用（HTTP 503），訊息未傳送。請稍後再試。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_integrity_mismatch",
+      "value": "附件未通過完整性驗證，訊息未傳送。請移除附件後重新加入。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_denied",
+      "value": "附件傳輸要求遭拒絕，訊息未傳送。請移除附件後重新加入。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_peer_unavailable",
+      "value": "附件來源暫時無法使用，訊息未傳送。請檢查裝置連線。若再次失敗，請移除附件後重新加入。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_local_storage_failed",
+      "value": "處理附件的電腦發生儲存錯誤，訊息未傳送。請先檢查那台電腦的磁碟空間和狀態。"
+    },
+    {
+      "name": "v168_attachment_transfer_failed_source_unavailable",
+      "value": "找不到附件檔案，訊息未傳送。請移除附件後重新加入。"
+    }
+  ]
+}
