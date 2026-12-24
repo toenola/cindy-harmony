@@ -49,7 +49,8 @@ export default class EntryAbility extends UIAbility {
     const card = this.acceptUsageCardWant(want);
     const services = AppServices.instance;
     if (!card && typeof want.uri === 'string' && services.acceptProviderShareUri(want.uri)) {
-      if (router.getState().name !== 'ProviderShareInvitationPage' &&
+      const page = router.getState().name;
+      if (page !== 'Index' && page !== 'ProviderShareInvitationPage' &&
         services.providerShareLinks.takePresentation(services.providerShareOwner)) {
         void router.pushUrl({ url: 'pages/ProviderShareInvitationPage' });
       }

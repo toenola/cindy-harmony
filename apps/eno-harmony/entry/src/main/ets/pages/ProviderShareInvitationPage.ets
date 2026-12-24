@@ -91,7 +91,7 @@ struct ProviderShareInvitationPage {
     this.owner = owner;
     this.relay = relay;
     this.store.start(link, (): boolean => this.alive && sequence === intents.sequence && owner === app.providerShareOwner
-      && relay === RelayRoute.instance.generation && !app.auth.accountSwitchInProgress && !app.taskAccountTransition.active);
+      && relay === RelayRoute.instance.generation && !app.taskAccountTransition.active);
   }
 
   private async readComputers(current: () => boolean): Promise<ShareComputer[]> {
@@ -117,17 +117,13 @@ struct ProviderShareInvitationPage {
   }
 
   private async copy(): Promise<void> {
-    const link = this.displayedLink(), sequence = AppServices.instance.providerShareLinks.sequence;
+    const link = this.displayedLink();
     if (!link) return;
     try {
       await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, link));
-      if (this.alive && sequence === AppServices.instance.providerShareLinks.sequence && link === this.displayedLink()) {
-        this.copyNotice = 'v142_share_copied';
-      }
+      if (this.alive) this.copyNotice = 'v142_share_copied';
     } catch (_) {
-      if (this.alive && sequence === AppServices.instance.providerShareLinks.sequence && link === this.displayedLink()) {
-        this.copyNotice = 'v142_share_copy_failed';
-      }
+      if (this.alive) this.copyNotice = 'v142_share_copy_failed';
     }
   }
 

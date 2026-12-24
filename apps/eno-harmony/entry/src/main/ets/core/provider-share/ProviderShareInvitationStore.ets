@@ -80,6 +80,7 @@ export class ProviderShareInvitationStore {
 
   async retry(): Promise<void> {
     if (!this.active()) return;
+    this.revoked.clear();
     this.computer = new ShareComputer();
     this.present('loading');
     const generation = ++this.generation;
@@ -169,8 +170,7 @@ export class ProviderShareInvitationStore {
     const command: Record<string, Object> = { 'action': 'receive-share', 'operation': 'status', 'requestId': this.requestId };
     this.inFlight = true;
     try {
-      const reply = recordOrEmpty(await this.ports.invoke(device, PROVIDER_GROUP_REMOTE_CHANNEL, [command],
-        (): boolean => current() && this.foreground && this.clock.now() < this.deadline));
+      const reply = recordOrEmpty(await this.ports.invoke(device, PROVIDER_GROUP_REMOTE_CHANNEL, [command], current));
       if (!current()) return;
       const status = readStr(reply, 'status');
       if (status === 'approved') this.approved(device);

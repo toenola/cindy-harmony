@@ -73,7 +73,9 @@ function fixture(reply, computers = [{ id: 'pc', name: 'Computer' }]) {
       assert.equal(channel, 'provider-group:remote');
       assert.equal(current(), true);
       requests.push({ device, ...args[0] });
-      return reply(args[0], time);
+      const result = await reply(args[0], time);
+      if (!current()) throw new Error('OWNER_CHANGED');
+      return result;
     },
     refreshCatalog: device => catalogs.push(device),
     changed() {},
@@ -170,4 +172,43 @@ test('status polling pauses in background and stops after expiry or leaving the 
   assert.equal(closed.requests.length, 3);
   assert.deepEqual(closed.catalogs, []);
   assert.equal(closed.timers.size, 0);
+});
+
+
+test('retry previews the only computer once remote access is allowed again', async () => {
+  const computers = [{ id: 'pc', name: 'Computer' }];
+  const f = fixture(() => preview, computers);
+  await tick();
+  assert.equal(f.store.kind, 'preview');
+  computers.pop();
+  f.store.revoke('pc');
+  assert.equal(f.store.kind, 'offline');
+  computers.push({ id: 'pc', name: 'Computer' });
+  await f.store.retry();
+  assert.equal(f.store.kind, 'preview');
+  assert.deepEqual(f.requests.map(row => row.operation), ['preview', 'preview']);
+});
+
+test('an approval in flight can finish in the background after the polling deadline', async () => {
+  let resolveStatus;
+  const status = new Promise(resolve => { resolveStatus = resolve; });
+  const f = fixture(({ operation }, time) => {
+    if (operation === 'preview') return preview;
+    if (operation === 'accept') return { status: 'pending', pairingCode: '1234', requestId: 'req',
+      expiresAt: new Date(time - 50_000).toISOString() };
+    return status;
+  });
+  await tick();
+  f.store.accept();
+  await tick();
+  f.advance(5000);
+  assert.equal(f.requests.at(-1).operation, 'status');
+  f.store.setForeground(false);
+  f.advance(5001);
+  resolveStatus({ status: 'approved' });
+  await tick();
+  assert.equal(f.store.kind, 'approved');
+  assert.deepEqual(f.catalogs, ['pc']);
+  assert.equal(f.requests.length, 3);
+  assert.equal(f.timers.size, 0);
 });
