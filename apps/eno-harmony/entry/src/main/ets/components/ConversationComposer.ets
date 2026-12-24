@@ -98,6 +98,7 @@ export struct ConversationComposer {
   @Prop hasContent: boolean = false;
   @Prop canSend: boolean = false;
   @Prop composerEnabled: boolean = true;
+  @Prop remoteControlsEnabled: boolean = true;
   @Prop pickingImages: boolean = false;
   @Prop pickingFiles: boolean = false;
   @Prop contextBusy: boolean = false;
@@ -538,7 +539,7 @@ export struct ConversationComposer {
       glyph: composerPermissionSymbol(this.permissionMode),
       label: `权限模式：${this.permissionLabel}`,
       iconRole: this.permissionMode === 'bypassPermissions' ? 'danger' : 'normal',
-      actionEnabled: this.composerEnabled && !this.sending && !this.contextBusy,
+      actionEnabled: this.composerEnabled && this.remoteControlsEnabled && !this.sending && !this.contextBusy,
       onAction: () => this.onPermission(),
     })
   }
@@ -655,7 +656,7 @@ export struct ConversationComposer {
   }
 
   private modelControlsEnabled(): boolean {
-    return this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy;
+    return this.hasModelOptions && !this.runtimeRouteLocked && this.composerEnabled && this.remoteControlsEnabled && !this.sending && !this.contextBusy;
   }
 
   @Builder
@@ -726,7 +727,7 @@ export struct ConversationComposer {
     .borderRadius(UI_RADIUS_PILL)
     .backgroundColor(Color.Transparent)
     .clickEffect(UI_CLICK_EFFECT)
-    .enabled(this.hasAgentOptions && !this.runtimeRouteLocked && this.composerEnabled && !this.sending && !this.contextBusy)
+    .enabled(this.hasAgentOptions && !this.runtimeRouteLocked && this.composerEnabled && this.remoteControlsEnabled && !this.sending && !this.contextBusy)
     .opacity(!this.hasAgentOptions || this.runtimeRouteLocked ? 0.4 : 1)
     .accessibilityText(`Agent：${this.agentLabel}`)
     .onClick(() => this.onAgent())
@@ -1033,7 +1034,7 @@ export struct ConversationComposer {
             .borderRadius(UI_RADIUS_PILL)
             .padding({ left: 12, right: 12 })
             .clickEffect(UI_CLICK_EFFECT)
-            .enabled(this.composerEnabled && !this.contextBusy)
+            .enabled(this.composerEnabled && this.remoteControlsEnabled && !this.contextBusy)
             .accessibilityText('关闭计划模式')
             .onClick(() => this.onPlanToggle())
         }

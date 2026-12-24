@@ -1573,6 +1573,8 @@ export struct TaskPageContent {
   @State armedPermissionFingerprint: string = '';
   /** 当前设备是否关闭远程控制（只读提示）。 */
   @State deviceDisabled: boolean = false;
+  @State private confirmedOwnerOffline: boolean = false;
+  @State private remoteControlsUnavailable: boolean = false;
   @State private moveReadOnlyNotice: string = '';
   /** 活动工作组的实时计时基准；与 Mobile 每 500ms 刷新一次。 */
   @State messageClockNowMs: number = Date.now();
@@ -2068,6 +2070,7 @@ export struct TaskPageContent {
         this.wallForeground = payload === true;
         if (this.wallForeground) this.syncTaskRead();
       }
+      if (channel === 'app-network-unavailable') this.syncDeviceAccess();
       if (channel === 'app-network-unavailable' || (device === this.deviceId &&
         (channel === 'link-opened' || channel === 'link-closed'))) this.syncCloudStall();
       if (device === this.deviceId && (channel === 'maker:model-catalog:changed' || channel === 'maker:provider:changed')) {
@@ -2286,6 +2289,7 @@ export struct TaskPageContent {
     this.refreshWallMotion();
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => this.syncCloudHome()));
     this.unsubs.push(AppServices.instance.onStatus(() => {
+      this.syncDeviceAccess();
       if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
       if (this.memoryEntry !== undefined) this.syncMemoryEntryOnline();
       this.updateDraftSync();
@@ -2345,7 +2349,7 @@ export struct TaskPageContent {
       this.syncTeammate();
       this.syncTeam();
       this.syncMessagePresentationSources();
-      this.deviceDisabled = this.checkDeviceDisabled();
+      this.syncDeviceAccess();
       if (this.memoryEntry !== undefined) this.syncMemoryEntryOnline();
       this.updateDraftSync();
       this.syncTaskMoveNotice();
@@ -2356,7 +2360,7 @@ export struct TaskPageContent {
       this.syncTaskRead();
     }));
     this.syncSessionTitle();
-    this.deviceDisabled = this.checkDeviceDisabled();
+    this.syncDeviceAccess();
     this.syncTaskMoveNotice();
     this.syncMessageCount();
     this.syncComposerContextState();
@@ -2764,18 +2768,14 @@ export struct TaskPageContent {
     });
   }
 
-  /** 判断当前设备是否关闭远程控制（撤权只读）。 */
-  private checkDeviceDisabled(): boolean {
-    if (AppServices.instance.isSharedTaskPeer(this.deviceId)) {
-      return !AppServices.instance.client.hasScopedPeer(this.deviceId);
-    }
-    const devices = AppServices.instance.tasks.deviceList;
-    for (let i = 0; i < devices.length; i++) {
-      if (devices[i].deviceId === this.deviceId) {
-        return !devices[i].remoteControlEnabled;
-      }
-    }
-    return false;
+  private syncDeviceAccess(): void {
+    const app = AppServices.instance;
+    const shared = app.isSharedTaskPeer(this.deviceId);
+    this.deviceDisabled = shared ? !app.client.hasScopedPeer(this.deviceId)
+      : app.tasks.remoteControlDecisionFor(this.deviceId) === false;
+    const connectionReady = !app.localNetworkUnavailable && app.client.getStatus(this.deviceId) === 'online';
+    this.confirmedOwnerOffline = connectionReady && !shared && app.tasks.confirmedComputerOffline(this.deviceId);
+    this.remoteControlsUnavailable = !connectionReady || this.confirmedOwnerOffline;
   }
 
   private isEmbedded(): boolean {
@@ -3399,6 +3399,10 @@ export struct TaskPageContent {
         throw new DlError('CANCELLED', 'Task scope changed');
       }
       if (stillActive !== undefined && !stillActive()) throw new DlError('CANCELLED', 'Panel closed');
+      if (deviceId === hostDevice && this.remoteControlsUnavailable &&
+        (isRuntimeRouteMutation(channel) || channel === 'maker:set-permission-mode' || channel === 'maker:set-plan-mode')) {
+        throw new DlError('DEVICE_OFFLINE', this.v12String('v160_device_offline'));
+      }
       if (isRuntimeRouteMutation(channel) && this.runtimeRouteLocked()) {
         throw new DlError('CANCELLED', this.v12String('v132_remote_runtime_read_only'));
       }
@@ -5414,8 +5418,10 @@ export struct TaskPageContent {
   }
 
   private queueItem(clientId: string): QueuedInputItem | null {
-    const queue = AppServices.instance.inputQueue.getProjection(
-      this.sessionId, this.deviceId).pendingQueue;
+    const store = AppServices.instance.inputQueue;
+    const waiting = store.editableConnectionInput(this.deviceId, this.sessionId, clientId);
+    if (waiting !== undefined) return waiting;
+    const queue = store.getProjection(this.sessionId, this.deviceId).pendingQueue;
     for (let i = 0; i < queue.length; i++) {
       if (queue[i].clientId === clientId) return queue[i];
     }
@@ -8093,6 +8099,7 @@ export struct TaskPageContent {
 
   private headerNotice(): string {
     if (this.deviceDisabled) return '设备已关闭远程控制，仅可查看';
+    if (this.confirmedOwnerOffline) return this.v12String('v160_device_offline');
     if (this.moveReadOnlyNotice) return this.moveReadOnlyNotice;
     if (!this.initialLoadResolved && this.showInitialSync) return '正在同步';
     if (this.loadFailed) return '同步失败';
@@ -11318,6 +11325,10 @@ export struct TaskPageContent {
               TaskQueueInlineAction({ label: this.v12String('v132_delivery_check'), symbol: $r('sys.symbol.arrow_clockwise'), cta: false,
                 actionEnabled: !this.queueBusy, action: () => void this.recheckQueueDelivery(item.clientId) })
             }
+          } else if (item.phase === 'connection-waiting' &&
+            AppServices.instance.inputQueue.editableConnectionInput(this.deviceId, this.sessionId, item.clientId) !== undefined) {
+            TaskQueueInlineAction({ label: '编辑', symbol: $r('sys.symbol.square_and_pencil'), cta: false,
+              actionEnabled: !this.queueActionBlocked(), action: () => this.beginQueueEdit(item.clientId) })
           } else if (item.phase === 'queued' || item.phase === 'paused') {
             TaskQueueInlineAction({ label: '上移', symbol: $r('sys.symbol.chevron_up'), cta: false,
               actionEnabled: item.queueIndex > 1 && !this.queueActionBlocked(), action: () => this.moveQueueItem(item.clientId, -1) })
@@ -12068,6 +12079,7 @@ export struct TaskPageContent {
         hasContent: this.hasComposerContent(),
         canSend: this.canSend(!this.voiceAskId && this.voicePreview !== undefined),
         composerEnabled: this.composerEnabledForInput(),
+        remoteControlsEnabled: !this.remoteControlsUnavailable,
         pickingImages: this.pickingImages,
         pickingFiles: this.pickingFiles,
         contextBusy: this.contextRpcBusy,
@@ -12085,7 +12097,7 @@ export struct TaskPageContent {
         agentKind: this.composerEngineKind(),
         pluginEngine: isPluginEngineSession(this.composerEngineKind(), this.composerEngineProvider()),
         pluginEngineIcon: this.composerPluginIcon(),
-        stopEnabled: !this.queueActionBlocked(),
+        stopEnabled: !this.remoteControlsUnavailable && !this.queueActionBlocked(),
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
           this.v12String('v139_model_pending_send')),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
@@ -12244,7 +12256,7 @@ export struct TaskPageContent {
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
             Toggle({ type: ToggleType.Switch, isOn: this.planModeEnabled })
-              .enabled(!this.contextRpcBusy)
+              .enabled(!this.contextRpcBusy && !this.remoteControlsUnavailable)
               .onChange(() => {
                 void this.togglePlanMode();
               })
@@ -12328,7 +12340,8 @@ export struct TaskPageContent {
         .backgroundColor(glass ? surfaceSelectionFill(option.id === this.effectivePermissionMode())
           : option.id === this.effectivePermissionMode() ? $r('app.color.bg_chip') : Color.Transparent)
         .borderRadius(UI_RADIUS_CONTROL)
-        .opacity(this.contextRpcBusy ? 0.55 : 1)
+        .opacity(this.contextRpcBusy || this.remoteControlsUnavailable ? 0.55 : 1)
+        .enabled(!this.contextRpcBusy && !this.remoteControlsUnavailable)
         .clickEffect(UI_LIST_CLICK_EFFECT)
         .focusable(true)
         .accessibilityGroup(true)
@@ -12411,7 +12424,7 @@ export struct TaskPageContent {
         .backgroundColor(glass ? surfaceSelectionFill(this.modelAgentIsActive(kind))
           : this.modelAgentIsActive(kind) ? $r('app.color.bg_chip') : Color.Transparent)
         .borderRadius(UI_RADIUS_CONTROL)
-        .enabled(!this.contextRpcBusy
+        .enabled(!this.contextRpcBusy && !this.remoteControlsUnavailable
           && (this.modelAgentIsActive(kind) || this.canSwitchSessionAgent()))
         .clickEffect(UI_LIST_CLICK_EFFECT)
         .onClick(() => {
@@ -12455,14 +12468,14 @@ export struct TaskPageContent {
           harness: option.pickerHarness || this.composerAgentKind(),
           effort: this.modelRowEffortLabel(option),
           effortChoices: option.pickerConfigurationId ? [] : this.modelRowChoices(option),
-          effortEnabled: !option.pickerConfigurationId && this.pickerRowEffortConfigurable(option),
+          effortEnabled: !this.remoteControlsUnavailable && !option.pickerConfigurationId && this.pickerRowEffortConfigurable(option),
           showFavorite: true,
           favorite: this.pickerRowFavorite(option),
           favoriteEnabled: this.pickerRowFavoriteEnabled(option),
           selected: this.modelOptionIsCurrent(option) && (!option.pickerHarness || option.pickerHarness === this.composerAgentKind())
             && (!option.pickerConfigurationId || (option.pickerEffort === this.modelEffortForRow(option)
               && option.pickerFast === this.modelFastForRow(option))),
-          available: !(this.contextRpcBusy || this.runtimeRouteLocked()) && (!option.suspended || this.modelOptionIsCurrent(option))
+          available: !(this.contextRpcBusy || this.remoteControlsUnavailable || this.runtimeRouteLocked()) && (!option.suspended || this.modelOptionIsCurrent(option))
             && (option.availability !== 'requires_payment' || this.modelOptionIsCurrent(option)),
           onPick: (): void => { void this.pickOtherHarnessModel(option); },
           onChooseEffort: (choice: ComposerPillChoice): void => this.applyModelRowChoice(option, choice),
@@ -12493,7 +12506,7 @@ export struct TaskPageContent {
       selected: this.modelOptionIsCurrent(option),
       subscription: option.subscription,
       paymentRequired: option.availability === 'requires_payment',
-      disabled: this.contextRpcBusy || this.runtimeRouteLocked()
+      disabled: this.contextRpcBusy || this.remoteControlsUnavailable || this.runtimeRouteLocked()
         || (option.suspended && !this.modelOptionIsCurrent(option)),
       quotaLine: modelQuotaLine(option, this.deviceId, this.modelQuotaValues, Date.now(), modelQuotaCopy(this.getUIContext().getHostContext())),
       effortIds: option.efforts,

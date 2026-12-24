@@ -43,7 +43,8 @@ class OrdinaryListClient extends DlClient {
 }
 
 function seed(store: TaskStore, enabled: boolean = true): void {
-  const peer = new PresenceSnapshot(); peer.deviceId = 'host'; peer.platform = 'darwin'; peer.online = true; peer.remoteControlEnabled = enabled;
+  const peer = new PresenceSnapshot(); peer.deviceId = 'host'; peer.platform = 'darwin'; peer.online = true;
+  peer.remoteControlKnown = true; peer.remoteControlEnabled = enabled;
   store.handlePresence(peer);
   const task = new RemoteSession(); task.id = 'task'; task.title = 'Fixture'; task.status = 'active';
   store.upsertSession('host', task);

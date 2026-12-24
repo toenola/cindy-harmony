@@ -95,6 +95,15 @@ export class DeviceView {
   isSelf: boolean = false;
 }
 
+export function remoteControlDecision(known: boolean, enabled: boolean): boolean | undefined {
+  return known ? enabled : undefined;
+}
+
+export function resolveRemoteControlDecision(online: boolean, known: boolean, enabled: boolean,
+  previous: boolean | undefined): boolean | undefined {
+  return (online ? remoteControlDecision(known, enabled) : undefined) ?? previous;
+}
+
 export function parseDeviceView(raw: Record<string, Object>): DeviceView {
   const v = new DeviceView();
   v.deviceId = readStr(raw, 'deviceId');

@@ -20,7 +20,7 @@ import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { PresenceSnapshot, DlChannels, Envelope } from '../device-link/DlProtocol';
 import {
   RemoteSession, RemoteSessionRuntimeProfile, DeviceView, parseDeviceView, parseSession, sortSessionsByUpdatedAt,
-  readStr, readObj, readNum, recordOrEmpty,
+  readStr, readObj, readNum, recordOrEmpty, remoteControlDecision, resolveRemoteControlDecision,
 } from './TaskModels';
 import { CachedTaskListDevice } from './TaskListSnapshotStore';
 
@@ -268,6 +268,11 @@ export class TaskStore {
     this.connectionDeviceEvidence.clear();
   }
 
+  remoteControlDecisionFor(deviceId: string): boolean | undefined {
+    const device = this.devices.get(deviceId);
+    return device === undefined ? undefined : remoteControlDecision(device.remoteControlKnown, device.remoteControlEnabled);
+  }
+
   confirmedComputerOnline(deviceId: string): boolean {
     const device = this.devices.get(deviceId);
     return this.connectionDeviceEvidence.has(deviceId) && device?.online === true && device.remoteControlEnabled;
@@ -349,12 +354,16 @@ export class TaskStore {
   }
 
   mergeServerDevices(views: DeviceView[], connectionCurrent: boolean = false, completeDirectory: boolean = true,
-    completeAccount: boolean = completeDirectory): void {
+    completeAccount: boolean = completeDirectory): Map<string, boolean | undefined> {
+    const decisions = new Map<string, boolean | undefined>();
     const usageIds = completeAccount ? new Set<string>() : this.usageDeviceIds ?? new Set<string>(this.devices.keys());
     this.usageDeviceIds = usageIds;
     this.sourceDeviceNames.clear();
     for (const view of views) {
-      if (view.remoteControlKnown && !view.remoteControlEnabled) usageIds.delete(view.deviceId);
+      const decision = resolveRemoteControlDecision(view.online, view.remoteControlKnown, view.remoteControlEnabled,
+        this.remoteControlDecisionFor(view.deviceId));
+      decisions.set(view.deviceId, decision);
+      if (decision === false) usageIds.delete(view.deviceId);
       else usageIds.add(view.deviceId);
       if (view.deviceId.length > 0) this.sourceDeviceNames.set(view.deviceId, view.name);
     }
@@ -397,36 +406,43 @@ export class TaskStore {
       snap.appVersion = v.appVersion;
       snap.online = v.online;
       snap.busy = v.busy;
-      snap.remoteControlKnown = v.remoteControlKnown;
-      snap.remoteControlEnabled = v.remoteControlEnabled;
+      this.applyRemoteControlDecision(snap, decisions.get(v.deviceId), existing);
       snap.lastSeenAt = v.lastSeenAt;
       this.devices.set(v.deviceId, snap);
       if (connectionCurrent) this.connectionDeviceEvidence.add(v.deviceId);
       else this.connectionDeviceEvidence.delete(v.deviceId);
-      if (!snap.remoteControlEnabled) {
-        this.invalidateSessions(v.deviceId);
-      }
+      if (decisions.get(v.deviceId) === false) this.invalidateSessions(v.deviceId);
     }
     this.notify();
+    return decisions;
   }
 
-  handlePresence(snap: PresenceSnapshot): void {
-    if (snap.deviceId.length === 0) return;
+  handlePresence(snap: PresenceSnapshot): boolean | undefined {
+    if (snap.deviceId.length === 0) return undefined;
+    const decision = resolveRemoteControlDecision(snap.online, snap.remoteControlKnown, snap.remoteControlEnabled,
+      this.remoteControlDecisionFor(snap.deviceId));
     this.usageDeviceIds?.add(snap.deviceId);
     this.sourceDeviceNames.set(snap.deviceId, snap.deviceName);
     if (snap.deviceId === this.selfDeviceId || !isDesktopPlatform(snap.platform)) {
       this.notify();
-      return;
+      return decision;
     }
-    if (!snap.selfName) snap.selfName = this.devices.get(snap.deviceId)?.selfName ?? '';
+    const previous = this.devices.get(snap.deviceId);
+    if (!snap.selfName) snap.selfName = previous?.selfName ?? '';
+    this.applyRemoteControlDecision(snap, decision, previous);
     this.devices.set(snap.deviceId, snap);
     this.connectionDeviceEvidence.add(snap.deviceId);
     if (!snap.online || !snap.remoteControlEnabled) this.setOrcaWorkerActivityHost(snap.deviceId, false);
-    if (!snap.remoteControlEnabled) {
-      // 显式关闭远程控制立即丢弃任务镜像；短暂离线仍保留最近快照。
-      this.invalidateSessions(snap.deviceId);
-    }
+    if (decision === false) this.invalidateSessions(snap.deviceId);
     this.notify();
+    return decision;
+  }
+
+  private applyRemoteControlDecision(snap: PresenceSnapshot, decision: boolean | undefined,
+    previous: PresenceSnapshot | undefined): void {
+    snap.remoteControlKnown = decision !== undefined;
+    snap.remoteControlEnabled = decision === true
+      || (decision === undefined && !snap.online && previous?.remoteControlEnabled === true);
   }
 
   // ─── 会话 ───────────────────────────────────────────────────────────────────
@@ -883,6 +899,7 @@ export class TaskStore {
   }
 
   async patchSessionOutcome(deviceId: string, sessionId: string, patch: SessionMetaPatch): Promise<TaskMutationOutcome> {
+    if (this.devices.get(deviceId)?.online === false) return { state: 'rejected', code: 'DEVICE_OFFLINE', reason: '' };
     const status = patch.status;
     if (status !== 'deleted' && status !== 'archived') {
       const ok = await this.patchSessionLegacy(deviceId, sessionId, patch);

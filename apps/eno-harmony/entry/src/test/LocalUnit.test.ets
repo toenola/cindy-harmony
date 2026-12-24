@@ -4951,6 +4951,7 @@ export default function localUnitTest() {
       live.name = 'Live desktop';
       live.platform = 'darwin';
       live.online = true;
+      live.remoteControlKnown = true;
       live.remoteControlEnabled = true;
       store.mergeServerDevices([live]);
 
@@ -5332,6 +5333,7 @@ export default function localUnitTest() {
       device.name = 'Active desktop';
       device.platform = 'darwin';
       device.online = true;
+      device.remoteControlKnown = true;
       device.remoteControlEnabled = true;
       store.mergeServerDevices([device]);
 
@@ -5350,6 +5352,7 @@ export default function localUnitTest() {
       disabled.platform = device.platform;
       // 保持在线但撤销远程控制，避免 mergeServerDevices 的旧离线快照保护掩盖撤权。
       disabled.online = true;
+      disabled.remoteControlKnown = true;
       disabled.remoteControlEnabled = false;
       store.mergeServerDevices([disabled]);
 
@@ -5380,6 +5383,7 @@ export default function localUnitTest() {
       device.name = 'Active desktop 2';
       device.platform = 'darwin';
       device.online = true;
+      device.remoteControlKnown = true;
       device.remoteControlEnabled = true;
       store.mergeServerDevices([device]);
 
@@ -5474,12 +5478,14 @@ export default function localUnitTest() {
       deviceA.name = 'Activity desktop A';
       deviceA.platform = 'darwin';
       deviceA.online = true;
+      deviceA.remoteControlKnown = true;
       deviceA.remoteControlEnabled = true;
       const deviceB = new DeviceView();
       deviceB.deviceId = 'activity-device-b';
       deviceB.name = 'Activity desktop B';
       deviceB.platform = 'darwin';
       deviceB.online = true;
+      deviceB.remoteControlKnown = true;
       deviceB.remoteControlEnabled = true;
       store.mergeServerDevices([deviceA, deviceB]);
 
@@ -5509,6 +5515,7 @@ export default function localUnitTest() {
       revokedA.name = deviceA.name;
       revokedA.platform = deviceA.platform;
       revokedA.online = true;
+      revokedA.remoteControlKnown = true;
       revokedA.remoteControlEnabled = false;
       store.mergeServerDevices([revokedA, deviceB]);
       expect(store.getLiveActivity(sessionA.id, deviceA.deviceId) === null).assertEqual(true);

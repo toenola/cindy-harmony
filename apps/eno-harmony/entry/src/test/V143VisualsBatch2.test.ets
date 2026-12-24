@@ -344,7 +344,7 @@ export default function v143VisualsBatch2Tests(): void {
       const a = new DeviceView(), b = new DeviceView();
       a.deviceId = 'a'; b.deviceId = 'b';
       for (const row of [a, b]) {
-        row.platform = 'darwin'; row.remoteControlKnown = true; row.remoteControlEnabled = true;
+        row.platform = 'darwin'; row.online = true; row.remoteControlKnown = true; row.remoteControlEnabled = true;
       }
       store.mergeServerDevices([a, b]);
       store.mergeServerDevices([a], true, false);

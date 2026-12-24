@@ -371,6 +371,7 @@ export class AppServices {
       }
       return membership ? new LegacyRelaySocket(membership, guard) : new HarmonyWsAdapter();
     };
+    opts.remoteControlDecisionFor = (peer: string): boolean | undefined => this.tasks.remoteControlDecisionFor(peer);
     opts.events = this.buildEvents();
     this.client = new DlClient(opts);
     this.voiceCall = new VoiceCallController(async (device: string, request: Record<string, Object>,
@@ -850,8 +851,7 @@ export class AppServices {
 
   markTaskRead(deviceId: string, sessionId: string): void {
     if (!this.auth.isLoggedIn || this.isSharedTaskPeer(deviceId) || this.client.hasScopedPeer(deviceId)
-      || this.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === deviceId
-        && row.remoteControlKnown && !row.remoteControlEnabled)) return;
+      || this.tasks.remoteControlDecisionFor(deviceId) === false) return;
     const pending = this.pendingTaskReads.get(deviceId) ?? new Map<string, TaskReadReceipt>();
     const previous = pending.get(sessionId);
     const connection = this.client.connectionIdentity(deviceId);
@@ -1958,10 +1958,11 @@ export class AppServices {
       void this.recoverAuthAndReconnect();
     };
     events.onPresence = (snap: PresenceSnapshot) => {
-      this.tasks.handlePresence(snap);
+      const reported = snap.remoteControlKnown;
+      const decision = this.tasks.handlePresence(snap);
       this.plugins?.presence(snap);
-      if (!snap.online || !snap.remoteControlEnabled) this.tasks.clearOrcaTeamActivity(snap.deviceId);
-      if (snap.remoteControlKnown && !snap.remoteControlEnabled) {
+      if (!snap.online || decision !== true) this.tasks.clearOrcaTeamActivity(snap.deviceId);
+      if (decision === false) {
         this.invalidateUsageDevice(snap.deviceId);
         this.pendingTaskReads.delete(snap.deviceId);
         this.revokeCatalogAccess(snap.deviceId);
@@ -1979,15 +1980,15 @@ export class AppServices {
       if (runtime && runtime.current() &&
         this.tasks.deviceList.some((row: PresenceSnapshot): boolean => row === snap) &&
         recordSharedOwnerPresence(this.sharedRemoteControl, snap.deviceId, snap.online,
-          snap.remoteControlKnown, snap.remoteControlEnabled)) {
+          reported, snap.remoteControlEnabled)) {
         runtime.noteOwnerPresence(snap.deviceId, snap.online, snap.remoteControlEnabled);
       }
       if (!queuePresenceTransition(this.queuePresence, snap.deviceId,
-        snap.online, snap.remoteControlEnabled, this.linkGeneration)) return;
-      if (!snap.online && (!snap.remoteControlKnown || snap.remoteControlEnabled)) {
-        this.inputQueue.pauseDevice(snap.deviceId);
-      } else if (!snap.remoteControlEnabled) {
+        snap.online, decision, this.linkGeneration)) return;
+      if (decision === false) {
         this.inputQueue.invalidateDevice(snap.deviceId);
+      } else if (!snap.online || decision === undefined) {
+        this.inputQueue.pauseDevice(snap.deviceId);
       } else {
         this.recoverPeerReads(snap.deviceId);
         this.newSessionCreations.onCreationTargetReady(snap.deviceId);
@@ -2148,10 +2149,10 @@ export class AppServices {
         for (let i = 0; i < views.length; i++) seenDeviceIds.add(views[i].deviceId);
         const coverage = deviceDirectoryCoverage(parsed, views, RelayRoute.instance.custom,
           deviceConnection === this.linkGeneration);
-        this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
+        const decisions = this.tasks.mergeServerDevices(views, deviceConnectionOnline && deviceConnection === this.linkGeneration
           && this.client.getStatus() === 'online', coverage.route, coverage.account);
         if (coverage.account && this.usageCards) {
-          const allowed = new Set<string>(views.filter((row: DeviceView): boolean => !row.remoteControlKnown || row.remoteControlEnabled)
+          const allowed = new Set<string>(views.filter((row: DeviceView): boolean => decisions.get(row.deviceId) !== false)
             .map((row: DeviceView): string => row.deviceId));
           void this.usageCards.reconcileDirectory(this.usageCardOwner, authEpoch, allowed).catch((): void => {
             hilog.warn(DOMAIN, TAG, 'usage card directory sync failed');
@@ -2169,7 +2170,7 @@ export class AppServices {
           if (device.online && device.remoteControlEnabled) availableDeviceIds.add(device.deviceId);
         }
         for (const view of views) {
-          if (view.remoteControlKnown && !view.remoteControlEnabled) this.revokeCatalogAccess(view.deviceId);
+          if (decisions.get(view.deviceId) === false) this.revokeCatalogAccess(view.deviceId);
           else if (!view.online && !onlineDeviceIds.has(view.deviceId)) {
             this.pluginEngines.invalidate(view.deviceId);
             this.remoteAgentCatalogs.markStale(view.deviceId);
@@ -2177,11 +2178,12 @@ export class AppServices {
         }
         pruneQueuePresence(this.queuePresence, availableDeviceIds);
         const offline = new Set<string>(views.filter((view: DeviceView): boolean =>
-          !view.online && (!view.remoteControlKnown || view.remoteControlEnabled)).map((view: DeviceView): string => view.deviceId));
+          !availableDeviceIds.has(view.deviceId) && decisions.get(view.deviceId) !== false)
+          .map((view: DeviceView): string => view.deviceId));
         this.inputQueue.reconcileDeviceSnapshot(seenDeviceIds, availableDeviceIds, offline);
         this.syncSessionSubscriptions();
         for (let i = 0; i < views.length; i++) {
-          if (views[i].online && views[i].remoteControlEnabled) {
+          if (views[i].online && availableDeviceIds.has(views[i].deviceId)) {
             this.newSessionCreations.onCreationTargetReady(views[i].deviceId);
           }
         }

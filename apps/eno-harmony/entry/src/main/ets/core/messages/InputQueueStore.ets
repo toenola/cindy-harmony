@@ -722,6 +722,8 @@ export class InputQueueStore {
   private sessionDevices: Map<string, string> = new Map();
   /** 设备失权后，迟到的 projection push 不能重新夺回已清空的 session。 */
   private unavailableDevices: Set<string> = new Set();
+  private pausedDevices: Set<string> = new Set();
+  private connectionEditLeases: Map<string, QueueEditLease> = new Map();
   /** 同一任务的恢复拉取 single-flight；authority epoch 负责隔离清理后的旧结果。 */
   private refreshOperations: Map<string, Promise<boolean>> = new Map();
   private sendSequence: number = 0;
@@ -1108,7 +1110,7 @@ export class InputQueueStore {
     stableClientId: string = '',
   ): string {
     this.rememberSessionDevice(deviceId, session.id);
-    if (!this.sessionDeviceMatches(session.id, deviceId)) return '';
+    if (!this.sessionDeviceMatches(session.id, deviceId, true)) return '';
     const current = this.deferredBySession.get(session.id) ?? [];
     if (stableClientId.length > 0 && current.some((item: QueuedInputItem): boolean =>
       item.clientId === stableClientId)) return stableClientId;
@@ -1154,7 +1156,7 @@ export class InputQueueStore {
   }
 
   getBubbles(sessionId: string, deviceId: string = ''): PendingQueueBubble[] {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return [];
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return [];
     const projection = this.getProjection(sessionId, deviceId);
     const bubbles: PendingQueueBubble[] = [];
     const settling = this.settlingBySession.get(sessionId) ?? [];
@@ -1707,6 +1709,7 @@ export class InputQueueStore {
 
   async resyncDevice(deviceId: string): Promise<void> {
     this.unavailableDevices.delete(deviceId);
+    this.pausedDevices.delete(deviceId);
     const pending: Promise<void>[] = [];
     this.pendingUnlocks.forEach((unlock: PendingUnlock): void => {
       if (unlock.device === deviceId) pending.push(this.retryUnlock(unlock));
@@ -1734,8 +1737,8 @@ export class InputQueueStore {
   }
 
   pauseDevice(deviceId: string): void {
-    if (this.unavailableDevices.has(deviceId)) return;
-    this.unavailableDevices.add(deviceId);
+    if (this.unavailableDevices.has(deviceId) || this.pausedDevices.has(deviceId)) return;
+    this.pausedDevices.add(deviceId);
     this.sessionDevices.forEach((device: string, sessionId: string): void => {
       if (device !== deviceId) return;
       this.bumpAuthorityEpoch(sessionId);
@@ -1746,6 +1749,7 @@ export class InputQueueStore {
 
   invalidateDevice(deviceId: string): void {
     this.durableInputConnections.delete(deviceId);
+    this.pausedDevices.delete(deviceId);
     if (deviceId.length > 0) this.unavailableDevices.add(deviceId);
     for (const unlock of Array.from(this.pendingUnlocks)) {
       if (unlock.device === deviceId) this.pendingUnlocks.delete(unlock);
@@ -1870,6 +1874,8 @@ export class InputQueueStore {
     this.activeTargets.clear();
     this.sessionDevices.clear();
     this.unavailableDevices.clear();
+    this.pausedDevices.clear();
+    this.connectionEditLeases.clear();
     this.refreshOperations.clear();
     this.authorityEpochFloor = ++this.nextAuthorityEpoch;
     this.authorityEpochs.clear();
@@ -2016,6 +2022,7 @@ export class InputQueueStore {
   }
 
   discardReserved(deviceId: string, sessionId: string, clientId: string): void {
+    const editing = this.connectionEditLeases.has(clientId);
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     const record = this.outbox(deviceId).forSession(deviceId, sessionId).find((record): boolean => record.item['clientId'] === clientId);
     if (record?.sendStarted || this.enqueueingClientIds.has(clientId) || this.deferredDispatchClientIds.has(clientId)
@@ -2029,7 +2036,7 @@ export class InputQueueStore {
     this.uploads.delete(clientId);
     this.preparingUploads.delete(clientId);
     if (record?.item['pendingUpload'] === true) this.uploadFiles?.remove(clientId);
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return;
     this.deferredBySession.set(sessionId, (this.deferredBySession.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => item.clientId !== clientId));
     this.replaceConnectionWaiting(sessionId, (this.connectionWaitingBySession.get(sessionId) ?? []).filter((item: QueuedInputItem): boolean => item.clientId !== clientId));
     const projection = this.projections.get(sessionId);
@@ -2037,6 +2044,7 @@ export class InputQueueStore {
     this.localDeliveries.get(sessionId)?.delete(clientId);
     this.clearTransientClient(clientId); this.bumpAuthorityEpoch(sessionId); this.notify();
     if (record?.deferredOrdinal) void this.pumpDeferred(sessionId);
+    if (editing && this.client?.getStatus(deviceId) === 'online') void this.pumpConnectionWaiting(sessionId);
   }
 
   async enqueueDocument(
@@ -2049,9 +2057,11 @@ export class InputQueueStore {
     planModeOverride: boolean | null = null,
   ): Promise<string> {
     this.rememberSessionDevice(deviceId, session.id);
-    if (!this.sessionDeviceMatches(session.id, deviceId)) return '';
+    if (!this.sessionDeviceMatches(session.id, deviceId, true)) return '';
     if (this.taskMoveBlocked(deviceId, session.id) || taskMoveReadOnly(session)) return '';
     if (stableClientId.length > 0) {
+      const waiting = this.connectionWaitingBySession.get(session.id);
+      if (waiting?.some((item: QueuedInputItem): boolean => item.clientId === stableClientId)) return stableClientId;
       const existing = this.findItem(session.id, stableClientId, deviceId);
       if (existing !== null) {
         await this.retry(deviceId, session.id, stableClientId);
@@ -2066,7 +2076,7 @@ export class InputQueueStore {
     if (!this.canSendInputDelivery(deviceId, session.id, item.clientId)) return item.clientId;
     const remoteEvidenceAtRequestStart = this.captureRemoteEvidenceEpoch(session.id);
     const dispatchEpoch = this.captureDispatchEpoch(session.id);
-    if (this.client?.getStatus(deviceId) !== 'online'
+    if (this.pausedDevices.has(deviceId) || this.client?.getStatus(deviceId) !== 'online'
       || (this.connectionWaitingBySession.get(session.id)?.length ?? 0) > 0
       || this.connectionPumps.has(session.id)) {
       this.parkForConnection(deviceId, session.id, item, session);
@@ -2409,7 +2419,7 @@ export class InputQueueStore {
   }
 
   describePendingDeletion(deviceId: string, sessionId: string, clientId: string): PendingInputDeleteIntent | null {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return null;
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return null;
     if (invokePhysicalPeerId(deviceId) !== deviceId && !this.isLocallyOwnedInput(deviceId, sessionId, clientId)) return null;
     const rows = this.getBubbles(sessionId, deviceId);
     const row = rows.find((bubble: PendingQueueBubble): boolean => bubble.clientId === clientId);
@@ -2420,6 +2430,7 @@ export class InputQueueStore {
     const local = row.phase !== 'unsent' && record !== undefined && !record.sendStarted
       && !this.enqueueingClientIds.has(clientId) && !this.deferredDispatchClientIds.has(clientId)
       && !delivery?.hostObserved && !delivery?.sendingAttempts;
+    if (!local && this.pausedDevices.has(deviceId)) return null;
     const intent = new PendingInputDeleteIntent();
     intent.deviceId = deviceId;
     intent.sessionId = sessionId;
@@ -2607,8 +2618,24 @@ export class InputQueueStore {
     }
   }
 
+  editableConnectionInput(deviceId: string, sessionId: string, clientId: string): QueuedInputItem | undefined {
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)
+      || this.describePendingDeletion(deviceId, sessionId, clientId)?.effect !== 'local') return undefined;
+    return this.connectionWaitingBySession.get(sessionId)?.find((item: QueuedInputItem): boolean =>
+      item.clientId === clientId);
+  }
+
   async setEditLock(deviceId: string, sessionId: string, clientId: string, locked: boolean,
     lease: QueueEditLease): Promise<void> {
+    if (locked && this.editableConnectionInput(deviceId, sessionId, clientId) !== undefined) {
+      this.connectionEditLeases.set(clientId, lease);
+      return;
+    }
+    if (!locked && this.connectionEditLeases.get(clientId) === lease) {
+      this.connectionEditLeases.delete(clientId);
+      if (this.client?.getStatus(deviceId) === 'online') void this.pumpConnectionWaiting(sessionId);
+      return;
+    }
     const scope = this.usageLimitScopeGeneration;
     try {
       await this.writeEditLock(deviceId, sessionId, clientId, locked, lease);
@@ -2666,7 +2693,16 @@ export class InputQueueStore {
     images: RemoteImageRef[],
     files: RemoteSerializedAttachment[],
   ): Promise<void> {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    const waiting = this.editableConnectionInput(deviceId, sessionId, clientId);
+    if (waiting !== undefined) {
+      const next = this.cloneItemWithDocument(waiting, serialized, images, files);
+      this.outbox(deviceId).put(deviceId, sessionId, next.raw, false);
+      this.replaceConnectionWaiting(sessionId, (this.connectionWaitingBySession.get(sessionId) ?? [])
+        .map((item: QueuedInputItem): QueuedInputItem => item === waiting ? next : item));
+      this.notify();
+      return;
+    }
+    if (!this.sessionDeviceMatches(sessionId, deviceId)) throw new DlError('DEVICE_OFFLINE', 'Device unavailable');
     const item = this.findItem(sessionId, clientId, deviceId);
     if (item === null) throw new Error('Queued message is no longer pending');
     const next = this.cloneItemWithDocument(item, serialized, images, files);
@@ -3041,9 +3077,9 @@ export class InputQueueStore {
     this.remoteEvidenceEpochs.delete(sessionId);
   }
 
-  private sessionDeviceMatches(sessionId: string, deviceId: string): boolean {
+  private sessionDeviceMatches(sessionId: string, deviceId: string, allowPaused: boolean = false): boolean {
     if (deviceId.length === 0) return true;
-    if (this.unavailableDevices.has(deviceId)) return false;
+    if (this.unavailableDevices.has(deviceId) || (!allowPaused && this.pausedDevices.has(deviceId))) return false;
     const owner = this.sessionDevices.get(sessionId) ?? '';
     return owner.length === 0 || owner === deviceId;
   }
@@ -3190,7 +3226,7 @@ export class InputQueueStore {
     item: QueuedInputItem,
     session?: RemoteSession,
   ): void {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return;
     const target = new ConnectionDispatchTarget();
     target.deviceId = deviceId;
     target.session = session;
@@ -3235,6 +3271,7 @@ export class InputQueueStore {
         }
         if (!this.sessionDeviceMatches(sessionId, currentTarget.deviceId)) return;
         const item = waiting[0];
+        if (this.connectionEditLeases.has(item.clientId)) return;
         const delivery = this.localDeliveries.get(sessionId)?.get(item.clientId);
         if (delivery === undefined
           || !this.canSendInputDelivery(currentTarget.deviceId, sessionId, item.clientId)) return;
@@ -3416,6 +3453,7 @@ export class InputQueueStore {
   }
 
   private clearTransientClient(clientId: string): void {
+    this.connectionEditLeases.delete(clientId);
     this.enqueueingClientIds.delete(clientId);
     this.failedByClientId.delete(clientId);
     this.locallyRemovedClientIds.delete(clientId);

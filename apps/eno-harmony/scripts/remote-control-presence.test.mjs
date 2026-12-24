@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import test from 'node:test'
+import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js'
+
+const root = new URL('../entry/src/main/ets/', import.meta.url)
+const read = name => readFileSync(new URL(name + '.ets', root), 'utf8')
+const clean = source => source.replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '')
+  .replace(/^export\s+\{[^\n]+\}\s+from [^\n]+\n/gm, '').replace(/^export /gm, '')
+const methods = (path, names) => names.map(name => {
+  const source = read(path)
+  const start = source.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'))
+  assert.notEqual(start, -1, name)
+  return source.slice(start, source.indexOf('\n  }', start) + 4)
+}).join('\n')
+const extract = (path, name, end) => {
+  const source = read(path)
+  const start = source.indexOf(name)
+  assert.notEqual(start, -1, name)
+  const stop = source.indexOf(end, start)
+  assert.notEqual(stop, -1, end)
+  return source.slice(start, stop)
+}
+const paths = ['core/device-link/DlProtocol', 'core/tasks/ModelSpeed', 'core/tasks/ErrorAttention',
+  'core/tasks/TaskModels', 'core/tasks/TaskStore']
+const build = (source, dependencies, exports) => Function(...Object.keys(dependencies),
+  stripTypeScriptTypes(source, { mode: 'transform' }) + '\nreturn {' + exports + '}')(...Object.values(dependencies))
+const clientPath = 'core/device-link/DlClient'
+const appPath = 'core/AppServices'
+const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SerializedComposerDocument } = build(
+  paths.concat(['core/device-link/ReadPresence', 'core/shared-tasks/SharedCooldown',
+    'core/messages/RemoteReadRetries', 'core/messages/PersistentInputOutbox', 'core/messages/InputDeliveryProjection',
+    'core/messages/UsageLimitWait', 'core/messages/InputLanguage', 'core/messages/ComposerDocument', 'core/messages/InputQueueStore'])
+    .map(path => clean(read(path))).join('\n') + '\n' +
+  clean(extract('core/messages/MessageStore', 'export function buildPersistedUserContent', '\n}')) + '\n}\n' +
+  clean(extract(clientPath, 'export class DlInvokeOptions', '/** openLink')) +
+  clean(extract(clientPath, 'export class DlEvents', 'export class DlClientOptions')) +
+  clean(extract(clientPath, 'export function isSafeUnsentDlError', '/**')) +
+  clean(extract('core/device-link/InvokeScheduler', 'export function invokePhysicalPeerId', '\n}')) + '\n}\n' +
+  'class PresenceClient {\n' +
+  methods(clientPath, ['handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
+  'class PresenceApp {\n' + methods(appPath, ['buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
+  {
+    normalizeTaskTags,
+    hilog: { info() {}, warn() {} },
+    DOMAIN: 0,
+    TAG: '',
+    RelayRoute: { instance: { custom: true, async prepare() {}, assertGeneration() {}, authorization: token => token } },
+    NewSessionAttachmentAccess: class {},
+    AppConfig: { locale: 'en' },
+    AppAppearance: { instance: { replyStyle: () => '' } },
+    SharedTaskRuntime: class {
+      constructor(ports) { this.store = ports }
+      scope() { return '' }
+      current() { return true }
+    },
+  }, 'TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SerializedComposerDocument')
+
+function setup(inputQueue) {
+  const tasks = new TaskStore()
+  const revoked = []
+  const app = Object.assign(new PresenceApp(), {
+    tasks, inputQueue: inputQueue ?? { pauseDevice() {}, invalidateDevice() {}, resyncDevice() {}, reconcileDeviceSnapshot() {} },
+    linkGeneration: 1, queuePresence: new Map(), sharedRemoteControl: new Map(),
+    auth: { sessionEpoch: 1, isLoggedIn: true, async ensureDeviceId() { return 'phone' } },
+    pendingTaskReads: new Map(), newSessionCreations: { onCreationTargetReady() {} },
+    pluginEngines: { invalidate() {} }, remoteAgentCatalogs: { markStale() {} },
+    invalidateUsageDevice() {}, recoverPeerReads() {}, syncSessionSubscriptions() {},
+    revokeCatalogAccess(peer) { revoked.push(peer) },
+    sharedContext: {}, messages: { forgetScopedSession() {} },
+    interactions: { invalidateSession() {} }, modulePushListeners: [],
+  })
+  const client = Object.assign(new PresenceClient(), {
+    opts: {
+      events: app.buildEvents(),
+      remoteControlDecisionFor: deviceId => tasks.remoteControlDecisionFor(deviceId),
+    },
+    pending: new Map(),
+    resendOpening() {},
+    getStatus: () => 'online',
+  })
+  app.client = client
+  const presence = (deviceId, online, remoteControlEnabled) =>
+    client.handlePresence({ payload: { deviceId, deviceName: deviceId, platform: 'darwin', online, remoteControlEnabled } })
+  const directory = async (deviceId, online, remoteControlEnabled) => {
+    app.http = { requestJson: async () => ({ statusCode: 200, body: JSON.stringify([
+      { deviceId, name: deviceId, platform: 'darwin', online, remoteControlEnabled },
+    ]) }) }
+    assert.equal(await app.loadDevicesOnce(), true)
+  }
+  app.isSharedTaskPeer = deviceId => deviceId.length > 128
+  const { TaskPage } = build('class TaskPage {\n' +
+    methods('pages/TaskPage', ['syncDeviceAccess', 'headerNotice', 'composerEnabledForInput', 'canSend']) + '\n}',
+    { AppServices: { instance: app }, pendingInteractionsBlockRemoteComposer: () => false }, 'TaskPage')
+  const page = Object.assign(new TaskPage(), {
+    deviceId: 'a', v12String: key => key, incomingDraftRestored: true, pendingInteractions: [],
+    incomingDocumentReady: () => true, composerNeedsModelReselection: () => false,
+    imageQueue: { hasFailed: () => false }, fileQueue: { hasFailed: () => false },
+    session: () => tasks.findSessionById('a-session', 'a'), teammateLocationText: () => '',
+  })
+  const status = deviceId => {
+    const row = tasks.deviceList.find(row => row.deviceId === deviceId)
+    return [row.online, row.remoteControlKnown, row.remoteControlEnabled]
+  }
+  const seed = deviceId => tasks.upsertSession(deviceId, Object.assign(new RemoteSession(), {
+    id: deviceId + '-session', title: deviceId + ' title', status: 'active',
+  }))
+  const title = deviceId => tasks.findSessionById(deviceId + '-session', deviceId)?.title
+  return { app, tasks, client, page, presence, directory, status, seed, title, revoked }
+}
+
+test('offline presence preserves the open task and leaves the second computer available', async () => {
+  const { app, tasks, client, page, presence, status, seed, title, revoked } = setup()
+  for (const peer of ['a', 'b']) {
+    presence(peer, true, true)
+    seed(peer)
+  }
+  app.localNetworkUnavailable = true
+  page.syncDeviceAccess()
+  assert.equal(page.headerNotice(), '')
+  assert.equal(page.composerEnabledForInput(), true)
+  assert.equal(title('a'), 'a title')
+  app.localNetworkUnavailable = false
+  const opening = { offline: false, disabled: false }
+  client.pending.set('link', { deviceId: 'a', opening })
+  presence('a', false, false)
+  assert.equal(title('a'), 'a title')
+  assert.deepEqual(revoked, [])
+  assert.deepEqual(status('a'), [false, true, true])
+  assert.equal(tasks.confirmedComputerOffline('a'), true)
+  let writes = 0
+  tasks.attach({ async invoke() { writes++; return { payload: { ok: true } } } })
+  assert.equal((await tasks.patchSessionOutcome('a', 'a-session', { title: 'changed' })).code, 'DEVICE_OFFLINE')
+  assert.equal(writes, 0)
+  page.syncDeviceAccess()
+  assert.equal(page.headerNotice(), 'v160_device_offline')
+  assert.equal(page.composerEnabledForInput(), true)
+  assert.equal(page.canSend(true), true)
+  assert.deepEqual(opening, { offline: true, disabled: false })
+  assert.equal(title('b'), 'b title')
+  assert.equal(tasks.confirmedComputerOnline('b'), true)
+  presence('a', true, true)
+  assert.equal(tasks.confirmedComputerOnline('a'), true)
+  page.syncDeviceAccess()
+  assert.equal(page.headerNotice(), '')
+  assert.equal(title('a'), 'a title')
+})
+
+test('relay reconnect keeps the composer and send action available without a computer offline notice', () => {
+  const { client, page, presence, seed } = setup()
+  presence('a', true, true)
+  seed('a')
+  client.getStatus = () => 'connecting'
+  page.syncDeviceAccess()
+  assert.equal(page.composerEnabledForInput(), true)
+  assert.equal(page.canSend(true), true)
+  assert.equal(page.remoteControlsUnavailable, true)
+  assert.equal(page.headerNotice(), '')
+})
+
+test('explicit remote-control denial clears sessions and survives an offline frame until re-enabled', () => {
+  const { client, page, presence, status, seed, title, revoked } = setup()
+  presence('a', true, true)
+  seed('a')
+  presence('a', true, false)
+  assert.equal(title('a'), undefined)
+  assert.deepEqual(revoked, ['a'])
+  const opening = { offline: false, disabled: false }
+  client.pending.set('link', { deviceId: 'a', opening })
+  presence('a', false, true)
+  assert.deepEqual(status('a'), [false, true, false])
+  assert.equal(opening.disabled, true)
+  page.syncDeviceAccess()
+  assert.equal(page.deviceDisabled, true)
+  assert.equal(page.composerEnabledForInput(), false)
+  assert.equal(page.canSend(true), false)
+  presence('a', true, true)
+  assert.deepEqual(status('a'), [true, true, true])
+  assert.equal(opening.disabled, false)
+})
+
+test('first offline presence and directory entries have unknown remote-control permission', async () => {
+  const { page, tasks, presence, directory, status } = setup()
+  presence('a', false, false)
+  await directory('b', false, false)
+  page.syncDeviceAccess()
+  assert.equal(page.deviceDisabled, false)
+  assert.equal(page.headerNotice(), '')
+  assert.equal(page.composerEnabledForInput(), true)
+  for (const peer of ['a', 'b']) {
+    assert.deepEqual(status(peer), [false, false, false])
+    assert.equal(tasks.confirmedComputerOnline(peer), false)
+  }
+})
+
+test('stale offline directory rows cannot override online presence or clear a known denial', async () => {
+  const { presence, directory, status, seed, title, revoked } = setup()
+  presence('a', true, true)
+  seed('a')
+  await directory('a', false, false)
+  assert.deepEqual(status('a'), [true, true, true])
+  assert.deepEqual(revoked, [])
+  assert.equal(title('a'), 'a title')
+  presence('a', false, false)
+  await directory('a', false, false)
+  assert.deepEqual(status('a'), [false, true, true])
+  assert.equal(title('a'), 'a title')
+  await directory('a', true, false)
+  assert.equal(title('a'), undefined)
+  await directory('a', false, true)
+  assert.deepEqual(status('a'), [true, true, false])
+})
+
+test('presence and directory pauses preserve queued input and recovery sends its client ID once', async () => {
+  const files = new Map()
+  const queue = new InputQueueStore({
+    mkdir() {},
+    list: () => [],
+    readText: path => files.get(path),
+    writeAtomic: (_temp, path, data) => files.set(path, data),
+    unlink: path => files.delete(path),
+  }, '/test-outbox')
+  queue.setAccountScope('account')
+  const { app, tasks, presence, directory, seed } = setup(queue)
+  const sends = []
+  queue.attach({
+    getStatus: () => 'online',
+    connectionIdentity: () => 'owner-link',
+    async invoke(device, options) {
+      assert.equal(device, 'a')
+      options.preSend?.()
+      if (options.channel === 'maker:input:enqueue') sends.push(options.args[1])
+      else assert.equal(options.channel, 'maker:input:get-projection')
+      const pendingQueue = sends.map(({ clientId, text, persistedContent }) => ({ clientId, text, persistedContent }))
+      return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue } } }
+    },
+  })
+  const recoveries = []
+  const resyncDevice = queue.resyncDevice.bind(queue)
+  queue.resyncDevice = device => {
+    const recovery = resyncDevice(device)
+    recoveries.push(recovery)
+    return recovery
+  }
+  try {
+    presence('a', true, true)
+    seed('a')
+    presence('a', false, false)
+    assert.equal(await queue.enqueueText('a', tasks.findSessionById('a-session', 'a'), 'draft', [], 'once'), 'once')
+    assert.equal(queue.getBubbles('a-session', 'a')[0]?.phase, 'connection-waiting')
+    await directory('a', false, false)
+    assert.equal(await queue.refresh('a', 'a-session'), false)
+    assert.equal(queue.hasBackgroundSend(), true)
+    assert.deepEqual(sends, [])
+
+    const session = tasks.findSessionById('a-session', 'a')
+    await queue.enqueueText('a', session, 'discard this', [], 'cancel')
+    const removal = queue.describePendingDeletion('a', 'a-session', 'cancel')
+    assert.equal(removal?.effect, 'local')
+    assert.equal(await queue.confirmPendingDeletion(removal, () => true), 'submitted')
+    const lease = new QueueEditLease('edit')
+    await queue.setEditLock('a', 'a-session', 'once', true, lease)
+    const edited = Object.assign(new SerializedComposerDocument(), { text: 'edited while offline' })
+    await queue.updateDocument('a', 'a-session', 'once', edited, [], [])
+    assert.equal(queue.getBubbles('a-session', 'a')[0]?.text, 'edited while offline')
+    presence('a', true, true)
+    presence('a', true, true)
+    await Promise.all(recoveries)
+    assert.deepEqual(sends, [])
+    await queue.setEditLock('a', 'a-session', 'once', false, lease)
+    await app.loadDevicesOnce()
+    await Promise.all(recoveries)
+    assert.deepEqual(sends.map(row => [row.clientId, row.text]), [['once', 'edited while offline']])
+    assert.equal(queue.hasBackgroundSend(), false)
+  } finally {
+    queue.clearAll()
+  }
+})
+
+test('closing a revoked shared scope clears its task while keeping the owner task', async () => {
+  const queue = new InputQueueStore()
+  const { app, presence, seed, title } = setup(queue)
+  const peer = JSON.stringify(['share', 'guest', 'membership', 'a']).padEnd(129, '~')
+  const closed = []
+  app.modulePushListeners.push((device, event, reason) => closed.push([device, event, reason]))
+  presence('a', true, true)
+  seed('a')
+  seed(peer)
+  const shared = await app.createSharedTasks(1)
+  shared.closed({ peer, sessionId: peer + '-session' })
+  assert.equal(title(peer), undefined)
+  assert.equal(title('a'), 'a title')
+  assert.deepEqual(closed, [[peer, 'link-closed', 'ACCESS_REVOKED']])
+})

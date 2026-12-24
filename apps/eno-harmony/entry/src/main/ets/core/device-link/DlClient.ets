@@ -21,7 +21,7 @@ import {
   OWNER_CONTROLLER_CAPABILITIES, encodeEnvelope, decodeEnvelope,
   DlError,
 } from './DlProtocol';
-import { safeErrorMessage } from '../tasks/TaskModels';
+import { resolveRemoteControlDecision, safeErrorMessage } from '../tasks/TaskModels';
 import { ConnectionAttemptState } from './ConnectionAttemptState';
 import { gunzipInvokeResult } from './InvokeResultGunzip';
 import { InvokeSignal, listingFlightKey, isControllerCoalescibleListingChannel, isViewPackageBlockRequest, resolveInvokePriority, createInvokeTransfers, InvokeTransfers, PreparedInvokeTransfer } from './portable/index';
@@ -165,6 +165,7 @@ export class DlClientOptions {
   };
   /** As the shared client's transportAttestation: attached to every link-open with its own request id. */
   transportAttestation: (peer: string, requestId: string) => Record<string, Object> | undefined = () => undefined;
+  remoteControlDecisionFor: (peer: string) => boolean | undefined = () => undefined;
   events: DlEvents = new DlEvents();
 }
 
@@ -684,7 +685,9 @@ export class DlClient {
     this.pending.forEach((request: PendingRequest): void => {
       const opening = request.opening;
       if (!opening || request.deviceId !== snap.deviceId) return;
-      opening.disabled = snap.remoteControlKnown && !snap.remoteControlEnabled;
+      const known = this.opts.remoteControlDecisionFor(snap.deviceId);
+      opening.disabled = resolveRemoteControlDecision(snap.online, snap.remoteControlKnown, snap.remoteControlEnabled,
+        known ?? (opening.disabled ? false : undefined)) === false;
       if (!snap.online) opening.offline = true;
       else this.resendOpening(opening, true);
     });
