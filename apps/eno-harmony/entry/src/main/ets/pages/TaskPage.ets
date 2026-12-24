@@ -6116,8 +6116,7 @@ export struct TaskPageContent {
       (item: RenderItem): string => this.renderItemNodeKey(item));
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
-    this.ensureImageUrls(this.items);
-    this.ensureSubagentDetailImages();
+    this.ensureVisibleImages();
     this.positionMessagesAfterRefresh(tailChanged, previousItems);
     this.syncTaskRead();
   }
@@ -6282,6 +6281,7 @@ export struct TaskPageContent {
     if (child === undefined) return;
     if (!this.isIn(this.expandedWorkGroups, item.key)) {
       this.expandedWorkGroups = this.expandedWorkGroups.concat([item.key]);
+      this.ensureImageUrls(children);
     }
     this.revealFocusedMessage(child, clientId);
   }
@@ -7795,6 +7795,7 @@ export struct TaskPageContent {
     });
     this.loadDeferredWork(this.questionReadingSection !== null ? this.questionReadingItems : this.items,
       key, this.expandedWorkGroups.indexOf(key) >= 0);
+    this.ensureVisibleImages();
   }
 
   private loadDeferredWork(items: RenderItem[], target: string, expanded: boolean): void {
@@ -7821,7 +7822,9 @@ export struct TaskPageContent {
     return findSubagentGroupByKey(this.questionReadingSection !== null ? this.questionReadingItems : this.items, this.subagentDetailKey);
   }
 
-  private ensureSubagentDetailImages(): void {
+  private ensureVisibleImages(): void {
+    this.ensureImageUrls(this.items);
+    if (this.questionReadingSection !== null) this.ensureImageUrls(this.questionReadingItems);
     const detail = this.currentSubagentDetail();
     if (detail !== null) this.ensureImageUrls(detail.children);
   }
@@ -10493,8 +10496,7 @@ export struct TaskPageContent {
     const next = buildRenderItems(visible, false, undefined, false, '', 'unknown', false, section.hasMore);
     this.questionReadingHasOlder = section.hasMore && visible.length === rows.length;
     this.questionReadingItems = next;
-    this.ensureImageUrls(next);
-    this.ensureSubagentDetailImages();
+    this.ensureVisibleImages();
     this.reconcileSearchSelection();
     this.reconcileShareSelection();
     this.questionReadingData.replace(next, this.historyRenderPrependCount(previous, next),
@@ -19108,6 +19110,13 @@ export struct TaskPageContent {
           this.ensureImageSource(ref.url, ref);
         }
         this.ensureDeliveredFileThumbnails(media.files.slice(0, 5));
+        continue;
+      }
+      if (item.type === 'work_group' || item.type === 'subagent_group') {
+        if (this.isIn(this.expandedWorkGroups, item.key)) {
+          this.ensureImageUrls(item.type === 'work_group'
+            ? (item as RenderWorkGroupItem).children : (item as RenderSubagentGroupItem).children);
+        }
         continue;
       }
       if (item.type !== 'message') continue;

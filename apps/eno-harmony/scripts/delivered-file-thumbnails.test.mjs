@@ -19,6 +19,7 @@ ${attachmentFileTypes}
 function findSubagentGroupByKey(items, key) {
   return items.find(item => item.type === 'subagent_group' && item.key === key) ?? null;
 }
+function uiAnimateState(_context, action) { action() }
 function isAbsoluteMediaPath(value) {
   return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
 }
@@ -51,7 +52,11 @@ const deliveredMethods = source.slice(source.indexOf('  private ensureDeliveredF
 const normalizeMethod = source.slice(source.indexOf('  private normalizeMarkdownImageUrl('), source.indexOf('  private resolveImageUrl('))
 const imageUrlsMethod = source.slice(source.indexOf('  private ensureImageUrls('), source.indexOf('  private ensureDeliveredFileThumbnails('))
 const subagentMethods = source.slice(source.indexOf('  private currentSubagentDetail('), source.indexOf('  private closeSubagentDetail('))
-const allMethods = subagentMethods + methods + imageUrlsMethod + deliveredMethods + normalizeMethod
+const between = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)))
+const expandMethods = between('  private toggleWorkGroup(', '  private loadDeferredWorkChildren(')
+  + between('  private revealFocusedMessage(', '  private focusMessageTarget(')
+  + source.match(/  private toggleExpanded\([\s\S]*?\n  }\n/)[0] + source.match(/  private isIn\([\s\S]*?\n  }\n/)[0]
+const allMethods = subagentMethods + expandMethods + methods + imageUrlsMethod + deliveredMethods + normalizeMethod
 const create = Function('AppServices', 'hilog', 'normalizeImageUrlScheme', 'parseAttachmentOssRef', 'isImageMimeType',
   stripTypeScriptTypes(errorClass + '\n' + media + '\n' + helperStubs + '\nclass Page { subscribe() {\n' + subscription + '\n}\n' + allMethods +
     '\n}\n') + 'return { Page, DlError }')
@@ -86,7 +91,8 @@ function makePage(isShared = false) {
   const page = Object.assign(new Page(), {
     deviceId: 'host', imageStates: new Map(), imageSources: new Map(), imageResolutions: new Map(),
     interruptedImages: new Map(), syncCloudStall() {}, items: [], questionReadingSection: null,
-    subagentDetailKey: '', loadDeferredWorkChildren() {},
+    subagentDetailKey: '', loadDeferredWorkChildren() {}, expandedWorkGroups: [], getUIContext() {},
+    renderItemContainsClientId(row, clientId) { return row.clientId === clientId || (row.children ?? []).some(child => child.clientId === clientId) },
     session() { return { workingDir: '/task', remoteHostId: '' } },
   })
   page.subscribe()
@@ -171,13 +177,44 @@ test('subagent group children images are requested when detail is opened, not be
   f.page.items = [subagentGroup]
   f.page.ensureImageUrls(f.page.items)
   assert.equal(f.calls.length, 0)
-  f.page.ensureSubagentDetailImages()
+  f.page.ensureVisibleImages()
   assert.equal(f.calls.length, 0)
   f.page.openSubagentDetail(subagentGroup)
   assert.equal(f.calls.length, 1)
   assert.equal(f.calls[0].url, f.page.deliveredFileImageRef(imgFile).url)
   const later = makeFile('later.png', 'xdt-file://local/?path=%2Ftask%2Flater.png', '/task/later.png')
   subagentGroup.children.push({ type: 'tool_media', images: [], files: [later] })
-  f.page.ensureSubagentDetailImages()
+  f.page.ensureVisibleImages()
   assert.equal(f.calls.length, 2)
+})
+
+function subagentWithImage(key, name) {
+  const file = makeFile(name, `xdt-file://local/?path=%2Ftask%2F${name}`, `/task/${name}`)
+  return { type: 'subagent_group', key, children: [{ type: 'tool_media', images: [], files: [file], clientId: name }] }
+}
+
+test('expanding a subagent group in place requests its images and later arrivals', () => {
+  const f = makePage(false)
+  const nested = subagentWithImage('inner', 'inner.png')
+  const outer = subagentWithImage('outer', 'outer.png')
+  outer.children.push(nested)
+  f.page.items = [outer]
+  f.page.ensureVisibleImages()
+  assert.equal(f.calls.length, 0)
+  f.page.toggleWorkGroup('outer')
+  assert.equal(f.calls.length, 1)
+  f.page.toggleWorkGroup('inner')
+  assert.equal(f.calls.length, 2)
+  outer.children.push(subagentWithImage('x', 'later.png').children[0])
+  f.page.ensureVisibleImages()
+  assert.equal(f.calls.length, 3)
+})
+
+test('jumping to a message inside a subagent group requests its images', () => {
+  const f = makePage(false)
+  const group = subagentWithImage('outer', 'outer.png')
+  f.page.items = [group]
+  f.page.revealFocusedMessage(group, 'outer.png')
+  assert.deepEqual(f.page.expandedWorkGroups, ['outer'])
+  assert.equal(f.calls.length, 1)
 })
