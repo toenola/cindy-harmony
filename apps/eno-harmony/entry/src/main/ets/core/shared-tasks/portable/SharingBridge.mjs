@@ -8,7 +8,7 @@ import { uploadNativeMedia, readNativeMedia } from '../../../../../../../../../p
 import { sharedTaskHostPeer } from '../../../../../../../../../packages/device-link/src/sharedTaskPeer.ts';
 import { buildAgentNetMediaKey, parseAgentNetMediaKey, agentNetMediaBinding } from '../../../../../../../../../packages/agent-net-protocol/src/index.ts';
 import { fromBase64Url, toBase64Url } from '../../../../../../../../../packages/agent-net/src/portableBytes.ts';
-import { certificatePayload, certificatePolicyValid, delegationPayload, delegationPolicyValid, agentNetSharingSubject }
+import { certificatePayload, certificatePolicyValid, delegationPayload, delegationPolicyValid, agentNetSharingSubject, agentNetProofNow }
   from '../../../../../../../../../packages/agent-net-protocol/src/index.ts';
 import '../../../../../../../native/portable/polyfill.ts';
 
@@ -67,7 +67,7 @@ export async function createAgentNetSharing(configText, host) {
       close() { wire.close(); wires.delete(wire); } };
     const wire = host.socket(address, JSON.stringify(headers), {
       open() { socket.readyState = 1; }, message(data, binary) { if (!closed) socket.onmessage?.({ data: binary ? fromBase64Url(data).buffer : data }); },
-      error(status) { socket.onerror?.({ message: status === 401 || status === 403 ? 'AGENT_NET_UPGRADE_' + status : 'AGENT_NET_SHARING_NETWORK_ERROR' }); },
+      error(status) { socket.onerror?.({ message: status === 401 || status === 403 ? 'HTTP ' + status : 'AGENT_NET_SHARING_NETWORK_ERROR' }); },
       close(code) { socket.readyState = 3; socket.onclose?.({ code }); } });
     wires.add(wire); return socket;
   };
@@ -75,7 +75,7 @@ export async function createAgentNetSharing(configText, host) {
     privateSharing: config.v === 3, ownerPinnedHttp: config.ownerPinnedHttp === true, signer: businessSigner, assertCurrent: guard,
     hash: bytes => fromBase64Url(host.sha256(toBase64Url(bytes))), fetch,
     getIdentityCard: async nonce => JSON.parse(await host.identityCard(nonce)),
-    ...(config.privateMember ? { memberAuthorization: (method, path, body) => host.memberAuthorization(method, path, body) } : {}) });
+    ...(config.privateMember ? { memberAuthorization: (method, path, body) => host.memberAuthorization(method, path, body, agentNetProofNow(config.server)) } : {}) });
   const guestSubject = config.v === 3 ? 'guest:' + businessSigner.identity.signingKey
     : agentNetSharingSubject(config.accountId, config.localRegion, config.region);
   const mediaEngine = { command: async input => command('applicant', input), assertCurrent: guard };
@@ -92,9 +92,9 @@ export async function createAgentNetSharing(configText, host) {
     for (const wire of wires) wire.close(); wires.clear(); host.destroy();
   };
   const deferRejectedTransport = error => {
-    if (!isAgentNetGuestAuthRejection(error) && !isAgentNetDelegationExpired(error)
-      && ![401, 403, 404].includes(error?.status)) return false;
-    host.deferTransport?.(Date.now() + 60_000);
+    const expired = isAgentNetDelegationExpired(error);
+    if (!expired && !isAgentNetGuestAuthRejection(error) && ![401, 403, 404].includes(error?.status)) return false;
+    host.deferTransport?.(Date.now() + (expired ? 5_000 : 60_000));
     return true;
   };
   const renew = async () => {
@@ -138,7 +138,6 @@ export async function createAgentNetSharing(configText, host) {
         socket.on('close', code => {
           if (closed) return;
           clearTimeout(renewal);
-          if (live.api.delegation.expiresAt <= Date.now()) deferRejectedTransport(new Error('AGENT_NET_DELEGATION_EXPIRED'));
           host.close(code || 1006);
         });
         socket.on('error', () => { if (!closed) host.error(); });
@@ -195,8 +194,6 @@ export function installSharingWebApis(parseUrl, queryPairs) {
   if (typeof globalThis.URL !== 'function') globalThis.URL = class {
     constructor(value) { Object.assign(this, JSON.parse(parseUrl(String(value)))); }
   };
-  if (!Object.getOwnPropertyDescriptor(globalThis.URL.prototype, 'origin'))
-    Object.defineProperty(globalThis.URL.prototype, 'origin', { get() { return this.protocol + '//' + this.host; }, configurable: true });
   if (!Object.getOwnPropertyDescriptor(globalThis.URL.prototype, 'searchParams'))
     Object.defineProperty(globalThis.URL.prototype, 'searchParams', { get() { return new SharingSearchParams((this.search || '').replace(/^\?/, '')); }, configurable: true });
 }

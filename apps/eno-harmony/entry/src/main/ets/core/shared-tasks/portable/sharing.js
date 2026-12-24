@@ -232,6 +232,9 @@ var AgentNetClockOffsetStore = class {
   }
 };
 var sharedAgentNetClockOffsets = new AgentNetClockOffsetStore();
+function agentNetProofNow(base, now2 = Date.now()) {
+  return sharedAgentNetClockOffsets.proofNow(base, now2);
+}
 
 // .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/index.ts
 var MAX_FRAME_BYTES = 64 * 1024;
@@ -9624,7 +9627,7 @@ async function createAgentNetSharing(configText, host) {
         if (!closed) socket.onmessage?.({ data: binary ? fromBase64Url(data).buffer : data });
       },
       error(status) {
-        socket.onerror?.({ message: status === 401 || status === 403 ? "AGENT_NET_UPGRADE_" + status : "AGENT_NET_SHARING_NETWORK_ERROR" });
+        socket.onerror?.({ message: status === 401 || status === 403 ? "HTTP " + status : "AGENT_NET_SHARING_NETWORK_ERROR" });
       },
       close(code) {
         socket.readyState = 3;
@@ -9645,7 +9648,7 @@ async function createAgentNetSharing(configText, host) {
     hash: (bytes) => fromBase64Url(host.sha256(toBase64Url(bytes))),
     fetch: fetch2,
     getIdentityCard: async (nonce) => JSON.parse(await host.identityCard(nonce)),
-    ...config.privateMember ? { memberAuthorization: (method, path, body) => host.memberAuthorization(method, path, body) } : {}
+    ...config.privateMember ? { memberAuthorization: (method, path, body) => host.memberAuthorization(method, path, body, agentNetProofNow(config.server)) } : {}
   });
   const guestSubject = config.v === 3 ? "guest:" + businessSigner.identity.signingKey : agentNetSharingSubject(config.accountId, config.localRegion, config.region);
   const mediaEngine = { command: async (input) => command("applicant", input), assertCurrent: guard };
@@ -9674,8 +9677,9 @@ async function createAgentNetSharing(configText, host) {
     host.destroy();
   };
   const deferRejectedTransport = (error) => {
-    if (!isAgentNetGuestAuthRejection(error) && !isAgentNetDelegationExpired(error) && ![401, 403, 404].includes(error?.status)) return false;
-    host.deferTransport?.(Date.now() + 6e4);
+    const expired = isAgentNetDelegationExpired(error);
+    if (!expired && !isAgentNetGuestAuthRejection(error) && ![401, 403, 404].includes(error?.status)) return false;
+    host.deferTransport?.(Date.now() + (expired ? 5e3 : 6e4));
     return true;
   };
   const renew = async () => {
@@ -9766,7 +9770,6 @@ async function createAgentNetSharing(configText, host) {
         socket.on("close", (code) => {
           if (closed) return;
           clearTimeout(renewal);
-          if (live.api.delegation.expiresAt <= Date.now()) deferRejectedTransport(new Error("AGENT_NET_DELEGATION_EXPIRED"));
           host.close(code || 1006);
         });
         socket.on("error", () => {
@@ -9888,10 +9891,6 @@ function installSharingWebApis(parseUrl, queryPairs) {
       Object.assign(this, JSON.parse(parseUrl(String(value))));
     }
   };
-  if (!Object.getOwnPropertyDescriptor(globalThis.URL.prototype, "origin"))
-    Object.defineProperty(globalThis.URL.prototype, "origin", { get() {
-      return this.protocol + "//" + this.host;
-    }, configurable: true });
   if (!Object.getOwnPropertyDescriptor(globalThis.URL.prototype, "searchParams"))
     Object.defineProperty(globalThis.URL.prototype, "searchParams", { get() {
       return new SharingSearchParams((this.search || "").replace(/^\?/, ""));

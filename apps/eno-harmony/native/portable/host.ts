@@ -80,7 +80,7 @@ export async function connect(configText, host) {
     const wire = host.socket(url, JSON.stringify(headers), {
       open() { ws.readyState=1; },
       message(data,binary) { if(!closed) ws.onmessage?.({data:binary ? fromBase64Url(data).buffer : data}); },
-      error(status) { ws.onerror?.({message: status === 401 || status === 403 ? 'AGENT_NET_UPGRADE_' + status : 'AGENT_NET_NETWORK_ERROR'}); },
+      error(status) { ws.onerror?.({message: status === 401 || status === 403 ? 'HTTP ' + status : 'AGENT_NET_NETWORK_ERROR'}); },
       close(code) { ws.readyState=3; ws.onclose?.({code}); }
     });
     sockets.add(wire);
@@ -114,15 +114,6 @@ export async function connect(configText, host) {
   let transport;
   let socket;
   try {
-    const relayInfo = await host.request(config.baseUrl + '/api/agent-net/info', 'GET', '{}', '').then(text => {
-      const reply = JSON.parse(text);
-      if (reply.status >= 200 && reply.status < 300) {
-        syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
-        return reply.body ? JSON.parse(reply.body) : null;
-      }
-      return null;
-    }).catch(() => null);
-    guard();
     socket = await AgentNetSocket.openWithBindings({
       client,userId:config.accountId,assertCurrent:guard,lanDiscovery:!!host.createLan,
       onIdentityRefused: reason => { host.identityRefused?.(reason); },
@@ -143,8 +134,14 @@ export async function connect(configText, host) {
             async () => sanitizeCandidateIps(JSON.parse(await host.localAddresses())),true);
           const created = transport;
           if (created.supports('stun') || created.supports('relay-udp-v2')) {
-            const server = relayInfo ? agentNetStunServer(config.baseUrl, relayInfo) : null;
-            if (server) void created.configureUdpServer(server).catch(() => undefined);
+            void host.request(config.baseUrl + '/api/agent-net/info', 'GET', '{}', '').then(text => {
+              guard();
+              const reply = JSON.parse(text);
+              syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
+              const server = reply.status === 200 && reply.body
+                ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
+              if (server) return created.configureUdpServer(server);
+            }).catch(() => undefined);
           }
           return created;
         }

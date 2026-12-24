@@ -3,7 +3,7 @@ export interface SharingWireCallbacks {
   open(): void;
   message(data: string, binary: boolean): void;
   close(code: number): void;
-  error(): void;
+  error(status: number): void;
 }
 export interface SharingWireSocket {
   send(data: string, binary: boolean): void;
@@ -14,7 +14,7 @@ export interface SharingNativeHost {
   command(engine: string, input: string): string;
   sha256(base64url: string): string;
   identityCard(nonce: string): Promise<string>;
-  memberAuthorization(method: string, path: string, body: string): Promise<string>;
+  memberAuthorization(method: string, path: string, body: string, at: number): Promise<string>;
   request(address: string, method: string, headers: string, body: string, binary: boolean): Promise<string>;
   socket(address: string, headers: string, callbacks: SharingWireCallbacks): SharingWireSocket;
   message(text: string): void;

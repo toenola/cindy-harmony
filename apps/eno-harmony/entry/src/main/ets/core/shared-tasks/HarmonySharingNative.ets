@@ -29,16 +29,16 @@ class NativeSharingWire implements SharingWireSocket {
   private current: () => void;
   constructor(address: string, headers: string, callbacks: SharingWireCallbacks, current: () => void) {
     this.current = current;
-    this.wire.on('open', (error: BusinessError): void => { if (!this.active) return; try { current(); if (error) callbacks.error(error.code); else callbacks.open(); } catch { this.close(); } });
+    this.wire.on('open', (error: BusinessError): void => { if (!this.active) return; try { current(); if (error) callbacks.error(0); else callbacks.open(); } catch { this.close(); } });
     this.wire.on('message', (error: BusinessError, data: string | ArrayBuffer): void => {
       if (!this.active) return;
-      try { current(); if (error) callbacks.error(error.code); else callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string'); }
+      try { current(); if (error) callbacks.error(0); else callbacks.message(typeof data === 'string' ? data : base64Url(new Uint8Array(data)), typeof data !== 'string'); }
       catch { this.close(); }
     });
-    this.wire.on('error', (error: BusinessError): void => { if (this.active) callbacks.error(error.code); });
+    this.wire.on('error', (error: BusinessError): void => { if (this.active) callbacks.error(Number((error as BusinessError<string>).data ?? '0')); });
     this.wire.on('close', (_error: BusinessError, result: webSocket.CloseResult): void => { if (this.active) { this.active = false; callbacks.close(result.code); } });
     const options: webSocket.WebSocketRequestOptions = { header: JSON.parse(headers) as Record<string, string> };
-    void this.wire.connect(address, options).catch((error: BusinessError): void => { if (this.active) callbacks.error(error.code); });
+    void this.wire.connect(address, options).catch((): void => { if (this.active) callbacks.error(0); });
   }
   send(data: string, binary: boolean): void {
     if (!this.active) throw new SharedTaskFault('NOT_CONNECTED'); this.current();
@@ -78,14 +78,14 @@ class NativeHost implements SharingNativeHost {
     this.check(); if (response.statusCode < 200 || response.statusCode >= 300) throw new SharedTaskFault('SHARING_IDENTITY_UNAVAILABLE');
     return response.body;
   }
-  async memberAuthorization(method: string, path: string, body: string): Promise<string> {
+  async memberAuthorization(method: string, path: string, body: string, at: number): Promise<string> {
     this.check(); const current = RelayRoute.instance.agentNet;
     if (!this.config.privateMember || !current || current.baseUrl !== this.config.server || current.rootPublicKey !== this.config.rootPublicKey
       || readStr(current.certificate, 'networkId') !== this.config.networkId || readStr(current.certificate, 'subject') !== this.config.subject) throw new SharedTaskFault('AGENT_NET_SHARING_MEMBER_UNAVAILABLE');
     const member = this.engines.get('member'); if (!member) throw new SharedTaskFault('AGENT_NET_SHARING_MEMBER_UNAVAILABLE');
     const random: Record<string, string> = { 'op': 'random' };
     const entropy = readStr(recordOrEmpty(JSON.parse(member.command(JSON.stringify(random))) as Object), 'value');
-    const at = Date.now(), nonce = entropy.slice(0, 24);
+    const nonce = entropy.slice(0, 24);
     if (nonce.length !== 24) throw new SharedTaskFault('INVALID_NATIVE_RANDOM');
     const payload: Object[] = ['cindy-agent-net/request/2', method.toUpperCase(), path, hashText(body), at, nonce];
     const request: Record<string, string> = { 'op': 'sign', 'text': JSON.stringify(payload) };

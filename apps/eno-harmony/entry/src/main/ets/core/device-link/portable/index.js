@@ -11818,7 +11818,7 @@ async function connect(configText, host) {
         if (!closed) ws.onmessage?.({ data: binary ? fromBase64Url(data).buffer : data });
       },
       error(status) {
-        ws.onerror?.({ message: status === 401 || status === 403 ? "AGENT_NET_UPGRADE_" + status : "AGENT_NET_NETWORK_ERROR" });
+        ws.onerror?.({ message: status === 401 || status === 403 ? "HTTP " + status : "AGENT_NET_NETWORK_ERROR" });
       },
       close(code) {
         ws.readyState = 3;
@@ -11868,15 +11868,6 @@ async function connect(configText, host) {
   let transport;
   let socket;
   try {
-    const relayInfo = await host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text2) => {
-      const reply = JSON.parse(text2);
-      if (reply.status >= 200 && reply.status < 300) {
-        syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
-        return reply.body ? JSON.parse(reply.body) : null;
-      }
-      return null;
-    }).catch(() => null);
-    guard();
     socket = await AgentNetSocket.openWithBindings({
       client,
       userId: config.accountId,
@@ -11906,8 +11897,13 @@ async function connect(configText, host) {
           );
           const created = transport;
           if (created.supports("stun") || created.supports("relay-udp-v2")) {
-            const server = relayInfo ? agentNetStunServer(config.baseUrl, relayInfo) : null;
-            if (server) void created.configureUdpServer(server).catch(() => void 0);
+            void host.request(config.baseUrl + "/api/agent-net/info", "GET", "{}", "").then((text2) => {
+              guard();
+              const reply = JSON.parse(text2);
+              syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
+              const server = reply.status === 200 && reply.body ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
+              if (server) return created.configureUdpServer(server);
+            }).catch(() => void 0);
           }
           return created;
         }
