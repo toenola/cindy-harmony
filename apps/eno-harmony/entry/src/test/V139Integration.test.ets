@@ -64,7 +64,9 @@ class FirstMessageTimelineClient extends DlClient {
   enqueues: number = 0;
   createReply?: (value: Envelope) => void;
   enqueueReply?: (value: Envelope) => void;
+  linkStatus: string = 'stopped';
   constructor() { super(new DlClientOptions()); }
+  getStatus(_deviceId: string = ''): string { return this.linkStatus; }
   reply(json: string): Envelope {
     const envelope = new Envelope();
     envelope.payload = fixture(json);
@@ -254,7 +256,8 @@ export default function v139IntegrationTests(): void {
 
     it('holds a pending image in the outbox until the original upload settles', 0, async () => {
       const queue = new InputQueueStore(new CreationOutboxFixture(), '/fixture');
-      queue.setAccountScope('owner');
+      const client = new FirstMessageTimelineClient(); client.linkStatus = 'online';
+      queue.setAccountScope('owner'); queue.attach(client);
       const session = new RemoteSession(); session.id = 'upload';
       const image = new ComposerImage(); image.uri = 'file://local'; image.status = 'uploading';
       let release: () => void = (): void => {};
