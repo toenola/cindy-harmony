@@ -235,7 +235,13 @@ struct SettingsPage {
       this.settingsRevision += 1;
     });
     this.deepLinkUnsubscribe = services.onDeepLink(() => {
-      router.replaceUrl({ url: services.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage' });
+      if (services.hasPendingRelayLink()) {
+        void router.replaceUrl({ url: 'pages/SettingsPage' });
+        return;
+      }
+      const home = 'pages/TaskListPage';
+      if (router.getStateByUrl(home).length > 0) router.back({ url: home });
+      else void router.replaceUrl({ url: home });
     });
     // 保留现有 Huawei Push Kit 状态同步与通知权限刷新逻辑。
     void services.taskCompletionPush.refreshNotificationStatus();

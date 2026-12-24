@@ -339,11 +339,7 @@ export class AppServices {
       const encrypted = route.agentNet;
       if (encrypted) {
         const socket = new AgentNetSocket(encrypted, guard, (unavailable: boolean): void => {
-          this.localNetworkUnavailable = unavailable;
-          if (unavailable) this.pendingTaskReads.forEach((rows: Map<string, TaskReadReceipt>): void => {
-            rows.forEach((receipt: TaskReadReceipt): void => { receipt.needsSnapshot = true; });
-          });
-          this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
+          this.onLocalNetworkChanged(unavailable);
         }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason),
         (): number => this.lastForegroundAt);
         const context = this.sharedContext;
@@ -366,8 +362,7 @@ export class AppServices {
       }
       this.encryptedSocket = undefined;
       if (this.localNetworkUnavailable) {
-        this.localNetworkUnavailable = false;
-        this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', false));
+        this.onLocalNetworkChanged(false);
       }
       return membership ? new LegacyRelaySocket(membership, guard) : new HarmonyWsAdapter();
     };
@@ -1850,6 +1845,15 @@ export class AppServices {
     relay.scope = JSON.stringify([config.accountId, config.baseUrl, config.rootPublicKey, relay.networkId, relay.deviceId,
       config.certificate['signingKey']]);
     void this.taskCompletionPush.connectBridge(relay);
+  }
+
+  private onLocalNetworkChanged(unavailable: boolean): void {
+    if (!unavailable && this.localNetworkUnavailable) this.tasks.clearConnectionDeviceEvidence();
+    this.localNetworkUnavailable = unavailable;
+    if (unavailable) this.pendingTaskReads.forEach((rows: Map<string, TaskReadReceipt>): void => {
+      rows.forEach((receipt: TaskReadReceipt): void => { receipt.needsSnapshot = true; });
+    });
+    this.modulePushListeners.forEach((listener): void => listener('', 'app-network-unavailable', unavailable));
   }
 
   private buildEvents(): DlEvents {

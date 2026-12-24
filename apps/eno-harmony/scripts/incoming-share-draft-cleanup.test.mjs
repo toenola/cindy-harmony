@@ -8,9 +8,9 @@ const source = ['core/messages/ComposerDocument', 'core/incoming-share/IncomingS
   'core/incoming-share/IncomingComposerDraftBridge'].map(path =>
   readFileSync(new URL(path + '.ets', root), 'utf8').replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '')
     .replace(/^export /gm, '')).join('\n')
-const { IncomingComposerDraftBridge, textComposerDocument, composerDocumentProjectedText, incomingComposerReceipts } =
+const { IncomingComposerDraftBridge, textComposerDocument, composerDocumentProjectedText, incomingComposerReceipts, IncomingShareDestination, reconcileComposerProjectedText } =
   Function('recordOrEmpty', stripTypeScriptTypes(source, { mode: 'transform' }) +
-    ';return { IncomingComposerDraftBridge, textComposerDocument, composerDocumentProjectedText, incomingComposerReceipts }')(
+    ';return { IncomingComposerDraftBridge, textComposerDocument, composerDocumentProjectedText, incomingComposerReceipts, IncomingShareDestination, reconcileComposerProjectedText }')(
     value => value && typeof value === 'object' ? value : {})
 const target = { ownerKey: 'owner', deviceId: 'pc', sessionId: '' }
 const sourceFile = name => ({ uri: 'share/' + name, name, mime: 'text/plain', size: 1 })
@@ -102,3 +102,69 @@ test('removing shared text alone retains the imported attachment until it is rem
   await bridge.removeFile(target, delivery.files[0].id)
   assert.deepEqual(bridge.pendingTargets(), [])
 })
+
+for (const kind of ['attachment', 'text']) {
+  test('the new task computer picker unlocks after removing the last shared ' + kind, async () => {
+    const { bridge, documents } = await setup()
+    const isFile = kind === 'attachment'
+    await bridge.adopt(kind, target, isFile ? '' : 'Shared text', isFile ? [sourceFile('file.txt')] : [])
+    const delivery = await bridge.consume(target, documents)
+    const fileUris = delivery.files.map(file => file.uri)
+    bridge.ack(delivery, fileUris)
+
+    const source = readFileSync(new URL('pages/NewSessionPage.ets', root), 'utf8')
+    const methods = ['applyNewSessionInput', 'setNewSessionDocument', 'incomingTarget', 'consumeIncomingDraft',
+      'forgetIncomingFile', 'removeComposerFile'].map(name => {
+      const start = source.search(new RegExp('^  private (?:async )?' + name + '\\(', 'm'))
+      assert.notEqual(start, -1, name)
+      return source.slice(start, source.indexOf('\n  }', start) + 4)
+    }).join('\n')
+    const app = { incomingComposer: bridge, usageCardOwner: target.ownerKey, auth: { sessionEpoch: 1 }, composerDrafts: { save() {} } }
+    const Page = Function('AppServices', 'IncomingShareDestination', 'reconcileComposerProjectedText',
+      'composerDocumentProjectedText', 'incomingComposerReceipts', 'NEW_SESSION_COMPOSER_DRAFT_ID',
+      stripTypeScriptTypes('class Page {' + methods + '}') + ';return Page;')(
+      { instance: app }, IncomingShareDestination, reconcileComposerProjectedText,
+      composerDocumentProjectedText, incomingComposerReceipts, 'draft')
+    const button = source.slice(source.indexOf('  worktreeOptions()'))
+    const enabledExpression = button.match(/\.enabled\(([^\n]+)\)\.opacity/)[1]
+    const isPickerEnabled = Function('return ' + enabledExpression)
+    const stateFields = new Set(Array.from(source.matchAll(/^\s*@State\s+(?:private\s+)?(\w+)/gm), match => match[1]))
+    const page = Object.assign(new Page(), {
+      pageActive: true, incomingRestored: true, selectedDeviceId: target.deviceId, incomingDelivery: delivery,
+      incomingGeneration: 1, incomingBusy: false, creating: false, newSessionDocument: await documents.read(),
+      newSessionInputRevision: 0, voiceRun: { inspectDraft() {} }, scheduleNewSessionDraftCheckpoint() {},
+      fileQueue: {
+        files: fileUris.map(uri => ({ uri, localId: uri })),
+        remove(id) { this.files = this.files.filter(file => file.localId !== id) },
+      },
+    })
+    let enabled = isPickerEnabled.call(page)
+    const reactivePage = new Proxy(page, {
+      set(subject, key, value, receiver) {
+        const changed = subject[key] !== value
+        const result = Reflect.set(subject, key, value, receiver)
+        if (changed && stateFields.has(key) && enabledExpression.includes('this.' + key)) enabled = isPickerEnabled.call(receiver)
+        return result
+      },
+    })
+    const pending = []
+    bridge.onChanged(() => pending.push(reactivePage.consumeIncomingDraft()))
+    assert.equal(enabled, false)
+    if (isFile) {
+      reactivePage.removeComposerFile(fileUris[0])
+      assert.deepEqual(page.fileQueue.files, [])
+    } else {
+      let text = composerDocumentProjectedText(page.newSessionDocument)
+      while (text.length > 'My existing draft'.length) {
+        text = text.slice(0, -1)
+        reactivePage.applyNewSessionInput(text)
+      }
+    }
+    assert.equal(pending.length, 1)
+    await Promise.all(pending)
+    assert.deepEqual(bridge.pendingTargets(), [])
+    assert.equal(page.incomingDelivery, null)
+    assert.equal(page.input, 'My existing draft')
+    assert.equal(enabled, true)
+  })
+}

@@ -370,3 +370,61 @@ test('returning to the resident home runs a launcher quick action once', async (
   home.onPageShow();
   assert.deepEqual(launched, ['']);
 });
+
+test('a share delivered through the active settings listener and ability leaves a single home route', async () => {
+  const home = 'pages/TaskListPage';
+  const settings = 'pages/SettingsPage';
+  const relayUri = 'cindy://app/relay';
+  const shareWant = { action: 'ohos.want.action.sendData' };
+  const sessionWant = { uri: 'cindy://session/task?deviceId=computer' };
+  for (const [want, initial, expected, moves] of [
+    [shareWant, [home, settings], [home], ['back']],
+    [shareWant, [settings], [home], ['replace']],
+    [sessionWant, [home, settings], [home], ['back']],
+    [{ uri: relayUri }, [home, settings], [home, settings], ['replace', 'replace']],
+  ]) {
+    const stack = [...initial];
+    const navigation = [];
+    const router = {
+      getParams: () => undefined,
+      getState: () => ({ name: stack.at(-1).split('/').at(-1) }),
+      getStateByUrl: url => stack.filter(page => page === url),
+      back: ({ url }) => { navigation.push('back'); stack.splice(stack.lastIndexOf(url) + 1); },
+      replaceUrl: ({ url }) => { navigation.push('replace'); stack[stack.length - 1] = url; },
+    };
+    const appPath = 'core/AppServices.ets';
+    const src = read('core/navigation/SessionDeepLink.ets').replace(/^export /gm, '') +
+      'class Services {' + methods(appPath, ['onDeepLink', 'hasPendingRelayLink', 'acceptDeepLinkUri', 'receiveIncomingShare']) + '}\n' +
+      'class Settings {' + methods('pages/SettingsPage.ets', ['aboutToAppear']) + '}\n' +
+      'class Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant', 'acceptDeepLinkWant']) + '}';
+    const app = {};
+    const { Services, Settings, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', 'parseRelayJoinLink',
+      'bundleManager', stripTypeScriptTypes(src) + ';return { Services, Settings, Ability };')(
+      app, router, want => want.action === shareWant.action, uri => uri === relayUri,
+      { BundleFlag: {}, getBundleInfoForSelfSync: () => ({ name: 'cindy' }) });
+    const changes = { onChanged: () => () => {} };
+    const received = [];
+    const services = app.instance = Object.assign(new Services(), {
+      deepLinkListeners: [], pendingRelayLink: '',
+      auth: { ...changes, isLoggedIn: true, ensureDeviceId: async () => 'phone' },
+      tasks: changes, voiceDictionary: changes, onStatus: changes.onChanged, loadDevices() {},
+      taskCompletionPushPreference: {}, taskCompletionPush: { ...changes, refreshNotificationStatus() {} },
+      acceptProviderShareUri: () => false, acceptModuleInvitation: () => false, ensureIncomingShare: async () => {},
+      incomingReceiver: { receive: async (want, bundle) => { received.push([want, bundle]); return true; } },
+    });
+    const page = Object.assign(new Settings(), { syncPageState() {}, hydrateVoiceDictionary() {}, refreshDeletionAvailability() {} });
+    page.aboutToAppear();
+    const receive = services.receiveIncomingShare.bind(services);
+    let receiving;
+    services.receiveIncomingShare = (...args) => receiving = receive(...args);
+    Object.assign(new Ability(), { acceptUsageCardWant: () => false }).onNewWant(want);
+    if (want === shareWant) {
+      assert.equal(await receiving, true);
+      assert.deepEqual(received, [[want, 'cindy']]);
+    }
+    assert.deepEqual(stack, expected);
+    assert.deepEqual(navigation, moves);
+    assert.equal(services.hasPendingRelayLink(), want.uri === relayUri);
+    if (want === sessionWant) assert.equal(services.pendingDeepLink.sessionId, 'task');
+  }
+});

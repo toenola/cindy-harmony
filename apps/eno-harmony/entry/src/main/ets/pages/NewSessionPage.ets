@@ -342,7 +342,7 @@ export struct NewSessionPageContent {
   @State private incomingBlocked: boolean = false;
   @State private incomingRestored: boolean = false;
   private incomingGeneration: number = 0;
-  private incomingDelivery: IncomingComposerDelivery | null = null;
+  @State private incomingDelivery: IncomingComposerDelivery | null = null;
   private incomingConsumedKey: string = '';
   @State composerFocused: boolean = false;
   /** 模型选择等临时清焦期间仍保留与任务详情一致的完整输入卡片。 */

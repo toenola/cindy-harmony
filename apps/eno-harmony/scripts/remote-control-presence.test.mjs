@@ -40,7 +40,7 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
   clean(extract('core/device-link/InvokeScheduler', 'export function invokePhysicalPeerId', '\n}')) + '\n}\n' +
   'class PresenceClient {\n' +
   methods(clientPath, ['handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
-  'class PresenceApp {\n' + methods(appPath, ['buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
+  'class PresenceApp {\n' + methods(appPath, ['onLocalNetworkChanged', 'buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
   {
     normalizeTaskTags,
     hilog: { info() {}, warn() {} },
@@ -81,8 +81,8 @@ function setup(inputQueue) {
     getStatus: () => 'online',
   })
   app.client = client
-  const presence = (deviceId, online, remoteControlEnabled) =>
-    client.handlePresence({ payload: { deviceId, deviceName: deviceId, platform: 'darwin', online, remoteControlEnabled } })
+  const presence = (deviceId, online, remoteControlEnabled, deviceName = deviceId) =>
+    client.handlePresence({ payload: { deviceId, deviceName, platform: 'darwin', online, remoteControlEnabled } })
   const directory = async (deviceId, online, remoteControlEnabled) => {
     app.http = { requestJson: async () => ({ statusCode: 200, body: JSON.stringify([
       { deviceId, name: deviceId, platform: 'darwin', online, remoteControlEnabled },
@@ -157,6 +157,54 @@ test('relay reconnect keeps the composer and send action available without a com
   assert.equal(page.canSend(true), true)
   assert.equal(page.remoteControlsUnavailable, true)
   assert.equal(page.headerNotice(), '')
+})
+
+test('restoring the phone network does not show an old computer offline verdict on the task header', () => {
+  const { app, page, presence, seed } = setup()
+  app.modulePushListeners.push((_device, channel) => {
+    if (channel === 'app-network-unavailable') page.syncDeviceAccess()
+  })
+  presence('a', true, true)
+  seed('a')
+  app.onLocalNetworkChanged(true)
+  presence('a', false, false)
+  page.syncDeviceAccess()
+  assert.equal(page.headerNotice(), '')
+  app.onLocalNetworkChanged(false)
+  assert.equal(page.headerNotice(), '')
+  presence('a', true, true)
+  page.syncDeviceAccess()
+  assert.equal(page.headerNotice(), '')
+  presence('a', false, false)
+  page.syncDeviceAccess()
+  assert.equal(page.headerNotice(), 'v160_device_offline')
+})
+
+test('the sidebar project label needs confirmed computer presence on an available phone network', () => {
+  const { app, tasks, presence } = setup()
+  const { Home } = build(['core/tasks/DeviceDisplayName', 'core/tasks/ProjectMachineIdentity'].map(path => clean(read(path)))
+    .join('\n') + '\nclass Home {\n' + methods('pages/TaskListPage', ['projectMachineLabel']) + '\n}', {
+    AppServices: { instance: app }, harmonyV12String: (_context, key) => key === 'v131_offline' ? 'Offline' : key,
+  }, 'Home')
+  const home = Object.assign(new Home(), {
+    selectedDeviceId: '', connectionStatus: 'online', networkUnavailable: false,
+    getUIContext: () => ({ getHostContext: () => ({}) }), v12String: key => key,
+  })
+  Object.defineProperty(home, 'devices', { get: () => tasks.deviceList })
+  app.modulePushListeners.push((_device, channel, payload) => {
+    if (channel === 'app-network-unavailable') home.networkUnavailable = payload
+  })
+  const label = () => home.projectMachineLabel({ deviceId: 'a' })
+  presence('a', true, true, 'Mac')
+  assert.equal(label(), 'Mac')
+  presence('a', false, false, 'Mac')
+  assert.equal(label(), 'Mac · Offline')
+  app.onLocalNetworkChanged(true)
+  assert.equal(label(), 'Mac')
+  app.onLocalNetworkChanged(false)
+  assert.equal(label(), 'Mac')
+  presence('a', false, false, 'Mac')
+  assert.equal(label(), 'Mac · Offline')
 })
 
 test('explicit remote-control denial clears sessions and survives an offline frame until re-enabled', () => {

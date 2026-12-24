@@ -5019,11 +5019,13 @@ struct TaskListPage {
 
   private projectMachineLabel(group: TaskProjectGroup): string {
     const visible: ProjectMachine[] = [];
+    const connectionReady = this.connectionStatus === 'online' && !this.networkUnavailable;
+    const tasks = AppServices.instance.tasks;
     for (const device of this.devices) {
       const machine = new ProjectMachine();
       machine.deviceId = device.deviceId;
       machine.name = device.deviceName;
-      machine.online = device.online;
+      machine.offline = connectionReady && tasks.confirmedComputerOffline(device.deviceId);
       visible.push(machine);
     }
     return projectMachineLabel(group.deviceId, this.selectedDeviceId, visible,

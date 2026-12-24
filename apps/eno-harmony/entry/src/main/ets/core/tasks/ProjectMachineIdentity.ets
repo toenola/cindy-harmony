@@ -3,7 +3,7 @@ import { deviceDisplayName } from './DeviceDisplayName';
 export class ProjectMachine {
   deviceId: string = '';
   name: string = '';
-  online: boolean = false;
+  offline: boolean = false;
 }
 
 /** Only visible distinct computers disambiguate a project heading. */
@@ -14,5 +14,5 @@ export function projectMachineLabel(deviceId: string, selectedDeviceId: string,
   const names = new Map<string, string>();
   for (const row of visibleDevices) names.set(row.deviceId, row.name);
   const name = deviceDisplayName(deviceId, device?.name ?? '', unnamed, names);
-  return name + (device?.online ? '' : ' · ' + offlineLabel);
+  return name + (device?.offline ? ' · ' + offlineLabel : '');
 }

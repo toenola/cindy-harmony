@@ -261,8 +261,8 @@ export default function v131Tests(): void {
       expect(projectedHistoryPrefix([a, b, c], [b, c], false).length).assertEqual(0);
     });
     it('disambiguates_only_visible_distinct_computers', 0, () => {
-      const a = new ProjectMachine(); a.deviceId = 'a'; a.name = 'Mac'; a.online = true;
-      const b = new ProjectMachine(); b.deviceId = 'b'; b.name = 'mac';
+      const a = new ProjectMachine(); a.deviceId = 'a'; a.name = 'Mac';
+      const b = new ProjectMachine(); b.deviceId = 'b'; b.name = 'mac'; b.offline = true;
       expect(projectMachineLabel('a', '', [a, b], 'Offline')).assertEqual('Mac (1)');
       expect(projectMachineLabel('b', '', [a, b], 'Offline')).assertEqual('mac (2) · Offline');
       expect(projectMachineLabel('a', '', [a, a], 'Offline')).assertEqual('Mac');

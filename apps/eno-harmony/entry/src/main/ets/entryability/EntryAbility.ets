@@ -67,9 +67,14 @@ export default class EntryAbility extends UIAbility {
       this.openHomeForWant(true);
       return;
     }
+    const page = router.getState().name;
     if (this.acceptDeepLinkWant(want, true)) {
-      router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn
-        ? (AppServices.instance.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage')
+      if (page === 'SettingsPage' && services.auth.isLoggedIn && !services.hasPendingRelayLink()) {
+        if (router.getState().name === page) this.openHomeForWant(false);
+        return;
+      }
+      router.replaceUrl({ url: services.auth.isLoggedIn
+        ? (services.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage')
         : 'pages/LoginPage' });
     }
   }
