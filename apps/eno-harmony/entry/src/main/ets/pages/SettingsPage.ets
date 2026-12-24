@@ -567,7 +567,7 @@ struct SettingsPage {
 
   private openOfficialFeedback(): void {
     if (AppServices.instance.auth.isLoggedIn) {
-      if (AppServices.instance.acceptDeepLinkUri('cindy://public-group/cindy')) router.back();
+      AppServices.instance.acceptDeepLinkUri('cindy://public-group/cindy');
       return;
     }
     this.openExternal(AppConfig.region === 'global'

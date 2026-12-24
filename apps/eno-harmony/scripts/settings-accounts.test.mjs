@@ -371,53 +371,72 @@ test('returning to the resident home runs a launcher quick action once', async (
   assert.deepEqual(launched, ['']);
 });
 
+const homeUrl = 'pages/TaskListPage';
+const settingsUrl = 'pages/SettingsPage';
+const relayUri = 'cindy://app/relay';
+const feedbackUri = 'cindy://public-group/cindy';
+
+function setupWantRoutes(initial) {
+  const stack = [...initial];
+  const navigation = [];
+  const router = {
+    getParams: () => undefined,
+    getState: () => ({ name: stack.at(-1).split('/').at(-1) }),
+    getStateByUrl: url => stack.filter(page => page === url),
+    back: ({ url } = {}) => {
+      navigation.push('back');
+      if (url === undefined) stack.pop();
+      else stack.splice(stack.lastIndexOf(url) + 1);
+    },
+    replaceUrl: ({ url }) => { navigation.push('replace'); stack[stack.length - 1] = url; },
+  };
+  const appPath = 'core/AppServices.ets';
+  const appSource = read(appPath);
+  const invitationStart = appSource.indexOf('export class AppModuleInvitation');
+  const invitation = appSource.slice(invitationStart, appSource.indexOf('\n}', invitationStart) + 2);
+  const src = ['core/navigation/SessionDeepLink.ets', 'core/chat/ChatInviteLink.ets',
+    'core/notifications/TaskCompletionPushModels.ets', 'core/shortcuts/QuickAction.ets'].map(read).join('\n') +
+    '\n' + invitation + '\nclass Services {' + methods(appPath, ['onDeepLink', 'hasPendingRelayLink',
+      'acceptDeepLinkUri', 'acceptModuleInvitation', 'receiveIncomingShare']) + '}\n' +
+    'class Settings {' + methods('pages/SettingsPage.ets', ['aboutToAppear', 'openOfficialFeedback']) + '}\n' +
+    'class Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant',
+      'acceptDeepLinkWant', 'acceptUsageCardWant']) + '}';
+  const app = {};
+  const { Services, Settings, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', 'parseRelayJoinLink',
+    'bundleManager', 'formInfo', '$r', stripTypeScriptTypes(src.replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
+    ';return { Services, Settings, Ability };')(
+    app, router, want => want.action === 'ohos.want.action.sendData', uri => uri === relayUri,
+    { BundleFlag: {}, getBundleInfoForSelfSync: () => ({ name: 'cindy' }) }, { FormParam: {} }, key => key);
+  const changes = { onChanged: () => () => {} };
+  const received = [];
+  const services = app.instance = Object.assign(new Services(), {
+    deepLinkListeners: [], pendingRelayLink: '', usageCardOwner: 'owner',
+    auth: { ...changes, isLoggedIn: true, ensureDeviceId: async () => 'phone' },
+    tasks: changes, voiceDictionary: changes, onStatus: changes.onChanged, loadDevices() {},
+    taskCompletionPushPreference: {}, taskCompletionPush: { ...changes, refreshNotificationStatus() {} },
+    acceptProviderShareUri: () => false, sharedInvitationKind: () => '', ensureIncomingShare: async () => {},
+    incomingReceiver: { receive: async (want, bundle) => { received.push([want, bundle]); return true; } },
+  });
+  const settings = Object.assign(new Settings(), { syncPageState() {}, hydrateVoiceDictionary() {}, refreshDeletionAvailability() {} });
+  if (initial.includes(settingsUrl)) settings.aboutToAppear();
+  const ability = new Ability();
+  return { stack, navigation, services, settings, ability, received };
+}
+
 test('a share delivered through the active settings listener and ability leaves a single home route', async () => {
-  const home = 'pages/TaskListPage';
-  const settings = 'pages/SettingsPage';
-  const relayUri = 'cindy://app/relay';
   const shareWant = { action: 'ohos.want.action.sendData' };
   const sessionWant = { uri: 'cindy://session/task?deviceId=computer' };
   for (const [want, initial, expected, moves] of [
-    [shareWant, [home, settings], [home], ['back']],
-    [shareWant, [settings], [home], ['replace']],
-    [sessionWant, [home, settings], [home], ['back']],
-    [{ uri: relayUri }, [home, settings], [home, settings], ['replace', 'replace']],
+    [shareWant, [homeUrl, settingsUrl], [homeUrl], ['back']],
+    [shareWant, [settingsUrl], [homeUrl], ['replace']],
+    [sessionWant, [homeUrl, settingsUrl], [homeUrl], ['back']],
+    [{ uri: relayUri }, [homeUrl, settingsUrl], [homeUrl, settingsUrl], ['replace', 'replace']],
   ]) {
-    const stack = [...initial];
-    const navigation = [];
-    const router = {
-      getParams: () => undefined,
-      getState: () => ({ name: stack.at(-1).split('/').at(-1) }),
-      getStateByUrl: url => stack.filter(page => page === url),
-      back: ({ url }) => { navigation.push('back'); stack.splice(stack.lastIndexOf(url) + 1); },
-      replaceUrl: ({ url }) => { navigation.push('replace'); stack[stack.length - 1] = url; },
-    };
-    const appPath = 'core/AppServices.ets';
-    const src = read('core/navigation/SessionDeepLink.ets').replace(/^export /gm, '') +
-      'class Services {' + methods(appPath, ['onDeepLink', 'hasPendingRelayLink', 'acceptDeepLinkUri', 'receiveIncomingShare']) + '}\n' +
-      'class Settings {' + methods('pages/SettingsPage.ets', ['aboutToAppear']) + '}\n' +
-      'class Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant', 'acceptDeepLinkWant']) + '}';
-    const app = {};
-    const { Services, Settings, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', 'parseRelayJoinLink',
-      'bundleManager', stripTypeScriptTypes(src) + ';return { Services, Settings, Ability };')(
-      app, router, want => want.action === shareWant.action, uri => uri === relayUri,
-      { BundleFlag: {}, getBundleInfoForSelfSync: () => ({ name: 'cindy' }) });
-    const changes = { onChanged: () => () => {} };
-    const received = [];
-    const services = app.instance = Object.assign(new Services(), {
-      deepLinkListeners: [], pendingRelayLink: '',
-      auth: { ...changes, isLoggedIn: true, ensureDeviceId: async () => 'phone' },
-      tasks: changes, voiceDictionary: changes, onStatus: changes.onChanged, loadDevices() {},
-      taskCompletionPushPreference: {}, taskCompletionPush: { ...changes, refreshNotificationStatus() {} },
-      acceptProviderShareUri: () => false, acceptModuleInvitation: () => false, ensureIncomingShare: async () => {},
-      incomingReceiver: { receive: async (want, bundle) => { received.push([want, bundle]); return true; } },
-    });
-    const page = Object.assign(new Settings(), { syncPageState() {}, hydrateVoiceDictionary() {}, refreshDeletionAvailability() {} });
-    page.aboutToAppear();
+    const { stack, navigation, services, ability, received } = setupWantRoutes(initial);
     const receive = services.receiveIncomingShare.bind(services);
     let receiving;
     services.receiveIncomingShare = (...args) => receiving = receive(...args);
-    Object.assign(new Ability(), { acceptUsageCardWant: () => false }).onNewWant(want);
+    ability.onNewWant(want);
     if (want === shareWant) {
       assert.equal(await receiving, true);
       assert.deepEqual(received, [[want, 'cindy']]);
@@ -427,4 +446,30 @@ test('a share delivered through the active settings listener and ability leaves 
     assert.equal(services.hasPendingRelayLink(), want.uri === relayUri);
     if (want === sessionWant) assert.equal(services.pendingDeepLink.sessionId, 'task');
   }
+});
+
+test('official feedback from settings returns to home through the listener exactly once', () => {
+  const { stack, navigation, settings, services } = setupWantRoutes([homeUrl, settingsUrl]);
+  settings.openOfficialFeedback();
+  assert.equal(services.pendingModuleInvitation.invitation, feedbackUri);
+  assert.deepEqual(navigation, ['back']);
+  assert.deepEqual(stack, [homeUrl]);
+});
+
+test('a public group want bypasses the settings listener and opens the existing home through the ability', t => {
+  const { stack, navigation, ability, services } = setupWantRoutes([homeUrl, settingsUrl]);
+  const openHome = t.mock.method(ability, 'openHomeForWant');
+  ability.onNewWant({ uri: feedbackUri });
+  assert.equal(services.pendingModuleInvitation.invitation, feedbackUri);
+  assert.deepEqual(openHome.mock.calls.map(call => call.arguments), [[false]]);
+  assert.deepEqual(navigation, ['back']);
+  assert.deepEqual(stack, [homeUrl]);
+});
+
+test('a task notification clicked on the terminal goes back to the existing home', () => {
+  const { stack, navigation, ability, services } = setupWantRoutes([homeUrl, 'pages/TerminalPage']);
+  ability.onNewWant({ parameters: { version: 1, type: 'task_completed', sessionId: 'task' } });
+  assert.equal(services.pendingDeepLink.sessionId, 'task');
+  assert.deepEqual(stack, [homeUrl]);
+  assert.deepEqual(navigation, ['back']);
 });
