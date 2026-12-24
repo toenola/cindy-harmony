@@ -218,7 +218,7 @@ import { isTextFileReference, splitFileReferenceLocation } from '../core/files/F
 import { RemoteFileService, generatedFileTarget, shareDeliveredFiles, shareFailureKind } from '../core/files/RemoteFileService';
 import { DeliveredFilesCard } from '../components/task/DeliveredFilesCard';
 import { DeliveredFile } from '../core/messages/DeliveredFiles';
-import { composerFileMimeType } from '../core/attachments/AttachmentFileTypes';
+import { attachmentCategoryForName, composerFileMimeType } from '../core/attachments/AttachmentFileTypes';
 import { presignGet } from '../core/attachments/AttachmentUpload';
 import {
   RemoteImageRef,
@@ -6122,7 +6122,7 @@ export struct TaskPageContent {
       (item: RenderItem): string => this.renderItemNodeKey(item));
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
-    this.ensureImageUrls(this.items);
+    this.ensureVisibleImages();
     this.positionMessagesAfterRefresh(tailChanged, previousItems);
     this.syncTaskRead();
   }
@@ -6287,6 +6287,7 @@ export struct TaskPageContent {
     if (child === undefined) return;
     if (!this.isIn(this.expandedWorkGroups, item.key)) {
       this.expandedWorkGroups = this.expandedWorkGroups.concat([item.key]);
+      this.ensureImageUrls(children);
     }
     this.revealFocusedMessage(child, clientId);
   }
@@ -7800,6 +7801,7 @@ export struct TaskPageContent {
     });
     this.loadDeferredWork(this.questionReadingSection !== null ? this.questionReadingItems : this.items,
       key, this.expandedWorkGroups.indexOf(key) >= 0);
+    this.ensureVisibleImages();
   }
 
   private loadDeferredWork(items: RenderItem[], target: string, expanded: boolean): void {
@@ -7826,11 +7828,19 @@ export struct TaskPageContent {
     return findSubagentGroupByKey(this.questionReadingSection !== null ? this.questionReadingItems : this.items, this.subagentDetailKey);
   }
 
+  private ensureVisibleImages(): void {
+    this.ensureImageUrls(this.items);
+    if (this.questionReadingSection !== null) this.ensureImageUrls(this.questionReadingItems);
+    const detail = this.currentSubagentDetail();
+    if (detail !== null) this.ensureImageUrls(detail.children);
+  }
+
   private openSubagentDetail(item: RenderSubagentGroupItem): void {
     if (item.key.length > 0) {
       this.subagentFullTranscript = false;
       this.subagentDetailKey = item.key;
       this.loadDeferredWorkChildren([item], true);
+      this.ensureImageUrls(item.children);
     }
   }
 
@@ -10511,7 +10521,7 @@ export struct TaskPageContent {
     const next = buildRenderItems(visible, false, undefined, false, '', 'unknown', false, section.hasMore);
     this.questionReadingHasOlder = section.hasMore && visible.length === rows.length;
     this.questionReadingItems = next;
-    this.ensureImageUrls(next);
+    this.ensureVisibleImages();
     this.reconcileSearchSelection();
     this.reconcileShareSelection();
     this.questionReadingData.replace(next, this.historyRenderPrependCount(previous, next),
@@ -13635,9 +13645,12 @@ export struct TaskPageContent {
     Column({ space: 6 }) {
       if (item.files.length > 0) {
         DeliveredFilesCard({ files: item.files,
+          thumbnailStates: this.deliveredFileThumbnailStates(item.files),
           onOpen: (file: DeliveredFile): void => this.openDeliveredFile(file),
           onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void): Promise<void> =>
-            this.shareDeliveredFileSelection(files, current, progress) })
+            this.shareDeliveredFileSelection(files, current, progress),
+          onExpand: (files: DeliveredFile[]): void => this.ensureDeliveredFileThumbnails(files),
+          onThumbnailError: (file: DeliveredFile): void => this.handleDeliveredFileThumbnailError(file) })
       }
       ForEach(item.cardIds, (id: string) => {
         PluginResultCard({ device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
@@ -15231,9 +15244,7 @@ export struct TaskPageContent {
   private openDeliveredFile(file: DeliveredFile): void {
     const mimeType = composerFileMimeType(file.name, '');
     if (isImageMimeType(mimeType)) {
-      const ref = new RemoteImageRef();
-      ref.url = AppServices.instance.isSharedTaskPeer(this.deviceId)
-        ? file.url : this.normalizeMarkdownImageUrl(file.path);
+      const ref = this.deliveredFileImageRef(file);
       this.openImagePreview(ref, [ref]);
       return;
     }
@@ -19132,6 +19143,14 @@ export struct TaskPageContent {
           const ref = media.images[j];
           this.ensureImageSource(ref.url, ref);
         }
+        this.ensureDeliveredFileThumbnails(media.files.slice(0, 5));
+        continue;
+      }
+      if (item.type === 'work_group' || item.type === 'subagent_group') {
+        if (this.isIn(this.expandedWorkGroups, item.key)) {
+          this.ensureImageUrls(item.type === 'work_group'
+            ? (item as RenderWorkGroupItem).children : (item as RenderSubagentGroupItem).children);
+        }
         continue;
       }
       if (item.type !== 'message') continue;
@@ -19181,6 +19200,41 @@ export struct TaskPageContent {
       const ref = this.markdownImageRef(token);
       this.ensureImageSource(token.url, ref);
     }
+  }
+
+  private ensureDeliveredFileThumbnails(files: DeliveredFile[]): void {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      const ref = this.deliveredFileImageRef(file);
+      this.ensureImageSource(ref.url, ref);
+    }
+  }
+
+  private deliveredFileImageRef(file: DeliveredFile): RemoteImageRef {
+    const ref = new RemoteImageRef();
+    ref.url = AppServices.instance.isSharedTaskPeer(this.deviceId)
+      ? file.url : this.normalizeMarkdownImageUrl(file.path);
+    return ref;
+  }
+
+  private deliveredFileThumbnailStates(files: DeliveredFile[]): Map<string, RemoteMediaViewState> {
+    const result: Map<string, RemoteMediaViewState> = new Map();
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      const ref = this.deliveredFileImageRef(file);
+      const state = new RemoteMediaViewState();
+      state.status = this.imageStatus(ref.url);
+      state.resolvedUrl = this.imageSources.get(ref.url) ?? '';
+      result.set(file.url, state);
+    }
+    return result;
+  }
+
+  private handleDeliveredFileThumbnailError(file: DeliveredFile): void {
+    const ref = this.deliveredFileImageRef(file);
+    this.handleNativeImageError(ref.url, ref);
   }
 
   private ensureImageSource(key: string, ref: RemoteImageRef): void {
