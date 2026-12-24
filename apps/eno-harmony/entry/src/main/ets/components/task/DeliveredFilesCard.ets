@@ -1,6 +1,7 @@
 import { DeliveredFile, FILE_SHARE_BATCH_LIMIT } from '../../core/messages/DeliveredFiles';
 import { attachmentCategoryForName } from '../../core/attachments/AttachmentFileTypes';
 import { attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidate';
+import { RemoteMediaViewState } from '../../core/messages/RemoteMediaState';
 import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { uiAccessibleString } from '../common/UiAccessibility';
 import { UiListGroup, UiListRow } from '../common/UiList';
@@ -17,8 +18,7 @@ function isImageFile(file: DeliveredFile): boolean {
 @Component
 export struct DeliveredFilesCard {
   @Require @Prop files: DeliveredFile[] = [];
-  @Require @Prop thumbnailSources: Map<string, string> = new Map();
-  @Require @Prop thumbnailStatus: Map<string, string> = new Map();
+  @Require @Prop thumbnailStates: Map<string, RemoteMediaViewState> = new Map();
   onOpen: (file: DeliveredFile) => void = () => {};
   onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void) => Promise<void> =
     () => Promise.resolve();
@@ -37,11 +37,11 @@ export struct DeliveredFilesCard {
   }
 
   private thumbnailSource(file: DeliveredFile): string {
-    return this.thumbnailSources.get(file.url) ?? '';
+    return this.thumbnailStates.get(file.url)?.resolvedUrl ?? '';
   }
 
   private thumbnailState(file: DeliveredFile): string {
-    return this.thumbnailStatus.get(file.url) ?? 'idle';
+    return this.thumbnailStates.get(file.url)?.status ?? 'idle';
   }
 
   private detail(file: DeliveredFile): string {
@@ -124,8 +124,10 @@ export struct DeliveredFilesCard {
             Stack() {
               this.leadingSlot(file)
             }
-            .width(this.hasImages() ? THUMBNAIL_SIZE : UI_ICON_SIZE_STANDARD)
-            .height(this.hasImages() ? THUMBNAIL_SIZE : UI_ICON_SIZE_STANDARD)
+            .width(UI_SPACE_PAGE + (this.hasImages() ? THUMBNAIL_SIZE : UI_ICON_SIZE_STANDARD))
+            .height(ROW_MIN_HEIGHT)
+            .padding({ left: UI_SPACE_PAGE })
+            .accessibilityLevel('no-hide-descendants')
             .onClick((): void => this.onOpen(file))
             UiListRow({ label: file.title, detail: this.detail(file) || undefined, showChevron: true,
               rowMinHeight: ROW_MIN_HEIGHT,
@@ -136,7 +138,7 @@ export struct DeliveredFilesCard {
               onAction: (): void => { void this.share([file]); } })
           }
           .width('100%')
-          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_INLINE })
+          .padding({ right: UI_SPACE_INLINE })
         }, (file: DeliveredFile): string => JSON.stringify([file.url, file.title, file.bytes]))
         if (!this.expanded && this.files.length > 5) {
           UiActionButton({ compact: true,

@@ -6117,6 +6117,7 @@ export struct TaskPageContent {
     this.backfillIncompleteTaskPlan(messages);
     this.reconcileSearchSelection();
     this.ensureImageUrls(this.items);
+    this.ensureSubagentDetailImages();
     this.positionMessagesAfterRefresh(tailChanged, previousItems);
     this.syncTaskRead();
   }
@@ -7820,11 +7821,17 @@ export struct TaskPageContent {
     return findSubagentGroupByKey(this.questionReadingSection !== null ? this.questionReadingItems : this.items, this.subagentDetailKey);
   }
 
+  private ensureSubagentDetailImages(): void {
+    const detail = this.currentSubagentDetail();
+    if (detail !== null) this.ensureImageUrls(detail.children);
+  }
+
   private openSubagentDetail(item: RenderSubagentGroupItem): void {
     if (item.key.length > 0) {
       this.subagentFullTranscript = false;
       this.subagentDetailKey = item.key;
       this.loadDeferredWorkChildren([item], true);
+      this.ensureImageUrls(item.children);
     }
   }
 
@@ -10487,6 +10494,7 @@ export struct TaskPageContent {
     this.questionReadingHasOlder = section.hasMore && visible.length === rows.length;
     this.questionReadingItems = next;
     this.ensureImageUrls(next);
+    this.ensureSubagentDetailImages();
     this.reconcileSearchSelection();
     this.reconcileShareSelection();
     this.questionReadingData.replace(next, this.historyRenderPrependCount(previous, next),
@@ -13602,8 +13610,7 @@ export struct TaskPageContent {
     Column({ space: 6 }) {
       if (item.files.length > 0) {
         DeliveredFilesCard({ files: item.files,
-          thumbnailSources: this.deliveredFileThumbnailSources(item.files),
-          thumbnailStatus: this.deliveredFileThumbnailStatus(item.files),
+          thumbnailStates: this.deliveredFileThumbnailStates(item.files),
           onOpen: (file: DeliveredFile): void => this.openDeliveredFile(file),
           onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void): Promise<void> =>
             this.shareDeliveredFileSelection(files, current, progress),
@@ -19165,29 +19172,19 @@ export struct TaskPageContent {
     const ref = new RemoteImageRef();
     ref.url = AppServices.instance.isSharedTaskPeer(this.deviceId)
       ? file.url : this.normalizeMarkdownImageUrl(file.path);
-    ref.originalName = file.name;
-    ref.name = file.title;
     return ref;
   }
 
-  private deliveredFileThumbnailSources(files: DeliveredFile[]): Map<string, string> {
-    const result: Map<string, string> = new Map();
+  private deliveredFileThumbnailStates(files: DeliveredFile[]): Map<string, RemoteMediaViewState> {
+    const result: Map<string, RemoteMediaViewState> = new Map();
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
       const ref = this.deliveredFileImageRef(file);
-      result.set(file.url, this.imageSources.get(ref.url) ?? '');
-    }
-    return result;
-  }
-
-  private deliveredFileThumbnailStatus(files: DeliveredFile[]): Map<string, string> {
-    const result: Map<string, string> = new Map();
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
-      const ref = this.deliveredFileImageRef(file);
-      result.set(file.url, this.imageStatus(ref.url));
+      const state = new RemoteMediaViewState();
+      state.status = this.imageStatus(ref.url);
+      state.resolvedUrl = this.imageSources.get(ref.url) ?? '';
+      result.set(file.url, state);
     }
     return result;
   }

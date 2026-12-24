@@ -10,16 +10,14 @@ const media = read('core/messages/RemoteMediaState').replaceAll('export ', '')
 const protocol = read('core/device-link/DlProtocol')
 const errorStart = protocol.indexOf('export class DlError')
 const errorClass = protocol.slice(errorStart, protocol.indexOf('\n}', errorStart) + 2).replace('export ', '')
-const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'heic', 'heif', 'tiff', 'tif', 'avif']
+const attachmentFileTypes = read('core/attachments/AttachmentFileTypes').replaceAll('export ', '')
 const helperStubs = `
 class RemoteImageRef {
   url = ''; base64 = ''; originalName = ''; name = ''; mimeType = ''; size = 0; sha256 = '';
 }
-function attachmentCategoryForName(name) {
-  const lower = name.toLowerCase();
-  const ext = lower.slice(lower.lastIndexOf('.') + 1);
-  if (lower.includes('.') && ${JSON.stringify(IMAGE_EXTENSIONS)}.includes(ext)) return 'image';
-  return 'file';
+${attachmentFileTypes}
+function findSubagentGroupByKey(items, key) {
+  return items.find(item => item.type === 'subagent_group' && item.key === key) ?? null;
 }
 function isAbsoluteMediaPath(value) {
   return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
@@ -52,7 +50,8 @@ const methods = source.slice(source.indexOf('  private ensureImageSource('), sou
 const deliveredMethods = source.slice(source.indexOf('  private ensureDeliveredFileThumbnails('), source.indexOf('  private ensureImageSource('))
 const normalizeMethod = source.slice(source.indexOf('  private normalizeMarkdownImageUrl('), source.indexOf('  private resolveImageUrl('))
 const imageUrlsMethod = source.slice(source.indexOf('  private ensureImageUrls('), source.indexOf('  private ensureDeliveredFileThumbnails('))
-const allMethods = methods + imageUrlsMethod + deliveredMethods + normalizeMethod
+const subagentMethods = source.slice(source.indexOf('  private currentSubagentDetail('), source.indexOf('  private closeSubagentDetail('))
+const allMethods = subagentMethods + methods + imageUrlsMethod + deliveredMethods + normalizeMethod
 const create = Function('AppServices', 'hilog', 'normalizeImageUrlScheme', 'parseAttachmentOssRef', 'isImageMimeType',
   stripTypeScriptTypes(errorClass + '\n' + media + '\n' + helperStubs + '\nclass Page { subscribe() {\n' + subscription + '\n}\n' + allMethods +
     '\n}\n') + 'return { Page, DlError }')
@@ -86,7 +85,8 @@ function makePage(isShared = false) {
   const { Page, DlError } = create({ instance: app }, { info() {}, debug() {} }, url => url, () => null, () => true)
   const page = Object.assign(new Page(), {
     deviceId: 'host', imageStates: new Map(), imageSources: new Map(), imageResolutions: new Map(),
-    interruptedImages: new Map(), syncCloudStall() {},
+    interruptedImages: new Map(), syncCloudStall() {}, items: [], questionReadingSection: null,
+    subagentDetailKey: '', loadDeferredWorkChildren() {},
     session() { return { workingDir: '/task', remoteHostId: '' } },
   })
   page.subscribe()
@@ -110,17 +110,16 @@ function makeFile(name, url, path) {
   return { url, path, title: name, name, bytes: 1024, delivery: 'explicit' }
 }
 
-test('thumbnail sources map uses file.url as key after download completes', async () => {
+test('thumbnail states map uses file.url as key with resolvedUrl and status after download', async () => {
   const f = makePage(false)
   const file = makeFile('a (1).png', 'xdt-file://local/?path=%2Ftask%2Fa%20(1).png', '/task/a (1).png')
   f.page.ensureDeliveredFileThumbnails([file])
   assert.equal(f.calls.length, 1)
   assert.equal(f.calls[0].url, f.page.deliveredFileImageRef(file).url)
   await f.succeed(0, 'thumbdata')
-  const sources = f.page.deliveredFileThumbnailSources([file])
-  assert.equal(sources.get(file.url), 'data:image/webp;base64,thumbdata')
-  const status = f.page.deliveredFileThumbnailStatus([file])
-  assert.equal(status.get(file.url), 'ready')
+  const states = f.page.deliveredFileThumbnailStates([file])
+  assert.equal(states.get(file.url).resolvedUrl, 'data:image/webp;base64,thumbdata')
+  assert.equal(states.get(file.url).status, 'ready')
 })
 
 test('shared task uses file.url directly as image key', async () => {
@@ -132,8 +131,8 @@ test('shared task uses file.url directly as image key', async () => {
   const ref = f.page.deliveredFileImageRef(file)
   assert.equal(ref.url, file.url)
   await f.succeedShared(0, 'shared-thumb-url')
-  const sources = f.page.deliveredFileThumbnailSources([file])
-  assert.equal(sources.get(file.url), 'shared-thumb-url')
+  const states = f.page.deliveredFileThumbnailStates([file])
+  assert.equal(states.get(file.url).resolvedUrl, 'shared-thumb-url')
 })
 
 test('non-image files do not trigger thumbnail download', () => {
@@ -144,10 +143,8 @@ test('non-image files do not trigger thumbnail download', () => {
   ]
   f.page.ensureDeliveredFileThumbnails(files)
   assert.equal(f.calls.length, 0)
-  const sources = f.page.deliveredFileThumbnailSources(files)
-  assert.equal(sources.size, 0)
-  const status = f.page.deliveredFileThumbnailStatus(files)
-  assert.equal(status.size, 0)
+  const states = f.page.deliveredFileThumbnailStates(files)
+  assert.equal(states.size, 0)
 })
 
 test('more than five files requests only first five images on initial load', () => {
@@ -161,4 +158,26 @@ test('more than five files requests only first five images on initial load', () 
   for (let i = 0; i < 5; i++) {
     assert.equal(f.calls[i].url, f.page.deliveredFileImageRef(files[i]).url)
   }
+})
+
+test('subagent group children images are requested when detail is opened, not before', () => {
+  const f = makePage(false)
+  const imgFile = makeFile('sub.png', 'xdt-file://local/?path=%2Ftask%2Fsub.png', '/task/sub.png')
+  const subagentGroup = {
+    type: 'subagent_group', key: 'grp1', children: [
+      { type: 'tool_media', images: [], files: [imgFile] },
+    ],
+  }
+  f.page.items = [subagentGroup]
+  f.page.ensureImageUrls(f.page.items)
+  assert.equal(f.calls.length, 0)
+  f.page.ensureSubagentDetailImages()
+  assert.equal(f.calls.length, 0)
+  f.page.openSubagentDetail(subagentGroup)
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].url, f.page.deliveredFileImageRef(imgFile).url)
+  const later = makeFile('later.png', 'xdt-file://local/?path=%2Ftask%2Flater.png', '/task/later.png')
+  subagentGroup.children.push({ type: 'tool_media', images: [], files: [later] })
+  f.page.ensureSubagentDetailImages()
+  assert.equal(f.calls.length, 2)
 })
