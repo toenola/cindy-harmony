@@ -24,6 +24,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     BackgroundUpload.context = this.context.getApplicationContext();
     void AppServices.instance.receiveSystemShare(this.context, want);
+    void AppServices.instance.receiveViewDataFileShare(this.context, want);
     this.acceptUsageCardWant(want);
     this.acceptDeepLinkWant(want);
     AppServices.instance.taskCompletionPush.attachAbility(this);
@@ -40,6 +41,13 @@ export default class EntryAbility extends UIAbility {
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     if (want.action === 'ohos.want.action.sendData') {
       void AppServices.instance.receiveSystemShare(this.context, want).then((): void => {
+        router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn ? 'pages/TaskListPage' : 'pages/LoginPage' });
+      });
+      return;
+    }
+    if (want.action === 'ohos.want.action.viewData' && typeof want.uri === 'string'
+      && /^file:/i.test(want.uri)) {
+      void AppServices.instance.receiveViewDataFileShare(this.context, want).then((): void => {
         router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn ? 'pages/TaskListPage' : 'pages/LoginPage' });
       });
       return;

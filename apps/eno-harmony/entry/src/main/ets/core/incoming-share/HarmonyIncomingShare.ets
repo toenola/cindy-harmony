@@ -96,6 +96,60 @@ export async function receiveHarmonyShare(want: Want, receiptId: string, store: 
   await store.receive(util.generateRandomUUID(false), receiptId, items, Date.now(), fingerprint); return true;
 }
 
+export function isAllowedIncomingFileUri(uri: string, ownBundle: string): boolean {
+  if (typeof uri !== 'string' || typeof ownBundle !== 'string' || !ownBundle) return false;
+  const match = /^file:\/\/([A-Za-z0-9_.-]+)(\/[^?#]*)(?:\?[^#]*)?$/.exec(uri);
+  if (!match) return false;
+  const authority = match[1];
+  if (authority.toLowerCase() === ownBundle.toLowerCase()) return false;
+  if (authority !== 'media' && authority !== 'docs'
+    && !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(authority)) return false;
+  try {
+    return !decodeURIComponent(match[2]).split('/').some((part: string): boolean => part === '..' || part === '.');
+  } catch (_) {
+    return false;
+  }
+}
+
+export function collectViewDataFileUris(want: Want): string[] {
+  const candidates: string[] = [];
+  if (typeof want.uri === 'string' && want.uri) candidates.push(want.uri);
+  const stream = want.parameters?.['ability.params.stream'];
+  if (Array.isArray(stream)) {
+    for (let i = 0; i < stream.length; i++) {
+      const item = stream[i];
+      if (typeof item === 'string' && item) candidates.push(item);
+    }
+  }
+  return candidates.filter((uri: string): boolean => /^file:/i.test(uri)).slice(0, 20);
+}
+
+export async function receiveViewDataFileShare(
+  want: Want, receiptId: string, store: IncomingShareStore, ownBundle: string,
+): Promise<boolean> {
+  if (want.action !== 'ohos.want.action.viewData') return false;
+  if (!receiptId) throw new Error('INCOMING_SHARE_RECEIPT_REQUIRED');
+  const fileUris = collectViewDataFileUris(want);
+  if (!fileUris.length) return false;
+  const allowed = Array.from(new Set(fileUris.filter((uri: string): boolean => isAllowedIncomingFileUri(uri, ownBundle))));
+  if (!allowed.length) throw new Error('INCOMING_SHARE_URI_UNSUPPORTED');
+  const items: IncomingShareItem[] = [];
+  for (let i = 0; i < allowed.length; i++) {
+    const item = new IncomingShareItem();
+    item.kind = 'file';
+    item.uri = allowed[i];
+    item.name = new fileUri.FileUri(allowed[i]).name;
+    item.mime = 'application/octet-stream';
+    items.push(item);
+  }
+  const digest = cryptoFramework.createMd('SHA256');
+  await digest.update({ data: util.TextEncoder.create('utf-8').encodeInto(JSON.stringify(items)) });
+  const bytes = (await digest.digest()).data; let fingerprint = '';
+  for (let i = 0; i < bytes.length; i++) fingerprint += bytes[i].toString(16).padStart(2, '0');
+  await store.receive(util.generateRandomUUID(false), receiptId, items, Date.now(), fingerprint);
+  return true;
+}
+
 /** Reuses a receipt for repeated callbacks holding the same Want. Distinct Want objects with
  * equivalent content coalesce while pending by their SHA256 fingerprint; a later deliberate share
  * after adoption is allowed. The OS API exposes no documented universal cross-launch receipt ID. */
@@ -107,5 +161,10 @@ export class HarmonyIncomingShareReceiver {
     let receipt = this.receipts.get(want);
     if (!receipt) { receipt = util.generateRandomUUID(false); this.receipts.set(want, receipt); }
     return receiveHarmonyShare(want, receipt, this.store);
+  }
+  receiveViewDataFile(want: Want, ownBundle: string): Promise<boolean> {
+    let receipt = this.receipts.get(want);
+    if (!receipt) { receipt = util.generateRandomUUID(false); this.receipts.set(want, receipt); }
+    return receiveViewDataFileShare(want, receipt, this.store, ownBundle);
   }
 }

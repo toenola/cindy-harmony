@@ -1286,6 +1286,22 @@ export class AppServices {
     }
   }
 
+  async receiveViewDataFileShare(context: common.Context, want: Want): Promise<boolean> {
+    if (want.action !== 'ohos.want.action.viewData') return false;
+    try {
+      await this.ensureIncomingShare(context);
+      const ownBundle = context.abilityInfo.bundleName;
+      const received = await this.incomingReceiver?.receiveViewDataFile(want, ownBundle) ?? false;
+      this.incomingShareError = false;
+      this.deepLinkListeners.forEach((listener: () => void): void => listener());
+      return received;
+    } catch (_error) {
+      this.incomingShareError = true;
+      this.deepLinkListeners.forEach((listener: () => void): void => listener());
+      return false;
+    }
+  }
+
   private async syncUsageCardOwner(): Promise<void> {
     await this.usageCards?.setOwner(this.usageCardOwner, this.auth.sessionEpoch);
     if (this.usageCards) void scheduleUsageRefresh(this.usageCards).catch((): void => {});
