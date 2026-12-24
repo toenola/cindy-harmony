@@ -106,7 +106,7 @@ import { UsageCardStore } from './usage-card/UsageCardStore';
 import { UsageComputerState } from './usage/AllComputersUsage';
 import { invokePhysicalPeerId } from './device-link/InvokeScheduler';
 import { IncomingShareStore } from './incoming-share/IncomingShareStore';
-import { HarmonyIncomingShareStorage, HarmonyIncomingShareStaging, HarmonyIncomingShareReceiver } from './incoming-share/HarmonyIncomingShare';
+import { HarmonyIncomingShareStorage, HarmonyIncomingShareStaging, HarmonyIncomingShareReceiver, isIncomingShareWant } from './incoming-share/HarmonyIncomingShare';
 
 export class AppModuleInvitation {
   kind: string = '';
@@ -1272,10 +1272,7 @@ export class AppServices {
   }
 
   async receiveIncomingShare(context: common.Context, want: Want): Promise<boolean> {
-    const isSendData = want.action === 'ohos.want.action.sendData';
-    const isViewDataFile = want.action === 'ohos.want.action.viewData'
-      && typeof want.uri === 'string' && want.uri.startsWith('file:');
-    if (!isSendData && !isViewDataFile) return false;
+    if (!isIncomingShareWant(want)) return false;
     try {
       await this.ensureIncomingShare(context);
       const ownBundle = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;

@@ -68,7 +68,7 @@ export function fileItemFromUri(uri: string): IncomingShareItem {
   const extension = dot > 0 ? item.name.slice(dot) : '';
   if (extension) {
     try {
-      const utd = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(extension, '');
+      const utd = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(extension);
       const descriptor = uniformTypeDescriptor.getTypeDescriptor(utd);
       item.mime = descriptor.mimeTypes[0] ?? 'application/octet-stream';
       if (descriptor.belongsTo('general.image')) item.kind = 'image';
@@ -79,8 +79,13 @@ export function fileItemFromUri(uri: string): IncomingShareItem {
   return item;
 }
 
+export function isIncomingShareWant(want: Want): boolean {
+  if (want.action === 'ohos.want.action.sendData') return true;
+  return want.action === 'ohos.want.action.viewData'
+    && typeof want.uri === 'string' && want.uri.startsWith('file:');
+}
+
 export async function receiveHarmonyShare(want: Want, receiptId: string, store: IncomingShareStore): Promise<boolean> {
-  if (want.action !== 'ohos.want.action.sendData') return false;
   const data = await systemShare.getSharedData(want);
   const records = data.getRecords();
   if (!records.length || records.length > 20) throw new Error('INCOMING_SHARE_ITEM_LIMIT');
@@ -131,9 +136,7 @@ export function isAllowedIncomingFileUri(uri: string, ownBundle: string): boolea
 export async function receiveViewDataFileShare(
   want: Want, receiptId: string, store: IncomingShareStore, ownBundle: string,
 ): Promise<boolean> {
-  if (want.action !== 'ohos.want.action.viewData') return false;
-  const uri = want.uri;
-  if (typeof uri !== 'string' || !uri.startsWith('file:')) return false;
+  const uri = want.uri as string;
   if (!isAllowedIncomingFileUri(uri, ownBundle)) throw new Error('INCOMING_SHARE_URI_UNSUPPORTED');
   return receiveItems([fileItemFromUri(uri)], receiptId, store);
 }

@@ -7,6 +7,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { router, window } from '@kit.ArkUI';
 import { statusBarForeground } from '../core/SystemBarAppearance';
 import { AppServices } from '../core/AppServices';
+import { isIncomingShareWant } from '../core/incoming-share/HarmonyIncomingShare';
 import {
   taskCompletedPushDataFromWant,
   taskSessionDeepLink,
@@ -38,8 +39,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    if (want.action === 'ohos.want.action.sendData'
-      || (want.action === 'ohos.want.action.viewData' && typeof want.uri === 'string' && /^file:/i.test(want.uri))) {
+    if (isIncomingShareWant(want)) {
       void AppServices.instance.receiveIncomingShare(this.context, want).then((): void => {
         router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn ? 'pages/TaskListPage' : 'pages/LoginPage' });
       });

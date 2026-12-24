@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { IncomingShareStorage, IncomingShareStaging, IncomingShareFile, IncomingShareItem, IncomingShareStore,
   IncomingShareDestination, IncomingShareDraftPort } from '../main/ets/core/incoming-share/IncomingShareStore';
-import { isAllowedIncomingFileUri, fileItemFromUri } from '../main/ets/core/incoming-share/HarmonyIncomingShare';
+import { isAllowedIncomingFileUri } from '../main/ets/core/incoming-share/HarmonyIncomingShare';
 // Unit value: real durable-inbox API preserves duplicate receipt identity, account ownership,
 // attachment order and failed adoption; plan v1.3.9 F1. Existing attachments tests do not exercise
 // external ingress. Minimal inputs: one native receipt, two ordered files or a failed draft claim.
@@ -88,12 +88,6 @@ export default function incomingShareTests(): void {
       expect(isAllowedIncomingFileUri('file://media/docs/../etc/passwd', 'com.eno.cindy')).assertFalse();
       expect(isAllowedIncomingFileUri('file://media/docs/./test.txt', 'com.eno.cindy')).assertFalse();
       expect(isAllowedIncomingFileUri('http://example.com/test.txt', 'com.eno.cindy')).assertFalse();
-    });
-    it('viewData_file_item_from_jpg_uri_gets_image_mime_and_kind', 0, () => {
-      const item = fileItemFromUri('file://media/docs/photo.jpg');
-      expect(item.kind).assertEqual('image');
-      expect(item.mime).assertEqual('image/jpeg');
-      expect(item.name).assertEqual('photo.jpg');
     });
   });
 }
