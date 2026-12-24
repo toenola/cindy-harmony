@@ -354,3 +354,28 @@ test('plugin settings shows the chosen plugin and computer through the exit anim
   windowTransitionCallback(sheet)(false);
   assert.equal(settings.label(), '');
 });
+
+test('a window pane opens at half height by default and at its maximum when requested', () => {
+  const pane = source('components/common/UiPaneSheet');
+  const windowPane = source('components/common/UiWindowPaneSheet');
+  const initial = pane.match(/@Prop initiallyExpanded: boolean = (false|true);/)?.[1] === 'true';
+  const extent = source('components/common/PaneSheetExtent').split('export function paneSheetUsesEdgePan')[0]
+    .replace(/^export /gm, '');
+  const Pane = Function('window', stripTypeScriptTypes(extent + 'class Pane {' +
+    method(pane, 'aboutToAppear') + method(pane, 'restExtent') + '}') + ';return Pane')({
+    getLastWindow: () => Promise.resolve({ getWindowAvoidArea: () => ({ bottomRect: { height: 0 } }) }),
+    AvoidAreaType: { TYPE_NAVIGATION_INDICATOR: 0 },
+  });
+  for (const [expand, expected] of [[initial, 400], [true, 736]]) {
+    const panel = Object.assign(new Pane(), {
+      expanded: false, initiallyExpanded: expand, paneExtent: 800,
+      getUIContext: () => ({ getHostContext() {}, px2vp: size => size }),
+      syncKeyboardGap() {}, effectiveKeyboardInset: () => 0, measuredExtent: () => 900,
+    });
+    panel.aboutToAppear();
+    assert.equal(panel.restExtent(), expected);
+  }
+  assert.match(windowPane, /@Prop initiallyExpanded: boolean = false/);
+  assert.match(windowPane, /initiallyExpanded: this\.initiallyExpanded/);
+  assert.match(source('components/IncomingShareSurface'), /UiWindowPaneSheet\(\{[^\n]+initiallyExpanded: true/);
+});

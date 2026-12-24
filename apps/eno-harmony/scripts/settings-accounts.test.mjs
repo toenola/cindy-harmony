@@ -150,7 +150,7 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const services={consumeUsageCardTarget:()=>({formId:'123'})}
   const calls=[]
   const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
-  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
+  const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant', 'openHomeForWant'])
   const Page=Function('AppServices','router','isIncomingShareWant',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router,()=>false)
   const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
   page.onPageShow()
@@ -309,4 +309,32 @@ test('B4 waits through keyboard and picker resize frames and remeasures font cha
   scale=1.5
   page.refreshGreeting()
   assert.equal(page.helloLogoSize,44)
+})
+
+test('warm file and usage wants return to the existing home and keep only one home in the stack', async () => {
+  const home = 'pages/TaskListPage'
+  for (const kind of ['share', 'usage']) {
+    const stack = [home, 'pages/SettingsPage', 'pages/FileBrowserPage']
+    const router = {
+      getState: () => ({ name: stack.at(-1).split('/').at(-1) }),
+      getStateByUrl: url => stack.filter(page => page === url),
+      back: ({ url }) => { stack.splice(stack.lastIndexOf(url) + 1) },
+      replaceUrl: ({ url }) => { stack[stack.length - 1] = url },
+    }
+    const services = {
+      auth: { isLoggedIn: true }, receiveIncomingShare: async () => true,
+      hasPendingRelayLink: () => false,
+    }
+    const path = 'entryability/EntryAbility.ets'
+    const src = methods(path, ['onNewWant', 'openHomeForWant'])
+    const Ability = Function('AppServices', 'router', 'isIncomingShareWant',
+      stripTypeScriptTypes('class Ability {' + src + '}') + ';return Ability')(
+      { instance: services }, router, () => kind === 'share')
+    const ability = Object.assign(new Ability(), {
+      acceptUsageCardWant: () => kind === 'usage', acceptDeepLinkWant: () => kind === 'task',
+    })
+    ability.onNewWant({})
+    await Promise.resolve()
+    assert.deepEqual(stack, [home])
+  }
 })

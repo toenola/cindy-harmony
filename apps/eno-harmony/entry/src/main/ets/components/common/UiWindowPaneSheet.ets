@@ -15,6 +15,7 @@ export function uiWindowPaneSheetOptions(requestClose: () => void, dismissed?: (
 @Component
 export struct UiWindowPaneSheet {
   @Prop heading: ResourceStr = '';
+  @Prop initiallyExpanded: boolean = false;
   @Prop ownHeader: boolean = false;
   @Prop scrollBody: boolean = true;
   @Prop hasFooter: boolean = false;
@@ -33,7 +34,7 @@ export struct UiWindowPaneSheet {
 
   build() {
     Column() {
-      UiPaneSheet({ heading: this.heading, ownHeader: this.ownHeader, hasFooter: this.hasFooter,
+      UiPaneSheet({ heading: this.heading, initiallyExpanded: this.initiallyExpanded, ownHeader: this.ownHeader, hasFooter: this.hasFooter,
         scrollBody: this.scrollBody, independentContent: this.independentContent, useWindowKeyboardInset: true,
         alignToKeyboardTop: true, windowScrim: true, focusedInputId: this.focusedInputId,
         content: (): void => { this.content(); }, footer: (): void => { this.footer(); },

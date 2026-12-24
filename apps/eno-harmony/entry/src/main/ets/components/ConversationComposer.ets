@@ -29,7 +29,7 @@ import { UiIconButton } from './common/UiActions';
 import { collapsedComposerLayout, ComposerCollapsedLayout, ComposerCollapsedSpace, ComposerTeamPill, expandedTeamPill,
   COMPOSER_TEAM_ICON_WIDTH, COMPOSER_TEAM_PILL_PADDING, COMPOSER_COLLAPSED_ROW_GAP, COMPOSER_COLLAPSED_ROW_INSET,
   COMPOSER_MODEL_ICON_WIDTH, COMPOSER_MODEL_CHEVRON_WIDTH, COMPOSER_MODEL_PILL_GAP,
-  COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE } from './ComposerModelPillLayout';
+  COMPOSER_MODEL_LEFT_PADDING, COMPOSER_MODEL_SINGLE_RIGHT_PADDING, COMPOSER_MODEL_ICON_ONLY_FONT_SCALE, composerModelLabelLimit } from './ComposerModelPillLayout';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_TOUCH_TARGET_MIN, getSystemFontSizeScale } from './UiKit';
 import { composerAttachmentRenderKey } from '../core/attachments/AttachmentModels';
 import { ComposerDraftFilePreview, DraftFileSource } from './common/ComposerDraftFilePreview';
@@ -606,7 +606,7 @@ export struct ConversationComposer {
     space.fullScreen = this.onOpenFullScreen !== undefined;
     space.buttons = this.collapsedAdjacentButtons() - Number(space.fullScreen) + Number(space.team && this.onMention !== undefined);
     space.model = this.toolbarReady && this.hasModelChip();
-    space.modelMax = uiScaledMaxWidth(176, 264);
+    space.modelMax = this.modelLabelLimit();
     if (space.team) {
       space.modelText = this.captionWidth(this.modelLabel);
       space.teamText = this.captionWidth(this.teamLabel());
@@ -615,12 +615,20 @@ export struct ConversationComposer {
     return collapsedComposerLayout(space);
   }
 
+  private modelPillWidth(): number {
+    return uiScaledMaxWidth(208, 300);
+  }
+
+  private modelLabelLimit(): number {
+    return composerModelLabelLimit(this.modelPillWidth());
+  }
+
   private expandedTeamMode(): ComposerTeamPill {
     const buttons = Number(this.showAddButton) + Number(this.hasPermissionOptions) + Number(this.planModeEnabled)
       + Number(this.hasVoice()) + Number(this.onOpenFullScreen !== undefined) + Number(this.onMention !== undefined) + 1
       + Number(this.streaming && !this.sending);
     const model = !this.hasModelChip() || getSystemFontSizeScale() >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE ? 0
-      : Math.min(this.captionWidth(this.modelLabel), uiScaledMaxWidth(176, 264));
+      : Math.min(this.captionWidth(this.modelLabel), this.modelLabelLimit());
     return expandedTeamPill(this.composerContentWidth, buttons, model,
       this.captionWidth(this.teamLabel()), this.captionWidth(this.teamCountText()));
   }
@@ -670,7 +678,7 @@ export struct ConversationComposer {
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: collapsed ? this.collapsedLayout().modelLabel : uiScaledMaxWidth(176, 264) })
+            .constraintSize({ maxWidth: collapsed ? this.collapsedLayout().modelLabel : this.modelLabelLimit() })
           SymbolGlyph($r('sys.symbol.chevron_down'))
             .fontSize(COMPOSER_MODEL_CHEVRON_WIDTH)
             .fontColor([$r('app.color.text_tertiary')])
@@ -688,7 +696,7 @@ export struct ConversationComposer {
     .type(ButtonType.Normal)
     .buttonStyle(ButtonStyleMode.TEXTUAL)
     .height(UI_TOUCH_TARGET_MIN)
-    .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: uiScaledMaxWidth(208, 300) })
+    .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: this.modelPillWidth() })
     .padding(iconOnly ? { left: COMPOSER_MODEL_LEFT_PADDING, right: COMPOSER_MODEL_SINGLE_RIGHT_PADDING } : 0)
     .borderRadius(UI_RADIUS_PILL)
     .backgroundColor(Color.Transparent)

@@ -29,6 +29,7 @@ class PaneSheetLayoutCallback extends FrameCallback {
 @Component
 export struct UiPaneSheet {
   @Prop heading: ResourceStr = '';
+  @Prop initiallyExpanded: boolean = false;
   @Prop independentContent: boolean = false;
   @Prop ownHeader: boolean = false;
   @Prop showHeaderClose: boolean = true;
@@ -94,6 +95,7 @@ export struct UiPaneSheet {
   private emptyNestedContent(_scroll: PaneSheetScrollConnection) {}
 
   aboutToAppear(): void {
+    this.expanded = this.initiallyExpanded;
     this.mounted = true;
     window.getLastWindow(this.getUIContext().getHostContext()).then((win: window.Window): void => {
       if (!this.mounted) return;

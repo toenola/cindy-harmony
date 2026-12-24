@@ -100,7 +100,7 @@ export struct IncomingShareSurface {
   }
   @Builder
   private previewOverlay() {
-    UiWindowPaneSheet({ heading: this.copy('title'), scrollBody: false,
+    UiWindowPaneSheet({ heading: this.copy('title'), scrollBody: false, initiallyExpanded: true,
       onRequestClose: (): void => { void this.cancel(); },
       onExitFinished: (): void => { if (this.batch === null) this.previewBatch = null; },
       nestedContent: (scroll: PaneSheetScrollConnection): void => { this.previewSheet(scroll); } })
@@ -110,7 +110,7 @@ export struct IncomingShareSurface {
   private previewSheet(scroll: PaneSheetScrollConnection) {
     Column() {
       if (this.previewBatch !== null) {
-        IncomingSharePreview({ sheetScroll: scroll, batch: this.previewBatch, targets: this.targets, labels: this.labels(), busy: this.busy,
+        IncomingSharePreview({ showTitle: false, sheetScroll: scroll, batch: this.previewBatch, targets: this.targets, labels: this.labels(), busy: this.busy,
           error: this.error,
           canOpenInvite: this.previewBatch.items.length === 1 && AppServices.instance.moduleInvitationKind(incomingShareText(this.previewBatch)).length > 0,
           onOpenInvite: (): void => { void this.openInvitation(); }, onConfirm: (id: string): void => { void this.adopt(id); },

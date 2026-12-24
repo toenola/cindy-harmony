@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import test from 'node:test'
+
+const root = new URL('../entry/src/main/ets/', import.meta.url)
+const source = ['core/messages/ComposerDocument', 'core/incoming-share/IncomingShareStore',
+  'core/incoming-share/IncomingComposerDraftBridge'].map(path =>
+  readFileSync(new URL(path + '.ets', root), 'utf8').replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '')
+    .replace(/^export /gm, '')).join('\n')
+const { IncomingComposerDraftBridge, textComposerDocument, composerDocumentProjectedText, incomingComposerReceipts } =
+  Function('recordOrEmpty', stripTypeScriptTypes(source, { mode: 'transform' }) +
+    ';return { IncomingComposerDraftBridge, textComposerDocument, composerDocumentProjectedText, incomingComposerReceipts }')(
+    value => value && typeof value === 'object' ? value : {})
+const target = { ownerKey: 'owner', deviceId: 'pc', sessionId: '' }
+const sourceFile = name => ({ uri: 'share/' + name, name, mime: 'text/plain', size: 1 })
+
+async function setup() {
+  let ledger = ''
+  let document = textComposerDocument('My existing draft')
+  const storage = { read: () => ledger, write: value => { ledger = value } }
+  const files = { allocate: name => 'owned/' + name, async copy() {}, async remove() {} }
+  const documents = { read: async () => document, async compareAndSave(_target, _expected, next) {
+    document = next
+    return true
+  } }
+  const bridge = new IncomingComposerDraftBridge(storage, files)
+  await bridge.setOwner('owner', 1)
+  return { bridge, documents, storage, files }
+}
+
+test('removing the last shared file ends recovery without losing the existing draft', async () => {
+  const { bridge, documents, storage, files } = await setup()
+  await bridge.adopt('files', target, '', [sourceFile('one'), sourceFile('two')])
+  const delivery = await bridge.consume(target, documents)
+  bridge.ack(delivery, delivery.files.map(file => file.uri))
+  await bridge.removeFile(target, delivery.files[0].id)
+  assert.equal(bridge.pendingTargets().length, 1)
+  await bridge.removeFile(target, delivery.files[1].id)
+  assert.deepEqual(bridge.pendingTargets(), [])
+  const restarted = new IncomingComposerDraftBridge(storage, files)
+  await restarted.setOwner('owner', 2)
+  assert.deepEqual(restarted.pendingTargets(), [])
+  const normal = restarted.clearDiscardedReceipts(target, await documents.read())
+  assert.deepEqual(incomingComposerReceipts(normal), [])
+  assert.equal(composerDocumentProjectedText(normal), 'My existing draft')
+})
+
+test('opening the owner ledger cleans old empty imports but preserves text and unresolved sends', async () => {
+  const { bridge, documents, storage, files } = await setup()
+  const second = { ...target, sessionId: 'session' }
+  await bridge.adopt('legacy', target, '', [sourceFile('legacy')])
+  await bridge.adopt('text', target, 'Shared text', [])
+  await bridge.adopt('queued', second, '', [sourceFile('queued')])
+  const first = await bridge.consume(target, documents)
+  bridge.ack(first, first.files.map(file => file.uri))
+  const queued = await bridge.consume(second, documents)
+  bridge.ack(queued, queued.files.map(file => file.uri))
+  bridge.prepareInput(queued, 'client', 'session')
+  const old = JSON.parse(storage.read())
+  old.batches.find(batch => batch.batchId === 'legacy').files[0].removed = true
+  storage.write(JSON.stringify(old))
+
+  const restarted = new IncomingComposerDraftBridge(storage, files)
+  await restarted.setOwner('owner', 2)
+  assert.deepEqual(JSON.parse(storage.read()).batches.map(batch => batch.batchId), ['text', 'queued'])
+  assert.deepEqual(restarted.pendingInputIds(second), ['client'])
+})
+
+test('removing shared text keeps other typed text and retires only that receipt', async () => {
+  const { bridge, documents } = await setup()
+  await bridge.adopt('text', target, 'Shared text', [])
+  const delivery = await bridge.consume(target, documents)
+  bridge.ack(delivery, [])
+  const before = await documents.read()
+  const partial = textComposerDocument('My existing draft\n\nShared tex')
+  bridge.removeDraftText(target, before, partial)
+  assert.equal(bridge.pendingTargets().length, 1)
+  bridge.removeDraftText(target, before, textComposerDocument('My existing draft'))
+  assert.deepEqual(bridge.pendingTargets(), [])
+  assert.equal(bridge.retainDraftDelivery(delivery), null)
+})

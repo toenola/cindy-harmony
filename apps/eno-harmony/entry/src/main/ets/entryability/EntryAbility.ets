@@ -41,7 +41,7 @@ export default class EntryAbility extends UIAbility {
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     if (isIncomingShareWant(want)) {
       void AppServices.instance.receiveIncomingShare(this.context, want).then((): void => {
-        router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn ? 'pages/TaskListPage' : 'pages/LoginPage' });
+        this.openHomeForWant(false);
       });
       return;
     }
@@ -63,10 +63,29 @@ export default class EntryAbility extends UIAbility {
         return;
       }
     }
-    if (card || this.acceptDeepLinkWant(want, true)) {
+    if (card) {
+      this.openHomeForWant(true);
+      return;
+    }
+    if (this.acceptDeepLinkWant(want, true)) {
       router.replaceUrl({ url: AppServices.instance.auth.isLoggedIn
         ? (AppServices.instance.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage')
         : 'pages/LoginPage' });
+    }
+  }
+
+  private openHomeForWant(refreshCurrent: boolean): void {
+    if (!AppServices.instance.auth.isLoggedIn) {
+      void router.replaceUrl({ url: 'pages/LoginPage' });
+      return;
+    }
+    const home = 'pages/TaskListPage';
+    if (router.getState().name === 'TaskListPage') {
+      if (refreshCurrent) void router.replaceUrl({ url: home });
+    } else if (router.getStateByUrl(home).length > 0) {
+      router.back({ url: home });
+    } else {
+      void router.replaceUrl({ url: home });
     }
   }
 

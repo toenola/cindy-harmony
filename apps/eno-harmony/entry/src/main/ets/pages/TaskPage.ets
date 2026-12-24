@@ -8519,7 +8519,13 @@ export struct TaskPageContent {
     const delivery = this.incomingDelivery;
     const file = delivery?.files.find((row: IncomingComposerFile): boolean => row.uri === uri);
     try {
-      if (file && delivery) void AppServices.instance.incomingComposer?.removeFile(delivery.target, file.id);
+      const bridge = AppServices.instance.incomingComposer;
+      if (file && delivery && bridge !== null) {
+        void bridge.removeFile(delivery.target, file.id);
+        this.incomingDelivery = bridge.retainDraftDelivery(delivery);
+        const document = bridge.clearDiscardedReceipts(delivery.target, this.composerDocument);
+        if (document !== this.composerDocument) this.setComposerDocument(document);
+      }
       const imageItem = image ? this.imageQueue.images.find((row: ComposerImage): boolean => row.localId === localId) : undefined;
       const fileItem = !image ? this.fileQueue.files.find((row: ComposerFile): boolean => row.localId === localId) : undefined;
       if (imageItem !== undefined) this.syncedDraft?.removeAttachment(imageDraftId(imageItem));
@@ -8547,6 +8553,8 @@ export struct TaskPageContent {
       && !this.editingQueueClientId && !this.editingMessageClientId && !this.messageEditSubmitting && !this.sending;
     this.incomingImportBusy = true;
     try {
+      const cleaned = bridge.clearDiscardedReceipts(target, this.composerDocument);
+      if (cleaned !== this.composerDocument) this.setComposerDocument(cleaned);
       const committed = bridge.committedInputs(target, incomingComposerReceipts(this.composerDocument));
       if (committed.length > 0) {
         if (!committed[0].documentStorage || committed[0].documentStorage !== composerDocumentToStorage(this.composerDocument)) {
@@ -8800,7 +8808,17 @@ export struct TaskPageContent {
 
   private applyComposerTextChange(value: string): void {
     this.selectedLearnRoute = '';
-    this.setComposerDocument(reconcileComposerProjectedText(this.composerDocument, value, true));
+    const previous = this.composerDocument;
+    const document = reconcileComposerProjectedText(previous, value, true);
+    const delivery = this.incomingDelivery;
+    const bridge = delivery ? AppServices.instance.incomingComposer : null;
+    if (delivery && bridge && !bridge.isBusy() && !this.editingQueueClientId && !this.editingMessageClientId) {
+      bridge.removeDraftText(delivery.target, previous, document);
+      this.incomingDelivery = bridge.retainDraftDelivery(delivery);
+      this.setComposerDocument(bridge.clearDiscardedReceipts(delivery.target, document));
+    } else {
+      this.setComposerDocument(document);
+    }
     this.updateComposerPalette(value);
   }
 

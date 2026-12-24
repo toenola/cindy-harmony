@@ -125,6 +125,9 @@ export class IncomingComposerDraftBridge implements IncomingShareDraftPort {
       const next = this.clone();
       for (const batch of next.batches) for (const file of batch.files) next.garbage.push(file.uri);
       next.owner = owner; next.batches = []; next.completed = []; this.commit(next); this.emit();
+    } else {
+      const next = this.clone();
+      if (this.discardEmptyBatches(next)) { this.commit(next); this.emit(); }
     }
     return this.scheduleCleanup();
   }
@@ -246,7 +249,53 @@ export class IncomingComposerDraftBridge implements IncomingShareDraftPort {
       const file = batch.files.find((file: IncomingComposerFile): boolean => file.id === fileId);
       if (file && !file.removed) { file.removed = true; next.garbage.push(file.uri); }
     }
-    this.commit(next); return this.scheduleCleanup();
+    const discarded = this.discardEmptyBatches(next, key);
+    this.commit(next);
+    if (discarded) this.emit();
+    return this.scheduleCleanup();
+  }
+
+  removeDraftText(target: IncomingShareDestination, before: ComposerDocument, after: ComposerDocument): void {
+    this.assertIdle(); this.assertTarget(target);
+    const previousText = composerDocumentProjectedText(before), text = composerDocumentProjectedText(after);
+    if (previousText === text) return;
+    const key = incomingComposerTargetKey(target), receipts = incomingComposerReceipts(before), next = this.clone();
+    let changed = false;
+    for (const batch of next.batches) {
+      if (incomingComposerTargetKey(batch.target) !== key || batch.phase !== 'acknowledged'
+        || !batch.text || !receipts.includes(batch.batchId)) continue;
+      const merged = parseStoredComposerDocument(batch.mergedDocument);
+      const imported = merged === null ? '' : composerDocumentProjectedText(merged);
+      const prefix = imported.slice(0, imported.length - batch.text.length);
+      const suffix = previousText.slice(imported.length);
+      const exactRemoval = imported.endsWith(batch.text) && previousText.startsWith(imported)
+        && previousText.indexOf(batch.text) === previousText.lastIndexOf(batch.text)
+        && (text === prefix + suffix || (prefix.endsWith('\n\n') && text === prefix.slice(0, -2) + suffix));
+      if (text.length !== 0 && !exactRemoval) continue;
+      batch.text = ''; changed = true;
+    }
+    if (!changed) return;
+    const discarded = this.discardEmptyBatches(next, key);
+    this.commit(next);
+    if (discarded) this.emit();
+  }
+
+  clearDiscardedReceipts(target: IncomingShareDestination, document: ComposerDocument): ComposerDocument {
+    if (!target.ownerKey || target.ownerKey !== this.owner || !target.deviceId) return document;
+    const key = incomingComposerTargetKey(target), receipts = incomingComposerReceipts(document);
+    const remaining = receipts.filter((id: string): boolean => !this.ledger.completed.some(
+      (receipt: IncomingComposerReceipt): boolean => receipt.batchId === id && receipt.targetKey === key
+        && !receipt.inputClientId && !receipt.commandRunId));
+    return remaining.length === receipts.length ? document : withIncomingComposerReceipts(document, remaining);
+  }
+
+  retainDraftDelivery(delivery: IncomingComposerDelivery): IncomingComposerDelivery | null {
+    const key = incomingComposerTargetKey(delivery.target);
+    const batches = this.ledger.batches.filter((batch: IncomingComposerBatch): boolean =>
+      incomingComposerTargetKey(batch.target) === key && delivery.batchIds.includes(batch.batchId));
+    if (batches.length === 0) return null;
+    delivery.batchIds = batches.map((batch: IncomingComposerBatch): string => batch.batchId);
+    return delivery;
   }
   /** Before existing input enqueue, persist that exact clientId as an ownership-transfer intent.
    * No send occurs here. Unknown receipt remains queued and is never restored as a new input. */
@@ -363,13 +412,28 @@ export class IncomingComposerDraftBridge implements IncomingShareDraftPort {
     this.assertIdle(); this.assertTarget(target); const next = this.clone(), key = incomingComposerTargetKey(target);
     const matching = next.batches.filter((batch: IncomingComposerBatch): boolean => incomingComposerTargetKey(batch.target) === key);
     if (matching.some((batch: IncomingComposerBatch): boolean => (batch.phase === 'queued' || batch.phase === 'command-pending'))) throw new Error('INCOMING_COMPOSER_INPUT_UNRESOLVED');
+    this.discardBatches(next, matching);
+    this.commit(next); this.emit();
+    return this.scheduleCleanup();
+  }
+
+  private discardEmptyBatches(next: IncomingComposerLedger, key?: string): boolean {
+    const matching = next.batches.filter((batch: IncomingComposerBatch): boolean => batch.phase === 'acknowledged'
+      && (key === undefined || incomingComposerTargetKey(batch.target) === key)
+      && !batch.text && batch.files.every((file: IncomingComposerFile): boolean => file.removed));
+    if (matching.length === 0) return false;
+    this.discardBatches(next, matching);
+    return true;
+  }
+
+  private discardBatches(next: IncomingComposerLedger, matching: IncomingComposerBatch[]): void {
     for (const batch of matching) {
-      const receipt = new IncomingComposerReceipt(); receipt.batchId = batch.batchId; receipt.targetKey = key; next.completed.push(receipt);
-      for (const file of batch.files) next.garbage.push(file.uri);
+      const receipt = new IncomingComposerReceipt(); receipt.batchId = batch.batchId;
+      receipt.targetKey = incomingComposerTargetKey(batch.target); next.completed.push(receipt);
+      for (const file of batch.files) if (!file.removed) next.garbage.push(file.uri);
     }
     next.batches = next.batches.filter((batch: IncomingComposerBatch): boolean => !matching.includes(batch));
-    next.completed = next.completed.slice(-256); this.commit(next); this.emit();
-    return this.scheduleCleanup();
+    next.completed = next.completed.slice(-256);
   }
   cleanupPending(): boolean { return this.cleanupFailed || this.ledger.garbage.length > 0; }
   retryCleanup(): Promise<void> { return this.scheduleCleanup(); }

@@ -663,3 +663,20 @@ test('every language carries the same team strings and placeholders', () => {
     'components/ConversationComposer.ets', 'pages/TaskPage.ets'].flatMap(path => read(path).match(/v167_team_\w+/g) ?? [])
   assert.deepEqual([...new Set(used)].sort(), Object.keys(base).filter(name => name.startsWith('v167_team_')).sort())
 })
+
+test('a long model label leaves room for the chevron in both composer layouts', () => {
+  const { Composer } = run('class Composer {' + methods('components/ConversationComposer.ets',
+    'ConversationComposer', ['collapsedLayout', 'modelPillWidth', 'modelLabelLimit']) + '}', {
+    ComposerCollapsedSpace: layout.ComposerCollapsedSpace, collapsedComposerLayout: layout.collapsedComposerLayout,
+    composerModelLabelLimit: layout.composerModelLabelLimit, uiScaledMaxWidth: normal => normal,
+    getSystemFontSizeScale: () => 1,
+  }, '{ Composer }')
+  const composer = Object.assign(new Composer(), {
+    composerContentWidth: 514, toolbarReady: true, teamCount: -1,
+    hasModelChip: () => true, collapsedAdjacentButtons: () => 3,
+  })
+  const chrome = layout.COMPOSER_MODEL_LEFT_PADDING + layout.COMPOSER_MODEL_ICON_WIDTH +
+    layout.COMPOSER_MODEL_PILL_GAP * 2 + layout.COMPOSER_MODEL_CHEVRON_WIDTH + layout.COMPOSER_MODEL_SINGLE_RIGHT_PADDING
+  assert.equal(composer.modelLabelLimit() + chrome, composer.modelPillWidth())
+  assert.equal(composer.collapsedLayout().modelLabel + chrome, composer.modelPillWidth())
+})

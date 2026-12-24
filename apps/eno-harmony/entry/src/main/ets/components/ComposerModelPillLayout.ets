@@ -9,14 +9,19 @@ export const COMPOSER_MODEL_LEFT_PADDING = 12;
 export const COMPOSER_MODEL_SINGLE_RIGHT_PADDING = 10;
 export const COMPOSER_MODEL_ICON_ONLY_FONT_SCALE = 1.3;
 
+const MODEL_LABEL_EXTRA = COMPOSER_MODEL_LEFT_PADDING + COMPOSER_MODEL_ICON_WIDTH + COMPOSER_MODEL_PILL_GAP
+  + COMPOSER_MODEL_PILL_GAP + COMPOSER_MODEL_CHEVRON_WIDTH + COMPOSER_MODEL_SINGLE_RIGHT_PADDING;
+
+export function composerModelLabelLimit(pillWidth: number): number {
+  return Math.max(0, pillWidth - MODEL_LABEL_EXTRA);
+}
+
 export function collapsedModelLabelWidth(width: number, fontScale: number, adjacentButtons: number,
   modelMaxWidth: number): number {
   if (fontScale >= COMPOSER_MODEL_ICON_ONLY_FONT_SCALE) return 0;
-  const modelLeading = COMPOSER_MODEL_LEFT_PADDING + COMPOSER_MODEL_ICON_WIDTH + COMPOSER_MODEL_PILL_GAP;
-  const trailing = COMPOSER_MODEL_PILL_GAP + COMPOSER_MODEL_CHEVRON_WIDTH + COMPOSER_MODEL_SINGLE_RIGHT_PADDING;
   const controls = adjacentButtons * UI_TOUCH_TARGET_MIN + (adjacentButtons + 1) * COMPOSER_COLLAPSED_ROW_GAP;
   const editor = UI_TOUCH_TARGET_MIN * 2;
-  const label = width - COMPOSER_COLLAPSED_ROW_INSET * 2 - controls - editor - modelLeading - trailing;
+  const label = width - COMPOSER_COLLAPSED_ROW_INSET * 2 - controls - editor - MODEL_LABEL_EXTRA;
   return label >= UI_TOUCH_TARGET_MIN ? Math.min(label, modelMaxWidth) : 0;
 }
 
@@ -34,9 +39,6 @@ export enum ComposerTeamPill {
   Compact,
   Full,
 }
-
-const MODEL_LABEL_EXTRA = COMPOSER_MODEL_LEFT_PADDING + COMPOSER_MODEL_ICON_WIDTH + COMPOSER_MODEL_PILL_GAP
-  + COMPOSER_MODEL_PILL_GAP + COMPOSER_MODEL_CHEVRON_WIDTH + COMPOSER_MODEL_SINGLE_RIGHT_PADDING;
 
 export function teamPillWidth(mode: ComposerTeamPill, fullText: number, countText: number): number {
   if (mode === ComposerTeamPill.Hidden) return 0;

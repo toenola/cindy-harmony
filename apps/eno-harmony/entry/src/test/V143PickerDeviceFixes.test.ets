@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { paneSheetScrimScale } from '../main/ets/components/common/PaneSheetExtent';
-import { collapsedModelLabelWidth } from '../main/ets/components/ComposerModelPillLayout';
+import { collapsedModelLabelWidth, composerModelLabelLimit } from '../main/ets/components/ComposerModelPillLayout';
 import { modelRowEffortConfigurable, modelRowMemoryAgent, modelRowOffersSpeed, rememberedRowEffort,
   rememberedRowSpeed } from '../main/ets/core/model-routing/ComposerPillChoices';
 
@@ -8,6 +8,8 @@ export default function v143PickerDeviceFixesTests() {
   describe('v143PickerDeviceFixes', () => {
     it('limits the model name to the space left beside the input and adjacent buttons', 0, () => {
       expect(collapsedModelLabelWidth(514, 1, 3, 176)).assertEqual(176);
+      expect(composerModelLabelLimit(208)).assertEqual(151);
+      expect(collapsedModelLabelWidth(514, 1, 3, composerModelLabelLimit(208))).assertEqual(151);
       expect(collapsedModelLabelWidth(514, 1, 4, 176)).assertEqual(153);
       expect(collapsedModelLabelWidth(400, 1, 3, 176)).assertEqual(87);
     });

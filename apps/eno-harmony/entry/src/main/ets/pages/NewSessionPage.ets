@@ -812,12 +812,15 @@ export struct NewSessionPageContent {
     const incoming = AppServices.instance.incomingComposer;
     const hasPending = incoming !== null && incoming.pendingTargets().some((pending: IncomingShareDestination): boolean =>
       pending.ownerKey === owner && pending.deviceId === candidate && pending.sessionId === '');
+    const target = new IncomingShareDestination();
+    target.ownerKey = owner; target.deviceId = candidate;
     const generation = ++this.newSessionDraftGeneration, inputRevision = this.newSessionInputRevision;
     const isCurrent = (): boolean => this.pageActive && generation === this.newSessionDraftGeneration
       && inputRevision === this.newSessionInputRevision && owner === AppServices.instance.usageCardOwner;
     try {
       const restored = await restoreIncomingNewSessionDraft(AppServices.instance.composerDrafts,
-        NEW_SESSION_COMPOSER_DRAFT_ID, candidate, hasPending, isCurrent);
+        NEW_SESSION_COMPOSER_DRAFT_ID, candidate, hasPending, isCurrent,
+        (document: ComposerDocument): ComposerDocument => incoming?.clearDiscardedReceipts(target, document) ?? document);
       if (!isCurrent()) return;
       this.newSessionDraftDevice = restored.deviceId;
       if (restored.document !== null) { this.newSessionDocument = restored.document; this.input = composerDocumentProjectedText(restored.document); }
@@ -888,7 +891,16 @@ export struct NewSessionPageContent {
   }
 
   private applyNewSessionInput(value: string, persist: boolean = true): void {
-    this.setNewSessionDocument(reconcileComposerProjectedText(this.newSessionDocument, value), persist);
+    const previous = this.newSessionDocument;
+    const document = reconcileComposerProjectedText(previous, value);
+    const bridge = AppServices.instance.incomingComposer, delivery = this.incomingDelivery;
+    if (persist && delivery !== null && bridge !== null && !bridge.isBusy()) {
+      bridge.removeDraftText(delivery.target, previous, document);
+      this.incomingDelivery = bridge.retainDraftDelivery(delivery);
+      this.setNewSessionDocument(bridge.clearDiscardedReceipts(delivery.target, document), persist);
+    } else {
+      this.setNewSessionDocument(document, persist);
+    }
   }
 
   private setNewSessionDocument(document: ComposerDocument, persist: boolean): void {
@@ -1013,7 +1025,11 @@ export struct NewSessionPageContent {
     const file = delivery?.files.find((file: IncomingComposerFile): boolean => file.uri === uri);
     if (bridge === null || delivery === null || !file) return true;
     try {
-      void bridge.removeFile(delivery.target, file.id); return true;
+      void bridge.removeFile(delivery.target, file.id);
+      this.incomingDelivery = bridge.retainDraftDelivery(delivery);
+      const document = bridge.clearDiscardedReceipts(delivery.target, this.newSessionDocument);
+      if (document !== this.newSessionDocument) this.setNewSessionDocument(document, true);
+      return true;
     } catch {
       if (this.pageActive) this.error = harmonyV12String(this.getUIContext().getHostContext(), 'incoming_share_failed');
       return false;

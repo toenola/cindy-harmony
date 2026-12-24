@@ -705,6 +705,7 @@ struct TaskListPage {
   }
 
   onPageShow(): void {
+    this.tryOpenUsageCard();
     this.now = Date.now();
     this.scheduleErrorExpiry();
     this.adoptSplitRouteSelection();

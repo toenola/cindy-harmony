@@ -10,6 +10,7 @@ export class IncomingSharePreviewLabels {
 /** Parent supplies the actual authorized computer/tasks. Confirm only adopts into that composer. */
 @Component
 export struct IncomingSharePreview {
+  @Prop showTitle: boolean = true;
   @Prop batch: IncomingShareBatch = new IncomingShareBatch();
   @Prop targets: IncomingShareTarget[] = [];
   @Prop labels: IncomingSharePreviewLabels = new IncomingSharePreviewLabels();
@@ -25,8 +26,10 @@ export struct IncomingSharePreview {
   onOpenInvite: () => void = (): void => {};
   build() {
     Column({ space: 12 }) {
-      Text(this.labels.title).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary')).width('100%')
+      if (this.showTitle) {
+        Text(this.labels.title).fontSize(uiFontSize(16)).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).width('100%')
+      }
       Scroll(this.previewScroller) {
         Column({ space: 12 }) {
           if (incomingDraftText(this.batch)) {
