@@ -250,3 +250,25 @@ export function listingFlightKey(channel: string, args: unknown[]): string {
 }
 
 export { providerGroupCoolingModel } from '../../../../packages/maker-shared/src/errorRedaction';
+
+import { buildProviderShareLink, parseProviderShareInvitationIntent, parseProviderShareLink, PROVIDER_SHARE_LINK_TTL_MS }
+  from '../../../../packages/device-link/src/providerShareInvitation';
+import { buildAgentNetSharingInvitation, parseAgentNetSharingInvitation } from '../../../../packages/agent-net/src/sharingInvitation';
+export { PROVIDER_SHARE_LINK_TTL_MS };
+
+export function providerShareDeepLink(input: string): string | null {
+  try {
+    const url = new URL(input);
+    const custom = ['cindy:', 'cindycn:', 'cindydev:'].includes(url.protocol);
+    const web = url.protocol === 'https:' || url.protocol === 'http:';
+    if (!(custom && url.host === 'provider-share') && !(web && url.pathname.endsWith('/provider-share/join'))) return null;
+    const app = url.protocol === 'cindycn:' || input.endsWith('?app=cindycn') ? 'cindycn'
+      : url.protocol === 'cindydev:' || input.endsWith('?app=cindydev') ? 'cindydev' : 'cindy';
+    const encrypted = parseAgentNetSharingInvitation(input, 'provider-share');
+    if (encrypted) return buildAgentNetSharingInvitation(encrypted.receipt, encrypted.server, app);
+    const parsed = custom ? parseProviderShareInvitationIntent(input) : parseProviderShareLink(input);
+    return parsed ? buildProviderShareLink(parsed.invitation, parsed.server, app) : '';
+  } catch {
+    return null;
+  }
+}

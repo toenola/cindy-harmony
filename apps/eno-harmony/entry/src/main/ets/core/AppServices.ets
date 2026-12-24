@@ -18,6 +18,7 @@ import { ComposerAttachmentDraftStore } from './attachments/ComposerAttachmentDr
 import { NEW_SESSION_WORKTREE_CHANNELS, NewSessionWorktreeInvoke } from './tasks/NewSessionWorktree';
 import { isWorkdirRead, safeWorkdirRelative, WorkdirRequest, WorkdirWatchListener } from './files/WorkdirFiles';
 import { PluginEngineStore } from './plugin-engines/PluginEngineStore';
+import { ProviderShareLinkIntent } from './provider-share/ProviderShareLinkIntent';
 import { parseOfficialSharedTaskInvitation } from './shared-tasks/SharedTaskInvitation';
 import { externalChatInvite } from './chat/ChatInviteLink';
 import { pruneQueuePresence, queuePresenceTransition } from './device-link/ReadPresence';
@@ -460,6 +461,7 @@ export class AppServices {
         this.voiceCall.reset();
       }
       this.cloudChat.syncIdentity();
+      this.providerShareLinks.updateOwner(this.providerShareOwner);
       if (this.moduleInvitationOwner && this.moduleInvitationOwner !== this.usageCardOwner) this.pendingModuleInvitation = null;
       else if (this.pendingModuleInvitation && this.usageCardOwner) this.moduleInvitationOwner = this.usageCardOwner;
       if (this.sharedRuntime && !this.sharedRuntime.current()) {
@@ -535,6 +537,7 @@ export class AppServices {
     });
     this.auth.beforeSessionEnd = (): Promise<void> => this.taskCompletionPush.bridge.leave();
     this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
+      this.providerShareLinks.clear();
       this.plugins?.dispose();
       this.plugins = undefined;
       const pluginDisplayCleared = switching ? Promise.resolve() : this.pluginDisplay.clear().catch((): void => this.logPluginCacheFailure());
@@ -665,8 +668,20 @@ export class AppServices {
     return Date.now() < this.loginExpiry ? value : '';
   }
 
+  readonly providerShareLinks: ProviderShareLinkIntent = new ProviderShareLinkIntent();
+
+  get providerShareOwner(): string {
+    return this.usageCardOwner && !this.auth.endingSession ? JSON.stringify([this.usageCardOwner, this.auth.sessionEpoch]) : '';
+  }
+
+  acceptProviderShareUri(uri: string): boolean {
+    return this.providerShareLinks.receive(uri, this.providerShareOwner,
+      this.auth.accountSwitchInProgress || this.auth.endingSession || this.taskAccountTransition.active);
+  }
+
   async landingPage(): Promise<string> {
-    const invited = this.pendingRelayLink.length > 0 || this.pendingModuleInvitation?.kind === 'shared';
+    const invited = this.pendingRelayLink.length > 0 || this.pendingModuleInvitation?.kind === 'shared'
+      || this.providerShareLinks.link !== null;
     return !invited && await this.onboarding.eligible(this.auth.activeMembership) ? 'pages/OnboardingPage' : 'pages/TaskListPage';
   }
 
@@ -679,6 +694,7 @@ export class AppServices {
   }
 
   acceptDeepLinkUri(uri: string, deferChatInvitation: boolean = false): boolean {
+    if (this.acceptProviderShareUri(uri)) return true;
     if (/^cindy(?:cn|dev)?:\/\/(app\/login|qr-login|download)\/?\?/i.test(uri) && uri.includes('cindy_login=')) {
       this.loginUri = uri;
       this.loginExpiry = Date.now() + 120000;

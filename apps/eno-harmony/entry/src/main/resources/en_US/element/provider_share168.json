@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "Provider Sharing"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s invited you to use %2$s"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "Accept on %1$s. When you use this provider, conversations and file contents pass through the other person’s computer. Usage counts toward their account."
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "Accept Share"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "Choose a computer to accept the share"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "Sign in, then reopen the link."
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "Keep a computer on your account online with remote control enabled, then try again."
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "Update Cindy on the receiving computer or copy the link and open it there."
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "This link is invalid or has expired. Ask for a new link."
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "This is your own provider. You already have access."
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "Share joined. Choose the provider in the model list on %1$s."
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "Waiting for approval. Your pairing code is %1$s."
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "Couldn’t confirm acceptance. Check the model list on your computer first."
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "Share links expire 24 hours after they’re created and work only once."
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "Couldn’t load sharing details. Try again in a moment."
+    }
+  ]
+}

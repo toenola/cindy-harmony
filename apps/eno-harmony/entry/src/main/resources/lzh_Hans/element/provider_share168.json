@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "供方分享"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s 邀君用 %2$s"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "由「%1$s」受之。用时，对话与所读文件之文皆经彼机，用量归彼账号。"
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "接受分享"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "择接收之电脑"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "请先登录，再启此链接。"
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "请使同账号电脑在线，允远控后再试。"
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "请更新接收之电脑上之 Cindy，或录链接至电脑启之。"
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "链接无效，请另索新链接。"
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "此乃己有之供方，无须接受。"
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "已加入，可于「%1$s」之模型列中择此供方。"
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "待彼允之。若须核验，配对码为 %1$s。"
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "未能确认，请先查电脑之模型列。"
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "分享链接生后二十四时内有效，仅可用一次。"
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "分享信息未载，请稍后再试。"
+    }
+  ]
+}

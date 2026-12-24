@@ -452,13 +452,13 @@ export class RemoteAgentCatalogStore {
     return rows;
   }
 
-  refreshReceived(host: string): Promise<boolean | null> {
+  refreshReceived(host: string, force: boolean = false): Promise<boolean | null> {
     const cached = this.received.get(host);
     const now = Date.now();
-    if (cached && now - cached.readAt < 15000) return Promise.resolve(cached.ready);
-    if (now < (this.receivedBackoff.get(host)?.retryAt ?? 0)) return Promise.resolve(false);
+    if (!force && cached && now - cached.readAt < 15000) return Promise.resolve(cached.ready);
+    if (!force && now < (this.receivedBackoff.get(host)?.retryAt ?? 0)) return Promise.resolve(false);
     const pending = this.receivedReads.get(host);
-    if (pending) return pending;
+    if (!force && pending) return pending;
     const account = this.account();
     const current = (): boolean => this.receivedReads.get(host) === read && account === this.account();
     const read = Promise.resolve().then(() => this.loadReceived(host, current)).finally(() => {

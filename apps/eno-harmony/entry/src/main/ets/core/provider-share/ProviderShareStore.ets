@@ -9,7 +9,7 @@ export interface ShareClock {
   after(callback: () => void, delay: number): number;
   cancel(timer: number): void;
 }
-class RealShareClock implements ShareClock {
+export class RealShareClock implements ShareClock {
   now(): number { return Date.now(); }
   after(callback: () => void, delay: number): number { return setTimeout(callback, delay); }
   cancel(timer: number): void { clearTimeout(timer); }

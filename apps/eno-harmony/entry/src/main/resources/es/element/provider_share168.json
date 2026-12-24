@@ -1,0 +1,64 @@
+{
+  "string": [
+    {
+      "name": "v168_provider_share_title",
+      "value": "Uso compartido de proveedores"
+    },
+    {
+      "name": "v168_provider_share_heading",
+      "value": "%1$s te invita a usar %2$s"
+    },
+    {
+      "name": "v168_provider_share_body",
+      "value": "Se aceptará en %1$s. Las conversaciones y los archivos leídos pasarán por el equipo de quien comparte el proveedor. El uso se cargará a su cuenta."
+    },
+    {
+      "name": "v168_provider_share_accept",
+      "value": "Aceptar invitación"
+    },
+    {
+      "name": "v168_provider_share_choose",
+      "value": "Elige un equipo para aceptar la invitación"
+    },
+    {
+      "name": "v168_provider_share_login",
+      "value": "Inicia sesión y vuelve a abrir el enlace."
+    },
+    {
+      "name": "v168_provider_share_offline",
+      "value": "Mantén en línea un equipo de tu cuenta con control remoto habilitado e inténtalo de nuevo."
+    },
+    {
+      "name": "v168_provider_share_update",
+      "value": "Actualiza Cindy en el equipo receptor o copia el enlace y ábrelo allí."
+    },
+    {
+      "name": "v168_provider_share_invalid",
+      "value": "El enlace no es válido o ha caducado. Solicita uno nuevo."
+    },
+    {
+      "name": "v168_provider_share_self",
+      "value": "Es tu propio proveedor. Ya tienes acceso."
+    },
+    {
+      "name": "v168_provider_share_approved",
+      "value": "Invitación aceptada. Elige el proveedor en la lista de modelos de %1$s."
+    },
+    {
+      "name": "v168_provider_share_pending",
+      "value": "Esperando aprobación. El código de vinculación es %1$s."
+    },
+    {
+      "name": "v168_provider_share_uncertain",
+      "value": "No se pudo confirmar la aceptación. Revisa primero la lista de modelos del equipo."
+    },
+    {
+      "name": "v168_provider_share_note",
+      "value": "Los enlaces caducan 24 horas después de crearse y solo funcionan una vez."
+    },
+    {
+      "name": "v168_provider_share_failed",
+      "value": "No se pudieron cargar los detalles para compartir. Inténtalo de nuevo en un momento."
+    }
+  ]
+}

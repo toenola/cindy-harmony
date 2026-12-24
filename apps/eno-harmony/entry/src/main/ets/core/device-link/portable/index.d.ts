@@ -77,3 +77,5 @@ export function resolveInvokePriority(channel: string, background: boolean | und
 export function isViewPackageBlockRequest(channel: string, args: Object[]): boolean;
 
 export function providerGroupCoolingModel(value: string | undefined): string | undefined;
+export const PROVIDER_SHARE_LINK_TTL_MS: number;
+export function providerShareDeepLink(input: string): string | null;

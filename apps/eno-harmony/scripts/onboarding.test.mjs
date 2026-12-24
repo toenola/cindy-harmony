@@ -22,7 +22,7 @@ const OnboardingPage = compile(['AppServices', 'router'], 'class Page {' + metho
 
 function phone(saved = new Map()) {
   const storage = { get: async (key, fallback) => saved.get(key) ?? fallback, set: async (key, value) => { saved.set(key, value) } }
-  const app = Object.assign(new Services(), { pendingRelayLink: '', pendingModuleInvitation: null,
+  const app = Object.assign(new Services(), { pendingRelayLink: '', pendingModuleInvitation: null, providerShareLinks: { link: null },
     onboarding: new OnboardingStore(storage), auth: { activeMembership: '', acceptLogin: async next => { app.auth.activeMembership = next.membershipId } } })
   const landed = []
   const Page = LoginPage({ instance: app }, async () => { landed.push(await app.landingPage()) }, () => '', () => null, class { status = '' })
@@ -101,6 +101,9 @@ test('an opened invitation is handled before the introduction, which stays avail
   app.pendingRelayLink = 'cindy://relay'
   assert.equal(await app.landingPage(), 'pages/TaskListPage')
   app.pendingRelayLink = ''
+  app.providerShareLinks.link = 'pending'
+  assert.equal(await app.landingPage(), 'pages/TaskListPage')
+  app.providerShareLinks.link = null
   assert.equal(await app.landingPage(), 'pages/OnboardingPage')
 })
 

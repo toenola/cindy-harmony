@@ -2334,8 +2334,70 @@ var REMOTE_DISABLED_COOLDOWN_BASE_MS = 5 * 6e4;
 var REMOTE_DISABLED_COOLDOWN_MAX_MS = 30 * 6e4;
 var PEER_UNREACHABLE_BACKOFF_MAX_MS = 5 * 6e4;
 
+// ../../packages/device-link/src/sharedTaskInvitation.ts
+function sharedTaskInvitationServer(value) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash) return null;
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return null;
+    return url.origin + url.pathname.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+// ../../packages/device-link/src/providerShareApi.ts
+var INVITATION = /^[A-Za-z0-9_-]{43}$/;
+function isProviderShareInvitation(value) {
+  return typeof value === "string" && INVITATION.test(value);
+}
+
 // ../../packages/device-link/src/providerShareInvitation.ts
+var PROVIDER_SHARE_INVITATION_PATH = "/provider-share/join";
 var PROVIDER_SHARE_LINK_TTL_MS = 24 * 60 * 6e4;
+var APPS = /* @__PURE__ */ new Set(["cindy", "cindycn", "cindydev"]);
+function buildProviderShareLink(invitation, server2, app = "cindy") {
+  const base = sharedTaskInvitationServer(server2);
+  if (!isProviderShareInvitation(invitation) || !base || !APPS.has(app)) throw new Error("Invalid provider share invitation");
+  return `${base}${PROVIDER_SHARE_INVITATION_PATH}#${invitation}${app === "cindy" ? "" : "?app=" + app}`;
+}
+function parseProviderShareInvitationIntent(value) {
+  if (value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    if (!["cindy:", "cindycn:", "cindydev:"].includes(url.protocol) || url.username || url.password || url.port || url.hash) return null;
+    if (url.host !== "provider-share" || url.pathname !== "/join") return null;
+    if ([...url.searchParams.keys()].some((key3) => key3 !== "invitation" && key3 !== "server")) return null;
+    if (url.searchParams.getAll("invitation").length !== 1 || url.searchParams.getAll("server").length !== 1) return null;
+    const invitation = url.searchParams.get("invitation");
+    const server2 = sharedTaskInvitationServer(url.searchParams.get("server") ?? "");
+    return isProviderShareInvitation(invitation) && server2 ? { invitation, server: server2 } : null;
+  } catch {
+    return null;
+  }
+}
+function parseProviderShareLink(input) {
+  if (input.length > 8192) return null;
+  const links = input.trim().match(/https?:\/\/[^\s<>"'，。！？、（）「」“”‘’[\])]+/g)?.filter((link) => {
+    try {
+      return new URL(link.replace(/[.,;!?]+$/, "")).pathname.endsWith(PROVIDER_SHARE_INVITATION_PATH);
+    } catch {
+      return false;
+    }
+  });
+  if (links?.length !== 1) return null;
+  try {
+    const url = new URL(links[0].replace(/[.,;!?]+$/, ""));
+    if (url.search || url.username || url.password) return null;
+    const [invitation, hint, extra] = url.hash.slice(1).split("?");
+    if (extra !== void 0 || hint !== void 0 && !/^app=(cindy|cindycn|cindydev)$/.test(hint)) return null;
+    if (!isProviderShareInvitation(invitation)) return null;
+    const server2 = sharedTaskInvitationServer(url.origin + url.pathname.slice(0, -PROVIDER_SHARE_INVITATION_PATH.length));
+    return server2 ? { invitation, server: server2 } : null;
+  } catch {
+    return null;
+  }
+}
 
 // ../../packages/device-link/src/selfHostedRelay.ts
 var RELAY_APPS = /* @__PURE__ */ new Set(["cindy", "cindycn", "cindydev"]);
@@ -3806,8 +3868,8 @@ var SessionLanes = class {
       }
       if (state.length < 4 + length) {
         if (this.options.onInlineResult && state.length >= INLINE_RESULT_PREFIX_BYTES && state.length - bytes.length < INLINE_RESULT_PREFIX_BYTES) {
-          const prefix2 = decoder.decode(peek(state, INLINE_RESULT_PREFIX_BYTES).subarray(4));
-          const id = /^\{"m":\{"t":"result","id":"([^"\\]+)",/.exec(prefix2)?.[1];
+          const prefix3 = decoder.decode(peek(state, INLINE_RESULT_PREFIX_BYTES).subarray(4));
+          const id = /^\{"m":\{"t":"result","id":"([^"\\]+)",/.exec(prefix3)?.[1];
           state.inlineResultId = id;
         }
         if (state.inlineResultId && bytes.length) this.options.onInlineResult?.(state.inlineResultId, false);
@@ -6047,8 +6109,8 @@ var AgentNetSocket = class extends SocketEvents {
       this.reject(frame, "BACKPRESSURE");
       return;
     }
-    const prefix2 = new Uint8Array(4);
-    new DataView(prefix2.buffer).setUint32(0, body.length, false);
+    const prefix3 = new Uint8Array(4);
+    new DataView(prefix3.buffer).setUint32(0, body.length, false);
     let channelGuard;
     if (wireGuard) {
       let replacementBytes = null;
@@ -6062,8 +6124,8 @@ var AgentNetSocket = class extends SocketEvents {
       channelGuard = createChannelSendGuard(wireGuard, replacementBytes);
     }
     try {
-      if (channelGuard || resend || handoffOnClose) peer.channel.send(concatBytes([prefix2, body]), channelGuard, resend, handoffOnClose);
-      else peer.channel.send(concatBytes([prefix2, body]));
+      if (channelGuard || resend || handoffOnClose) peer.channel.send(concatBytes([prefix3, body]), channelGuard, resend, handoffOnClose);
+      else peer.channel.send(concatBytes([prefix3, body]));
       if (this.bufferedAmount > DRAIN_LOW_WATER_BYTES) this.drainArmed = true;
     } catch (error) {
       if (!(error instanceof Error) || !error.message.includes("BACKPRESSURE")) throw error;
@@ -7518,15 +7580,15 @@ function isFakeIp(address) {
   const octet = Number(address.slice(first + 1, second));
   return octet === 18 || octet === 19;
 }
-function splitHostPort(server) {
-  if (server.startsWith("[")) {
-    const close = server.indexOf("]:");
-    if (close > 1) return [server.slice(1, close), Number(server.slice(close + 2))];
+function splitHostPort(server2) {
+  if (server2.startsWith("[")) {
+    const close = server2.indexOf("]:");
+    if (close > 1) return [server2.slice(1, close), Number(server2.slice(close + 2))];
     return ["", Number.NaN];
   }
-  const index = server.lastIndexOf(":");
+  const index = server2.lastIndexOf(":");
   if (index <= 0) return ["", Number.NaN];
-  return [server.slice(0, index), Number(server.slice(index + 1))];
+  return [server2.slice(0, index), Number(server2.slice(index + 1))];
 }
 function parseDohIpv4All(body) {
   let parsed;
@@ -7623,10 +7685,10 @@ function resolveFetchDohAllDeduplicated(host, options) {
 function formatHostPort(address, port) {
   return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
 }
-async function resolveUdpServerCandidatesPortable(server, options) {
-  const [host, port] = splitHostPort(server);
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return [server];
-  if (isIpv4Literal(host) || host.includes(":")) return [server];
+async function resolveUdpServerCandidatesPortable(server2, options) {
+  const [host, port] = splitHostPort(server2);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return [server2];
+  if (isIpv4Literal(host) || host.includes(":")) return [server2];
   const timeoutMs = options.timeoutMs ?? SYSTEM_LOOKUP_TIMEOUT_MS;
   let timer;
   const late = new Promise((resolve) => {
@@ -7644,7 +7706,7 @@ async function resolveUdpServerCandidatesPortable(server, options) {
   for (const addr of rawAddresses ?? []) {
     if (typeof addr === "string" && addr.length > 0 && !addresses.includes(addr)) addresses.push(addr);
   }
-  if (addresses.length === 0) return [server];
+  if (addresses.length === 0) return [server2];
   if (!addresses.every((addr) => isFakeIp(addr))) {
     return addresses.filter((addr) => !isFakeIp(addr)).map((addr) => formatHostPort(addr, port));
   }
@@ -8415,7 +8477,7 @@ function isAllowedIceHostname(host) {
 }
 function validateAgentNetIceServers(value) {
   if (!Array.isArray(value) || value.length === 0 || value.length > 4) return [];
-  const valid = [];
+  const valid2 = [];
   for (const raw of value) {
     if (!raw || typeof raw !== "object") return [];
     const entry = raw;
@@ -8443,12 +8505,12 @@ function validateAgentNetIceServers(value) {
       if (typeof entry.username !== "string" || entry.username.length === 0 || entry.username.length > 256 || typeof entry.credential !== "string" || entry.credential.length === 0 || entry.credential.length > 256) {
         return [];
       }
-      valid.push({ urls, username: entry.username, credential: entry.credential });
+      valid2.push({ urls, username: entry.username, credential: entry.credential });
     } else {
-      valid.push({ urls });
+      valid2.push({ urls });
     }
   }
-  return valid;
+  return valid2;
 }
 function isTcpHostCandidateLine(line) {
   if (!line.startsWith("a=candidate:")) return false;
@@ -9804,13 +9866,13 @@ var NativeTransport = class _NativeTransport {
     }
     this.maybeLogDiagnostics();
   }
-  async configureUdpServer(server, extraStunServers = []) {
+  async configureUdpServer(server2, extraStunServers = []) {
     if (this.closed || !this.enhanced) return;
-    const sameName = this.relayUdpName === server;
-    this.relayUdpName = server;
-    const candidates = await this.resolveUdpServerCandidates(server);
+    const sameName = this.relayUdpName === server2;
+    this.relayUdpName = server2;
+    const candidates = await this.resolveUdpServerCandidates(server2);
     if (this.closed) return;
-    const next = selectRelayServerAddress(sameName ? this.relayUdpServer ?? null : null, candidates, false) ?? server;
+    const next = selectRelayServerAddress(sameName ? this.relayUdpServer ?? null : null, candidates, false) ?? server2;
     if (!sameName || next !== this.relayUdpServer) this.relayUdpPreferAlternate = false;
     this.relayUdpServer = next;
     this.wake();
@@ -9821,7 +9883,7 @@ var NativeTransport = class _NativeTransport {
     const unique = [...new Set(servers.map((s) => s.trim()).filter(Boolean))].slice(0, MAX_STUN_SERVERS);
     if (!unique.length) return;
     const generation = ++this.stunGeneration;
-    const resolved = this.options.resolveUdpServer || this.options.resolveUdpServerCandidates ? await Promise.all(unique.map((server) => this.resolveUdpServer(server))) : unique;
+    const resolved = this.options.resolveUdpServer || this.options.resolveUdpServerCandidates ? await Promise.all(unique.map((server2) => this.resolveUdpServer(server2))) : unique;
     if (this.closed || generation !== this.stunGeneration) return;
     this.stunServers = [...new Set(resolved)].slice(0, MAX_STUN_SERVERS);
     await this.startStun(this.stunServers);
@@ -9831,7 +9893,7 @@ var NativeTransport = class _NativeTransport {
     const generation = this.stunGeneration;
     const [relayCandidates, stun] = await Promise.all([
       this.relayUdpName ? this.resolveUdpServerCandidates(this.relayUdpName) : void 0,
-      Promise.all(this.stunServers.map((server) => this.resolveUdpServer(server)))
+      Promise.all(this.stunServers.map((server2) => this.resolveUdpServer(server2)))
     ]);
     if (this.closed) return;
     const relay = relayCandidates ? selectRelayServerAddress(this.relayUdpServer ?? null, relayCandidates, false) ?? void 0 : void 0;
@@ -9848,25 +9910,25 @@ var NativeTransport = class _NativeTransport {
       this.udpRefresh.unref?.();
     }
   }
-  async resolveUdpServer(server) {
+  async resolveUdpServer(server2) {
     if (this.options.resolveUdpServer) {
-      return this.options.resolveUdpServer(server).catch(() => server);
+      return this.options.resolveUdpServer(server2).catch(() => server2);
     }
     if (this.options.resolveUdpServerCandidates) {
-      const candidates = await this.resolveUdpServerCandidates(server);
-      return candidates[0] ?? server;
+      const candidates = await this.resolveUdpServerCandidates(server2);
+      return candidates[0] ?? server2;
     }
-    return server;
+    return server2;
   }
-  async resolveUdpServerCandidates(server) {
+  async resolveUdpServerCandidates(server2) {
     const resolveAll = this.options.resolveUdpServerCandidates;
     if (resolveAll) {
-      const raw = await resolveAll(server).catch(() => []);
+      const raw = await resolveAll(server2).catch(() => []);
       const unique = [...new Set(raw.map((entry) => entry.trim()).filter(Boolean))];
       if (unique.length > 0) return unique;
-      return this.options.resolveUdpServer ? [await this.options.resolveUdpServer(server).catch(() => server)] : [server];
+      return this.options.resolveUdpServer ? [await this.options.resolveUdpServer(server2).catch(() => server2)] : [server2];
     }
-    return [await this.resolveUdpServer(server)];
+    return [await this.resolveUdpServer(server2)];
   }
   async refreshUdpServer(networkChange = false) {
     if (this.closed || !this.relayUdpName || !this.options.resolveUdpServer && !this.options.resolveUdpServerCandidates) return;
@@ -9888,7 +9950,7 @@ var NativeTransport = class _NativeTransport {
     this.relayUdpPreferAlternate = false;
     this.relayUdpSince = now();
     this.wake();
-    const stun = [next, ...this.stunServers.filter((server) => server !== previous && server !== next)].slice(0, MAX_STUN_SERVERS);
+    const stun = [next, ...this.stunServers.filter((server2) => server2 !== previous && server2 !== next)].slice(0, MAX_STUN_SERVERS);
     this.stunServers = stun;
     await this.startStun(stun);
   }
@@ -9903,13 +9965,13 @@ var NativeTransport = class _NativeTransport {
   }
   async synchronizeRelayUdp() {
     if (!this.canSyncRelayUdp()) return;
-    const server = this.relayUdpServer, read = this.options.relay.udpCredentials;
+    const server2 = this.relayUdpServer, read = this.options.relay.udpCredentials;
     const credentials = read() ?? null;
     this.noteRelayCredentials(credentials);
-    if (credentials === this.relayCredentials && server === this.relaySyncedServer) return;
+    if (credentials === this.relayCredentials && server2 === this.relaySyncedServer) return;
     this.relayCredentials = credentials;
-    this.relaySyncedServer = server;
-    await this.call({ op: "relayUdp", server, ...credentials ? { session: toBase64Url(credentials.session), key: toBase64Url(credentials.key), ...credentials.probe === true ? { probe: true } : {} } : { session: null } });
+    this.relaySyncedServer = server2;
+    await this.call({ op: "relayUdp", server: server2, ...credentials ? { session: toBase64Url(credentials.session), key: toBase64Url(credentials.key), ...credentials.probe === true ? { probe: true } : {} } : { session: null } });
   }
   noteRelayCredentials(credentials) {
     if (credentials === this.relayUdpFor) return;
@@ -11728,6 +11790,83 @@ function providerGroupCoolingModel(value) {
   return model && redactSensitiveText(model) === model ? model : void 0;
 }
 
+// ../../packages/agent-net/src/sharingInvitation.ts
+var prefix2 = "an2.";
+function server(value) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) return null;
+    return url.origin + url.pathname.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+function valid(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const r = value;
+  const id = (v) => typeof v === "string" && ID_PATTERN2.test(v);
+  return Object.keys(r).length === 8 && (r.v === 2 || r.v === 3 && typeof r.networkId === "string" && r.networkId.startsWith("private:")) && (r.kind === "shared-task" || r.kind === "provider-share") && typeof r.invitation === "string" && /^[A-Za-z0-9_-]{43}$/.test(r.invitation) && id(r.networkId) && id(r.resourceId) && id(r.hostDeviceId) && typeof r.rootPublicKey === "string" && KEY_PATTERN.test(r.rootPublicKey) && /[AEIMQUYcgkosw048]$/.test(r.rootPublicKey) && (r.region === "cn" || r.region === "global");
+}
+function encodeAgentNetSharingInvitation(receipt) {
+  if (!valid(receipt)) throw new Error("INVALID_AGENT_NET_SHARING_INVITATION");
+  return prefix2 + toBase64Url(utf8(JSON.stringify(receipt)));
+}
+function decodeAgentNetSharingInvitation(value) {
+  if (!value.startsWith(prefix2) || value.length > 4096) return null;
+  try {
+    const r = JSON.parse(decodeUtf8(fromBase64Url(value.slice(prefix2.length))));
+    return valid(r) ? r : null;
+  } catch {
+    return null;
+  }
+}
+function buildAgentNetSharingInvitation(receipt, base, app = "cindy") {
+  const target = server(base);
+  if (!target || !["cindy", "cindycn", "cindydev"].includes(app)) throw new Error("SECURE_SHARING_INVITATION_REQUIRED");
+  return target + "/api/agent-net/" + receipt.kind + "/join#" + encodeAgentNetSharingInvitation(receipt) + (app === "cindy" ? "" : "?app=" + app);
+}
+function parseAgentNetSharingInvitation(input, expectedKind) {
+  if (input.length > 8192) return null;
+  try {
+    let url;
+    const trimmed = input.trim();
+    if (/^cindy(?:cn|dev)?:\/\//.test(trimmed)) url = new URL(trimmed);
+    else {
+      const links = trimmed.match(/https?:\/\/[^\s<>"'，。！？、（）「」“”‘’\[\])]+/g)?.filter((value) => {
+        try {
+          return /\/api\/agent-net\/(shared-task|provider-share)\/join$/.test(new URL(value.replace(/[.,;!?]+$/, "")).pathname);
+        } catch {
+          return false;
+        }
+      });
+      if (links?.length !== 1) return null;
+      url = new URL(links[0].replace(/[.,;!?]+$/, ""));
+    }
+    if (url.username || url.password) return null;
+    let encoded, base, kind;
+    if (["cindy:", "cindycn:", "cindydev:"].includes(url.protocol)) {
+      if (url.hash || url.port || [...url.searchParams.keys()].some((key3) => key3 !== "invitation" && key3 !== "server") || url.searchParams.getAll("invitation").length !== 1 || url.searchParams.getAll("server").length !== 1) return null;
+      if (url.host === "shared-task" && url.pathname === "/join" || url.host === "shared-session" && !url.pathname) kind = "shared-task";
+      else if (url.host === "provider-share" && url.pathname === "/join") kind = "provider-share";
+      else return null;
+      encoded = url.searchParams.get("invitation");
+      base = server(url.searchParams.get("server"));
+    } else {
+      const match = /\/api\/agent-net\/(shared-task|provider-share)\/join$/.exec(url.pathname);
+      if (!match || url.search) return null;
+      kind = match[1];
+      const [value, hint, extra] = url.hash.slice(1).split("?");
+      if (extra !== void 0 || hint !== void 0 && !/^app=(cindy|cindycn|cindydev)$/.test(hint)) return null;
+      encoded = value;
+      base = server(url.origin + url.pathname.slice(0, -match[0].length));
+    }
+    const receipt = decodeAgentNetSharingInvitation(encoded);
+    return base && receipt?.kind === kind && (!expectedKind || kind === expectedKind) ? { server: base, receipt } : null;
+  } catch {
+    return null;
+  }
+}
+
 // native/portable/host.ts
 function createInvokeTransfers(gunzip) {
   const cache = new InvokeResultCache({
@@ -11887,7 +12026,7 @@ async function connect(configText, host) {
             engine,
             {
               ...options,
-              resolveUdpServerCandidates: (server) => resolveUdpServerCandidatesPortable(server, {
+              resolveUdpServerCandidates: (server2) => resolveUdpServerCandidatesPortable(server2, {
                 systemLookup: async (address) => (await host.resolveRelayAddresses(address))[0] ?? null,
                 systemLookupAll: (address) => host.resolveRelayAddresses(address)
               })
@@ -11901,8 +12040,8 @@ async function connect(configText, host) {
               guard();
               const reply = JSON.parse(text2);
               syncAgentNetClockOffset(config.baseUrl, extractDateHeader(reply.headers));
-              const server = reply.status === 200 && reply.body ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
-              if (server) return created.configureUdpServer(server);
+              const server2 = reply.status === 200 && reply.body ? agentNetStunServer(config.baseUrl, JSON.parse(reply.body)) : null;
+              if (server2) return created.configureUdpServer(server2);
             }).catch(() => void 0);
           }
           return created;
@@ -12074,7 +12213,23 @@ function listingFlightKey(channel, args) {
   const normalized = normalizeRemoteListingArgsKey(channel, args, { allowedChannels: CONTROLLER_COALESCIBLE_LISTING_CHANNELS });
   return normalized && !normalized.fresh ? normalized.key : "";
 }
+function providerShareDeepLink(input) {
+  try {
+    const url = new URL(input);
+    const custom = ["cindy:", "cindycn:", "cindydev:"].includes(url.protocol);
+    const web = url.protocol === "https:" || url.protocol === "http:";
+    if (!(custom && url.host === "provider-share") && !(web && url.pathname.endsWith("/provider-share/join"))) return null;
+    const app = url.protocol === "cindycn:" || input.endsWith("?app=cindycn") ? "cindycn" : url.protocol === "cindydev:" || input.endsWith("?app=cindydev") ? "cindydev" : "cindy";
+    const encrypted = parseAgentNetSharingInvitation(input, "provider-share");
+    if (encrypted) return buildAgentNetSharingInvitation(encrypted.receipt, encrypted.server, app);
+    const parsed = custom ? parseProviderShareInvitationIntent(input) : parseProviderShareLink(input);
+    return parsed ? buildProviderShareLink(parsed.invitation, parsed.server, app) : "";
+  } catch {
+    return null;
+  }
+}
 export {
+  PROVIDER_SHARE_LINK_TTL_MS,
   accountBoard,
   accountOffers,
   connect,
@@ -12087,6 +12242,7 @@ export {
   parseRelayAccountJoinBoard,
   parseRelayAccountOffers,
   providerGroupCoolingModel,
+  providerShareDeepLink,
   resolveInvokePriority,
   serializeRelayAccountJoinBoard
 };

@@ -35,6 +35,7 @@ export class AuthStore {
   }
 
   get endingSession(): boolean { return this.loggingOut; }
+  get accountSwitchInProgress(): boolean { return this.switching; }
 
   setResumeAccount(action: () => Promise<void>): void { this.resumeAccount = action; }
 

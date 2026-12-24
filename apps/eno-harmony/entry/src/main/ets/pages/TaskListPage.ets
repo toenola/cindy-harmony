@@ -1596,6 +1596,12 @@ struct TaskListPage {
       const quick = QuickActions.take();
       if (quick) { void this.openQuick(quick); return; }
     }
+    const services = AppServices.instance;
+    if (this.pageActive && services.providerShareLinks.takePresentation(services.providerShareOwner)) {
+      this.cancelDeferredHostedGroupRestore();
+      void router.pushUrl({ url: 'pages/ProviderShareInvitationPage' });
+      return;
+    }
     if (AppServices.instance.hasGiftUri()) {
       this.cancelDeferredHostedGroupRestore();
       void router.pushUrl({ url: 'pages/GiftCardPage' });
