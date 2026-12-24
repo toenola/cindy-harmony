@@ -7,7 +7,6 @@ import { systemShare } from '@kit.ShareKit';
 import { MAX_ATTACHMENT_BYTES } from '../attachments/AttachmentModels';
 import { IncomingShareFile, IncomingShareItem, IncomingShareStaging, IncomingShareStorage, IncomingShareStore } from './IncomingShareStore';
 
-/** Private persistent inbox, not cacheDir: survives login/cold-start until explicit adoption/cancel. */
 export class HarmonyIncomingShareStorage implements IncomingShareStorage {
   private path: string;
   constructor(context: common.Context) { this.path = context.filesDir + '/incoming-share-inbox-v1.json'; }
@@ -50,12 +49,43 @@ export class HarmonyIncomingShareStaging implements IncomingShareStaging {
     if (fileIo.accessSync(path)) fileIo.unlinkSync(path);
   }
 }
-/** API26 SDK: systemShare.getSharedData(Want).getRecords(). No guessed Want payload keys.
- * receiptId is the native ingress event identity. Repeated delivery of the same event must reuse it;
- * a deliberate later share of identical content must get a new identity. */
+
+async function receiveItems(items: IncomingShareItem[], receiptId: string, store: IncomingShareStore): Promise<boolean> {
+  const digest = cryptoFramework.createMd('SHA256');
+  await digest.update({ data: util.TextEncoder.create('utf-8').encodeInto(JSON.stringify(items)) });
+  const bytes = (await digest.digest()).data; let fingerprint = '';
+  for (let i = 0; i < bytes.length; i++) fingerprint += bytes[i].toString(16).padStart(2, '0');
+  await store.receive(util.generateRandomUUID(false), receiptId, items, Date.now(), fingerprint);
+  return true;
+}
+
+export function fileItemFromUri(uri: string): IncomingShareItem {
+  const item = new IncomingShareItem();
+  item.kind = 'file';
+  item.uri = uri;
+  item.name = new fileUri.FileUri(uri).name;
+  const dot = item.name.lastIndexOf('.');
+  const extension = dot > 0 ? item.name.slice(dot) : '';
+  if (extension) {
+    try {
+      const utd = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(extension);
+      const descriptor = uniformTypeDescriptor.getTypeDescriptor(utd);
+      item.mime = descriptor.mimeTypes[0] ?? 'application/octet-stream';
+      if (descriptor.belongsTo('general.image')) item.kind = 'image';
+    } catch (_) { item.mime = 'application/octet-stream'; }
+  } else {
+    item.mime = 'application/octet-stream';
+  }
+  return item;
+}
+
+export function isIncomingShareWant(want: Want): boolean {
+  if (want.action === 'ohos.want.action.sendData') return true;
+  return want.action === 'ohos.want.action.viewData'
+    && typeof want.uri === 'string' && want.uri.startsWith('file:');
+}
+
 export async function receiveHarmonyShare(want: Want, receiptId: string, store: IncomingShareStore): Promise<boolean> {
-  if (want.action !== 'ohos.want.action.sendData') return false;
-  if (!receiptId) throw new Error('INCOMING_SHARE_RECEIPT_REQUIRED');
   const data = await systemShare.getSharedData(want);
   const records = data.getRecords();
   if (!records.length || records.length > 20) throw new Error('INCOMING_SHARE_ITEM_LIMIT');
@@ -89,23 +119,36 @@ export async function receiveHarmonyShare(want: Want, receiptId: string, store: 
     } else throw new Error('INCOMING_SHARE_EMPTY_RECORD');
     items.push(item);
   }
-  const digest = cryptoFramework.createMd('SHA256');
-  await digest.update({ data: util.TextEncoder.create('utf-8').encodeInto(JSON.stringify(items)) });
-  const bytes = (await digest.digest()).data; let fingerprint = '';
-  for (let i = 0; i < bytes.length; i++) fingerprint += bytes[i].toString(16).padStart(2, '0');
-  await store.receive(util.generateRandomUUID(false), receiptId, items, Date.now(), fingerprint); return true;
+  return receiveItems(items, receiptId, store);
 }
 
-/** Reuses a receipt for repeated callbacks holding the same Want. Distinct Want objects with
- * equivalent content coalesce while pending by their SHA256 fingerprint; a later deliberate share
- * after adoption is allowed. The OS API exposes no documented universal cross-launch receipt ID. */
+export function isAllowedIncomingFileUri(uri: string, ownBundle: string): boolean {
+  const match = /^file:\/\/([A-Za-z0-9_.-]+)(\/[^?#]*)(?:\?[^#]*)?$/.exec(uri);
+  if (!match) return false;
+  if (match[1].toLowerCase() === ownBundle.toLowerCase()) return false;
+  try {
+    return !decodeURIComponent(match[2]).split('/').some((part: string): boolean => part === '..' || part === '.');
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function receiveViewDataFileShare(
+  want: Want, receiptId: string, store: IncomingShareStore, ownBundle: string,
+): Promise<boolean> {
+  const uri = want.uri as string;
+  if (!isAllowedIncomingFileUri(uri, ownBundle)) throw new Error('INCOMING_SHARE_URI_UNSUPPORTED');
+  return receiveItems([fileItemFromUri(uri)], receiptId, store);
+}
+
 export class HarmonyIncomingShareReceiver {
   private receipts: WeakMap<Want, string> = new WeakMap();
   private store: IncomingShareStore;
   constructor(store: IncomingShareStore) { this.store = store; }
-  receive(want: Want): Promise<boolean> {
+  receive(want: Want, ownBundle: string): Promise<boolean> {
     let receipt = this.receipts.get(want);
     if (!receipt) { receipt = util.generateRandomUUID(false); this.receipts.set(want, receipt); }
-    return receiveHarmonyShare(want, receipt, this.store);
+    if (want.action === 'ohos.want.action.sendData') return receiveHarmonyShare(want, receipt, this.store);
+    return receiveViewDataFileShare(want, receipt, this.store, ownBundle);
   }
 }

@@ -2010,6 +2010,48 @@ export default function localUnitTest() {
       expect(groups[2].type).assertEqual('text_run');
     });
 
+    it('endsTableAtHeadingQuoteOrListWithPipes', 0, () => {
+      const headingAfter = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n## heading | with pipe');
+      expect(headingAfter[0].type).assertEqual('table');
+      expect(headingAfter[0].rows.length).assertEqual(1);
+      expect(headingAfter[1].type).assertEqual('heading');
+      expect(headingAfter[1].text).assertEqual('heading | with pipe');
+
+      const quoteAfter = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n> quote | with pipe');
+      expect(quoteAfter[0].type).assertEqual('table');
+      expect(quoteAfter[0].rows.length).assertEqual(1);
+      expect(quoteAfter[1].type).assertEqual('quote');
+
+      const unorderedAfter = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n- item | with pipe');
+      expect(unorderedAfter[0].type).assertEqual('table');
+      expect(unorderedAfter[0].rows.length).assertEqual(1);
+      expect(unorderedAfter[1].type).assertEqual('list');
+
+      const orderedDotAfter = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n1. item | with pipe');
+      expect(orderedDotAfter[0].type).assertEqual('table');
+      expect(orderedDotAfter[0].rows.length).assertEqual(1);
+      expect(orderedDotAfter[1].type).assertEqual('list');
+      expect(orderedDotAfter[1].ordered).assertEqual(true);
+
+      const orderedParenAfter = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n1) item | with pipe');
+      expect(orderedParenAfter[0].type).assertEqual('table');
+      expect(orderedParenAfter[0].rows.length).assertEqual(1);
+      expect(orderedParenAfter[1].type).assertEqual('list');
+      expect(orderedParenAfter[1].ordered).assertEqual(true);
+
+      const normalRows = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |');
+      expect(normalRows[0].type).assertEqual('table');
+      expect(normalRows[0].rows.length).assertEqual(2);
+
+      const headingNotTable = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n## A | B\n---\nbody');
+      expect(headingNotTable[0].type).assertEqual('table');
+      expect(headingNotTable[0].rows.length).assertEqual(1);
+      expect(headingNotTable[1].type).assertEqual('heading');
+      expect(headingNotTable[1].text).assertEqual('A | B');
+      expect(headingNotTable[2].type).assertEqual('divider');
+      expect(headingNotTable[3].type).assertEqual('paragraph');
+    });
+
     it('reusesStableMarkdownBlocksWhileStreamingTailGrows', 0, () => {
       const message = new RemoteMessage();
       message.id = 'streaming-markdown-block-reuse';

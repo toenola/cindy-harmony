@@ -151,7 +151,7 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const calls=[]
   const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
   const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant'])
-  const Page=Function('AppServices','router',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router)
+  const Page=Function('AppServices','router','isIncomingShareWant',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router,()=>false)
   const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
   page.onPageShow()
   page.onNewWant({})

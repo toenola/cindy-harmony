@@ -56,7 +56,7 @@ import { LocalAttachmentPreviews } from './attachments/LocalAttachmentPreviews';
  * 页面（EntryAbility onCreate）先调 init(context) 再使用。
  */
 
-import { common, Want } from '@kit.AbilityKit';
+import { bundleManager, common, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Directory } from './management/Directory';
 import { PluginDisplayCache } from './management/PluginDisplayCache';
@@ -106,7 +106,7 @@ import { UsageCardStore } from './usage-card/UsageCardStore';
 import { UsageComputerState } from './usage/AllComputersUsage';
 import { invokePhysicalPeerId } from './device-link/InvokeScheduler';
 import { IncomingShareStore } from './incoming-share/IncomingShareStore';
-import { HarmonyIncomingShareStorage, HarmonyIncomingShareStaging, HarmonyIncomingShareReceiver } from './incoming-share/HarmonyIncomingShare';
+import { HarmonyIncomingShareStorage, HarmonyIncomingShareStaging, HarmonyIncomingShareReceiver, isIncomingShareWant } from './incoming-share/HarmonyIncomingShare';
 
 export class AppModuleInvitation {
   kind: string = '';
@@ -1271,11 +1271,12 @@ export class AppServices {
     await this.incomingComposer?.setOwner(this.usageCardOwner, this.auth.sessionEpoch);
   }
 
-  async receiveSystemShare(context: common.Context, want: Want): Promise<boolean> {
-    if (want.action !== 'ohos.want.action.sendData') return false;
+  async receiveIncomingShare(context: common.Context, want: Want): Promise<boolean> {
+    if (!isIncomingShareWant(want)) return false;
     try {
       await this.ensureIncomingShare(context);
-      const received = await this.incomingReceiver?.receive(want) ?? false;
+      const ownBundle = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
+      const received = await this.incomingReceiver?.receive(want, ownBundle) ?? false;
       this.incomingShareError = false;
       this.deepLinkListeners.forEach((listener: () => void): void => listener());
       return received;

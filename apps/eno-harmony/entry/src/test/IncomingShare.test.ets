@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { IncomingShareStorage, IncomingShareStaging, IncomingShareFile, IncomingShareItem, IncomingShareStore,
   IncomingShareDestination, IncomingShareDraftPort } from '../main/ets/core/incoming-share/IncomingShareStore';
+import { isAllowedIncomingFileUri } from '../main/ets/core/incoming-share/HarmonyIncomingShare';
 // Unit value: real durable-inbox API preserves duplicate receipt identity, account ownership,
 // attachment order and failed adoption; plan v1.3.9 F1. Existing attachments tests do not exercise
 // external ingress. Minimal inputs: one native receipt, two ordered files or a failed draft claim.
@@ -79,6 +80,14 @@ export default function incomingShareTests(): void {
       await store.receive('again', 'cancel-receipt', [shareFile('a')], 2); expect(store.pending() === null).assertTrue();
       await store.receive('expire', 'expire-receipt', [shareFile('b')], 1); await store.expire(86400002);
       expect(store.pending() === null).assertTrue(); expect(staging.removed.length).assertEqual(2);
+    });
+    it('viewData_file_uri_validation_rejects_own_bundle_and_path_traversal', 0, () => {
+      expect(isAllowedIncomingFileUri('file://com.eno.cindy/docs/test.txt', 'com.eno.cindy')).assertFalse();
+      expect(isAllowedIncomingFileUri('file://media/docs/test.txt', 'com.eno.cindy')).assertTrue();
+      expect(isAllowedIncomingFileUri('file://com.example.app/docs/test.txt', 'com.eno.cindy')).assertTrue();
+      expect(isAllowedIncomingFileUri('file://media/docs/../etc/passwd', 'com.eno.cindy')).assertFalse();
+      expect(isAllowedIncomingFileUri('file://media/docs/./test.txt', 'com.eno.cindy')).assertFalse();
+      expect(isAllowedIncomingFileUri('http://example.com/test.txt', 'com.eno.cindy')).assertFalse();
     });
   });
 }

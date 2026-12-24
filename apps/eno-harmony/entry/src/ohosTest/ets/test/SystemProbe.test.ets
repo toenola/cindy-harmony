@@ -9,6 +9,7 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { describe, beforeAll, it, expect } from '@ohos/hypium';
 import { SystemProbe } from '../../main/ets/core/dev/SystemProbe';
+import { fileItemFromUri } from '../../main/ets/core/incoming-share/HarmonyIncomingShare';
 
 const DOMAIN = 0x0000;
 const TAG = 'CindyProbeTest';
@@ -40,5 +41,24 @@ export default function systemProbeTest() {
     const context = getContext(this);
     const ok = await SystemProbe.probeStorage(context);
     expect(ok).assertTrue();
+  });
+
+  it('viewData_file_item_from_jpg_uri_gets_image_mime_and_kind', 0, () => {
+    const item = fileItemFromUri('file://media/docs/photo.jpg');
+    expect(item.kind).assertEqual('image');
+    expect(item.mime).assertEqual('image/jpeg');
+    expect(item.name).assertEqual('photo.jpg');
+  });
+
+  it('viewData_file_item_from_uppercase_jpg_uri_gets_image_kind', 0, () => {
+    const item = fileItemFromUri('file://media/docs/PHOTO.JPG');
+    expect(item.kind).assertEqual('image');
+    expect(item.name).assertEqual('PHOTO.JPG');
+  });
+
+  it('viewData_file_item_from_heic_uri_gets_image_kind', 0, () => {
+    const item = fileItemFromUri('file://media/docs/shot.heic');
+    expect(item.kind).assertEqual('image');
+    expect(item.name).assertEqual('shot.heic');
   });
 }

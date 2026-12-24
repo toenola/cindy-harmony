@@ -484,6 +484,8 @@ export function groupMarkdownSelectableBlocks(
   return groups;
 }
 
+const TABLE_BLOCK_INTERRUPT_RE = /^(?:#{1,6}\s+\S|[ \t]*(?:>|(?:[-*]|1[.)])\s+\S))/;
+
 function isTableSeparator(line: string): boolean {
   const trimmed = line.trim();
   if (trimmed.length === 0) {
@@ -568,7 +570,7 @@ export function parseMarkdown(text: string): MdBlock[] {
     }
 
     // 表格：当前行含 |，下一行是分隔行
-    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+    if (line.includes('|') && !TABLE_BLOCK_INTERRUPT_RE.test(line) && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       const block = makeBlock();
       block.type = 'table';
       block.headers = splitTableRow(line);
@@ -576,7 +578,8 @@ export function parseMarkdown(text: string): MdBlock[] {
         block.headerTokens.push(tokenizeInline(block.headers[h]));
       }
       i += 2;
-      while (i < lines.length && lines[i].includes('|') && !isTableSeparator(lines[i])) {
+      while (i < lines.length && lines[i].includes('|') && !isTableSeparator(lines[i])
+        && !TABLE_BLOCK_INTERRUPT_RE.test(lines[i])) {
         const row = splitTableRow(lines[i]);
         block.rows.push(row);
         const tokens: InlineToken[][] = [];
