@@ -2042,6 +2042,14 @@ export default function localUnitTest() {
       const normalRows = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |');
       expect(normalRows[0].type).assertEqual('table');
       expect(normalRows[0].rows.length).assertEqual(2);
+
+      const headingNotTable = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n## A | B\n---\nbody');
+      expect(headingNotTable[0].type).assertEqual('table');
+      expect(headingNotTable[0].rows.length).assertEqual(1);
+      expect(headingNotTable[1].type).assertEqual('heading');
+      expect(headingNotTable[1].text).assertEqual('A | B');
+      expect(headingNotTable[2].type).assertEqual('divider');
+      expect(headingNotTable[3].type).assertEqual('paragraph');
     });
 
     it('reusesStableMarkdownBlocksWhileStreamingTailGrows', 0, () => {

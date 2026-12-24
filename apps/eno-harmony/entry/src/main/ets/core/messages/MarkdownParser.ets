@@ -570,7 +570,7 @@ export function parseMarkdown(text: string): MdBlock[] {
     }
 
     // 表格：当前行含 |，下一行是分隔行
-    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+    if (line.includes('|') && !TABLE_BLOCK_INTERRUPT_RE.test(line) && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       const block = makeBlock();
       block.type = 'table';
       block.headers = splitTableRow(line);
