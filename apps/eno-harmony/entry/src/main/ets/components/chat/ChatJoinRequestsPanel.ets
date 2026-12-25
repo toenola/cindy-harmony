@@ -2,7 +2,9 @@ import { ChatJoinRequest, ChatJoinRequestPage } from '../../core/chat/ChatJoinCo
 import { ChatHttpError, ChatJoinDecision } from '../../core/chat/ChatModels';
 import { chatErrorText } from '../../core/chat/ChatStrings';
 import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
-import { UiCard, UiListRow } from '../common/UiList';
+import { LengthMetrics } from '@kit.ArkUI';
+import { UiCard } from '../common/UiList';
+import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiEmptyState, UiInlineError } from '../common/UiStatus';
 import { GlassListDivider } from '../common/GlassListDivider';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../UiKit';
@@ -86,14 +88,14 @@ export struct ChatJoinRequestsPanel {
         }
       }.padding(UI_SPACE_PAGE).width('100%')
       GlassListDivider({ start: UI_SPACE_PAGE })
-      UiListRow({ label: $r('app.string.v166_join_approve'), rowEnabled: this.writable && !this.deciding,
-        onRowClick: (): void => { void this.resolve(request.id, 'approve'); } })
-      GlassListDivider({ start: UI_SPACE_PAGE })
-      UiListRow({ label: $r('app.string.v166_join_reject'), rowEnabled: this.writable && !this.deciding,
-        onRowClick: (): void => { void this.resolve(request.id, 'reject'); } })
-      GlassListDivider({ start: UI_SPACE_PAGE })
-      UiListRow({ label: $r('app.string.v166_join_reject_ban'), destructive: true, rowEnabled: this.writable && !this.deciding,
-        onRowClick: (): void => { void this.resolve(request.id, 'reject_and_ban'); } })
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
+        UiActionButton({ label: $r('app.string.v166_join_reject_ban'), kind: UiActionKind.Danger, compact: true,
+          actionEnabled: this.writable && !this.deciding, onAction: (): void => { void this.resolve(request.id, 'reject_and_ban'); } })
+        UiActionButton({ label: $r('app.string.v166_join_reject'), compact: true,
+          actionEnabled: this.writable && !this.deciding, onAction: (): void => { void this.resolve(request.id, 'reject'); } })
+        UiActionButton({ label: $r('app.string.v166_join_approve'), kind: UiActionKind.Primary, compact: true,
+          actionEnabled: this.writable && !this.deciding, onAction: (): void => { void this.resolve(request.id, 'approve'); } })
+      }.width('100%').padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
     }
   }
 
@@ -111,6 +113,6 @@ export struct ChatJoinRequestsPanel {
       } else {
         ForEach(this.requests, (request: ChatJoinRequest) => { this.requestCard(request) }, (request: ChatJoinRequest): string => request.id)
       }
-    }.width('100%').padding(UI_SPACE_PAGE)
+    }.width('100%')
   }
 }

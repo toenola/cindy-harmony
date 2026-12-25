@@ -33,7 +33,7 @@ test('task and group conversations share the immersive title, composer, context 
 });
 
 test('group settings and topics use the rounded pane sheet with top-leading content', () => {
-  const settings = read('components/chat/ChatSettingsPanel.ets');
+  const settings = read('components/chat/settings/GroupSettingsSheet.ets');
   const cloud = read('pages/chat/ChatWorkspace.ets');
   const hosted = read('pages/chat/ChatResourceWorkspace.ets');
   for (const source of [settings, cloud, hosted]) {
@@ -42,9 +42,15 @@ test('group settings and topics use the rounded pane sheet with top-leading cont
   assert.match(read('components/common/UiPaneSheet.ets'), /\.align\(Alignment.TopStart\)/);
   assert.match(cloud, /maxWidth: UI_CONVERSATION_SEGMENT_MAX_WIDTH/);
   assert.match(cloud, /topicScope = index/);
-  assert.match(settings, /headerAction: \(\): void => this\.profileActions\(\)/);
-  assert.match(settings, /checkedRow: this\.notificationSelected\('mentions'\)/);
-  assert.match(settings, /UiListRow\(\{ label: chatActionStrings\(this.locale\).mentionAll,[\s\S]+?switchValue:/);
+  assert.match(settings, /headerAction: \(\): void => this\.headerAction\(\)/);
+  assert.match(settings, /headerLeading: \(\): void => this\.headerLeading\(\)/);
+  assert.match(read('components/chat/settings/GroupSettingsHome.ets'), /GroupChoiceRow\(\{ label: \$r\('app\.string\.group169_notifications'\)/);
+  assert.match(read('components/chat/settings/GroupManagePage.ets'),
+    /group169_member_mention_all'\), switchValue: this\.data\.allowMemberMentionAll/);
+  const panel = read('components/chat/ChatHomePanel.ets');
+  assert.match(panel, /new CloudGroupSettings\(/);
+  assert.match(panel, /new HostGroupSettings\(/);
+  assert.equal(panel.match(/GroupSettingsSheet\(\{/g).length, 1);
 });
 
 test('task creation source appears and disappears on the same navigation when parent state changes', () => {
@@ -99,86 +105,119 @@ test('the context sheet title is available in every application locale', () => {
   }
 });
 
-test('dismissing either group settings sheet preserves an edited draft until discard is confirmed', async () => {
-  const cases = [
-    ['ChatSettingsPanel', 'requestClose', 'profileActions', 'profileChanged', 'busy', 'confirmingClose', 'showJoinRequests'],
-    ['ChatHomePanel', 'requestHostSettingsClose', 'hostSettingsAction', 'hostNameChanged', 'hostBusy', 'confirmingHostSettingsClose', 'showHostJoinRequests'],
-  ];
-  for (const [component, close, actions, changed, busy, confirming, visibility] of cases) {
-    const source = read(`components/chat/${component}.ets`);
-    const closeMethod = source.match(new RegExp(`  private async ${close}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
-    const actionsMethod = source.match(new RegExp(`^  ${actions}\\(\\)[\\s\\S]+?^  \\}`, 'm'))[0];
-    const visibilityMethod = source.slice(source.indexOf('  private ' + visibility + '()')).match(/^[\s\S]+?^  \}/m)[0];
-    let settle;
-    let dialogs = 0;
-    let feedback;
-    const progress = { width: () => progress, height: () => progress, accessibilityText: text => { feedback = text; } };
-    const sheet = Function('confirmGroupSettingsDiscard', 'LoadingProgress', 'UI_ICON_SIZE_STANDARD', '$r',
-      stripTypeScriptTypes(`class Settings { ${closeMethod} ${actionsMethod} ${visibilityMethod} }`) + 'return new Settings();')(() => {
-      dialogs++;
-      return new Promise(resolve => { settle = resolve; });
-    }, () => progress, 24, key => key);
-    sheet.getUIContext = () => ({});
-    sheet.settingsOpen = true;
-    sheet.onClose = () => { sheet.settingsOpen = false; };
-    sheet[changed] = () => true;
+function settingsSheet() {
+  const source = read('components/chat/settings/GroupSettingsSheet.ets');
+  const names = ['private async requestClose', 'private draftChanged', 'private page', 'private back', 'private reachable',
+    'private companion', 'private successor', 'private open', 'private returnHome', 'private sync', 'headerAction'];
+  const methods = names.map(name => source.slice(source.indexOf(`  ${name}(`)).match(/^[\s\S]+?^  \}/m)[0]);
+  const model = read('components/chat/settings/GroupSettingsModel.ets');
+  const helpers = ['groupSelf', 'groupOwnBots', 'groupMembership']
+    .map(name => model.match(new RegExp(`^export function ${name}\\([\\s\\S]+?^}`, 'm'))[0].replace('export ', ''));
+  const seen = { dialogs: 0, saves: [], feedback: undefined, settle: undefined, closed: 0 };
+  const progress = { width: () => progress, height: () => progress, accessibilityText: text => { seen.feedback = text; } };
+  const sheet = Function('confirmGroupSettingsDiscard', 'LoadingProgress', 'UI_ICON_SIZE_STANDARD', '$r', 'UiActionButton', 'UiActionKind',
+    stripTypeScriptTypes(`class GroupMembership { canLeave = false; mustTransfer = false; mustDissolve = false; candidates = []; }
+      ${helpers.join('\n')}\nclass Settings { ${methods.join('\n')} }`) + 'return new Settings();')(
+    () => { seen.dialogs++; return new Promise(resolve => { seen.settle = resolve; }); },
+    () => progress, 24, key => key, options => { seen.saves.push(options.actionEnabled); }, { Primary: 'primary' });
+  const person = (id, role, extra = {}) => ({ id, role, bot: false, own: false, self: false, assistant: false, nickname: '', ...extra });
+  const data = { name: 'Project', topic: '', description: '', serverBacked: true, manager: true, writable: true, dissolved: false,
+    canInviteBots: true, support: { profile: true, ownBots: true, joinControl: true },
+    members: [person('me', 'owner', { self: true, nickname: 'Ada' }), person('guest', 'member'), person('lead', 'admin'),
+      person('bot', 'member', { bot: true, own: true })] };
+  Object.assign(sheet, { data, pages: [], error: '', busy: false, confirming: false, memberId: '', successorId: '',
+    source: { read: () => sheet.next ?? data, candidates: () => [] },
+    getUIContext: () => ({ getFocusController: () => ({ clearFocus() {} }) }), onClose: () => { seen.closed++; } });
+  return { sheet, seen, data };
+}
 
-    sheet[busy] = true;
-    await sheet[close]();
-    sheet[actions]();
-    assert.equal(sheet.settingsOpen, true);
-    assert.equal(feedback, 'app.string.task_detail_saving');
-    assert.equal(dialogs, 0);
-    sheet[busy] = false;
-    const pending = sheet[close]();
-    assert.equal(sheet[confirming], true);
-    await sheet[close]();
-    assert.equal(dialogs, 1);
-    settle(false);
+test('leaving an edited group settings page keeps the draft until discard is confirmed', async () => {
+  for (const [page, field] of [['edit', 'name'], ['edit', 'topic'], ['edit', 'description'], ['profile', 'nickname']]) {
+    const { sheet, seen } = settingsSheet();
+    sheet.open(page);
+    sheet[field] = 'Changed';
+
+    sheet.busy = true;
+    await sheet.requestClose();
+    sheet.headerAction();
+    assert.equal(sheet.page(), page);
+    assert.equal(seen.feedback, 'app.string.task_detail_saving');
+    assert.equal(seen.dialogs, 0);
+
+    sheet.busy = false;
+    const pending = sheet.requestClose();
+    await sheet.requestClose();
+    assert.equal(seen.dialogs, 1);
+    seen.settle(false);
     await pending;
-    assert.equal(sheet.settingsOpen, true);
+    assert.equal(sheet.page(), page);
+    assert.equal(sheet[field], 'Changed');
 
-    const discard = sheet[close]();
-    settle(true);
+    const discard = sheet.requestClose();
+    seen.settle(true);
     await discard;
-    assert.equal(sheet.settingsOpen, false);
+    assert.equal(sheet.page(), 'home');
+    assert.equal(seen.closed, 0);
   }
 });
 
-test('opening and closing hosted settings ignores absent names and equivalent surrounding whitespace', async () => {
-  const source = read('components/chat/ChatHomePanel.ets');
-  const methods = ['private hostNameChanged', 'hostSettingsAction', 'private async requestHostSettingsClose', 'private showHostJoinRequests']
-    .map(name => source.slice(source.indexOf(`  ${name}()`)).match(/^[\s\S]+?^  \}/m)[0]);
-  const readStr = read('core/tasks/TaskModels.ets').match(/^export function readStr[\s\S]+?^}/m)[0].replace('export ', '');
-  let dialogs = 0;
-  let saveActions = 0;
-  const sheet = Function('confirmGroupSettingsDiscard', 'UiActionButton', 'chatActionStrings', 'UiActionKind',
-    stripTypeScriptTypes(`${readStr}\nclass Settings { ${methods.join('\n')} }`) + 'return new Settings();')(
-    async () => { dialogs++; return false; },
-    () => { saveActions++; },
-    () => ({ save: 'Save' }),
-    { Primary: 'primary' },
-  );
-  sheet.version = 0;
-  sheet.getUIContext = () => ({});
-  sheet.hostAction = () => true;
-  for (const [group, draft] of [[{}, ''], [{ name: '  Project  ' }, 'Project'], [{ name: 'Project' }, ' Project ']]) {
-    sheet.host = { groupData: () => group };
-    sheet.hostName = draft;
-    sheet.settingsOpen = true;
-    sheet.hostSettingsAction();
-    await sheet.requestHostSettingsClose();
-    assert.equal(sheet.settingsOpen, false);
+test('opening and closing group editing ignores absent names and equivalent surrounding whitespace', async () => {
+  for (const [name, draft] of [['', ''], ['  Project  ', 'Project'], ['Project', ' Project ']]) {
+    const { sheet, seen, data } = settingsSheet();
+    data.name = name;
+    sheet.open('edit');
+    sheet.name = draft;
+    sheet.headerAction();
+    await sheet.requestClose();
+    assert.equal(sheet.page(), 'home');
+    assert.deepEqual(seen.saves, []);
+    assert.equal(seen.dialogs, 0);
   }
-  assert.equal(saveActions, 0);
-  assert.equal(dialogs, 0);
-  sheet.hostName = 'Renamed';
-  sheet.settingsOpen = true;
-  sheet.hostSettingsAction();
-  await sheet.requestHostSettingsClose();
-  assert.equal(saveActions, 1);
-  assert.equal(dialogs, 1);
-  assert.equal(sheet.settingsOpen, true);
+  const { sheet, seen } = settingsSheet();
+  sheet.open('edit');
+  sheet.name = 'Renamed';
+  sheet.headerAction();
+  sheet.name = ' ';
+  sheet.headerAction();
+  assert.deepEqual(seen.saves, [true, false]);
+});
+
+test('group settings go back one page at a time and leave pages that are no longer allowed', async () => {
+  const { sheet, seen, data } = settingsSheet();
+  sheet.open('manage');
+  sheet.open('joinRequests');
+  await sheet.requestClose();
+  assert.equal(sheet.page(), 'manage');
+  await sheet.requestClose();
+  assert.equal(sheet.page(), 'home');
+  assert.equal(seen.closed, 0);
+  await sheet.requestClose();
+  assert.equal(seen.closed, 1);
+
+  sheet.open('companion', 'bot');
+  assert.equal(sheet.page(), 'companion');
+  sheet.next = { ...data, members: data.members.filter(member => member.id !== 'bot') };
+  sheet.sync();
+  assert.equal(sheet.page(), 'home');
+
+  sheet.open('manage');
+  sheet.next = { ...data, manager: false };
+  sheet.sync();
+  assert.equal(sheet.page(), 'home');
+});
+
+test('a sole group owner hands the group to a person before leaving, administrators first', () => {
+  const { sheet, data } = settingsSheet();
+  sheet.open('transferLeave');
+  assert.equal(sheet.page(), 'transferLeave');
+  assert.equal(sheet.successor(), 'lead');
+  sheet.successorId = 'bot';
+  assert.equal(sheet.successor(), 'lead');
+  sheet.successorId = 'guest';
+  assert.equal(sheet.successor(), 'guest');
+  sheet.next = { ...data, members: data.members.filter(member => member.self || member.bot) };
+  sheet.sync();
+  assert.equal(sheet.page(), 'home');
 });
 
 test('message area resizes from a keyboard or dock change follow the tail only when already there', () => {

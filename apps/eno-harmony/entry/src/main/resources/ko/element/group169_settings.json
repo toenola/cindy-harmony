@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "설정"
+    },
+    {
+      "name": "group169_members",
+      "value": "멤버"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "내가 그룹 소유자"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "내가 관리자"
+    },
+    {
+      "name": "group169_invite",
+      "value": "초대"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "사람 초대"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "공유할 링크 만들기"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "그룹 소유자와 관리자만 사람을 초대할 수 있어요"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "동반자 추가"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "내 동반자를 골라 바로 추가"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "그룹 소유자와 관리자만 동반자를 추가할 수 있습니다."
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "외부 멤버는 이 그룹에 동반자를 추가할 수 없습니다."
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "동반자 검색"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "내 동반자가 모두 이미 들어와 있어요"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "‘%1$s’와 일치하는 동반자가 없어요"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "%1$s을(를) 그룹에 추가했어요"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "아직 동반자가 없어요"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "친구에게 링크를 보내면 확인 후 참여합니다."
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "이 그룹의 공개 링크입니다. 모든 멤버가 같은 링크를 공유합니다."
+    },
+    {
+      "name": "group169_copy",
+      "value": "복사"
+    },
+    {
+      "name": "group169_copied",
+      "value": "초대 링크를 복사했습니다"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "복사하지 못했습니다. 링크를 선택하여 직접 복사하세요."
+    },
+    {
+      "name": "group169_about",
+      "value": "그룹 소개"
+    },
+    {
+      "name": "group169_edit",
+      "value": "편집"
+    },
+    {
+      "name": "group169_add",
+      "value": "추가"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "주제와 소개를 추가하면 새 멤버가 이 그룹에서 무엇을 이야기하는지 바로 알 수 있어요."
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "그룹 정보 편집"
+    },
+    {
+      "name": "group169_name",
+      "value": "그룹 이름"
+    },
+    {
+      "name": "group169_topic",
+      "value": "주제"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "그룹 소개 맨 위에 표시돼요"
+    },
+    {
+      "name": "group169_description",
+      "value": "설명"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "동반자는 답할 때마다 최신 소개를 참고해요."
+    },
+    {
+      "name": "group169_me",
+      "value": "이 그룹에서의 나"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "이 그룹의 내 프로필"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "이 그룹에서의 이름"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "이 그룹에만 표시됩니다. 비워 두면 프로필 이름을 사용합니다."
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "이 그룹에만 표시되며 계정이나 다른 그룹에는 영향을 주지 않습니다. 초기화하면 계정 아바타를 사용합니다."
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "이 그룹 프로필 사진 변경"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "기본 사진 사용"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "이 그룹의 프로필 사진을 바꾸지 못했습니다. 다시 시도해 주세요."
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "그룹 사진 변경"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "멤버 사진 표시"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "그룹 사진을 변경하지 못했습니다. 다시 시도하세요."
+    },
+    {
+      "name": "group169_computer",
+      "value": "실행할 컴퓨터"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "컴퓨터 선택"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "메시지 알림"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "모든 메시지"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "나를 멘션한 메시지만"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "알림 끄기"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "그룹 메시지와 팔로우 중인 스레드의 새 답글을 알립니다."
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "나를 멘션하거나 @모두를 사용한 메시지를 알립니다. 역할 분담의 처리 대기 알림도 계속 받습니다."
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "이 그룹의 모든 시스템 알림을 끕니다. 읽지 않은 메시지는 유지됩니다."
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "내 동반자"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "다른 멤버가 내 동반자를 어떻게 쓸 수 있는지 정해요."
+    },
+    {
+      "name": "group169_paused",
+      "value": "일시 중지됨"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "소유자만 사용"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "그룹 내 대화만"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "도구와 정보 사용 가능"
+    },
+    {
+      "name": "group169_manage",
+      "value": "그룹 관리"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "답변 방식, 담당자, 역할 분담, 보관"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "이 페이지는 그룹 소유자와 관리자만 볼 수 있어요."
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "참여 요청"
+    },
+    {
+      "name": "group169_leave",
+      "value": "그룹 나가기"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "나와 내 동반자가 이 그룹에서 나갑니다. 새 메시지를 받지 못하며 그룹 기록을 볼 수 없게 됩니다."
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "내 동반자도 함께 나가요"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "새 메시지를 받지 않고 기록도 볼 수 없어요"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "그룹 해산"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "해산 후에는 복구할 수 없습니다. 모든 멤버의 메시지 전송과 진행 중인 작업이 중단되고 초대가 만료되며 목록에서 자동으로 제거됩니다. 기록은 숨겨진 그룹 채팅이나 검색에서 다시 찾을 수 있습니다."
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "나가고 그룹 해산"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "다른 멤버가 없으므로 나가면 그룹이 해산되고 목록에서 제거됩니다. 기록은 숨겨진 그룹 채팅이나 검색에서 다시 찾을 수 있습니다."
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "다른 멤버가 없어 해산 후 목록에서 제거됩니다"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "소유권 이전 후 나가기"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "새 그룹 관리자를 선택한 뒤 나갑니다. 내 동반자도 함께 나갑니다."
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "새 그룹 관리자"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "이전 후 나가기"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "새 관리자를 선택해 한 번에 나가기"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "이 그룹은 해산되었습니다. 열람 권한이 있는 기록은 계속 볼 수 있습니다."
+    },
+    {
+      "name": "group169_archived",
+      "value": "보관된 그룹입니다. 기록은 계속 볼 수 있습니다."
+    },
+    {
+      "name": "group169_search_members",
+      "value": "멤버 검색"
+    },
+    {
+      "name": "group169_you",
+      "value": "나"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "%1$s의 동반자"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "동반자"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "@한 사람의 컴퓨터에서 실행돼요."
+    },
+    {
+      "name": "group169_external",
+      "value": "외부"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "소유자"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "관리자"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "멤버"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "게스트"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "이 그룹 권한"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "관리자로 지정"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "관리자 해제"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "소유권 이전"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "%1$s에게 소유권을 이전할까요?"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "상대가 소유자가 되고 본인은 관리자가 됩니다."
+    },
+    {
+      "name": "group169_remove",
+      "value": "내보내기"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "%1$s을(를) 그룹에서 내보낼까요?"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "메시지를 읽거나 보낼 수 없게 됩니다. 해당 멤버의 동반자도 나갑니다."
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "그룹에서 내보내기"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "이 그룹에만 적용됩니다. 동반자는 계정에 유지됩니다."
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s 동반자가 “%2$s” 메시지를 더 이상 받지 않습니다. 기록은 유지되며 다른 그룹과 개인 채팅에는 영향을 주지 않습니다."
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "내 동반자"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "다른 멤버가 %1$s을(를) 어떻게 쓸 수 있나요?"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "나만"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "그룹 대화만"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "도구와 정보도 사용"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "이 그룹에서는 나만 %1$s에게 답을 요청할 수 있어요."
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "그룹 메시지만 보고 답해요. 내 기억과 개인 정보를 읽지 않고 도구도 쓰지 않아요."
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "%1$s의 기존 도구와 내 개인 정보를 쓸 수 있고 결과는 모두에게 보여요. 기존 승인 규칙은 그대로이며, 권한을 거둬도 이미 끝난 작업은 되돌릴 수 없어요."
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "%1$s의 도구와 정보 사용을 허용할까요?"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "멤버는 동반자의 기존 도구와 개인 정보를 사용할 수 있으며 결과는 모두에게 공개됩니다. 기존 승인 규칙은 유지됩니다. 권한 취소 시 진행 중인 요청은 중단되지만 완료된 작업은 되돌릴 수 없습니다."
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "도구 사용 허용"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "토픽 모드"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "켜면 그룹 홈에 새 토픽이 정리되고 답글은 각 토픽 안에 유지됩니다. 답글을 그룹 홈으로 공유할 수 없습니다."
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "토픽 모드를 켤까요?"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "자동 답장이 ‘모든 동반자 답장’으로 설정되어 있습니다. 토픽 모드를 켜면 ‘@된 동반자만 답함’으로 함께 전환됩니다."
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "토픽 모드 켜기"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "새 토픽을 시작할 수 있는 사람"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "모든 멤버"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "그룹 소유자와 관리자만"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "멤버의 연속 메시지 최소 간격입니다. 그룹 소유자, 관리자 및 동반자는 제외됩니다."
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "멤버의 새 주제 및 답글 최소 간격입니다. 그룹 소유자, 관리자 및 동반자는 제외됩니다."
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "모든 멤버의 친구 초대 허용"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "켜면 참여 중인 모든 멤버가 친구를 초대할 수 있습니다. 그룹 소유자와 관리자만 변경할 수 있습니다."
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "모든 멤버의 @모두 멘션 허용"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "켜면 모든 멤버가 @모두를 사용할 수 있고, 꺼져 있으면 그룹 소유자와 관리자만 사용할 수 있습니다. 그룹 소유자와 관리자만 변경할 수 있습니다."
+    },
+    {
+      "name": "group169_replies",
+      "value": "동반자 답변 방식"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "아무도 @멘션되지 않았을 때"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "누구나 답할 수 있음"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "@된 동반자만 답함"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "더 보탤 말이 없는 동반자는 말하지 않습니다. 한 라운드는 최대 3바퀴, 메시지 10개까지이며, 그 후에는 ‘토론 계속하기’를 누를 때까지 기다립니다."
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "동반자들이 한 명씩 차례로 답하고, 처음 5명은 자동으로 이어집니다. 동반자의 메시지를 인용하거나 그 스레드에 답장해도 부를 수 있습니다."
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "토픽 모드에서는 자동 답장이 그룹 홈의 새 토픽에만 적용됩니다. 토픽 내 답글은 @멘션이나 인용이 필요합니다."
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "@하지 않으면 동반자가 답하지 않아요."
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "봇이 스레드에서 답장"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "그룹 Cindy와 동반자가 원본 메시지의 스레드에 답장합니다. 기존 스레드는 그대로 유지됩니다."
+    },
+    {
+      "name": "group169_assistant",
+      "value": "그룹의 Cindy"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "멤버 권한"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "모든 동반자 멘션 허용"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "그룹 소유자만 변경할 수 있습니다. 모든 동반자가 답할 수 있으므로 큰 그룹에서는 신중하게 켜세요. 본인을 대신하는 AI 답변에는 영향을 주지 않습니다."
+    },
+    {
+      "name": "group169_speaking",
+      "value": "발언 순서"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "자동"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "항상 차례대로"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "멘션이 없거나 @모든 동반자이면 첫 라운드는 동시에 생각하고 이후에는 번갈아 답합니다. 동반자를 멘션하면 멘션 순서대로 답합니다."
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "한 번에 한 동반자만 말하며, 뒤에 말하는 동반자는 앞의 답을 보고 답합니다."
+    },
+    {
+      "name": "group169_project",
+      "value": "프로젝트 폴더"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "자동 선택"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "프로젝트 폴더는 컴퓨터에서 선택하거나 변경합니다."
+    },
+    {
+      "name": "group169_archive",
+      "value": "그룹 보관"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "그룹을 보관하면 모든 멤버의 새 메시지와 동반자 실행이 중지돼요. 기록은 유지돼요. 그룹을 검색해 기록을 보거나 보관을 해제할 수 있어요."
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "모두에게 그룹을 멈추고 기록은 남겨요"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "그룹 보관 해제"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "보관을 해제하면 모든 멤버의 메시지와 동반자 실행이 재개돼요."
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "메시지와 동반자 작업을 다시 시작해요"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "그룹 설정이 변경되었습니다. 확인한 후 다시 저장해 주세요. 입력 내용은 유지됩니다."
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "저장하지 못했습니다. 다시 시도해 주세요."
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "작업을 완료하지 못했습니다. 다시 시도하세요."
+    },
+    {
+      "name": "group169_you_member",
+      "value": "내가 멤버"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "초대 취소"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "이 링크로는 더 이상 참여할 수 없습니다."
+    }
+  ]
+}

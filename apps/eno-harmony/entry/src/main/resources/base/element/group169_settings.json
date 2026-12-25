@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "群设置"
+    },
+    {
+      "name": "group169_members",
+      "value": "成员"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "你是群主"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "你是管理员"
+    },
+    {
+      "name": "group169_invite",
+      "value": "邀请"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "邀请朋友"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "生成链接，发给朋友"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "只有群主和管理员可以邀请朋友"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "邀请伙伴"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "点选你的伙伴，直接加入"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "仅群主和管理员可向此群添加伙伴。"
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "外部成员无法向此群添加伙伴。"
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "搜索伙伴"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "你的伙伴都已经在群里了"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "没有找到「%1$s」"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "已把 %1$s 加入群聊"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "你还没有伙伴"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "把链接发给朋友，对方确认后加入。"
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "这是本群的公开地址，所有成员分享的都是同一个链接。"
+    },
+    {
+      "name": "group169_copy",
+      "value": "复制"
+    },
+    {
+      "name": "group169_copied",
+      "value": "已复制邀请链接"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "复制失败，请选中链接手动复制。"
+    },
+    {
+      "name": "group169_about",
+      "value": "群介绍"
+    },
+    {
+      "name": "group169_edit",
+      "value": "编辑"
+    },
+    {
+      "name": "group169_add",
+      "value": "添加"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "添加群主题和简介，新成员一进来就知道这里聊什么。"
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "编辑群资料"
+    },
+    {
+      "name": "group169_name",
+      "value": "群名称"
+    },
+    {
+      "name": "group169_topic",
+      "value": "群主题"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "显示在群介绍的第一行"
+    },
+    {
+      "name": "group169_description",
+      "value": "群简介"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "伙伴每次回复都会参考最新的群简介。"
+    },
+    {
+      "name": "group169_me",
+      "value": "我在本群"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "我在本群的资料"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "我在本群的昵称"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "仅在本群显示；留空使用个人昵称。"
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "仅在本群显示，不影响账号或其他群。恢复默认后使用账号头像。"
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "更换我在本群的头像"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "恢复默认头像"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "没能更换你在本群的头像，请再试一次。"
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "更换群头像"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "显示成员头像"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "群头像没改成，请重试。"
+    },
+    {
+      "name": "group169_computer",
+      "value": "执行电脑"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "选择电脑"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "消息通知"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "所有消息"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "仅 @我"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "关闭通知"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "群聊消息和已关注话题的新回复都会提醒"
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "有人 @你或 @所有人时提醒，分工待处理仍会提醒"
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "关闭本群所有系统提醒，未读消息仍会保留"
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "我的伙伴"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "决定群里其他人能怎样使用你的伙伴。"
+    },
+    {
+      "name": "group169_paused",
+      "value": "已暂停"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "仅所属成员可用"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "仅群内交流"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "可用工具与资料"
+    },
+    {
+      "name": "group169_manage",
+      "value": "群管理"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "接话方式、负责人、分工、归档"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "这一页只有群主和管理员能看到。"
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "入群申请"
+    },
+    {
+      "name": "group169_leave",
+      "value": "退出群聊"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "你和你的伙伴将退出此群聊，不再接收新消息，也无法查看群历史。"
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "你的伙伴会和你一起退出"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "退出后不再收到新消息，也看不到群历史"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "解散群聊"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "解散后无法恢复。所有成员将无法发送消息，进行中的工作会停止，邀请会失效，且群聊将自动从你的列表移出。如需查看历史消息，可在已隐藏的群聊或搜索中找回。"
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "退出并解散群聊"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "群里没有其他成员，退出后将直接解散此群聊并从你的列表移出。如需查看历史消息，可在已隐藏的群聊或搜索中找回。"
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "群里没有其他成员，退出后将直接解散并从列表移出"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "转让群主并退出"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "选择一位新群主接管群聊，确认后将完成转让并退出；你的伙伴也会一并离开。"
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "将群主转交给"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "转让并退出"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "选择新群主并一步完成转让退出"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "群聊已解散，仍可查看有权访问的历史消息。"
+    },
+    {
+      "name": "group169_archived",
+      "value": "本群已归档，可继续查看历史记录。"
+    },
+    {
+      "name": "group169_search_members",
+      "value": "搜索成员"
+    },
+    {
+      "name": "group169_you",
+      "value": "你"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "%1$s 的伙伴"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "伙伴"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "谁 @ 它，就在谁自己的电脑上做。"
+    },
+    {
+      "name": "group169_external",
+      "value": "外部"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "群主"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "管理员"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "成员"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "访客"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "在本群的权限"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "设为管理员"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "取消管理员"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "转让群主"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "将群主转让给 %1$s？"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "对方成为群主，你将成为管理员。"
+    },
+    {
+      "name": "group169_remove",
+      "value": "移出"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "将 %1$s 移出群？"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "该成员将无法继续查看或发消息；TA 带入的伙伴也会一并退出。"
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "移出群聊"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "移出仅影响这个群，伙伴仍保留在你的账号中。"
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s 将不再接收「%2$s」的消息。历史消息会保留，其他群和私聊不受影响。"
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "你的伙伴"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "群里其他人可以怎样使用 %1$s？"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "只有你能用"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "只在群里交流"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "可以用工具和资料"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "群里只有你能让 %1$s 回应。"
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "只根据群里的消息回答，不读你的记忆和私人资料，也不调用工具。"
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "可以使用 %1$s 已有的工具和你的私人资料，结果全群可见。原有的操作审批照常；撤回后，已经做完的操作不能撤销。"
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "授权本群使用 %1$s 的工具与资料？"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "本群成员可以使用伙伴已有的工具与私人资料，结果对全群可见。原有操作审批仍有效；撤回会停止进行中的请求，已执行的操作无法撤销。"
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "允许使用工具"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "话题模式"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "开启后，群首页按新话题排列，回复留在各自话题内，不支持将话题回复同步到群首页。"
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "开启话题模式？"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "当前群聊的伙伴自动回复为「全部伙伴回复」。为避免刷屏，开启话题模式后将同时切换为「仅被 @ 的伙伴回复」。"
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "开启话题模式"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "谁可以发起新话题"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "所有成员"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "仅群主和管理员"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "限制普通成员连续发言的最小间隔；群主、管理员与伙伴不受限制。"
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "限制普通成员发新话题与话题内回复的最小间隔；群主、管理员与伙伴不受限制。"
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "允许所有成员邀请朋友"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "开启后，已加入的所有成员都可邀请朋友。仅群主和管理员可更改。"
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "允许所有成员 @所有人"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "开启后，所有成员都可 @所有人；关闭时仅群主和管理员可用。仅群主和管理员可更改。"
+    },
+    {
+      "name": "group169_replies",
+      "value": "伙伴怎么接话"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "没有 @ 人的时候"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "大家都可以接话"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "只有被 @ 的回答"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "没什么可补充的伙伴不会说话。每轮最多聊 3 圈、10 条，之后等你点「继续讨论」。"
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "伙伴们排队依次回答，前 5 位自动接着说。引用伙伴的消息或回复它的话题，也会叫到它。"
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "话题模式下，自动回复仅对群首页新话题生效；话题内回复需 @ 提及或引用对应伙伴。"
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "不 @ 人时，伙伴不会接话。"
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "机器人在话题中回复"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "开启后，群 Cindy 和伙伴会在原消息下回复。已有话题内的对话不变。"
+    },
+    {
+      "name": "group169_assistant",
+      "value": "群里的 Cindy"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "成员权限"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "允许 @所有伙伴"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "仅群主可更改。伙伴可能都会回复，大群请谨慎开启。此开关不影响 AI 代答。"
+    },
+    {
+      "name": "group169_speaking",
+      "value": "发言方式"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "自动"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "始终轮流"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "未 @ 人或 @所有伙伴时，首轮同时思考，之后轮流；@ 伙伴按提及顺序轮流。"
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "每次只有一位伙伴发言，后说的能看到前面的回答。"
+    },
+    {
+      "name": "group169_project",
+      "value": "项目文件夹"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "自动选择"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "请在电脑上选择或更换项目文件夹。"
+    },
+    {
+      "name": "group169_archive",
+      "value": "归档群"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "归档会对所有成员停用本群，停止新消息和伙伴执行。历史记录保留，之后可通过搜索找到本群、查看历史并取消归档。"
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "全群停用，历史保留，以后可以恢复"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "取消归档"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "取消归档后，本群对所有成员恢复新消息和伙伴执行。"
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "恢复新消息和伙伴干活"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "群设置已更新，请核对后再保存。输入已保留。"
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "没能保存，请再试一次。"
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "操作未完成，请重试。"
+    },
+    {
+      "name": "group169_you_member",
+      "value": "你是成员"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "撤销邀请"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "撤销后，此链接将无法再用于加入群聊。"
+    }
+  ]
+}

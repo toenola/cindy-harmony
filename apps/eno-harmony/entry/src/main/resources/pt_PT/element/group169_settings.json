@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "Definições"
+    },
+    {
+      "name": "group169_members",
+      "value": "Membros"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "É o proprietário"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "É administrador"
+    },
+    {
+      "name": "group169_invite",
+      "value": "Convidar"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "Convidar pessoas"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "Obter uma ligação para partilhar"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "Só o proprietário e os administradores podem convidar pessoas"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "Adicionar amigos"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "Escolher entre os seus amigos"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "Apenas o proprietário e os administradores podem adicionar amigos."
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "Membros externos não podem adicionar amigos a este grupo."
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "Pesquisar amigos"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "Todos os seus amigos já estão aqui"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "Nenhum amigo corresponde a «%1$s»"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "%1$s foi adicionado ao grupo"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "Ainda não tem nenhum amigo"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "Envie a ligação a um amigo. Essa pessoa entra depois de confirmar."
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "Esta é a ligação pública do grupo. Todos os membros partilham a mesma."
+    },
+    {
+      "name": "group169_copy",
+      "value": "Copiar"
+    },
+    {
+      "name": "group169_copied",
+      "value": "Ligação de convite copiada"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "Não foi possível copiar. Selecione a ligação e copie-a manualmente."
+    },
+    {
+      "name": "group169_about",
+      "value": "Sobre"
+    },
+    {
+      "name": "group169_edit",
+      "value": "Editar"
+    },
+    {
+      "name": "group169_add",
+      "value": "Adicionar"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "Adicione um tópico e uma descrição para que os novos membros saibam para que serve este grupo."
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "Editar informações do grupo"
+    },
+    {
+      "name": "group169_name",
+      "value": "Nome do grupo"
+    },
+    {
+      "name": "group169_topic",
+      "value": "Tópico"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "Apresentado primeiro na secção Sobre"
+    },
+    {
+      "name": "group169_description",
+      "value": "Descrição"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "Os amigos leem a descrição mais recente sempre que respondem."
+    },
+    {
+      "name": "group169_me",
+      "value": "Eu neste grupo"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "O meu perfil neste grupo"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "O meu nome neste grupo"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "Visível apenas aqui. Deixe em branco para usar o nome do seu perfil."
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "Visível apenas neste grupo. A sua conta e os outros grupos mantêm-se inalterados. Reponha para usar o avatar da sua conta."
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "Alterar fotografia neste grupo"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "Usar fotografia da conta"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "Não foi possível alterar a sua fotografia neste grupo. Tente novamente."
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "Alterar fotografia do grupo"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "Mostrar fotografias dos membros"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "Não foi possível alterar a fotografia do grupo. Tente novamente."
+    },
+    {
+      "name": "group169_computer",
+      "value": "Computador de execução"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "Selecionar computador"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "Notificações de mensagens"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "Todas as mensagens"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "Apenas menções"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "Desativadas"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "Receba notificações de mensagens do grupo e de novas respostas nos tópicos que segue."
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "Receba notificações quando alguém o mencionar, incluindo @todos. As atualizações da divisão do trabalho continuam a ser notificadas."
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "Desative todos os alertas do sistema deste grupo. As mensagens não lidas são mantidas."
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "Os seus amigos"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "Escolha como os outros membros podem utilizar os seus amigos."
+    },
+    {
+      "name": "group169_paused",
+      "value": "Em pausa"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "Apenas o proprietário"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "Apenas a conversa de grupo"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "Pode usar ferramentas e informações"
+    },
+    {
+      "name": "group169_manage",
+      "value": "Gestão do grupo"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "Respostas, organizador, divisões do trabalho e arquivo"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "Só o proprietário e os administradores podem ver esta página."
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "Pedidos de adesão"
+    },
+    {
+      "name": "group169_leave",
+      "value": "Sair do grupo"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "O utilizador e os seus amigos irão sair deste grupo. Deixará de receber novas mensagens e de ter acesso ao respetivo histórico."
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "Os seus amigos saem consigo"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "Deixará de receber mensagens e perderá o acesso ao histórico"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "Dissolver grupo"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "Esta ação não pode ser anulada. As mensagens e o trabalho em curso serão interrompidos para todos, os convites irão expirar e o grupo será removido da sua lista. O histórico continua disponível nos grupos ocultos ou na pesquisa."
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "Sair e dissolver grupo"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "Não existem outros membros neste grupo. Ao sair, o grupo será dissolvido e removido da sua lista. O histórico continua disponível nos grupos ocultos ou na pesquisa."
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "Não existem outros membros; dissolve e remove da sua lista"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "Transferir propriedade e sair"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "Escolha um novo responsável pelo grupo antes de sair. Os seus amigos também irão sair deste grupo."
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "Novo responsável do grupo"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "Transferir e sair"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "Escolher novo responsável e sair num só passo"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "Este grupo foi dissolvido. Ainda pode ler o histórico disponível."
+    },
+    {
+      "name": "group169_archived",
+      "value": "Este grupo está arquivado. O histórico continua disponível."
+    },
+    {
+      "name": "group169_search_members",
+      "value": "Pesquisar membros"
+    },
+    {
+      "name": "group169_you",
+      "value": "Eu"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "Amigo de %1$s"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "Amigo"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "Trabalha no computador de quem a @menciona."
+    },
+    {
+      "name": "group169_external",
+      "value": "Externo"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "Proprietário"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "Administrador"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "Membro"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "Convidado"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "Permissões neste grupo"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "Tornar administrador"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "Remover função de administrador"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "Transferir propriedade"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "Transferir a propriedade para %1$s?"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "Essa pessoa passará a ser a proprietária; quanto a si, passará a administrador."
+    },
+    {
+      "name": "group169_remove",
+      "value": "Remover"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "Remover %1$s deste grupo?"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "Perderá o acesso às mensagens. Os seus amigos também sairão."
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "Remover do grupo"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "Isto afeta apenas este grupo. O seu amigo permanece na sua conta."
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s deixará de receber mensagens de «%2$s». O histórico é mantido; os outros grupos e conversas privadas não são afetados."
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "O seu amigo"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "Como podem os outros membros usar %1$s?"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "Só para si"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "Apenas a conversa de grupo"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "Ferramentas e informações"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "Só o utilizador pode pedir a %1$s que responda aqui."
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "Responde apenas com base nas mensagens do grupo. Sem acesso à sua memória ou informações privadas, nem a ferramentas."
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "Pode usar as ferramentas existentes de %1$s e as suas informações privadas. Os resultados são visíveis para todos os membros. As aprovações continuam a aplicar-se; revogar o acesso não permite anular ações já concluídas."
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "Permitir que este grupo use as ferramentas e informações de %1$s?"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "Os membros poderão usar as ferramentas existentes e as informações privadas deste amigo. Os resultados são visíveis para todos os membros. As regras de aprovação existentes continuam a aplicar-se. A revogação interrompe os pedidos ativos, mas não pode anular ações já concluídas."
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "Permitir ferramentas"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "Modo tópicos"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "Organiza o feed principal em tópicos. As respostas permanecem em cada tópico e não podem ser partilhadas no feed principal."
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "Ativar modo tópicos?"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "A resposta automática está definida como «Todos os amigos respondem». Ativar o modo tópicos muda também para «Só os @mencionados respondem»."
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "Ativar modo tópicos"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "Quem pode criar novos tópicos"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "Todos os membros"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "Apenas proprietário do grupo e administradores"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "Espera mínima entre mensagens para membros. Proprietário do grupo, admins e amigos estão isentos."
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "Espera mínima para novos tópicos e respostas. Proprietário do grupo, admins e amigos estão isentos."
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "Permitir que todos convidem amigos"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "Quando ativado, todos os membros do grupo podem convidar amigos. Só o proprietário e os administradores podem alterar esta opção."
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "Permitir que todos os membros usem @todos"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "Quando ativado, todos os membros podem usar @todos; quando desativado, apenas o proprietário e os administradores. Só o proprietário e os administradores podem alterar esta opção."
+    },
+    {
+      "name": "group169_replies",
+      "value": "Como respondem os amigos"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "Quando ninguém é @mencionado"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "Qualquer pessoa pode responder"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "Só os @mencionados respondem"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "Os amigos que não têm nada a acrescentar ficam em silêncio. Cada ronda tem até 3 passagens e 10 mensagens e depois aguarda que clique em «Continuar discussão»."
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "Os amigos respondem um de cada vez; os primeiros cinco avançam automaticamente. Citar um amigo ou responder no respetivo tópico também o chama."
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "No modo tópicos, a resposta automática aplica-se apenas a novos tópicos no feed principal. Respostas dentro de um tópico requerem @menção ou citação."
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "Os amigos ficam em silêncio, a menos que alguém os @mencione."
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "Respostas dos bots em tópicos"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "A Cindy do grupo e os amigos respondem no tópico da mensagem original. Os tópicos existentes não mudam."
+    },
+    {
+      "name": "group169_assistant",
+      "value": "Cindy do grupo"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "Permissões dos membros"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "Permitir @todos os amigos"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "Só o proprietário do grupo pode alterar. Todos os amigos podem responder; cuidado em grupos grandes. Não afeta a IA que responde em seu nome."
+    },
+    {
+      "name": "group169_speaking",
+      "value": "Ordem de intervenção"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "Automática"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "Um de cada vez"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "Sem menções ou com @Todos os amigos: primeiro pensam em simultâneo, depois respondem à vez. Se houver menções, seguem a ordem das menções."
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "Um amigo intervém de cada vez e cada um vê as respostas anteriores."
+    },
+    {
+      "name": "group169_project",
+      "value": "Pasta do projeto"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "Automático"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "Escolha ou altere a pasta do projeto num computador."
+    },
+    {
+      "name": "group169_archive",
+      "value": "Arquivar grupo"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "Arquivar desativa este grupo para todos os membros, impedindo novas mensagens e execuções dos amigos. O histórico é mantido. Pesquise o grupo para consultar o histórico ou desarquivá-lo."
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "Coloca o grupo em pausa para todos; o histórico é mantido"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "Desarquivar grupo"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "Retomar as mensagens e a atividade dos amigos."
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "Retomar as mensagens e o trabalho dos amigos"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "As definições do grupo foram alteradas. Reveja-as antes de guardar novamente. Os seus dados foram mantidos."
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "Não foi possível guardar. Tente novamente."
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "Não foi possível concluir esta ação. Tente novamente."
+    },
+    {
+      "name": "group169_you_member",
+      "value": "É membro"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "Revogar convite"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "Mais ninguém poderá entrar com esta ligação."
+    }
+  ]
+}

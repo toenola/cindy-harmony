@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "Pengaturan grup"
+    },
+    {
+      "name": "group169_members",
+      "value": "Anggota"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "Kamu pemilik grup"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "Kamu admin"
+    },
+    {
+      "name": "group169_invite",
+      "value": "Undang"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "Undang teman"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "Buat tautan untuk dibagikan ke teman"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "Hanya pemilik grup dan admin yang bisa mengundang teman"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "Tambahkan Rekan"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "Pilih Rekan-mu, langsung bergabung"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "Hanya pemilik dan admin grup yang dapat menambahkan rekan."
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "Anggota eksternal tidak dapat menambahkan rekan ke grup ini."
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "Cari Rekan"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "Semua Rekan-mu sudah ada di grup"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "Tidak ada Rekan yang cocok dengan “%1$s”"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "%1$s ditambahkan ke obrolan grup"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "Kamu belum punya Rekan"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "Kirim tautannya ke teman. Mereka bergabung setelah mengonfirmasi."
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "Ini adalah tautan publik grup. Semua anggota menggunakan tautan yang sama."
+    },
+    {
+      "name": "group169_copy",
+      "value": "Salin"
+    },
+    {
+      "name": "group169_copied",
+      "value": "Tautan undangan disalin"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "Gagal menyalin. Pilih tautannya dan salin secara manual."
+    },
+    {
+      "name": "group169_about",
+      "value": "Tentang"
+    },
+    {
+      "name": "group169_edit",
+      "value": "Ubah"
+    },
+    {
+      "name": "group169_add",
+      "value": "Tambah"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "Tambahkan topik dan deskripsi grup supaya anggota baru langsung tahu isi obrolannya."
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "Ubah info grup"
+    },
+    {
+      "name": "group169_name",
+      "value": "Nama grup"
+    },
+    {
+      "name": "group169_topic",
+      "value": "Topik grup"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "Tampil di baris pertama bagian Tentang"
+    },
+    {
+      "name": "group169_description",
+      "value": "Deskripsi grup"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "Rekan membaca deskripsi terbaru setiap kali membalas."
+    },
+    {
+      "name": "group169_me",
+      "value": "Kamu di grup ini"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "Profilmu di grup ini"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "Nama panggilanmu di grup ini"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "Hanya tampil di grup ini; biarkan kosong untuk memakai nama profil."
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "Hanya tampil di grup ini. Akun dan grup lain tidak terpengaruh. Setelah dipulihkan ke bawaan, avatar akun yang dipakai."
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "Ganti avatarmu di grup ini"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "Pulihkan avatar bawaan"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "Gagal mengganti avatar-mu di grup ini. Coba lagi."
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "Ubah foto grup"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "Tampilkan foto anggota"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "Gagal mengubah foto grup. Coba lagi."
+    },
+    {
+      "name": "group169_computer",
+      "value": "Komputer pelaksana"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "Pilih komputer"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "Notifikasi pesan"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "Semua pesan"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "Hanya saat kamu disebut"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "Mati"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "Pesan grup dan balasan baru di Thread yang diikuti akan diberitahukan"
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "Kamu akan diberi tahu saat seseorang menyebutmu atau memakai @semua; pembagian kerja yang menunggu tetap memberi notifikasi"
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "Matikan semua pemberitahuan sistem untuk grup ini; pesan belum dibaca tetap disimpan"
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "Rekan-mu"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "Menentukan bagaimana anggota lain bisa memakai Rekan-mu."
+    },
+    {
+      "name": "group169_paused",
+      "value": "Dijeda"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "Hanya pemilik"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "Hanya obrolan grup"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "Bisa memakai alat dan info"
+    },
+    {
+      "name": "group169_manage",
+      "value": "Manajemen grup"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "Cara membalas, koordinator, pembagian kerja, dan arsip"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "Halaman ini hanya bisa dilihat pemilik grup dan admin."
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "Permintaan bergabung"
+    },
+    {
+      "name": "group169_leave",
+      "value": "Keluar dari grup"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "Kamu dan Rekanmu akan keluar dari grup ini, tidak lagi menerima pesan baru, dan tidak bisa melihat riwayat grup."
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "Rekan-mu ikut keluar bersamamu"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "Setelah keluar, kamu tidak lagi menerima pesan baru dan tidak bisa melihat riwayat grup"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "Bubarkan grup"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "Tindakan ini tidak dapat dibatalkan. Pengiriman pesan dan pekerjaan berjalan akan berhenti untuk semua orang, undangan kedaluwarsa, dan grup otomatis dihapus dari daftarmu. Riwayat tetap bisa ditemukan di grup tersembunyi atau pencarian."
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "Keluar dan bubarkan grup"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "Tidak ada anggota lain di grup ini. Keluar akan membubarkan grup dan menghapusnya dari daftarmu. Riwayat tetap bisa ditemukan di grup tersembunyi atau pencarian."
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "Tidak ada anggota lain; membubarkan dan menghapus dari daftar"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "Alihkan kepemilikan dan keluar"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "Pilih pemilik grup baru sebelum keluar. Rekanmu juga akan keluar dari grup ini."
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "Pemilik grup baru"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "Alihkan dan keluar"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "Pilih pemilik baru dan keluar dalam satu langkah"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "Grup ini sudah dibubarkan. Riwayat yang boleh kamu akses masih bisa dibaca."
+    },
+    {
+      "name": "group169_archived",
+      "value": "Grup ini sudah diarsipkan; riwayat tetap bisa dilihat."
+    },
+    {
+      "name": "group169_search_members",
+      "value": "Cari anggota"
+    },
+    {
+      "name": "group169_you",
+      "value": "Kamu"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "Rekan milik %1$s"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "Rekan"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "Bekerja di komputer siapa pun yang @menyebutnya."
+    },
+    {
+      "name": "group169_external",
+      "value": "Eksternal"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "Pemilik grup"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "Admin"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "Anggota"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "Tamu"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "Izin di grup ini"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "Jadikan admin"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "Cabut peran admin"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "Alihkan kepemilikan grup"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "Alihkan kepemilikan grup ke %1$s?"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "Dia akan menjadi pemilik grup dan kamu menjadi admin."
+    },
+    {
+      "name": "group169_remove",
+      "value": "Keluarkan"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "Keluarkan %1$s dari grup?"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "Anggota ini tidak bisa lagi melihat atau mengirim pesan; kalau dia pemilik Rekan, Rekan-nya juga ikut keluar."
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "Keluarkan dari grup"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "Ini hanya memengaruhi grup ini. Rekan tetap ada di akunmu."
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s tidak akan lagi menerima pesan dari “%2$s”. Riwayat pesan tetap disimpan; grup lain dan obrolan pribadi tidak terpengaruh."
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "Rekanmu"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "Bagaimana anggota lain bisa memakai %1$s?"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "Hanya kamu"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "Hanya obrolan grup"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "Bisa memakai alat dan info"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "Hanya kamu yang bisa meminta %1$s membalas di sini."
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "Menjawab hanya dari pesan di grup, tidak membaca memori dan info pribadimu, dan tidak memanggil alat."
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "Bisa memakai alat yang sudah dimiliki %1$s dan info pribadimu; hasilnya terlihat oleh seluruh grup. Persetujuan tindakan tetap berlaku; setelah dicabut, tindakan yang sudah selesai tidak bisa dibatalkan."
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "Izinkan grup ini memakai alat dan info milik %1$s?"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "Anggota grup ini bisa memakai alat dan info pribadi yang sudah dimiliki Rekan; hasilnya terlihat oleh seluruh grup. Aturan persetujuan yang ada tetap berlaku; pencabutan menghentikan permintaan yang sedang berjalan, tetapi tindakan yang sudah dijalankan tidak bisa dibatalkan."
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "Hapus"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "Mode Topik"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "Mengatur beranda grup menjadi daftar topik. Balasan tetap di dalam masing-masing topik dan tidak bisa dibagikan ke beranda grup."
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "Aktifkan Mode Topik?"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "Balas otomatis sedang diatur ke “Semua Rekan membalas”. Mengaktifkan Mode Topik juga mengubahnya menjadi “Hanya yang di-@ membalas”."
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "Aktifkan Mode Topik"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "Siapa yang dapat membuat topik baru"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "Semua anggota"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "Hanya pemilik grup dan admin"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "Jeda minimum antar pesan untuk anggota. Pemilik grup, admin, dan rekan dikecualikan."
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "Jeda minimum untuk topik baru dan balasan. Pemilik grup, admin, dan rekan dikecualikan."
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "Izinkan semua anggota mengundang teman"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "Saat aktif, semua anggota yang sudah bergabung bisa mengundang teman. Hanya pemilik grup dan admin yang bisa mengubahnya."
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "Izinkan semua anggota @everyone"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "Saat aktif, semua anggota bisa @everyone; saat mati, hanya pemilik grup dan admin. Hanya pemilik grup dan admin yang bisa mengubah ini."
+    },
+    {
+      "name": "group169_replies",
+      "value": "Cara Rekan membalas"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "Saat tidak ada yang di-@"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "Semua boleh membalas"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "Hanya yang di-@ membalas"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "Rekan yang tidak punya tambahan tidak akan membalas. Setiap giliran maksimal 3 putaran dan 10 pesan, lalu menunggu kamu klik “Lanjutkan diskusi”."
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "Rekan menjawab bergiliran; lima yang pertama melanjutkan sendiri. Mengutip pesan Rekan atau membalas topiknya juga memanggilnya."
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "Di Mode Topik, balas otomatis hanya berlaku untuk topik baru di beranda grup. Balasan di dalam topik tetap memerlukan @mention atau kutipan."
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "Tanpa sebutan @, Rekan tidak akan membalas."
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "Balasan bot di utas"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "Cindy grup dan rekan membalas di utas pesan asli. Utas yang ada tidak berubah."
+    },
+    {
+      "name": "group169_assistant",
+      "value": "Cindy grup"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "Izin anggota"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "Izinkan @semua Rekan"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "Hanya pemilik grup yang bisa mengubah ini. Semua Rekan mungkin membalas, jadi hati-hati di grup besar. Sakelar ini tidak memengaruhi balasan AI atas namamu."
+    },
+    {
+      "name": "group169_speaking",
+      "value": "Urutan bicara"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "Otomatis"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "Selalu bergiliran"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "Tanpa @ atau saat semua Rekan di-@: berpikir bersamaan di putaran pertama, lalu bergiliran. Rekan yang di-@ membalas sesuai urutan penyebutan."
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "Hanya satu Rekan yang membalas setiap kali, dan yang membalas belakangan bisa melihat balasan sebelumnya."
+    },
+    {
+      "name": "group169_project",
+      "value": "Folder proyek"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "Folder milik grup"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "Pilih atau ganti folder proyek di komputer."
+    },
+    {
+      "name": "group169_archive",
+      "value": "Arsipkan grup"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "Pengarsipan menonaktifkan grup ini untuk semua anggota, menghentikan pesan baru dan kerja Rekan. Riwayat tetap disimpan; cari grup ini untuk melihat riwayat atau membatalkan pengarsipan."
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "Dinonaktifkan untuk seluruh grup, riwayat disimpan, bisa dipulihkan nanti"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "Batalkan pengarsipan"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "Setelah pengarsipan dibatalkan, pesan baru dan kerja Rekan kembali aktif untuk semua anggota."
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "Aktifkan lagi pesan baru dan kerja Rekan"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "Pengaturan grup sudah diperbarui. Periksa dulu sebelum menyimpan lagi. Isianmu tetap tersimpan."
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "Gagal menyimpan. Coba lagi."
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "Tindakan belum selesai. Coba lagi."
+    },
+    {
+      "name": "group169_you_member",
+      "value": "Kamu anggota"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "Cabut undangan"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "Tidak ada lagi yang bisa bergabung lewat tautan ini."
+    }
+  ]
+}

@@ -135,6 +135,10 @@ export const CHAT_REACTION_BORDER_OPACITY = 0.5;
 
 export const GROUP_AVATAR_SIZE = 28;
 export const GROUP_HEADER_AVATAR_SIZE = 32;
+export const GROUP_SETTINGS_AVATAR = 64;
+export const GROUP_SETTINGS_ROW_AVATAR = 40;
+export const GROUP_SETTINGS_CAMERA_BADGE = 24;
+export const GROUP_SETTINGS_ROW_DIVIDER = 68;
 export const GROUP_AUTHOR_GAP = 10;
 export const GROUP_QUOTE_STRIPE = 3;
 export const GROUP_QUOTE_LIGHT_OPACITY = 0.40;

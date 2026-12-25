@@ -42,6 +42,7 @@ export struct UiPaneSheet {
   @Prop useWindowKeyboardInset: boolean = false;
   @Prop @Watch('scheduleInputReveal') focusedInputId: string = '';
   @Prop extendSystemBottom: boolean = true;
+  @BuilderParam headerLeading: () => void = this.emptyContent;
   @BuilderParam headerAction: () => void = this.emptyContent;
   @BuilderParam footer: () => void = this.emptyContent;
   @BuilderParam content: () => void = this.emptyContent;
@@ -307,6 +308,7 @@ export struct UiPaneSheet {
 
       if (!this.ownHeader) {
         Row({ space: 8 }) {
+          this.headerLeading()
           Text(this.heading).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2)
           this.headerAction()

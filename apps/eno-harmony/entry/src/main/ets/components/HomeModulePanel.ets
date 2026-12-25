@@ -30,7 +30,6 @@ import { createChatAuthenticatedRequest } from '../core/chat/ChatAuthenticatedRe
 import { AppConfig } from '../AppConfig';
 import { ChatOwnedTaskTarget } from '../core/chat/ChatCards';
 import { ChatWorkspace } from '../pages/chat/ChatWorkspace';
-import { ChatSettingsPanel } from './chat/ChatSettingsPanel';
 import { ProjectSettingsPanel } from './projects/ProjectSettingsPanel';
 import { createProjectLabels } from './projects/ProjectStrings';
 import { pickImageUris } from '../core/attachments/ImagePicker';

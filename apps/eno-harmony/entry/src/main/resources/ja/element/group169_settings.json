@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "設定"
+    },
+    {
+      "name": "group169_members",
+      "value": "メンバー"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "あなたはオーナーです"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "あなたは管理者です"
+    },
+    {
+      "name": "group169_invite",
+      "value": "招待"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "友だちを招待"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "共有用のリンクを作成"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "友だちを招待できるのはオーナーと管理者だけです"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "仲間を追加"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "自分の仲間を選んで追加"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "グループオーナーと管理者のみ仲間を追加できます。"
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "外部メンバーはこのグループに仲間を追加できません。"
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "仲間を検索"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "自分の仲間はすべて参加済みです"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "「%1$s」に一致する仲間はいません"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "%1$s をグループに追加しました"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "まだ仲間がいません"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "リンクを友だちに送ると、相手が確認して参加します。"
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "このグループの公開リンクです。メンバー全員が同じリンクを共有します。"
+    },
+    {
+      "name": "group169_copy",
+      "value": "コピー"
+    },
+    {
+      "name": "group169_copied",
+      "value": "招待リンクをコピーしました"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "コピーできませんでした。リンクを選択して手動でコピーしてください。"
+    },
+    {
+      "name": "group169_about",
+      "value": "グループについて"
+    },
+    {
+      "name": "group169_edit",
+      "value": "編集"
+    },
+    {
+      "name": "group169_add",
+      "value": "追加"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "トピックと説明を追加すると、新しいメンバーがこのグループの目的をすぐに分かります。"
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "グループ情報を編集"
+    },
+    {
+      "name": "group169_name",
+      "value": "グループ名"
+    },
+    {
+      "name": "group169_topic",
+      "value": "トピック"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "「グループについて」の最初に表示されます"
+    },
+    {
+      "name": "group169_description",
+      "value": "説明"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "仲間は返信のたびに最新の説明を参照します。"
+    },
+    {
+      "name": "group169_me",
+      "value": "このグループでの自分"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "このグループでのプロフィール"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "このグループでの名前"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "このグループだけに表示。空欄ならプロフィール名を使用します。"
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "このグループにのみ表示されます。アカウントや他のグループには影響しません。リセットするとアカウントのアバターに戻ります。"
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "このグループのアイコンを変更"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "デフォルトに戻す"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "このグループのアイコンを変更できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "グループ画像を変更"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "メンバーのアバターを表示"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "グループ画像を変更できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "group169_computer",
+      "value": "実行するコンピュータ"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "コンピュータを選択"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "メッセージ通知"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "すべてのメッセージ"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "自分へのメンションのみ"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "通知をオフ"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "グループのメッセージとフォロー中のスレッドへの新しい返信を通知します。"
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "自分へのメンションと @全員を通知します。役割分担の対応待ちも引き続き通知します。"
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "このグループのシステム通知をすべてオフにします。未読メッセージは保持されます。"
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "自分の仲間"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "ほかのメンバーが自分の仲間をどう使えるかを決めます。"
+    },
+    {
+      "name": "group169_paused",
+      "value": "一時停止中"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "所有者のみ"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "グループ内の会話のみ"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "ツールと情報を利用可"
+    },
+    {
+      "name": "group169_manage",
+      "value": "グループ管理"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "返信のしかた、まとめ役、役割分担、アーカイブ"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "このページはオーナーと管理者にだけ表示されます。"
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "参加リクエスト"
+    },
+    {
+      "name": "group169_leave",
+      "value": "グループを退出"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "あなたとあなたの仲間がグループから退出します。新しいメッセージは届かなくなり、グループの履歴を閲覧できなくなります。"
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "自分の仲間も一緒に退出します"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "新しいメッセージを受け取れず、履歴も見られなくなります"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "グループを解散"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "解散すると元に戻せません。全員の送信と進行中の作業が停止し、招待は無効になり、グループはリストから自動的に削除されます。履歴は非表示のグループチャットや検索から確認できます。"
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "退出してグループを解散"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "他にメンバーがいないため、退出するとグループは解散されリストから削除されます。履歴は非表示のグループチャットや検索から確認できます。"
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "他のメンバーがいないため、解散してリストから削除します"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "所有権を譲渡して退出"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "新しい管理者を選んでから退出します。あなたの仲間も一緒に退出します。"
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "新しい管理者"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "譲渡して退出"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "新しい管理者を選んで一度に退出"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "このグループは解散しました。閲覧権限のある履歴は引き続き確認できます。"
+    },
+    {
+      "name": "group169_archived",
+      "value": "アーカイブ済みです。履歴は引き続き閲覧できます。"
+    },
+    {
+      "name": "group169_search_members",
+      "value": "メンバーを検索"
+    },
+    {
+      "name": "group169_you",
+      "value": "あなた"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "%1$s の仲間"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "仲間"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "@ した人のパソコンで動きます。"
+    },
+    {
+      "name": "group169_external",
+      "value": "外部"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "オーナー"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "管理者"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "メンバー"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "ゲスト"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "このグループでの権限"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "管理者にする"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "管理者を解除"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "所有権を譲渡"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "%1$s に所有権を譲渡しますか？"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "相手がオーナーになり、あなたは管理者になります。"
+    },
+    {
+      "name": "group169_remove",
+      "value": "外す"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "%1$s をグループから削除しますか？"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "メッセージの閲覧と送信ができなくなります。そのメンバーの仲間も退出します。"
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "グループから退出"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "このグループにのみ適用されます。仲間はアカウントに残ります。"
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s は「%2$s」のメッセージを受信しなくなります。履歴は保持され、他のグループや個別チャットには影響しません。"
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "あなたの仲間"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "ほかのメンバーは %1$s をどう使えますか？"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "自分だけ"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "グループ内の会話のみ"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "ツールと情報も使える"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "このグループで %1$s を呼べるのは自分だけです。"
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "グループのメッセージだけを元に答えます。あなたの記憶や個人情報は読まず、ツールも使いません。"
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "%1$s の既存ツールとあなたの個人情報を使えます。結果は全員に表示されます。既存の承認ルールは有効で、取り消しても完了した操作は元に戻せません。"
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "%1$s のツールと情報の利用を許可しますか？"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "メンバーはこの仲間の既存ツールと個人情報を利用できます。結果は全員に公開され、既存の承認ルールが適用されます。取り消すと実行中の要求は停止しますが、実行済みの操作は元に戻せません。"
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "ツールの使用を許可"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "トピックモード"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "有効にすると、グループのメイン画面にトピックが並び、返信は各トピック内に収まります。メイン画面への共有はできません。"
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "トピックモードを有効にしますか？"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "自動返信が「すべての仲間が返信」になっています。有効にすると、会話が散らばらないよう「@ された仲間だけ返信」に同時に切り替わります。"
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "トピックモードを有効化"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "新しいトピックを作成できる人"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "すべてのメンバー"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "グループ所有者と管理者のみ"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "メンバーの連続送信の最小間隔。グループオーナー、管理者、仲間は対象外です。"
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "メンバーの新規トピック作成と返信の最小間隔。グループオーナー、管理者、仲間は対象外です。"
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "全メンバーによる友達の招待を許可"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "オンにすると、参加済みの全メンバーが友達を招待できます。変更できるのはグループオーナーと管理者のみです。"
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "すべてのメンバーに @全員 を許可"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "オンにすると全メンバーが @全員 を使用でき、オフのときはグループオーナーと管理者のみ使用できます。変更できるのはグループオーナーと管理者のみです。"
+    },
+    {
+      "name": "group169_replies",
+      "value": "仲間の返信"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "誰も @ されていないとき"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "誰でも返信できる"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "@ された仲間だけ返信"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "付け加えることがない仲間は発言しません。1 ラウンドは最大 3 周・10 件までで、その後は「議論を続ける」を押すまで待ちます。"
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "仲間が順番に一人ずつ答え、最初の 5 人は自動で続きます。仲間のメッセージを引用したり、そのスレッドに返信したりしても呼び出せます。"
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "トピックモードでは、自動返信はメイン画面の新規トピックのみに適用されます。トピック内の返信は @ メンションまたは引用が必要です。"
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "@ されない限り、仲間は返信しません。"
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "ボットがスレッドで返信"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "グループの Cindy と仲間が元のメッセージのスレッドに返信します。既存のスレッドには影響しません。"
+    },
+    {
+      "name": "group169_assistant",
+      "value": "グループの Cindy"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "メンバーの権限"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "すべての仲間への @ を許可"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "変更できるのはオーナーのみです。全員が返信する可能性があるため、大人数のグループでは慎重に有効にしてください。本人に代わる AI の返信には影響しません。"
+    },
+    {
+      "name": "group169_speaking",
+      "value": "発言の順番"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "自動"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "常に順番に"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "メンションなし・@すべての仲間：最初の一巡は同時に考え、その後は順番に発言。特定の仲間へのメンションは指定順です。"
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "一度に一人の仲間だけが話し、後の仲間は前の返信を見てから答えます。"
+    },
+    {
+      "name": "group169_project",
+      "value": "プロジェクトフォルダ"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "自動選択"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "プロジェクトフォルダはパソコンで選択・変更します。"
+    },
+    {
+      "name": "group169_archive",
+      "value": "グループをアーカイブ"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "アーカイブすると、すべてのメンバーに対して新しいメッセージと仲間の実行が停止します。履歴は保持されます。グループを検索して履歴を閲覧したり、アーカイブを解除したりできます。"
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "全員に対して停止し、履歴は残ります"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "アーカイブを解除"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "アーカイブを解除すると、すべてのメンバーに対してメッセージと仲間の実行が再開します。"
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "メッセージと仲間の作業を再開します"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "グループ設定が更新されました。内容を確認してから再保存してください。入力内容は保持されています。"
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "保存できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "操作を完了できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "group169_you_member",
+      "value": "あなたはメンバーです"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "招待を取り消す"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "このリンクからは参加できなくなります。"
+    }
+  ]
+}

@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "Einstellungen"
+    },
+    {
+      "name": "group169_members",
+      "value": "Mitglieder"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "Du bist Gruppeninhaber"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "Du bist Admin"
+    },
+    {
+      "name": "group169_invite",
+      "value": "Einladen"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "Personen einladen"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "Link zum Teilen erstellen"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "Nur der Gruppeninhaber und Admins können Personen einladen"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "Freunde hinzufügen"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "Aus deinen Freunden auswählen"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "Nur Gruppenleitung und Admins können Teamkollegen hinzufügen."
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "Externe Mitglieder können dieser Gruppe keine Teamkollegen hinzufügen."
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "Freunde suchen"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "Alle deine Freunde sind bereits hier"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "Keine Freunde passen zu „%1$s“"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "%1$s zur Gruppe hinzugefügt"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "Du hast noch keinen Freund"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "Sende den Link an einen Freund. Nach der Bestätigung tritt er der Gruppe bei."
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "Das ist der öffentliche Link der Gruppe. Alle Mitglieder teilen denselben."
+    },
+    {
+      "name": "group169_copy",
+      "value": "Kopieren"
+    },
+    {
+      "name": "group169_copied",
+      "value": "Einladungslink kopiert"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "Kopieren fehlgeschlagen. Wähle den Link aus und kopiere ihn manuell."
+    },
+    {
+      "name": "group169_about",
+      "value": "Info"
+    },
+    {
+      "name": "group169_edit",
+      "value": "Bearbeiten"
+    },
+    {
+      "name": "group169_add",
+      "value": "Hinzufügen"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "Füge ein Thema und eine Beschreibung hinzu, damit neue Mitglieder wissen, wofür diese Gruppe gedacht ist."
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "Gruppeninfos bearbeiten"
+    },
+    {
+      "name": "group169_name",
+      "value": "Gruppenname"
+    },
+    {
+      "name": "group169_topic",
+      "value": "Thema"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "Wird im Abschnitt „Info“ zuerst angezeigt"
+    },
+    {
+      "name": "group169_description",
+      "value": "Beschreibung"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "Freunde lesen bei jeder Antwort die aktuelle Beschreibung."
+    },
+    {
+      "name": "group169_me",
+      "value": "Du in dieser Gruppe"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "Mein Profil in dieser Gruppe"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "Mein Name in dieser Gruppe"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "Nur hier sichtbar. Lass das Feld leer, um deinen Profilnamen zu verwenden."
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "Nur in dieser Gruppe sichtbar. Dein Konto und andere Gruppen bleiben unverändert. Setze das Bild zurück, um dein Kontoprofilbild zu verwenden."
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "Mein Profilbild in der Gruppe ändern"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "Standardfoto verwenden"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "Dein Profilbild in dieser Gruppe konnte nicht geändert werden. Versuche es erneut."
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "Gruppenbild ändern"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "Mitgliederbilder anzeigen"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "Das Gruppenbild konnte nicht geändert werden. Versuche es erneut."
+    },
+    {
+      "name": "group169_computer",
+      "value": "Ausführender Computer"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "Computer auswählen"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "Nachrichtenbenachrichtigungen"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "Alle Nachrichten"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "Nur Erwähnungen"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "Aus"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "Erhalte Benachrichtigungen über Gruppennachrichten und neue Antworten in abonnierten Threads."
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "Erhalte Benachrichtigungen, wenn du erwähnt wirst, auch bei @alle. Aktualisierungen zur Arbeitsaufteilung werden weiterhin gemeldet."
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "Deaktiviere alle Systembenachrichtigungen für diese Gruppe. Ungelesene Nachrichten bleiben erhalten."
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "Deine Freunde"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "Wähle, wie andere Mitglieder deine Freunde nutzen dürfen."
+    },
+    {
+      "name": "group169_paused",
+      "value": "Pausiert"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "Nur Inhaber"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "Nur Gruppenchat"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "Kann Tools und Informationen nutzen"
+    },
+    {
+      "name": "group169_manage",
+      "value": "Gruppenverwaltung"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "Antworten, Organisator, Arbeitsaufteilung und Archivieren"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "Nur der Gruppeninhaber und Admins können diese Seite sehen."
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "Beitrittsanfragen"
+    },
+    {
+      "name": "group169_leave",
+      "value": "Gruppe verlassen"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "Du und deine Freunde verlassen diese Gruppe. Du erhältst keine neuen Nachrichten mehr und verlierst den Zugriff auf den Verlauf."
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "Deine Freunde verlassen die Gruppe mit dir"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "Du erhältst keine Nachrichten mehr und verlierst den Zugriff auf den Verlauf"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "Gruppe auflösen"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "Dies kann nicht rückgängig gemacht werden. Nachrichten und laufende Aufgaben werden für alle beendet, Einladungen verfallen und die Gruppe wird automatisch aus deiner Liste entfernt. Der Verlauf bleibt über ausgeblendete Gruppen oder die Suche erreichbar."
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "Verlassen und Gruppe auflösen"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "Es gibt keine weiteren Mitglieder. Beim Verlassen wird die Gruppe aufgelöst und aus deiner Liste entfernt. Der Verlauf bleibt über ausgeblendete Gruppen oder die Suche erreichbar."
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "Keine weiteren Mitglieder; löst die Gruppe auf und entfernt sie aus der Liste"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "Inhaberschaft übertragen und verlassen"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "Wähle eine neue Gruppenleitung aus, bevor du gehst. Deine Freunde verlassen diese Gruppe ebenfalls."
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "Neue Gruppenleitung"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "Übertragen und verlassen"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "Inhaberschaft in einem Schritt übertragen und verlassen"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "Diese Gruppe wurde aufgelöst. Du kannst den verfügbaren Verlauf weiterhin lesen."
+    },
+    {
+      "name": "group169_archived",
+      "value": "Diese Gruppe ist archiviert. Der Verlauf ist weiterhin verfügbar."
+    },
+    {
+      "name": "group169_search_members",
+      "value": "Mitglieder suchen"
+    },
+    {
+      "name": "group169_you",
+      "value": "Du"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "Freund von %1$s"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "Freund"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "Arbeitet auf dem Computer der Person, die sie mit @ erwähnt."
+    },
+    {
+      "name": "group169_external",
+      "value": "Extern"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "Inhaber"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "Admin"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "Mitglied"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "Gast"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "Berechtigungen in dieser Gruppe"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "Zum Admin machen"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "Adminrolle entfernen"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "Inhaberschaft übertragen"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "Inhaberschaft an %1$s übertragen?"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "Das Mitglied wird Gruppeninhaber und du wirst Admin."
+    },
+    {
+      "name": "group169_remove",
+      "value": "Entfernen"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "%1$s aus dieser Gruppe entfernen?"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "Diese Person verliert den Zugriff auf Nachrichten. Ihre Freunde verlassen die Gruppe ebenfalls."
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "Aus Gruppe entfernen"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "Dies betrifft nur diese Gruppe. Dein Freund bleibt in deinem Konto."
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s erhält keine Nachrichten mehr aus „%2$s“. Der Verlauf bleibt erhalten; andere Gruppen und private Chats sind nicht betroffen."
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "Dein Freund"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "Wie dürfen andere Mitglieder %1$s nutzen?"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "Nur du"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "Nur Gruppenunterhaltung"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "Tools und Informationen"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "Nur du kannst %1$s hier zum Antworten auffordern."
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "Antwortet nur auf Grundlage der Gruppennachrichten. Kein Zugriff auf deine Erinnerungen oder privaten Informationen und keine Tools."
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "Kann die vorhandenen Tools von %1$s und deine privaten Informationen nutzen. Ergebnisse sind für alle sichtbar. Bisherige Freigaberegeln gelten weiter; ein Widerruf des Zugriffs macht bereits ausgeführte Aktionen nicht rückgängig."
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "Dieser Gruppe Zugriff auf die Tools und Informationen von %1$s erlauben?"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "Mitglieder dürfen die vorhandenen Tools und privaten Informationen dieses Freundes nutzen. Ergebnisse sind für alle sichtbar. Bestehende Genehmigungsregeln gelten weiterhin. Ein Widerruf stoppt aktive Anfragen, kann aber abgeschlossene Aktionen nicht rückgängig machen."
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "Tools erlauben"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "Themenmodus"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "Ordnet den Gruppen-Feed in Themen. Antworten bleiben im jeweiligen Thema und können nicht zurück in den Haupt-Feed geteilt werden."
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "Themenmodus aktivieren?"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "Die automatische Antwort steht auf „Alle Freunde antworten“. Beim Aktivieren des Themenmodus wird zugleich auf „Nur mit @ Erwähnte antworten“ umgestellt."
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "Themenmodus aktivieren"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "Wer darf neue Themen starten"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "Alle Mitglieder"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "Nur Gruppeninhaber und Admins"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "Mindestwartezeit zwischen Nachrichten für Mitglieder. Gruppeninhaber, Admins und Freunde sind ausgenommen."
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "Mindestwartezeit für neue Themen und Antworten. Gruppeninhaber, Admins und Freunde sind ausgenommen."
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "Alle Mitglieder dürfen Freunde einladen"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "Wenn aktiviert, dürfen alle beigetretenen Mitglieder Freunde einladen. Nur Gruppeninhaber und Admins können dies ändern."
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "Allen Mitgliedern @Alle erlauben"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "Wenn aktiviert, können alle Mitglieder @Alle verwenden; sonst nur Gruppeninhaber und Admins. Nur Gruppeninhaber und Admins können dies ändern."
+    },
+    {
+      "name": "group169_replies",
+      "value": "Antwortverhalten der Freunde"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "Wenn niemand mit @ erwähnt wird"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "Alle dürfen antworten"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "Nur mit @ Erwähnte antworten"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "Freunde, die nichts beizutragen haben, bleiben still. Jede Runde umfasst bis zu 3 Durchläufe und 10 Nachrichten. Danach wartet sie, bis du auf „Diskussion fortsetzen“ klickst."
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "Freunde antworten nacheinander; die ersten fünf machen selbstständig weiter. Wenn du einen Freund zitierst oder in seinem Thread antwortest, rufst du ihn ebenfalls auf."
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "Im Themenmodus gilt die automatische Antwort nur für neue Themen im Haupt-Feed. Antworten im Thema erfordern weiterhin eine @Erwähnung oder ein Zitat."
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "Freunde bleiben still, solange sie niemand mit @ erwähnt."
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "Bot-Antworten in Threads"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "Gruppen-Cindy und Freunde antworten im Thread der ursprünglichen Nachricht. Bestehende Threads bleiben unverändert."
+    },
+    {
+      "name": "group169_assistant",
+      "value": "Gruppen-Cindy"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "Mitgliederberechtigungen"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "@Alle Freunde erlauben"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "Nur der Gruppeninhaber kann dies ändern. Alle könnten antworten: Vorsicht in großen Gruppen. KI-Antworten in deinem Namen sind unabhängig."
+    },
+    {
+      "name": "group169_speaking",
+      "value": "Sprechreihenfolge"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "Automatisch"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "Nacheinander"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "Ohne Erwähnung oder mit @Alle Freunde denken alle gleichzeitig und antworten nacheinander. Sonst gilt die Reihenfolge der Erwähnungen."
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "Jeweils ein Freund spricht und sieht dabei alle vorherigen Antworten."
+    },
+    {
+      "name": "group169_project",
+      "value": "Projektordner"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "Automatisch"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "Wähle oder ändere den Projektordner auf einem Computer."
+    },
+    {
+      "name": "group169_archive",
+      "value": "Gruppe archivieren"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "Archivieren deaktiviert diese Gruppe für alle Mitglieder und stoppt neue Nachrichten und Ausführungen der Freunde. Der Verlauf bleibt erhalten. Suche nach der Gruppe, um ihren Verlauf anzusehen oder die Archivierung aufzuheben."
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "Pausiert die Gruppe für alle; der Verlauf bleibt erhalten"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "Archivierung aufheben"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "Nachrichten und Aktivitäten der Freunde fortsetzen."
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "Nachrichten und die Arbeit der Freunde fortsetzen"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "Die Gruppeneinstellungen wurden geändert. Prüfe sie vor dem erneuten Speichern. Deine Eingabe wurde beibehalten."
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "Speichern fehlgeschlagen. Versuche es erneut."
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "Diese Aktion konnte nicht abgeschlossen werden. Versuche es erneut."
+    },
+    {
+      "name": "group169_you_member",
+      "value": "Du bist Mitglied"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "Einladung widerrufen"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "Danach kann niemand mehr über diesen Link beitreten."
+    }
+  ]
+}

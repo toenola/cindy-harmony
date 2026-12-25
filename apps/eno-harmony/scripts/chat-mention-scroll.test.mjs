@@ -68,7 +68,7 @@ test('back closes the group overlay before returning from a topic to its root in
 
 test('a local link closing leaves the open cloud room alone and reports a host disconnection', () => {
   const panel = source('components/chat/ChatHomePanel');
-  const push = panel.slice(panel.indexOf('  private push('), panel.indexOf('  private async confirm('));
+  const push = panel.slice(panel.indexOf('  private push('), panel.indexOf('  private async avatar('));
   const Group = Function(stripTypeScriptTypes('class Group {' + push + '}') + ';return Group')();
   const failures = [];
   const group = Object.assign(new Group(), { alive: true, current: () => true, selectedDevice: 'pc', mode: 'cloud',

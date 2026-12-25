@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "群之規制"
+    },
+    {
+      "name": "group169_members",
+      "value": "群員"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "君乃群主"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "君乃群執事"
+    },
+    {
+      "name": "group169_invite",
+      "value": "邀"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "邀友"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "生一連結，傳予友人"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "唯群主與群執事可邀友"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "邀同伴"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "點選君之同伴，徑加入之"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "唯群主與司理可納同伴。"
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "外客不得納同伴入此群。"
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "尋同伴"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "君之同伴皆已在群中矣"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "尋不得「%1$s」"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "已將 %1$s 納入群中"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "君尚無同伴"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "將連結傳予友人，彼確認後即加入。"
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "此乃本群公開之址，眾人所分享者皆同一鏈。"
+    },
+    {
+      "name": "group169_copy",
+      "value": "錄之"
+    },
+    {
+      "name": "group169_copied",
+      "value": "邀請連結已錄"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "錄之未成，請選取連結手動複製。"
+    },
+    {
+      "name": "group169_about",
+      "value": "群之引言"
+    },
+    {
+      "name": "group169_edit",
+      "value": "修"
+    },
+    {
+      "name": "group169_add",
+      "value": "增"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "立群之主題與簡介，新人甫入，便知此間所議何事。"
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "修群之資料"
+    },
+    {
+      "name": "group169_name",
+      "value": "群名"
+    },
+    {
+      "name": "group169_topic",
+      "value": "群之主題"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "示於群之引言首行"
+    },
+    {
+      "name": "group169_description",
+      "value": "群之簡介"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "同伴每次作覆，皆參最新之群簡介。"
+    },
+    {
+      "name": "group169_me",
+      "value": "吾在此群"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "吾於此群之資料"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "吾於此群之暱稱"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "僅示於此群；留空則用個人暱稱。"
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "僅示於此群，不涉名籍與他群。復預設後用名籍之頭像。"
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "易此群之頭像"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "復預設頭像"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "此群頭像未能更換，請再試。"
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "更群頭像"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "顯成員頭像"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "群頭像未改，請復試。"
+    },
+    {
+      "name": "group169_computer",
+      "value": "執行之機"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "擇機"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "訊息告知"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "凡訊皆告"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "惟提及吾"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "不告"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "群訊及所關注話題之新答，皆告之。"
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "提及吾或 @眾人時告之，分職之進展仍告。"
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "止本群一切系統告知，未讀之訊仍存。"
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "吾之同伴"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "定群中他人如何使用君之同伴。"
+    },
+    {
+      "name": "group169_paused",
+      "value": "已暫止"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "唯所屬成員可用"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "唯群內交流"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "可用工具與資料"
+    },
+    {
+      "name": "group169_manage",
+      "value": "群之管理"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "接話之法、主事、分職、封存"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "此頁唯群主與群執事得見。"
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "入群呈請"
+    },
+    {
+      "name": "group169_leave",
+      "value": "退出群議"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "君與君之同伴將退出此群議，不再接收新訊，亦不能觀群之舊錄。"
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "君之同伴將隨君退出"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "退出後不再收新訊，亦不能觀群之舊錄"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "解散群議"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "解散之後不可復原。眾人皆不得再發訊，方興之事俱止，邀約盡廢，此群亦自君錄中移出。若欲閱舊錄，可於已隱群聊或尋索中覓之。"
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "退出並解散群議"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "群中別無他人，退出即解散此群議並自君錄移出。若欲閱舊錄，可於已隱群聊或尋索中覓之。"
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "群中別無他人，退出即解散並自錄移出"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "讓渡群主並退出"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "擇一新群主執掌群議，定奪後即完成讓渡並退出，君之同伴亦隨之離席。"
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "將群主讓渡予"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "讓渡並退出"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "擇新群主一步讓渡並退出"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "群議已散，仍可觀有權存取之舊訊。"
+    },
+    {
+      "name": "group169_archived",
+      "value": "此群已封存，仍可觀其舊錄。"
+    },
+    {
+      "name": "group169_search_members",
+      "value": "尋成員"
+    },
+    {
+      "name": "group169_you",
+      "value": "君"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "%1$s 之同伴"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "同伴"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "誰 @ 之，即於其人之電腦行事。"
+    },
+    {
+      "name": "group169_external",
+      "value": "外部"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "群主"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "群執事"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "群員"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "賓客"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "於此群之權柄"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "立為執事"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "去執事"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "讓渡群主"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "將群主讓渡於 %1$s 乎？"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "彼為群主，君將為群執事。"
+    },
+    {
+      "name": "group169_remove",
+      "value": "請出"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "將 %1$s 移出此群乎？"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "該成員將不能再觀或遣訊；其同伴亦將退出。"
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "移出群聊"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "惟此群受之，同伴仍存於君之帳號。"
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s 將不復收「%2$s」之訊息。舊訊仍存，他群與私聊不受影響。"
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "君之同伴"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "群中他人可如何使用 %1$s？"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "唯君可用"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "唯於群中交流"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "可用工具與資料"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "群中唯君能令 %1$s 回應。"
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "唯據群中之訊作答，不讀君之記憶與私人資料，亦不呼叫工具。"
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "可用 %1$s 既有之工具與君之私人資料，結果全群可見。原有操作審批照常；撤回之後，已成之操作不可撤銷。"
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "授此群使用 %1$s 之工具與資料乎？"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "此群成員可用同伴現有之工具與私人資料，結果全群可見。原有操作核准仍有效；撤回將止方行之請求，已行之操作不可撤銷。"
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "善"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "話題之制"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "既啟，群首以新題陳列，諸議各歸其題，不復同步至群首。"
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "欲啟話題之制乎？"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "今同伴自答設於「諸同伴皆答」。為免喧擾，啟話題之制時將並改作「唯被 @ 者答」。"
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "啟話題之制"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "孰可開新題"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "諸成員皆可"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "唯群主與管事"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "限常員連發之最小間隔；群主、執事與同伴不在此限。"
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "限常員立新題及題內答覆之最小間隔；群主、執事與同伴不在此限。"
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "許諸成員邀友"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "啟之，已入群者皆可邀友。唯群主與管理員可改。"
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "許諸眾 @所有人"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "啟之，諸眾皆可 @所有人；閉則惟群主與管理員可用。唯群主與管理員可改。"
+    },
+    {
+      "name": "group169_replies",
+      "value": "同伴如何接話"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "無人被 @ 之時"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "眾皆可接話"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "唯被 @ 者答"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "無可補充之同伴則不言。每輪至多 3 圈、10 則，而後候君點「續議」。"
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "同伴依序作答，前 5 位自行接續。引某同伴之訊或於其話題中作覆，亦將喚之。"
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "話題之制下，自答唯行於群首新題；題內對答須 @ 或引述該同伴。"
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "無人被 @ 時，同伴不接話。"
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "機器人於話題中答"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "啟之，群中 Cindy 與同伴皆於原言下作答。已有話題如故。"
+    },
+    {
+      "name": "group169_assistant",
+      "value": "群中 Cindy"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "群員權柄"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "許 @諸同伴"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "唯群主可改。同伴或皆作覆，大群慎啟之。此開關不涉 AI 代答。"
+    },
+    {
+      "name": "group169_speaking",
+      "value": "發言之序"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "自動"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "一律輪言"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "未 @ 人或 @所有同伴時，首輪同時思之，而後輪言；@ 同伴則依提及之序輪言。"
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "每次唯一位同伴發言，後言者得見前者之答。"
+    },
+    {
+      "name": "group169_project",
+      "value": "案之卷匣"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "自動擇取"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "案之卷匣請於機上擇之或更換。"
+    },
+    {
+      "name": "group169_archive",
+      "value": "封存此群"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "封存將對眾成員停用此群，止新訊與同伴行事。舊錄保留，日後可經搜尋尋得此群、觀其舊錄並解封存。"
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "全群停用，舊錄保留，日後可復"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "解封存"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "解封存後，此群對眾成員復通新訊與同伴行事。"
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "復通新訊與同伴之工"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "群之設定已更，請核對後再存。所書仍在。"
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "未能存之，請再試。"
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "所為未竟，請再試。"
+    },
+    {
+      "name": "group169_you_member",
+      "value": "君乃群員"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "撤邀"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "既撤，此鏈不復可入群。"
+    }
+  ]
+}

@@ -1,0 +1,640 @@
+{
+  "string": [
+    {
+      "name": "group169_tab_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "group169_members",
+      "value": "Members"
+    },
+    {
+      "name": "group169_you_owner",
+      "value": "You’re the owner"
+    },
+    {
+      "name": "group169_you_admin",
+      "value": "You’re an admin"
+    },
+    {
+      "name": "group169_invite",
+      "value": "Invite"
+    },
+    {
+      "name": "group169_invite_friends",
+      "value": "Invite people"
+    },
+    {
+      "name": "group169_invite_friends_hint",
+      "value": "Get a link to share"
+    },
+    {
+      "name": "group169_invite_friends_locked",
+      "value": "Only the owner and admins can invite people"
+    },
+    {
+      "name": "group169_invite_bots",
+      "value": "Add buddies"
+    },
+    {
+      "name": "group169_invite_bots_hint",
+      "value": "Pick from your buddies"
+    },
+    {
+      "name": "group169_invite_bots_locked",
+      "value": "Only the group owner and admins can add buddies."
+    },
+    {
+      "name": "group169_invite_bots_locked_external",
+      "value": "External members cannot add buddies to this group."
+    },
+    {
+      "name": "group169_search_bots",
+      "value": "Search buddies"
+    },
+    {
+      "name": "group169_invite_bots_all_in",
+      "value": "All your buddies are already here"
+    },
+    {
+      "name": "group169_no_match",
+      "value": "No buddies match “%1$s”"
+    },
+    {
+      "name": "group169_bot_added",
+      "value": "Added %1$s to the group"
+    },
+    {
+      "name": "group169_no_bots",
+      "value": "You don't have a buddy yet"
+    },
+    {
+      "name": "group169_invite_note",
+      "value": "Send the link to a friend. They join after confirming."
+    },
+    {
+      "name": "group169_public_address_hint",
+      "value": "This is the group's public link. Every member shares the same one."
+    },
+    {
+      "name": "group169_copy",
+      "value": "Copy"
+    },
+    {
+      "name": "group169_copied",
+      "value": "Invite link copied"
+    },
+    {
+      "name": "group169_copy_failed",
+      "value": "Could not copy. Select the link and copy it manually."
+    },
+    {
+      "name": "group169_about",
+      "value": "About"
+    },
+    {
+      "name": "group169_edit",
+      "value": "Edit"
+    },
+    {
+      "name": "group169_add",
+      "value": "Add"
+    },
+    {
+      "name": "group169_about_empty",
+      "value": "Add a topic and description so new members know what this group is for."
+    },
+    {
+      "name": "group169_edit_title",
+      "value": "Edit Group Info"
+    },
+    {
+      "name": "group169_name",
+      "value": "Group name"
+    },
+    {
+      "name": "group169_topic",
+      "value": "Topic"
+    },
+    {
+      "name": "group169_topic_hint",
+      "value": "Shown first in the About section"
+    },
+    {
+      "name": "group169_description",
+      "value": "Description"
+    },
+    {
+      "name": "group169_description_hint",
+      "value": "Buddies read the latest description every time they reply."
+    },
+    {
+      "name": "group169_me",
+      "value": "You in this group"
+    },
+    {
+      "name": "group169_my_profile",
+      "value": "My profile in this group"
+    },
+    {
+      "name": "group169_nickname",
+      "value": "My name in this group"
+    },
+    {
+      "name": "group169_nickname_hint",
+      "value": "Only shown here. Leave empty to use your profile name."
+    },
+    {
+      "name": "group169_avatar_hint",
+      "value": "Only shown in this group. Your account and other groups stay unchanged. Reset to use your account avatar."
+    },
+    {
+      "name": "group169_change_avatar",
+      "value": "Change your group photo"
+    },
+    {
+      "name": "group169_reset_avatar",
+      "value": "Use default photo"
+    },
+    {
+      "name": "group169_avatar_failed",
+      "value": "Couldn't change your group photo. Try again."
+    },
+    {
+      "name": "group169_change_picture",
+      "value": "Change group photo"
+    },
+    {
+      "name": "group169_reset_picture",
+      "value": "Show members' photos"
+    },
+    {
+      "name": "group169_picture_failed",
+      "value": "Couldn't change the group photo. Try again."
+    },
+    {
+      "name": "group169_computer",
+      "value": "Execution computer"
+    },
+    {
+      "name": "group169_choose_computer",
+      "value": "Choose a computer"
+    },
+    {
+      "name": "group169_notifications",
+      "value": "Message notifications"
+    },
+    {
+      "name": "group169_notify_all",
+      "value": "All messages"
+    },
+    {
+      "name": "group169_notify_mentions",
+      "value": "Mentions only"
+    },
+    {
+      "name": "group169_notify_none",
+      "value": "Off"
+    },
+    {
+      "name": "group169_notify_all_hint",
+      "value": "Get notified about group messages and new replies in followed threads."
+    },
+    {
+      "name": "group169_notify_mentions_hint",
+      "value": "Get notified when you are mentioned, including @everyone. Work split updates still notify you."
+    },
+    {
+      "name": "group169_notify_none_hint",
+      "value": "Turn off all system alerts for this group. Unread messages are kept."
+    },
+    {
+      "name": "group169_my_bots",
+      "value": "Your buddies"
+    },
+    {
+      "name": "group169_my_bots_hint",
+      "value": "Choose how other members can use your buddies."
+    },
+    {
+      "name": "group169_paused",
+      "value": "Paused"
+    },
+    {
+      "name": "group169_access_none",
+      "value": "Owner only"
+    },
+    {
+      "name": "group169_access_chat",
+      "value": "Group chat only"
+    },
+    {
+      "name": "group169_access_tools",
+      "value": "Can use tools and info"
+    },
+    {
+      "name": "group169_manage",
+      "value": "Group management"
+    },
+    {
+      "name": "group169_manage_hint",
+      "value": "Replies, organizer, work splits and archive"
+    },
+    {
+      "name": "group169_manage_caption",
+      "value": "Only the owner and admins can see this page."
+    },
+    {
+      "name": "group169_join_requests",
+      "value": "Join requests"
+    },
+    {
+      "name": "group169_leave",
+      "value": "Leave group"
+    },
+    {
+      "name": "group169_leave_note",
+      "value": "You and your buddies will leave this group. You will no longer receive new messages or have access to its history."
+    },
+    {
+      "name": "group169_leave_hint",
+      "value": "Your buddies leave with you"
+    },
+    {
+      "name": "group169_leave_hint_alone",
+      "value": "You’ll stop getting messages and lose access to the history"
+    },
+    {
+      "name": "group169_dissolve",
+      "value": "Dissolve group"
+    },
+    {
+      "name": "group169_dissolve_note",
+      "value": "This cannot be undone. Messaging will stop for everyone, active work will stop, invitations will expire, and the group will be removed from your list. History remains available in Hidden group chats or search."
+    },
+    {
+      "name": "group169_leave_dissolve",
+      "value": "Leave and dissolve group"
+    },
+    {
+      "name": "group169_leave_dissolve_note",
+      "value": "No other members remain in this group. Leaving will dissolve it and remove it from your list. History remains available in Hidden group chats or search."
+    },
+    {
+      "name": "group169_leave_dissolve_hint",
+      "value": "No other members remain; dissolves and removes from your list"
+    },
+    {
+      "name": "group169_transfer_leave",
+      "value": "Transfer ownership and leave"
+    },
+    {
+      "name": "group169_transfer_leave_note",
+      "value": "Choose a new group owner to take over before you leave. Your buddies will also leave this group."
+    },
+    {
+      "name": "group169_transfer_leave_label",
+      "value": "New group owner"
+    },
+    {
+      "name": "group169_transfer_leave_confirm",
+      "value": "Transfer and leave"
+    },
+    {
+      "name": "group169_transfer_leave_hint",
+      "value": "Pick a new group owner and leave in one step"
+    },
+    {
+      "name": "group169_dissolved",
+      "value": "This group has been dissolved. You can still read the available history."
+    },
+    {
+      "name": "group169_archived",
+      "value": "This group is archived. History is still available."
+    },
+    {
+      "name": "group169_search_members",
+      "value": "Search members"
+    },
+    {
+      "name": "group169_you",
+      "value": "You"
+    },
+    {
+      "name": "group169_bot_of",
+      "value": "%1$s’s buddy"
+    },
+    {
+      "name": "group169_bot_tag",
+      "value": "Buddy"
+    },
+    {
+      "name": "group169_assistant_hint",
+      "value": "Works on the computer of whoever @mentions it."
+    },
+    {
+      "name": "group169_external",
+      "value": "External"
+    },
+    {
+      "name": "group169_role_owner",
+      "value": "Owner"
+    },
+    {
+      "name": "group169_role_admin",
+      "value": "Admin"
+    },
+    {
+      "name": "group169_role_member",
+      "value": "Member"
+    },
+    {
+      "name": "group169_role_guest",
+      "value": "Guest"
+    },
+    {
+      "name": "group169_access_menu",
+      "value": "Permissions here"
+    },
+    {
+      "name": "group169_make_admin",
+      "value": "Make Admin"
+    },
+    {
+      "name": "group169_remove_admin",
+      "value": "Remove Admin Role"
+    },
+    {
+      "name": "group169_transfer",
+      "value": "Transfer ownership"
+    },
+    {
+      "name": "group169_transfer_title",
+      "value": "Transfer ownership to %1$s?"
+    },
+    {
+      "name": "group169_transfer_note",
+      "value": "They will become the owner and you will become an admin."
+    },
+    {
+      "name": "group169_remove",
+      "value": "Remove"
+    },
+    {
+      "name": "group169_remove_title",
+      "value": "Remove %1$s from this group?"
+    },
+    {
+      "name": "group169_remove_note",
+      "value": "They will lose access to messages. Their buddies will also leave."
+    },
+    {
+      "name": "group169_remove_own",
+      "value": "Remove from group"
+    },
+    {
+      "name": "group169_remove_own_scope",
+      "value": "This only affects this group. Your buddy stays in your account."
+    },
+    {
+      "name": "group169_remove_own_note",
+      "value": "%1$s will no longer receive messages from “%2$s”. Message history stays; other groups and private chats are unaffected."
+    },
+    {
+      "name": "group169_your_bot",
+      "value": "Your buddy"
+    },
+    {
+      "name": "group169_access_question",
+      "value": "How can other members use %1$s?"
+    },
+    {
+      "name": "group169_access_none_title",
+      "value": "Only you"
+    },
+    {
+      "name": "group169_access_chat_title",
+      "value": "Group conversation only"
+    },
+    {
+      "name": "group169_access_tools_title",
+      "value": "Tools and information"
+    },
+    {
+      "name": "group169_access_none_hint",
+      "value": "Only you can ask %1$s to respond here."
+    },
+    {
+      "name": "group169_access_chat_hint",
+      "value": "Answers from group messages only. No access to your memory or private info, and no tools."
+    },
+    {
+      "name": "group169_access_tools_hint",
+      "value": "Can use %1$s's existing tools and your private info. Results are visible to everyone. Approvals still apply; finished actions can't be undone after you revoke access."
+    },
+    {
+      "name": "group169_authorize_title",
+      "value": "Allow this group to use %1$s’s tools and information?"
+    },
+    {
+      "name": "group169_authorize_note",
+      "value": "Members may use this buddy’s existing tools and private information. Results are visible to everyone. Existing approval rules still apply. Revoking stops active requests, but cannot undo completed actions."
+    },
+    {
+      "name": "group169_authorize_confirm",
+      "value": "Allow tools"
+    },
+    {
+      "name": "group169_topic_mode",
+      "value": "Topic Mode"
+    },
+    {
+      "name": "group169_topic_mode_hint",
+      "value": "Organizes the group feed into topics. Replies stay inside each topic and cannot be shared back to the main feed."
+    },
+    {
+      "name": "group169_topic_switch_title",
+      "value": "Turn on Topic Mode?"
+    },
+    {
+      "name": "group169_topic_switch_note",
+      "value": "Auto-reply is set to “All buddies reply”. Turning on Topic Mode also switches it to “Only @Mentioned Reply” to keep discussions focused."
+    },
+    {
+      "name": "group169_topic_switch_confirm",
+      "value": "Turn On Topic Mode"
+    },
+    {
+      "name": "group169_topic_post",
+      "value": "Who can start new topics"
+    },
+    {
+      "name": "group169_topic_post_all",
+      "value": "Everyone"
+    },
+    {
+      "name": "group169_topic_post_managers",
+      "value": "Group owner and admins only"
+    },
+    {
+      "name": "group169_slow_message_hint",
+      "value": "Minimum wait between messages for members. Group owners, admins, and buddies are exempt."
+    },
+    {
+      "name": "group169_slow_topic_hint",
+      "value": "Minimum wait between new topics and replies for members. Group owners, admins, and buddies are exempt."
+    },
+    {
+      "name": "group169_member_invites",
+      "value": "Let all members invite friends"
+    },
+    {
+      "name": "group169_member_invites_hint",
+      "value": "When on, all joined members can invite friends. Only the group owner and admins can change this."
+    },
+    {
+      "name": "group169_member_mention_all",
+      "value": "Allow all members to @everyone"
+    },
+    {
+      "name": "group169_member_mention_all_hint",
+      "value": "When on, all members can @everyone; when off, only the group owner and admins can. Only the group owner and admins can change this."
+    },
+    {
+      "name": "group169_replies",
+      "value": "How buddies reply"
+    },
+    {
+      "name": "group169_reply_mode",
+      "value": "When No One Is @Mentioned"
+    },
+    {
+      "name": "group169_reply_all",
+      "value": "Anyone Can Reply"
+    },
+    {
+      "name": "group169_reply_mentioned",
+      "value": "Only @Mentioned Reply"
+    },
+    {
+      "name": "group169_reply_note",
+      "value": "Buddies with nothing to add stay quiet. Each round runs up to 3 passes and 10 messages, then waits for you to click “Continue Discussion”."
+    },
+    {
+      "name": "group169_reply_queue_note",
+      "value": "Buddies answer one at a time; the first five go on by themselves. Quoting a buddy or replying in its thread also calls it."
+    },
+    {
+      "name": "group169_reply_topic_note",
+      "value": "In Topic Mode, auto-reply applies only to new topics on the main feed. Replies inside a topic still require an @mention or quote."
+    },
+    {
+      "name": "group169_reply_mentioned_note",
+      "value": "Buddies stay quiet unless someone @mentions them."
+    },
+    {
+      "name": "group169_reply_thread",
+      "value": "Bot replies in threads"
+    },
+    {
+      "name": "group169_reply_thread_hint",
+      "value": "Group Cindy and buddies reply in a thread under the original message. Existing threads stay as they are."
+    },
+    {
+      "name": "group169_assistant",
+      "value": "Group Cindy"
+    },
+    {
+      "name": "group169_member_permissions",
+      "value": "Member permissions"
+    },
+    {
+      "name": "group169_mention_bots",
+      "value": "Allow @all buddies"
+    },
+    {
+      "name": "group169_mention_bots_hint",
+      "value": "Only the group owner can change this. Buddies may all reply; use with care in large groups. AI replies on your behalf are independent."
+    },
+    {
+      "name": "group169_speaking",
+      "value": "Speaking order"
+    },
+    {
+      "name": "group169_speaking_auto",
+      "value": "Automatic"
+    },
+    {
+      "name": "group169_speaking_sequential",
+      "value": "One at a time"
+    },
+    {
+      "name": "group169_speaking_auto_note",
+      "value": "No mentions or @All buddies: think simultaneously on the first pass, then reply one by one. Mentioned buddies reply in mention order."
+    },
+    {
+      "name": "group169_speaking_sequential_note",
+      "value": "One buddy speaks at a time, and each one sees the replies before it."
+    },
+    {
+      "name": "group169_project",
+      "value": "Project Folder"
+    },
+    {
+      "name": "group169_project_auto",
+      "value": "Automatic"
+    },
+    {
+      "name": "group169_project_hint",
+      "value": "Choose or change the project folder on a computer."
+    },
+    {
+      "name": "group169_archive",
+      "value": "Archive Group"
+    },
+    {
+      "name": "group169_archive_note",
+      "value": "Archiving disables this group for all members, stopping new messages and buddy runs. History is kept. Search for the group to view its history or unarchive it."
+    },
+    {
+      "name": "group169_archive_hint",
+      "value": "Pauses the group for everyone; history is kept"
+    },
+    {
+      "name": "group169_unarchive",
+      "value": "Unarchive group"
+    },
+    {
+      "name": "group169_unarchive_note",
+      "value": "Resume messages and buddy activity."
+    },
+    {
+      "name": "group169_unarchive_hint",
+      "value": "Resume messages and buddy work"
+    },
+    {
+      "name": "group169_conflict",
+      "value": "Group settings changed. Review them before saving again. Your input was kept."
+    },
+    {
+      "name": "group169_save_failed",
+      "value": "Couldn't save. Try again."
+    },
+    {
+      "name": "group169_lifecycle_failed",
+      "value": "Could not complete this action. Try again."
+    },
+    {
+      "name": "group169_you_member",
+      "value": "You’re a member"
+    },
+    {
+      "name": "group169_revoke_invite",
+      "value": "Revoke invitation"
+    },
+    {
+      "name": "group169_revoke_invite_note",
+      "value": "No one will be able to join with this link anymore."
+    }
+  ]
+}
