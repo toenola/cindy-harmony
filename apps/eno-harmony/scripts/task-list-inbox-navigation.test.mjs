@@ -69,7 +69,7 @@ test('flat sections and expansion buttons receive one live Builder binding', () 
 
 test('drawer caps narrow widths, reserves both system edges and yields to horizontal content', () => {
   const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
-  const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_(?:EDGE|WIDTH|NARROW_WINDOW|NARROW_RATIO|FLING) = .*$/gm).join('\n')
+  const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_(?:EDGE|WIDTH|NARROW_WINDOW|NARROW_RATIO|FLING|MAX_WIDTH|SCRIM_MIN|RAIL_INSIDE|RAIL_OUTSIDE) = .*$/gm).join('\n')
   let right = false
   const {drawerWidth, drawerSettlesOpen, DrawerGesture} = Function('HitTestMode','TouchType','GestureControl','GestureJudgeResult','AppStorage','DRAWER_RIGHT_KEY', stripTypeScriptTypes(
     (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
@@ -759,4 +759,91 @@ test('a delayed unavailable result cannot dismiss a restored group after transcr
   detail.unavailableGroupRestore(3)
   assert.equal(detail.chatDetailRequest,null)
   assert.deepEqual(events,['clear'])
+})
+
+const drawerResizeFixture = () => {
+  const common = name => readFileSync(new URL('../entry/src/main/ets/components/common/' + name + '.ets', import.meta.url), 'utf8')
+  const strip = text => text.replace(/^import [\s\S]*?from .*$/gm, '').replace(/^export /gm, '')
+  const tokens = common('UiSurfaceTokens').match(/^export const DRAWER_\w+ = [\d.]+;$/gm).join('\n')
+  const methods = ['listPaneWidth', 'beginDrawerResize', 'dragDrawerResize', 'cancelDrawerResize', 'saveDrawerWidth', 'setDrawer',
+    'handleAreaChange'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    assert.notEqual(start, -1, name)
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  const saved = []
+  let page
+  const services = { instance: { readingAppearance: { setDrawerWidth: async width => { saved.push(width); page.drawerPreferredWidth = width } } } }
+  const api = Function('AppServices', 'uiAnimateState', 'AppStorage', 'DRAWER_RIGHT_KEY', stripTypeScriptTypes(strip(tokens) + '\n' +
+    strip(common('TaskDrawer')) + 'class Page {' + methods + '}') +
+    ';return {Page,drawerMinWidth,drawerMaxWidth,drawerWidth,drawerRailStart,drawerRailOverScrim,DRAWER_SCRIM_MIN}')(
+    services, (_, apply) => apply(), { get: () => false }, 'cindyDrawerRight')
+  page = Object.assign(new api.Page(), { viewportWidth: 800, viewportHeight: 900, viewportOriginX: 0, viewportOriginY: 0,
+    drawerRight: false, drawerPreferredWidth: 0, drawerResizing: false, drawerProgress: 1,
+    foregroundWidth() { return this.viewportWidth }, getUIContext() {}, splitLayoutEnabled: () => false,
+    refreshSafeWindowMetrics() {}, handleSplitLayoutChange() {} })
+  const resizeWindow = width => page.handleAreaChange({}, { width, height: 900, globalPosition: { x: 0, y: 0 } })
+  return { ...api, page, saved, resizeWindow }
+}
+
+test('drawer width stays between its default and a limit that keeps the scrim tappable', () => {
+  const { drawerMinWidth, drawerMaxWidth, drawerWidth, drawerRailStart, drawerRailOverScrim, DRAWER_SCRIM_MIN } = drawerResizeFixture()
+  assert.deepEqual([320, 360, 390, 800].map(drawerMinWidth), [272, 306, 320, 320])
+  assert.deepEqual([320, 360, 390, 600, 604, 800].map(drawerMaxWidth), [276, 316, 346, 556, 560, 560])
+  assert.deepEqual([0, 100, 380, 900].map(value => drawerWidth(800, value)), [320, 320, 380, 560])
+  for (let width = 300; width <= 1200; width++) assert.ok(width - drawerMaxWidth(width) >= DRAWER_SCRIM_MIN, String(width))
+  assert.deepEqual([drawerRailStart(800, 320, false), drawerRailStart(800, 320, true)], [312, 464])
+  assert.deepEqual([[4, false], [20, false], [4, true], [20, true]].map(args => drawerRailOverScrim(...args)), [false, true, true, false])
+})
+
+test('dragging follows the finger on either side, saves once on release and never moves the drawer progress', () => {
+  for (const right of [false, true]) {
+    const { page, saved } = drawerResizeFixture()
+    const outward = right ? -1 : 1
+    page.drawerRight = right
+    page.beginDrawerResize()
+    page.dragDrawerResize(outward * 40, false)
+    assert.equal(page.listPaneWidth(), 360)
+    page.dragDrawerResize(outward * 500, false)
+    assert.equal(page.listPaneWidth(), 560)
+    page.dragDrawerResize(outward * -500, false)
+    assert.equal(page.listPaneWidth(), 320)
+    assert.deepEqual(saved, [])
+    page.dragDrawerResize(outward * 60, true)
+    assert.deepEqual(saved, [380])
+    assert.equal(page.listPaneWidth(), 380)
+    assert.equal(page.drawerProgress, 1)
+    page.dragDrawerResize(outward * 90, false)
+    assert.equal(page.listPaneWidth(), 380)
+  }
+})
+
+test('a cancelled, closed or interrupted drag returns to the width before it without saving', () => {
+  const { page, saved, resizeWindow } = drawerResizeFixture()
+  page.drawerPreferredWidth = 400
+  const interruptions = [() => page.cancelDrawerResize(), () => page.setDrawer(false), () => resizeWindow(900)]
+  for (const interrupt of interruptions) {
+    page.beginDrawerResize()
+    page.dragDrawerResize(-50, false)
+    assert.equal(page.listPaneWidth(), 350)
+    interrupt()
+    assert.equal(page.listPaneWidth(), 400)
+    page.dragDrawerResize(-50, true)
+    assert.equal(page.listPaneWidth(), 400)
+  }
+  assert.deepEqual(saved, [])
+})
+
+test('folding or rotating only limits the shown width and keeps the remembered one', () => {
+  const { page, saved, resizeWindow } = drawerResizeFixture()
+  page.drawerPreferredWidth = 410
+  resizeWindow(360)
+  assert.equal(page.listPaneWidth(), 316)
+  page.beginDrawerResize()
+  page.dragDrawerResize(80, true)
+  assert.equal(page.listPaneWidth(), 316)
+  assert.deepEqual(saved, [])
+  resizeWindow(800)
+  assert.equal(page.listPaneWidth(), 410)
+  assert.equal(page.drawerPreferredWidth, 410)
 })

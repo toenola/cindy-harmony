@@ -2,7 +2,7 @@ import { curves } from '@kit.ArkUI';
 import { accessibility } from '@kit.AccessibilityKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { KeyCode } from '@kit.InputKit';
-import { UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { UI_CURVE_ENTER, UI_MOTION_FAST, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import {
   SplitHandleHapticGate, SplitHandleStep, SPLIT_HANDLE_CANVAS_HEIGHT, splitHandleAtThreshold,
   splitHandlePath, splitHandlePreviewProgress, splitHandleStep,
@@ -75,6 +75,7 @@ export struct UiSplitHandle {
   @Prop maxWidthVp: number = 0;
   @Prop slimIndicator: boolean = false;
   @Prop overrun: number = 0;
+  @Prop indicatorShown: boolean = true;
   /** When true the leading pane grows toward the physical left, as in mirrored layouts. */
   @Prop leadingOnRight: boolean = false;
   onWidthChange: (widthVp: number) => void = () => {};
@@ -119,6 +120,8 @@ export struct UiSplitHandle {
     Stack() {
       SplitHandle({ overrun: this.overrun, slimIndicator: this.slimIndicator })
         .position({ x: 0, y: (UI_TOUCH_TARGET_MIN - SPLIT_HANDLE_CANVAS_HEIGHT) / 2 })
+        .opacity(this.indicatorShown ? 1 : 0)
+        .animation({ duration: UI_MOTION_FAST, curve: UI_CURVE_ENTER })
       Button()
         .type(ButtonType.Circle)
         .buttonStyle(ButtonStyleMode.TEXTUAL)

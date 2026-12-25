@@ -30,12 +30,14 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { DRAWER_AVATAR, DRAWER_GLASS_LEVEL, DRAWER_GROUP_MIN_HEIGHT } from '../components/common/UiSurfaceTokens';
-import { DrawerGesture, drawerWidth, drawerSettlesOpen, drawerOpeningMotion } from '../components/common/TaskDrawer';
+import { DRAWER_AVATAR, DRAWER_GLASS_LEVEL, DRAWER_GROUP_MIN_HEIGHT, DRAWER_RAIL_INSIDE, DRAWER_RAIL_OUTSIDE } from '../components/common/UiSurfaceTokens';
+import { DrawerGesture, drawerMaxWidth, drawerMinWidth, drawerOpeningMotion, drawerRailEdge, drawerRailOverScrim, drawerRailStart,
+  drawerSettlesOpen, drawerWidth } from '../components/common/TaskDrawer';
+import { UiSplitHandle } from '../components/common/SplitHandle';
 import { DrawerSurface, surfaceSelectionFill, UiCardSurface } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
-import { DRAWER_RIGHT_KEY, FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
+import { DRAWER_RIGHT_KEY, DRAWER_WIDTH_KEY, FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { GlassListDivider } from '../components/common/GlassListDivider';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, taskTitleFailureKey } from '../core/tasks/TaskTitleGeneration';
@@ -273,6 +275,7 @@ struct TaskListPage {
   }
 
   @StorageProp(DRAWER_RIGHT_KEY) private drawerRight: boolean = false;
+  @StorageProp(DRAWER_WIDTH_KEY) private drawerPreferredWidth: number = 0;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @State devices: PresenceSnapshot[] = [];
@@ -1139,6 +1142,7 @@ struct TaskListPage {
     if (width === this.viewportWidth && height === this.viewportHeight
       && x === this.viewportOriginX && y === this.viewportOriginY) return;
     const wasSplit = this.splitLayoutEnabled();
+    this.drawerResizing = false;
     this.viewportWidth = width;
     this.viewportHeight = height;
     this.viewportOriginX = x;
@@ -1379,9 +1383,37 @@ struct TaskListPage {
   @State private drawerProgress: number = 0;
   private openedByBack: boolean = false;
   private drawerStartX: number = 0;
+  @State private drawerResizing: boolean = false;
+  @State private drawerResizeWidth: number = 0;
+  @State private drawerGripShown: boolean = false;
+  private drawerResizeStart: number = 0;
 
   private listPaneWidth(): number {
-    return drawerWidth(this.foregroundWidth());
+    return drawerWidth(this.foregroundWidth(), this.drawerResizing ? this.drawerResizeWidth : this.drawerPreferredWidth);
+  }
+
+  private beginDrawerResize(): void {
+    this.drawerResizeStart = this.listPaneWidth();
+    this.drawerResizeWidth = this.drawerResizeStart;
+    this.drawerResizing = true;
+  }
+
+  private dragDrawerResize(offset: number, ended: boolean): void {
+    if (!this.drawerResizing) return;
+    this.drawerResizeWidth = drawerWidth(this.foregroundWidth(),
+      Math.round(this.drawerResizeStart + drawerOpeningMotion(offset, this.drawerRight)));
+    if (!ended) return;
+    if (this.drawerResizeWidth !== this.drawerResizeStart) this.saveDrawerWidth(this.drawerResizeWidth);
+    this.drawerResizing = false;
+  }
+
+  private cancelDrawerResize(): void {
+    this.drawerResizing = false;
+    this.drawerGripShown = false;
+  }
+
+  private saveDrawerWidth(width: number): void {
+    void AppServices.instance.readingAppearance.setDrawerWidth(width).catch((): void => {});
   }
 
   private listPaneShown(): boolean {
@@ -1390,6 +1422,8 @@ struct TaskListPage {
 
   private setDrawer(open: boolean, byBack: boolean = false): void {
     this.openedByBack = open && byBack;
+    this.drawerResizing = false;
+    this.drawerGripShown = false;
     if (!open && this.listSearchFocused) this.getUIContext().getFocusController().clearFocus();
     uiAnimateState(this.getUIContext(), () => { this.drawerProgress = open ? 1 : 0; });
   }
@@ -3198,6 +3232,9 @@ struct TaskListPage {
             .onActionEnd((event: GestureEvent) => this.setDrawer(drawerSettlesOpen(this.drawerProgress, event.velocityX, this.drawerRight)))
             .onActionCancel(() => this.setDrawer(true)))
         this.taskListPane()
+        if (this.drawerProgress === 1 && drawerMaxWidth(this.foregroundWidth()) > drawerMinWidth(this.foregroundWidth())) {
+          this.drawerResizeRail()
+        }
         if (this.listPaneShown()) {
           Column() { TaskArchiveUndoNotice() }.width(this.listPaneWidth())
             .layoutGravity(this.drawerRight ? LocalizedAlignment.TOP_END : LocalizedAlignment.TOP_START)
@@ -3285,6 +3322,38 @@ struct TaskListPage {
     .focusable(this.listPaneShown())
     .hitTestBehavior(this.listPaneShown() ? HitTestMode.Default : HitTestMode.None)
     .accessibilityLevel(this.listPaneShown() ? 'auto' : 'no-hide-descendants')
+  }
+
+  @Builder
+  drawerResizeRail() {
+    Stack() {
+      UiSplitHandle({
+        label: this.v12String('home_task_split_resize'),
+        narrowLabel: $r('app.string.home_task_split_narrow'),
+        widenLabel: $r('app.string.home_task_split_widen'),
+        leadingWidthVp: this.listPaneWidth(),
+        minWidthVp: drawerMinWidth(this.foregroundWidth()),
+        maxWidthVp: drawerMaxWidth(this.foregroundWidth()),
+        leadingOnRight: this.drawerRight,
+        indicatorShown: this.drawerGripShown,
+        onWidthChange: (width: number): void => this.saveDrawerWidth(width),
+      }).position({ x: drawerRailEdge(this.drawerRight), y: '50%' })
+        .markAnchor({ x: UI_TOUCH_TARGET_MIN / 2, y: UI_TOUCH_TARGET_MIN / 2 })
+    }
+    .width(DRAWER_RAIL_INSIDE + DRAWER_RAIL_OUTSIDE).height('100%').clip(true)
+    .position({ x: drawerRailStart(this.foregroundWidth(), this.listPaneWidth(), this.drawerRight), y: 0 })
+    .onFocus((): void => { this.drawerGripShown = true; })
+    .onBlur((): void => { this.drawerGripShown = false; })
+    .onTouch((event: TouchEvent) => {
+      if (event.type === TouchType.Down) this.drawerGripShown = true;
+      else if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.drawerGripShown = false;
+    })
+    .onClick((event: ClickEvent) => { if (drawerRailOverScrim(event.x, this.drawerRight)) this.setDrawer(false); })
+    .priorityGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
+      .onActionStart((): void => this.beginDrawerResize())
+      .onActionUpdate((event: GestureEvent): void => this.dragDrawerResize(event.offsetX, false))
+      .onActionEnd((event: GestureEvent): void => this.dragDrawerResize(event.offsetX, true))
+      .onActionCancel((): void => this.cancelDrawerResize()))
   }
 
   @Builder

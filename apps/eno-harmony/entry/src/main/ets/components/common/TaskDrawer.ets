@@ -1,9 +1,30 @@
 import { DRAWER_EDGE, DRAWER_WIDTH, DRAWER_NARROW_WINDOW, DRAWER_NARROW_RATIO, DRAWER_FLING } from './UiSurfaceTokens';
+import { DRAWER_MAX_WIDTH, DRAWER_SCRIM_MIN, DRAWER_RAIL_INSIDE, DRAWER_RAIL_OUTSIDE } from './UiSurfaceTokens';
 
 import { DRAWER_RIGHT_KEY } from '../../core/settings/ReadingAppearance';
 
-export function drawerWidth(width: number): number {
+export function drawerMinWidth(width: number): number {
   return width < DRAWER_NARROW_WINDOW ? Math.min(DRAWER_WIDTH, width * DRAWER_NARROW_RATIO) : DRAWER_WIDTH;
+}
+
+export function drawerMaxWidth(width: number): number {
+  return Math.max(drawerMinWidth(width), Math.min(DRAWER_MAX_WIDTH, Math.floor(width - DRAWER_SCRIM_MIN)));
+}
+
+export function drawerWidth(width: number, preferred: number = 0): number {
+  return Math.min(drawerMaxWidth(width), Math.max(drawerMinWidth(width), preferred));
+}
+
+export function drawerRailStart(width: number, paneWidth: number, right: boolean): number {
+  return right ? width - paneWidth - DRAWER_RAIL_OUTSIDE : paneWidth - DRAWER_RAIL_INSIDE;
+}
+
+export function drawerRailEdge(right: boolean): number {
+  return right ? DRAWER_RAIL_OUTSIDE : DRAWER_RAIL_INSIDE;
+}
+
+export function drawerRailOverScrim(x: number, right: boolean): boolean {
+  return right ? x < DRAWER_RAIL_OUTSIDE : x > DRAWER_RAIL_INSIDE;
 }
 
 export function drawerOpeningMotion(horizontal: number, right: boolean): number {

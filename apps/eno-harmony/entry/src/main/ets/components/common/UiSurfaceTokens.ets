@@ -115,6 +115,10 @@ export const SURFACE_LIST_DIVIDER_WIDTH = 1;
 
 
 export const DRAWER_WIDTH = 320;
+export const DRAWER_MAX_WIDTH = 560;
+export const DRAWER_SCRIM_MIN = 44;
+export const DRAWER_RAIL_INSIDE = 8;
+export const DRAWER_RAIL_OUTSIDE = 16;
 export const DRAWER_NARROW_WINDOW = 380;
 export const DRAWER_NARROW_RATIO = 0.85;
 export const DRAWER_EDGE = 24;

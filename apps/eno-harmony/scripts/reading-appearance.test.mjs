@@ -17,7 +17,7 @@ function fixture() {
     flush: async () => { if (fail) throw new Error('flush') },
   }
   const production = Function('preferences', 'AppStorage', stripTypeScriptTypes(body) +
-    '\nreturn { ReadingAppearance, readingFont, READING_SIZE_KEY, FRIENDLY_STATUS_KEY, DRAWER_RIGHT_KEY }')(
+    '\nreturn { ReadingAppearance, readingFont, READING_SIZE_KEY, FRIENDLY_STATUS_KEY, DRAWER_RIGHT_KEY, DRAWER_WIDTH_KEY }')(
     { getPreferences: async () => adapter }, { setOrCreate: (key, value) => { visible.set(key, value) } },
   )
   return { ...production, disk, visible, fail: () => { fail = true } }
@@ -51,4 +51,25 @@ test('local setting changes restore on startup, and a failed save does not chang
   await assert.rejects(() => original.setDrawerRight(false), /flush/)
   assert.equal(visible.get(DRAWER_RIGHT_KEY), true)
   assert.equal(disk.get(DRAWER_RIGHT_KEY), true)
+})
+
+test('the drawer width is restored on startup, ignores damaged values and stays for this run when saving fails', async () => {
+  const { ReadingAppearance, DRAWER_WIDTH_KEY, disk, visible, fail } = fixture()
+  const original = new ReadingAppearance()
+  await original.init(null)
+  assert.equal(visible.get(DRAWER_WIDTH_KEY), 0)
+  await original.setDrawerWidth(400)
+  visible.clear()
+  await new ReadingAppearance().init(null)
+  assert.equal(visible.get(DRAWER_WIDTH_KEY), 400)
+  for (const damaged of ['400', NaN, -20]) {
+    disk.set(DRAWER_WIDTH_KEY, damaged)
+    await new ReadingAppearance().init(null)
+    assert.equal(visible.get(DRAWER_WIDTH_KEY), 0)
+  }
+  disk.set(DRAWER_WIDTH_KEY, 400)
+  fail()
+  await assert.rejects(() => original.setDrawerWidth(360), /flush/)
+  assert.equal(visible.get(DRAWER_WIDTH_KEY), 360)
+  assert.equal(disk.get(DRAWER_WIDTH_KEY), 400)
 })
