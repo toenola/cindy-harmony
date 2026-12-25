@@ -122,7 +122,7 @@ export struct ChatResourceWorkspace {
 
   private async readVisible(): Promise<void> {
     if (this.passiveRestore && !this.interactedAfterRestore) return;
-    try { await this.store?.markRead(Array.from(this.visibleIds), this.atEnd, this.foreground); } catch (_) {} }
+    try { await this.store?.markRead(this.timelineScroll.readIds(this.visibleIds, this.atEnd), this.atEnd, this.foreground); } catch (_) {} }
   private off: (() => void) | null = null;
   private alive: boolean = false;
   private media: ChatHostThumbnailQueue | null = null;
@@ -171,7 +171,10 @@ export struct ChatResourceWorkspace {
     const members = data['members'] as Record<string, Object>[];
     const mentions = message.authorKind === 'bot' && members.some((member: Record<string, Object>): boolean =>
       member['botId'] === message.authorBotId && member['status'] === 'active') ? [message.authorBotId] : [];
-    try { await store.send(value, mentions, clientId); return true; }
+    try {
+      await store.send(value, mentions, clientId, [], (): void => this.followOwnSend(store));
+      return true;
+    }
     catch (_error) { return false; }
   }
 
@@ -221,6 +224,7 @@ export struct ChatResourceWorkspace {
     try {
       await store.send(sent.text, this.mentionIds.filter((id: string): boolean => this.groupMark().members.some((member: TeammateRosterEntry): boolean => member.id === id && sent.text.includes('@' + member.name))), util.generateRandomUUID(), attachments, (): void => {
         if (!this.alive || this.store !== store) return;
+        this.followOwnSend(store);
         const current: ChatDraftText = { text: this.draft, revision: this.draftRevision };
         if (current.revision === sent.revision && current.text === sent.text) {
           this.restoreInputFocus = this.inputFocused;
@@ -315,8 +319,7 @@ export struct ChatResourceWorkspace {
           : typeof lastReadAt === 'number' && lastReadAt > 0 && row.createdAt > lastReadAt)?.id ?? '';
     }
     return chatEntryIndex(rows.map((row: ChatHostMessage): string => row.id),
-      this.topicId ? '' : this.returnFromTopic, unread, data?.['hasMoreBefore'] === true,
-      this.topicId ? incoming[0]?.id ?? '' : '');
+      this.topicId ? '' : this.returnFromTopic, unread, !!this.topicId || data?.['hasMoreBefore'] === true);
   }
 
   private listedMessages(): ChatHostMessage[] {
@@ -572,7 +575,7 @@ export struct ChatResourceWorkspace {
       }
       if (this.version >= 0 && this.listedMessages().length > 0) {
         ForEach([this.topicId], (_topic: string) => {
-      List({ scroller: this.conversationScroller, initialIndex: this.entryIndex() }) {
+      List({ scroller: this.conversationScroller, initialIndex: this.entryIndex() < 0 ? this.listedMessages().length - 1 : this.entryIndex() }) {
         ForEach(this.version >= 0 ? this.listedMessages() : [], (message: ChatHostMessage, index: number) => {
           ListItem() {
             Row({ space: GROUP_AUTHOR_GAP }) {
@@ -589,7 +592,7 @@ export struct ChatResourceWorkspace {
                 }
               }
               if (this.processTarget(message) !== null) {
-                ChatProcessLine({ duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
+                ChatProcessLine({ onDisclosure: (): void => this.timelineScroll.release(), duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
                   onPublicImage: (url: string): void => { this.publicImageUrl = url; },
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
@@ -654,15 +657,15 @@ export struct ChatResourceWorkspace {
           })
         }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card, message.replyCount, message.responders, message.threadUnread]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
-      }.onScrollIndex((start: number): void => {
-        this.timelineScroll.visibleIndex(start);
+      }.onScrollIndex((start: number, end: number): void => {
+        this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.conversationScroller);
         this.reportViewport();
       }).onDidScroll((): void => this.reportViewport()).layoutWeight(1).width('100%')
         .contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
         .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
           if (source !== ScrollSource.DRAG && source !== ScrollSource.SCROLL_BAR && source !== ScrollSource.OTHER_USER_INPUT) return;
           this.markTranscriptInteraction();
-          this.timelineScroll.release();
+          this.timelineScroll.userScroll();
         })
         .parallelGesture(TapGesture().onAction((): void => this.markTranscriptInteraction()))
         }, (topic: string): string => topic)
@@ -793,6 +796,12 @@ export struct ChatResourceWorkspace {
     if (this.timelineScroll.update(this.messageIds(), this.conversationScroller)) this.hasNewMessages = true;
   }
 
+  private followOwnSend(store: ChatResourceStore): void {
+    if (!this.alive || this.store !== store || this.topicId) return;
+    this.hasNewMessages = false;
+    this.timelineScroll.jumpLatest(this.conversationScroller);
+  }
+
   private reportViewport(): void {
     this.atEnd = this.conversationScroller.isAtEnd();
     this.timelineScroll.viewport(this.atEnd);
@@ -809,7 +818,7 @@ export struct ChatResourceWorkspace {
       messages: (): void => this.conversationMessages(),
       accessories: (): void => this.conversationDockAccessories(),
       composer: (): void => { if (!this.topicId) this.conversationEditor(); },
-      onJump: (): void => this.conversationScroller.scrollEdge(Edge.Bottom),
+      onJump: (): void => this.timelineScroll.jumpLatest(this.conversationScroller),
     })
           .onAreaChange((_old: Area, area: Area) => {
             this.pickerViewport = Number(area.height);

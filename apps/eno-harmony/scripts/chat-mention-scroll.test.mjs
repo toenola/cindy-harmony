@@ -35,7 +35,7 @@ test('group headers use the workspace locale when ArkUI invokes their builders o
 test('only the first user drag after location rechecks an unchanged bottom viewport', () => {
   const calls = []
   const pane = Object.assign(new Pane(), { locatedTail: '30', visible: new Set(['mention', 'tail']),
-    atEnd: true, timelineScroll: { viewport() {}, release() {} }, onWillScroll(fn) { this.scroll = fn },
+    atEnd: true, timelineScroll: { viewport() {}, userScroll() {}, readIds: ids => Array.from(ids) }, onWillScroll(fn) { this.scroll = fn },
     onUserScroll() { return this.resumeRoomReading() }, onViewport(...args) { calls.push(args) } })
   pane.scroller = { isAtEnd: () => pane.atEnd }
   pane.bind()

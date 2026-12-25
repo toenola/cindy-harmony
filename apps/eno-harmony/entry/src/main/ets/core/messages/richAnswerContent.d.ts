@@ -43,3 +43,11 @@ export function richStructuredSend(node: RichNode, values: Record<string, Object
 
 export function richContentLabel(node: RichNode, values: Record<string, Object>): string;
 export function richContentUnavailable(node: RichNode, values: Record<string, Object>): boolean;
+
+export interface RichStructuredChartPoint {
+  label: string;
+  value: number;
+}
+
+export function richStructuredChart(node: RichNode, values: Record<string, Object>): RichStructuredChartPoint[];
+export function richStructuredAction(node: RichNode, values: Record<string, Object>): Record<string, Object>;

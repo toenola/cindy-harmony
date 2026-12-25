@@ -58,3 +58,5 @@ export function richContentUnavailable(node: RichNode, values: RichValues): bool
 export function richStructuredSend(node: RichNode, values: RichValues): string | undefined {
   return richSendText(node, values);
 }
+
+export { richAction as richStructuredAction, richChart as richStructuredChart } from '../../../../packages/maker-shared/src/richAnswer';

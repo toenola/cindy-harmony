@@ -16,6 +16,12 @@ import { UI_FONT_CAPTION, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPA
 struct ChatProcessWork {
   segment: GroupProcessSegment = { id: '', kind: 'work', text: '', lines: [] };
   @State private expanded: boolean = false;
+  onDisclosure: () => void = () => {};
+
+  private toggle(): void {
+    this.onDisclosure();
+    uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; });
+  }
 
   private lineText(line: Record<string, Object>): string {
     const context = this.getUIContext().getHostContext();
@@ -44,7 +50,7 @@ struct ChatProcessWork {
             .fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_tertiary')])
         }.constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
           .accessibilityRole(AccessibilityRoleType.BUTTON)
-          .onClick((): void => uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; }))
+          .onClick((): void => this.toggle())
         if (this.expanded) {
           Column({ space: UI_SPACE_INLINE }) {
             ForEach(this.segment.lines, (line: Record<string, Object>) => { this.toolLine(line) },
@@ -68,6 +74,7 @@ export struct ChatProcessLine {
   onPublicImage: (url: string) => void = () => {};
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   @State private expanded: boolean = false;
+  onDisclosure: () => void = () => {};
   @State private pending: boolean = false;
   @State private failed: boolean = false;
   @State private loaded: boolean = false;
@@ -122,6 +129,7 @@ export struct ChatProcessLine {
   }
 
   private toggle(): void {
+    this.onDisclosure();
     uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; });
     if (!this.expanded) { this.request++; this.pending = false; }
     else if (!this.loaded) void this.load();
@@ -164,7 +172,7 @@ export struct ChatProcessLine {
           ChatMessageBody({ content: segment.text, rich: true, onPublicImage: this.onPublicImage,
             messageKey: JSON.stringify(['group-process', this.target()?.executionId, segment.id]) })
         } else {
-          ChatProcessWork({ segment: segment })
+          ChatProcessWork({ segment: segment, onDisclosure: this.onDisclosure })
         }
       }, (segment: GroupProcessSegment): string => segment.id)
     }.width('100%').alignItems(HorizontalAlign.Start)

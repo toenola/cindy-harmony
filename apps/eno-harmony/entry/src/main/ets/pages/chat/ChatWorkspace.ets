@@ -532,8 +532,11 @@ export struct ChatWorkspace {
       ? [message.authorId] : [];
     const body: ChatSendBody = { operationId, content: [{ type: 'text', text: value }], mentions };
     if (page.threadRootId) body.threadRootId = page.threadRootId;
-    this.atLatest = true;
-    try { await store.send(body); return true; }
+    const key = this.draftKey;
+    try {
+      await store.send(body, '', (): void => this.followOwnSend(store, key));
+      return true;
+    }
     catch (_error) { return false; }
   }
 
@@ -550,7 +553,10 @@ export struct ChatWorkspace {
     if (page.threadRootId) body.threadRootId = page.threadRootId;
     if (sent.mentionAll) body.mentionAudience = 'humans';
     await this.run(async (): Promise<void> => {
-      await store.send(body, sent.quoteId, (): void => { if (this.alive && this.store === store) this.handoff(key, sent); });
+      await store.send(body, sent.quoteId, (): void => { if (this.alive && this.store === store) {
+          this.handoff(key, sent);
+          this.followOwnSend(store, key);
+        } });
     }); this.sending = false;
   }
   private refreshNow(): void {
@@ -563,14 +569,11 @@ export struct ChatWorkspace {
     return true;
   }
 
-  private async loadOlder(): Promise<void> {
-    const store = this.store;
-    if (!store) return;
-    const messages = store.timelineMessages();
-    this.timelineScroll.capture(messages.map((message: ChatMessage): string => message.id), this.conversationScroller);
-    const key = this.draftKey;
-    await this.run(async (): Promise<void> => { await store.loadOlder(); });
-    if (key === this.draftKey && messages[0]?.id === store.timelineMessages()[0]?.id) this.timelineScroll.clearAnchor();
+  private followOwnSend(store: ChatStore, key: string): void {
+    if (!this.alive || this.store !== store || this.draftKey !== key) return;
+    this.hasNewMessages = false;
+    this.targetMessage = '';
+    this.timelineScroll.jumpLatest(this.conversationScroller);
   }
 
   private async viewport(ids: string[], atEnd: boolean): Promise<void> {
@@ -803,13 +806,13 @@ export struct ChatWorkspace {
         }
         if (this.store.page.before) {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
-            onAction: (): void => { void this.loadOlder(); } })
+            onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
         if (this.store.timelineMessages().length) {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
         ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
-          hasEarlier: !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
+          hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
           richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           onDiagram: (source: string): void => { this.diagramSource = source; },
           onRichSend: (message: ChatMessage, value: string, id: string): Promise<boolean> => this.sendRich(message, value, id),

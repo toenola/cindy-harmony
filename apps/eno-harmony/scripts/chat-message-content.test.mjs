@@ -103,8 +103,10 @@ test('the inline process groups tools between commentary and names them like the
 
 function richSender(page) {
   const source = read('../pages/chat/' + page);
-  const start = source.indexOf('  private async sendRich(');
-  const method = source.slice(start, source.indexOf('\n  }', start) + 4);
+  const method = ['private async sendRich', 'private followOwnSend'].map(name => {
+    const start = source.indexOf('  ' + name + '(');
+    return source.slice(start, source.indexOf('\n  }', start) + 4);
+  }).join('\n');
   return Function(stripTypeScriptTypes('class Page {' + method + '}') + '\nreturn new Page();')();
 }
 
@@ -114,8 +116,10 @@ test('a cloud rich button sends to the current topic and mentions the active sou
   workspace.store = {
     page: { threadRootId: 'topic', snapshot: { room: { kind: 'group' }, members: [{ id: 'bot', state: 'joined' }] } },
     threadRoot: () => ({ locked: false }),
-    async send(body) { calls.push(body); },
+    async send(body, _quote, enqueued) { calls.push(body); enqueued(); },
   };
+  let bottom = 0;
+  Object.assign(workspace, { alive: true, hasNewMessages: true, timelineScroll: { jumpLatest() { bottom++; } } });
   const source = { authorId: 'bot', author: { kind: 'bot' } };
   assert.equal(await workspace.sendRich(source, 'Button message', 'operation'), true);
   assert.deepEqual(calls, [{ operationId: 'operation', threadRootId: 'topic',
@@ -123,6 +127,8 @@ test('a cloud rich button sends to the current topic and mentions the active sou
   workspace.store.threadRoot = () => ({ locked: true });
   assert.equal(await workspace.sendRich(source, 'Locked topic', 'other'), false);
   assert.equal(calls.length, 1);
+  assert.equal(bottom, 1);
+  assert.equal(workspace.hasNewMessages, false);
 });
 
 test('a hosted group rich button uses the current group and never sends a topic reply to the main timeline', async () => {
@@ -130,11 +136,18 @@ test('a hosted group rich button uses the current group and never sends a topic 
   const workspace = richSender('ChatResourceWorkspace');
   workspace.store = {
     groupData: () => ({ members: [{ botId: 'bot', status: 'active' }] }),
-    async send(...args) { calls.push(args); },
+    async send(text, mentions, id, attachments, enqueued) {
+      calls.push([text, mentions, id, attachments]);
+      enqueued();
+    },
   };
+  let bottom = 0;
+  Object.assign(workspace, { alive: true, hasNewMessages: true, timelineScroll: { jumpLatest() { bottom++; } } });
   const source = { authorBotId: 'bot', authorKind: 'bot' };
   assert.equal(await workspace.sendRich(source, 'Button message', 'operation'), true);
-  assert.deepEqual(calls, [['Button message', ['bot'], 'operation']]);
+  assert.deepEqual(calls, [['Button message', ['bot'], 'operation', []]]);
+  assert.equal(bottom, 1);
+  assert.equal(workspace.hasNewMessages, false);
   workspace.topicId = 'topic';
   assert.equal(await workspace.sendRich(source, 'Topic only', 'other'), false);
   assert.equal(calls.length, 1);
@@ -339,14 +352,14 @@ test('entry selects an explicit target ahead of unread and defaults to the newes
   const source = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
   const chatEntryIndex = Function(stripTypeScriptTypes(source) + '\nreturn chatEntryIndex;')();
   const ids = ['early', 'unread', 'recent', 'newest'];
-  assert.equal(chatEntryIndex(ids, '', ''), 3);
+  assert.equal(chatEntryIndex(ids, '', ''), -1);
   assert.equal(chatEntryIndex(ids, '', 'unread'), 1);
-  assert.equal(chatEntryIndex(ids, '', 'early'), 3);
+  assert.equal(chatEntryIndex(ids, '', 'early'), -1);
   assert.equal(chatEntryIndex(ids, '', 'early', true), 0);
   assert.equal(chatEntryIndex(ids, 'early', 'unread'), 0);
   assert.equal(chatEntryIndex(['older', ...ids], 'recent', 'unread'), 3);
-  assert.equal(chatEntryIndex(['topic', 'reply-one', 'reply-two'], '', ''), 2);
-  assert.equal(chatEntryIndex([], '', ''), 0);
+  assert.equal(chatEntryIndex(['topic', 'reply-one', 'reply-two'], '', ''), -1);
+  assert.equal(chatEntryIndex([], '', ''), -1);
 });
 
 test('computer group entry uses the read receipt, host read time or topic unread count', () => {
@@ -371,11 +384,11 @@ test('computer group entry uses the read receipt, host read time or topic unread
   store.resource.display = { lastReadAt: 1 };
   assert.equal(view.entryIndex(), 1);
   store.resource.display = {};
-  assert.equal(view.entryIndex(), 2);
+  assert.equal(view.entryIndex(), -1);
   view.enterTopic('root');
   assert.equal(view.entryIndex(), 2);
   messages[0].threadUnreadCount = 2;
-  assert.equal(view.entryIndex(), 3);
+  assert.equal(view.entryIndex(), 1);
   view.topicId = '';
   assert.equal(view.entryIndex(), 0);
 });
@@ -419,29 +432,83 @@ test('retained rich table cells read their current row after a middle deletion a
   assert.equal(cell.text(), 'new subtotal');
 });
 
-test('timeline follows append and tail growth at the bottom, leaves history readers in place', () => {
+function timelineController() {
   const source = read('../components/chat/ChatTimelineScroll').replace(/^import .*$/gm, '').replace(/^export /gm, '');
   const Scroll = Function('LengthMetrics', 'ScrollAlign', 'Edge', 'CONVERSATION_LIST_TOP_INSET',
     stripTypeScriptTypes(source) + '\nreturn ChatTimelineScroll;')(
     { vp: value => value }, { START: 'start', END: 'end' }, { Bottom: 'bottom' }, 48);
+  return new Scroll();
+}
+
+test('timeline follows append and tail growth, using the latest viewport when earlier messages arrive', () => {
+  const timeline = timelineController();
   const calls = [];
   const scroller = {
     scrollEdge: edge => calls.push(edge),
     scrollToIndex: (...args) => calls.push(args),
     getItemRect: index => { assert.equal(index, 1); return { height: 120, y: 26 }; },
   };
-  const timeline = new Scroll();
   timeline.reset(['a', 'b']);
   timeline.viewport(true);
   assert.equal(timeline.update(['a', 'b', 'c'], scroller), false);
   timeline.rowResized('c', 50, 100, scroller);
   assert.deepEqual(calls, [[2, false, 'end'], 'bottom']);
-  timeline.release();
+  timeline.userScroll();
   assert.equal(timeline.update(['a', 'b', 'c', 'd'], scroller), true);
-  timeline.rowResized('d', 50, 100, scroller);
-  assert.equal(calls.length, 2);
-  timeline.visibleIndex(1);
-  timeline.capture(['a', 'b', 'c', 'd'], scroller);
+  timeline.layout(0, 1, false, scroller);
+  timeline.layout(1, 2, false, scroller);
   assert.equal(timeline.update(['older', 'a', 'b', 'c', 'd'], scroller), false);
   assert.deepEqual(calls[2], [2, false, 'start', { extraOffset: 22 }]);
+});
+
+test('the full process and its tool disclosure suspend following until the reader returns to the bottom', () => {
+  const timeline = timelineController(), calls = [];
+  const scroller = { scrollEdge: edge => calls.push(edge) };
+  const toggles = read('../components/chat/ChatProcessLine').match(/^  private toggle\(\)[\s\S]+?^  \}/gm);
+  assert.equal(toggles.length, 2);
+  for (const method of toggles) {
+    timeline.reset(['tail']);
+    timeline.viewport(true);
+    const Process = Function('uiAnimateState', stripTypeScriptTypes('class Process {' + method + '}') + '\nreturn Process;')(
+      (_, apply) => apply());
+    const process = Object.assign(new Process(), { expanded: false, loaded: true, getUIContext() {},
+      onDisclosure() { assert.equal(process.expanded, false); timeline.release(); } });
+    process.toggle();
+    timeline.viewport(true);
+    timeline.rowResized('tail', 50, 100, scroller);
+    assert.deepEqual(calls, []);
+    timeline.userScroll();
+    timeline.viewport(true);
+    timeline.rowResized('tail', 100, 150, scroller);
+    assert.deepEqual(calls.splice(0), ['bottom']);
+  }
+});
+
+test('default entry aligns a tall tail once and marks it read even below the visibility ratio', () => {
+  const timeline = timelineController(), calls = [];
+  const scroller = { scrollEdge: edge => calls.push(edge) };
+  timeline.reset(['older', 'tall']);
+  assert.deepEqual(timeline.readIds(new Set(), true), []);
+  timeline.layout(1, 1, true, scroller);
+  timeline.layout(1, 1, true, scroller);
+  assert.deepEqual(calls.splice(0), ['bottom']);
+  assert.deepEqual(timeline.readIds(new Set(), false), []);
+  assert.deepEqual(timeline.readIds(new Set(), true), ['tall']);
+  assert.deepEqual(timeline.readIds(new Set(['tall']), true), ['tall']);
+  timeline.reset(['target', 'tall']);
+  timeline.layout(0, 0, false, scroller);
+  assert.deepEqual(calls, []);
+});
+
+test('table data and aggregate actions use the shared chart and action evaluators', async () => {
+  const { richContentValues, richStructuredChart, richStructuredAction } =
+    await import('../entry/src/main/ets/core/messages/richAnswerContent.js');
+  const table = { id: 'table', kind: 'table', props: { bind: 'rows', default: [{ label: 'A', value: 2 }, { label: 'B', value: 5 }] } };
+  const values = richContentValues(new Map([['table', table]]), new Map(), new Map());
+  const byRow = { kind: 'chart', props: { data: { ref: 'rows' } } };
+  const sum = { op: 'sum', args: [{ ref: 'rows' }, 'value'] };
+  const total = { kind: 'chart', props: { data: [{ label: 'Total', value: sum }] } };
+  assert.deepEqual(richStructuredChart(byRow, values), [{ label: 'A', value: 2 }, { label: 'B', value: 5 }]);
+  assert.deepEqual(richStructuredChart(total, values), [{ label: 'Total', value: 7 }]);
+  assert.deepEqual(richStructuredAction({ kind: 'button', props: { set: { result: sum } } }, values), { result: 7 });
 });

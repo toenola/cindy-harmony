@@ -42,9 +42,8 @@ export function groupReplyDirection(x: number, y: number, start: number, drawerR
   return travel >= start && travel > Math.abs(y) * 1.5;
 }
 
-export function chatEntryIndex(ids: string[], target: string, unread: string, hasEarlier: boolean = false, firstMessage: string = ''): number {
+export function chatEntryIndex(ids: string[], target: string, unread: string, hasEarlier: boolean = false): number {
   const targetIndex = target ? ids.indexOf(target) : -1;
   if (targetIndex >= 0) return targetIndex;
-  const unreadIndex = unread && (hasEarlier || unread !== (firstMessage || ids[0])) ? ids.indexOf(unread) : -1;
-  return unreadIndex >= 0 ? unreadIndex : Math.max(0, ids.length - 1);
+  return unread && (hasEarlier || unread !== ids[0]) ? ids.indexOf(unread) : -1;
 }

@@ -5,7 +5,7 @@
  * 颜色只映射语义角色、背景归 Cindy；发送操作由宿主控制，不能指定收件人或执行代码。
  * 宽度 ≤ 600vp 时 row / grid 退为单列（`mobileColumns` 可覆盖，`layout: aside` 保持并排）。
  */
-import { editRichTable, projectRichTable, projectRichSteps, richContentValues, richContentLabel, richContentUnavailable, richStructuredSend, RichStepContent, RichTableContent } from '../core/messages/richAnswerContent';
+import { editRichTable, projectRichTable, projectRichSteps, richContentValues, richContentLabel, richContentUnavailable, richStructuredAction, richStructuredChart, richStructuredSend, RichStepContent, RichTableContent } from '../core/messages/richAnswerContent';
 import { RichAnswerTable } from './RichAnswerTable';
 import { UI_SPACE_INLINE, UI_SPACE_TIGHT } from './UiKit';
 import { LengthMetrics } from '@kit.ArkUI';
@@ -89,6 +89,16 @@ export class RichViewState {
   unavailable(node: RichNode): boolean {
     return this.structuredValues !== undefined
       ? richContentUnavailable(node, this.structuredValues) : richCalculationUnavailable(node, this.values);
+  }
+
+  chart(node: RichNode): RichChartPoint[] {
+    if (this.structuredValues === undefined) return richChart(node, this.values);
+    return richStructuredChart(node, this.structuredValues).map((point): RichChartPoint => {
+      const result = new RichChartPoint();
+      result.label = point.label;
+      result.value = point.value;
+      return result;
+    });
   }
 
   sendText(node: RichNode): string | undefined {
@@ -263,8 +273,27 @@ export struct RichAnswerView {
       this.memory.set(this.stateKey + ':tables', patch);
     };
     this.host.apply = (node: RichNode): void => {
-      const changes = richAction(node, this.richState.values);
-      if (changes.size > 0) this.memory.set(this.stateKey, changes);
+      const values = this.richState.structuredValues;
+      if (values === undefined) {
+        const changes = richAction(node, this.richState.values);
+        if (changes.size > 0) this.memory.set(this.stateKey, changes);
+        return;
+      }
+      const changes = richStructuredAction(node, values);
+      const scalar: Map<string, RichValue> = new Map();
+      const tables: Map<string, RichValue> = new Map();
+      this.richDoc.nodes.forEach((item: RichNode): void => {
+        const bind = richString(item, 'bind');
+        if (item.kind === 'table' && bind && Array.isArray(changes[bind])) {
+          tables.set(bind, JSON.stringify(changes[bind]));
+        }
+      });
+      Object.keys(changes).forEach((key: string): void => {
+        const value = changes[key];
+        if (richIsValue(value)) scalar.set(key, value as RichValue);
+      });
+      if (scalar.size > 0) this.memory.set(this.stateKey, scalar);
+      if (tables.size > 0) this.memory.set(this.stateKey + ':tables', tables);
     };
     this.host.submit = (node: RichNode): void => {
       const text = this.richState.sendText(node);
@@ -604,7 +633,7 @@ struct RichNodeView {
   // ─── 柱状图 ────────────────────────────────────────────────────────────────
 
   private chartData(): RichChartPoint[] {
-    return richChart(this.node(), this.richState.values);
+    return this.richState.chart(this.node());
   }
 
   private chartSpan(data: RichChartPoint[]): number[] {
@@ -1150,7 +1179,7 @@ struct RichCanvasView {
   }
 
   private plot(): RichLinePlot {
-    return richLinePlot(richChart(this.node(), this.richState.values),
+    return richLinePlot(this.richState.chart(this.node()),
       this.canvasWidth > 0 ? this.canvasWidth : 320, this.node().props);
   }
 
@@ -1173,7 +1202,7 @@ struct RichCanvasView {
   private accessibility(): string {
     const node = this.node();
     if (!this.isChart()) return richString(node, 'label', richString(node, 'alt'));
-    const points = richChart(node, this.richState.values)
+    const points = this.richState.chart(node)
       .map((item: RichChartPoint) => `${item.label}: ${item.value}`).join(', ');
     return `${richString(node, 'label')}. ${points}`;
   }

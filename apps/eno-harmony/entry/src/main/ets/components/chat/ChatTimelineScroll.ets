@@ -3,65 +3,83 @@ import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 
 export class ChatTimelineScroll {
   private first: number = -1;
+  private last: number = -1;
   private pinned: boolean = false;
-  private tail: string = '';
+  private suspended: boolean = false;
+  private ids: string[] = [];
   private tailHeight: number = 0;
-  private anchor: string = '';
-  private anchorY: number = 0;
 
   reset(ids: string[] = []): void {
     this.first = -1;
+    this.last = -1;
     this.pinned = false;
-    this.tail = ids[ids.length - 1] ?? '';
+    this.suspended = false;
+    this.ids = ids;
     this.tailHeight = 0;
-    this.anchor = '';
   }
 
-  visibleIndex(first: number): void { this.first = first; }
+  layout(first: number, last: number, openAtBottom: boolean, scroller: Scroller): void {
+    if (first < 0) return;
+    const initial = this.first < 0;
+    this.first = first;
+    this.last = last;
+    if (initial && openAtBottom && !this.suspended) this.jumpLatest(scroller);
+  }
 
-  viewport(atEnd: boolean): void { if (atEnd) this.pinned = true; }
+  viewport(atEnd: boolean): void { if (atEnd && !this.suspended) this.pinned = true; }
 
   release(): void {
     this.pinned = false;
-    this.anchor = '';
+    this.suspended = true;
   }
 
-  capture(ids: string[], scroller: Scroller): void {
-    const id = ids[this.first];
-    if (!id) return;
-    const box = scroller.getItemRect(this.first);
-    if (box.height <= 0) return;
-    this.anchor = id;
-    this.anchorY = box.y;
+  userScroll(): void {
+    this.pinned = false;
+    this.suspended = false;
   }
 
-  clearAnchor(): void { this.anchor = ''; }
+  jumpLatest(scroller: Scroller): void {
+    this.suspended = false;
+    this.pinned = true;
+    scroller.scrollEdge(Edge.Bottom);
+  }
+
+  readIds(visible: Set<string>, atEnd: boolean): string[] {
+    const ids = Array.from(visible);
+    const tail = this.ids[this.ids.length - 1];
+    if (atEnd && this.last === this.ids.length - 1 && tail && !visible.has(tail)) ids.push(tail);
+    return ids;
+  }
 
   update(ids: string[], scroller: Scroller): boolean {
+    const old = this.ids;
+    const oldTail = old[old.length - 1] ?? '';
     const tail = ids[ids.length - 1] ?? '';
-    const appended = !!this.tail && tail !== this.tail && ids.includes(this.tail);
-    if (tail !== this.tail) this.tailHeight = 0;
-    this.tail = tail;
-    if (this.anchor) {
-      const index = ids.indexOf(this.anchor);
-      if (index >= 0 && index !== this.first) {
-        this.first = index;
-        this.anchor = '';
-        scroller.scrollToIndex(index, false, ScrollAlign.START,
-          { extraOffset: LengthMetrics.vp(CONVERSATION_LIST_TOP_INSET - this.anchorY) });
-      }
-    }
-    if (appended && this.pinned && !this.anchor) {
+    const appended = !!oldTail && tail !== oldTail && ids.includes(oldTail);
+    if (tail !== oldTail) this.tailHeight = 0;
+    this.ids = ids;
+    if (appended && this.pinned) {
       scroller.scrollToIndex(ids.length - 1, false, ScrollAlign.END);
       return false;
     }
-    return appended && !this.pinned;
+    if (this.first >= 0 && old[0] && ids.indexOf(old[0]) > 0) {
+      const index = ids.indexOf(old[this.first]);
+      if (index >= 0 && index !== this.first) {
+        const box = scroller.getItemRect(this.first);
+        if (box.height > 0) {
+          scroller.scrollToIndex(index, false, ScrollAlign.START,
+            { extraOffset: LengthMetrics.vp(CONVERSATION_LIST_TOP_INSET - box.y) });
+          this.first = index;
+        }
+      }
+    }
+    return appended;
   }
 
   rowResized(id: string, oldHeight: number, height: number, scroller: Scroller): void {
-    if (id !== this.tail || height <= 0) return;
+    if (id !== this.ids[this.ids.length - 1] || height <= 0) return;
     const previous = this.tailHeight || oldHeight;
     this.tailHeight = height;
-    if (this.pinned && previous > 0 && height > previous && !this.anchor) scroller.scrollEdge(Edge.Bottom);
+    if (this.pinned && previous > 0 && height > previous) scroller.scrollEdge(Edge.Bottom);
   }
 }

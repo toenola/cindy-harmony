@@ -76,7 +76,7 @@ export struct ChatTimeline {
   @Prop @Watch('locate') targetMessage: string = '';
   @Prop @Watch('jumpLatest') scrollToLatestRevision: number = 0;
   private jumpLatest(): void {
-    if (this.messages.length) this.scroller.scrollEdge(Edge.Bottom);
+    if (this.messages.length) this.timelineScroll.jumpLatest(this.scroller);
   }
   onSelectText: (text: string) => void = () => {};
   canDelete: (message: ChatMessage) => boolean = () => false;
@@ -111,7 +111,7 @@ export struct ChatTimeline {
   private reportViewport(): void {
     const atEnd = this.scroller.isAtEnd();
     this.timelineScroll.viewport(atEnd);
-    this.onViewport(Array.from(this.visible), atEnd);
+    this.onViewport(this.timelineScroll.readIds(this.visible, atEnd), atEnd);
   }
   @Prop labels: ChatStrings = new ChatStrings();
   canLock: (message: ChatMessage) => boolean = (): boolean => false;
@@ -313,8 +313,12 @@ export struct ChatTimeline {
       this.continued(message, index, false), this.firstUnreadId === message.id]);
   }
 
+  private entryIndex(): number {
+    return chatEntryIndex(this.messageIds(), this.targetMessage, this.firstUnreadId, this.hasEarlier);
+  }
+
   build() {
-    List({ scroller: this.scroller, initialIndex: chatEntryIndex(this.messageIds(), this.targetMessage, this.firstUnreadId, this.hasEarlier) }) {
+    List({ scroller: this.scroller, initialIndex: this.entryIndex() < 0 ? this.messages.length - 1 : this.entryIndex() }) {
       ForEach(this.messages, (message: ChatMessage, index: number) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
@@ -351,7 +355,7 @@ export struct ChatTimeline {
                 }.height(GROUP_AVATAR_SIZE).alignItems(VerticalAlign.Center).foregroundColor($r('app.color.text_tertiary'))
               }
               if (this.processTarget(message) !== null) {
-                ChatProcessLine({ duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
+                ChatProcessLine({ onDisclosure: (): void => this.timelineScroll.release(), duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
                   foreground: this.foreground, onPublicImage: this.onPublicImage,
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
@@ -427,13 +431,13 @@ export struct ChatTimeline {
           this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.scroller);
         })
       }, (message: ChatMessage, index: number): string => this.rowKey(message, index))
-    }.onScrollIndex((start: number): void => { this.timelineScroll.visibleIndex(start); this.reportViewport(); })
+    }.onScrollIndex((start: number, end: number): void => { this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.scroller); this.reportViewport(); })
     .onDidScroll((): void => this.reportViewport())
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
       if (user) {
         if (this.onUserScroll() && this.scroller.isAtEnd()) this.reportViewport();
-        this.timelineScroll.release();
+        this.timelineScroll.userScroll();
       }
     })
     .parallelGesture(TapGesture().onAction((): void => this.onMessageTap()))

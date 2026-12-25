@@ -417,6 +417,7 @@ test('passive group restore stays unread until there is a transcript interaction
   const reads = [];
   const workspace = Object.assign(create(), {
     passiveRestore: true, atEnd: true, foreground: true, visibleIds: new Set(['new']),
+    timelineScroll: { readIds: ids => Array.from(ids) },
     onRestoredInteraction: () => { reads.push('interaction'); },
     store: { markRead: (...args) => { reads.push(args); } },
   });
