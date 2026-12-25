@@ -41,7 +41,9 @@ export class DrawerGesture {
     }
   }
 
+  static reserved(): boolean { return DrawerGesture.blocked.size > 0; }
+
   static accepts(x: number, width: number): boolean {
-    return !DrawerGesture.blocked.size && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
+    return !DrawerGesture.reserved() && x >= DRAWER_EDGE && x <= width - DRAWER_EDGE;
   }
 }

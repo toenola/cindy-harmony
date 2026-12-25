@@ -75,6 +75,10 @@
     {
       "name": "group169_select_copy",
       "value": "Copier"
-    }
+    },
+    {"name": "group169_timeline_empty_title", "value": "Aucun message dans ce groupe"},
+    {"name": "group169_timeline_empty_description", "value": "Dites quelque chose pour commencer et vos amis se joindront à la conversation. Mentionnez un ami avec @ pour que lui seul réponde."},
+    {"name": "group169_table_add_row", "value": "Ajouter une ligne"},
+    {"name": "group169_table_remove_row", "value": "Supprimer la ligne"}
   ]
 }

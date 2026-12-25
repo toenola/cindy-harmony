@@ -1,9 +1,11 @@
+import { SURFACE_SELECTED_OPACITY } from '../common/UiSurfaceTokens';
+import { uiAnimateState } from '../UiKit';
 import { ChatMessageBody } from './ChatMessageBody';
 import { ChatProcessLine } from './ChatProcessLine';
 import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 import { DrawerGesture } from '../common/TaskDrawer';
 import { ChatThreadEntry } from './ChatThreadEntry';
-import { ThreadResponder, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
+import { ThreadResponder, chatEntryIndex, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
 import { ChatRead, compareChatSequence } from '../../core/chat/ChatModels';
 import { ChatSwipeReply } from './ChatSwipeReply';
 import { ChatHostAttachmentRow } from './ChatHostAttachmentRow';
@@ -67,7 +69,6 @@ export struct ChatTimeline {
   onPublicImage: (url: string) => void = () => {};
   onGallery: (ids: string[], index: number) => void = () => {};
   @Prop firstUnreadId: string = '';
-  @Prop initialIndex: number = 0;
   @Prop @Watch('locate') targetMessage: string = '';
   @Prop @Watch('jumpLatest') scrollToLatestRevision: number = 0;
   private jumpLatest(): void {
@@ -241,11 +242,25 @@ export struct ChatTimeline {
       .border({ width: { left: GROUP_QUOTE_STRIPE }, color: $r('app.color.border') })
       .onClick((): void => {
         const id = block.data?.['messageId'];
-        if (typeof id === 'string') this.onLocateQuote(id);
+        if (typeof id === 'string') this.locateQuote(id);
       })
   }
 
-  onLocateQuote: (id: string) => void = () => {};
+  @State private quoteHighlight: string = '';
+  private quoteTimer: number = -1;
+
+  aboutToDisappear(): void { clearTimeout(this.quoteTimer); }
+
+  private locateQuote(id: string): void {
+    const index = this.messages.findIndex((message: ChatMessage): boolean => message.id === id);
+    if (index < 0) return;
+    this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+    clearTimeout(this.quoteTimer);
+    uiAnimateState(this.getUIContext(), (): void => { this.quoteHighlight = id; });
+    this.quoteTimer = setTimeout((): void => {
+      uiAnimateState(this.getUIContext(), (): void => { this.quoteHighlight = ''; });
+    }, 1360);
+  }
 
   private bodyWidth(message: ChatMessage): number {
     const row = (this.timelineWidth || this.paneWidth) - 2 * UI_SPACE_PAGE;
@@ -280,7 +295,7 @@ export struct ChatTimeline {
   }
 
   build() {
-    List({ scroller: this.scroller, initialIndex: this.targetIndex() >= 0 ? this.targetIndex() : this.initialIndex }) {
+    List({ scroller: this.scroller, initialIndex: chatEntryIndex(this.messages.map((row: ChatMessage): string => row.id), this.targetMessage, this.firstUnreadId) }) {
       ForEach(this.messages, (message: ChatMessage, index: number) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
@@ -380,7 +395,9 @@ export struct ChatTimeline {
               .layoutWeight(this.isOwn(message) ? 0 : 1)
               .constraintSize({ maxWidth: this.isOwn(message) ? '82%' : '100%' })
           }.alignItems(VerticalAlign.Top).justifyContent(this.isOwn(message) ? FlexAlign.End : FlexAlign.Start)
-            .width('100%').border({ width: this.targetMessage === message.id ? 1 : 0, color: $r('app.color.accent') })
+            .width('100%').borderRadius(UI_RADIUS_CONTENT)
+            .backgroundColor(this.quoteHighlight === message.id ? brandOverlay(SURFACE_SELECTED_OPACITY) : Color.Transparent)
+            .border({ width: this.targetMessage === message.id ? 1 : 0, color: $r('app.color.accent') })
           }
           }.width('100%')
         }.padding({ top: index === 0 ? 0 : this.continued(message, index) ? UI_SPACE_INLINE : UI_SPACE_SECTION,
@@ -389,7 +406,7 @@ export struct ChatTimeline {
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
       }, (message: ChatMessage, index: number): string => this.rowKey(message, index))
-    }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
+    }.maintainVisibleContentPosition(true).onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
       if (user && this.onUserScroll() && this.end >= this.messages.length - 1) {

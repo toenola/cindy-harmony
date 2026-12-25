@@ -283,3 +283,93 @@ test('ordinary Markdown and HTML image tokens render alt text without constructi
   assert.deepEqual(requests, ['https://example.test/chart.png', 'https://example.test/logo.png']);
   assert.deepEqual(labels, ['[chart]', '[logo]', '[chart]']);
 });
+
+test('parsed rich tables resolve row expressions, formatted values, links and edits', async () => {
+  const { projectRichTable, editRichTable, projectRichSteps } = await import('../entry/src/main/ets/core/messages/richAnswerContent.js');
+  const raw = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const RichAnswerStream = Function(stripTypeScriptTypes(raw) + '\nreturn RichAnswerStream;')();
+  const columns = [
+    { key: 'name', label: '商户', align: 'left', link: 'url', input: 'text' },
+    { key: 'orders', label: '订单量', input: 'number' },
+    { key: 'total', label: '应付', value: { op: 'mul', args: [{ ref: 'row.orders' }, { ref: 'price' }] } },
+  ];
+  const create = [
+    { version: 1, seq: 1, op: 'create', id: 'report', kind: 'table',
+      props: { columns, rows: { op: 'sort', args: [{ ref: 'items' }, 'orders', 'desc'] } } },
+    { seq: 2, op: 'create', id: 'review', kind: 'table', props: { columns, bind: 'rows',
+      default: [{ name: 'Ada', orders: 2, url: 'https://example.test/' }] } },
+    { seq: 3, op: 'create', id: 'steps', kind: 'steps', props: { items: [{ name: 'Review', status: 'completed', approver: 'Ada' }] } },
+    { seq: 4, op: 'create', id: 'badge', kind: 'badge', props: { text: 'Ready' } },
+  ];
+  const doc = new RichAnswerStream().update(create.map(line => JSON.stringify(line)).join('\n'), true);
+  assert.equal(doc.issues, 0);
+  const price = 5.25;
+  const report = projectRichTable(doc.nodes.get('report'), { price, items: [
+    { name: 'Small', orders: 1 }, { name: 'Rice | Tea', orders: 2000 },
+  ] });
+  assert.deepEqual(report.headings, ['商户', '订单量', '应付']);
+  assert.equal(report.rows[0][0].text, 'Rice | Tea');
+  assert.equal(report.rows[0][2].text, (10500).toLocaleString());
+  assert.equal(report.rows[0][2].align, 'right');
+  const review = doc.nodes.get('review');
+  assert.equal(projectRichTable(review, { price }).rows[0][0].link, 'https://example.test/');
+  const rows = JSON.parse(editRichTable(review, { price }, 0, 1, '6'));
+  assert.deepEqual(rows, [{ name: 'Ada', orders: 6, url: 'https://example.test/' }]);
+  assert.equal(projectRichTable(review, { price, rows }).rows[0][2].text, (31.5).toLocaleString());
+  assert.deepEqual(projectRichSteps(doc.nodes.get('steps'), {}), [{ label: 'Review', status: 'done', detail: 'Ada' }]);
+});
+
+test('rich images preserve raw remote filesystem paths through Markdown tokenization', () => {
+  const raw = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const richMediaMarkdown = Function(stripTypeScriptTypes(raw) + '\nreturn richMediaMarkdown;')();
+  for (const src of [
+    '/Users/eno/Library/Application Support/Cindy/报表 (1) 25%.png',
+    'file:///Users/eno/Library/Application%20Support/Cindy/报表%20(1)%2025%25.png',
+    'https://example.test/chart%20(1).png',
+  ]) {
+    const markdown = richMediaMarkdown({ kind: 'image', props: { src } }, '', '');
+    const tokens = parseMarkdown(markdown)[0].inlineTokens;
+    assert.deepEqual(tokens.map(token => [token.kind, token.url]), [['image', src]]);
+  }
+});
+
+test('entry selects an explicit target ahead of unread and defaults to the newest row', () => {
+  const source = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
+  const chatEntryIndex = Function(stripTypeScriptTypes(source) + '\nreturn chatEntryIndex;')();
+  const ids = ['early', 'unread', 'recent', 'newest'];
+  assert.equal(chatEntryIndex(ids, '', ''), 3);
+  assert.equal(chatEntryIndex(ids, '', 'unread'), 1);
+  assert.equal(chatEntryIndex(ids, 'early', 'unread'), 0);
+  assert.equal(chatEntryIndex(['older', ...ids], 'recent', 'unread'), 3);
+  assert.equal(chatEntryIndex(['topic', 'reply-one', 'reply-two'], '', ''), 2);
+  assert.equal(chatEntryIndex([], '', ''), 0);
+});
+
+test('computer group entry uses the read receipt, host read time or topic unread count', () => {
+  const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
+  const { chatEntryIndex } = Function(stripTypeScriptTypes(presentation) + '\nreturn { chatEntryIndex };')();
+  const view = componentMethods('../pages/chat/ChatResourceWorkspace', ['entryIndex', 'listedMessages'], {
+    chatEntryIndex,
+    compareChatSequence: (a, b) => Number(BigInt(a) - BigInt(b)),
+  });
+  const messages = [
+    { id: 'root', kind: 'message', createdAt: 1, serverSequence: '1', threadUnreadCount: 1 },
+    { id: 'second', kind: 'message', createdAt: 2, serverSequence: '2' },
+    { id: 'own', kind: 'message', createdAt: 3, serverSequence: '3', isSelf: true },
+    { id: 'reply-old', threadRootId: 'root', kind: 'message' },
+    { id: 'reply-new', threadRootId: 'root', kind: 'message' },
+    { id: 'reply-mine', threadRootId: 'root', kind: 'message', isSelf: true },
+  ];
+  const store = { messages, groupData: () => ({ readSequence: '1' }), resource: {} };
+  Object.assign(view, { store, topicId: '' });
+  assert.equal(view.entryIndex(), 1);
+  store.groupData = () => ({});
+  store.resource.display = { lastReadAt: 1 };
+  assert.equal(view.entryIndex(), 1);
+  store.resource.display = {};
+  assert.equal(view.entryIndex(), 2);
+  view.topicId = 'root';
+  assert.equal(view.entryIndex(), 2);
+  messages[0].threadUnreadCount = 0;
+  assert.equal(view.entryIndex(), 3);
+});

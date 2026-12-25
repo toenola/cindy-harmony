@@ -162,14 +162,16 @@ export function tokenizeInline(text: string): InlineToken[] {
     // 图片必须先于普通链接识别，否则 ![alt](url) 的 [alt](url) 子串会被吞成链接。
     if (ch === '!' && text[cursor + 1] === '[' && !isEscapedAt(text, cursor)) {
       const labelEnd = text.indexOf(']', cursor + 2);
-      if (labelEnd > cursor + 2 && text[labelEnd + 1] === '(') {
-        const urlEnd = text.indexOf(')', labelEnd + 2);
-        if (urlEnd > labelEnd + 2) {
-          const url = text.slice(labelEnd + 2, urlEnd).trim();
+      if (labelEnd >= cursor + 2 && text[labelEnd + 1] === '(') {
+        const start = labelEnd + 2;
+        const angled = text[start] === '<';
+        const end = angled ? text.indexOf('>', start + 1) : text.indexOf(')', start);
+        if (end > start && (!angled || text[end + 1] === ')')) {
+          const url = text.slice(start + (angled ? 1 : 0), end).trim();
           if (url.length > 0 && isSupportedImageSource(url)) {
             flushPlain(cursor);
             pushToken('image', text.slice(cursor + 2, labelEnd), normalizeImageScheme(url));
-            cursor = urlEnd + 1;
+            cursor = end + (angled ? 2 : 1);
             plainStart = cursor;
             continue;
           }

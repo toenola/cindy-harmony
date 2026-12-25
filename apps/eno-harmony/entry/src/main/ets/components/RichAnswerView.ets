@@ -5,6 +5,9 @@
  * 颜色只映射语义角色、背景归 Cindy；发送操作由宿主控制，不能指定收件人或执行代码。
  * 宽度 ≤ 600vp 时 row / grid 退为单列（`mobileColumns` 可覆盖，`layout: aside` 保持并排）。
  */
+import { editRichTable, projectRichTable, projectRichSteps, richContentValues, richStructuredSend, RichStepContent, RichTableContent } from '../core/messages/richAnswerContent';
+import { RichAnswerTable } from './RichAnswerTable';
+import { UI_SPACE_INLINE, UI_SPACE_TIGHT } from './UiKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import {
   RichAnswerStream,
@@ -57,6 +60,7 @@ const TEXT_STYLE_KEYS: string[] = [
 /** 视图状态快照：每次变化整体替换引用，让依赖它的节点即时刷新而不重建输入控件。 */
 export class RichViewState {
   values: RichValues = new Map();
+  tableValues: Map<string, Object> = new Map();
   edited: Map<string, RichValue> = new Map();
   complete: boolean = false;
   calcUnavailable: string = '';
@@ -67,10 +71,17 @@ export class RichViewState {
   sentLabel: string = '';
   failedLabel: string = '';
   statuses: Map<string, RichSubmissionStatus> = new Map();
+
+  contentValues(): Record<string, Object> { return richContentValues(this.values, this.tableValues); }
+
+  sendText(node: RichNode): string | undefined {
+    return this.tableValues.size ? richStructuredSend(node, this.contentValues()) : richSendText(node, this.values);
+  }
 }
 
 /** 节点交互回调；普通类实例，随组件树向下传递。 */
 export class RichAnswerHost {
+  changeTable: (bind: string, value: string) => void = () => {};
   change: (key: string, value: RichValue) => void = (_key: string, _value: RichValue): void => {};
   apply: (node: RichNode) => void = (_node: RichNode): void => {};
   submit: (node: RichNode) => void = (_node: RichNode): void => {};
@@ -229,12 +240,17 @@ export struct RichAnswerView {
       patch.set(key, value);
       this.memory.set(this.stateKey, patch);
     };
+    this.host.changeTable = (bind: string, value: string): void => {
+      const patch: Map<string, RichValue> = new Map();
+      patch.set(bind, value);
+      this.memory.set(this.stateKey + ':tables', patch);
+    };
     this.host.apply = (node: RichNode): void => {
       const changes = richAction(node, this.richState.values);
       if (changes.size > 0) this.memory.set(this.stateKey, changes);
     };
     this.host.submit = (node: RichNode): void => {
-      const text = richSendText(node, this.richState.values);
+      const text = this.richState.sendText(node);
       if (!this.richState.canSend || text === undefined || this.submissions === undefined) return;
       const stateKey = this.stateKey;
       const revision = this.sendRevision;
@@ -275,6 +291,14 @@ export struct RichAnswerView {
     const next = new RichViewState();
     next.edited = this.memory.get(this.stateKey);
     next.values = richResolvedValues(this.richDoc, next.edited);
+    const edits = this.memory.get(this.stateKey + ':tables');
+    this.richDoc.nodes.forEach((node: RichNode): void => {
+      const bind = richString(node, 'bind');
+      if (node.kind !== 'table' || !bind) return;
+      const edited = edits.get(bind);
+      if (typeof edited === 'string') next.tableValues.set(bind, JSON.parse(edited) as Object[]);
+      else next.tableValues.set(bind, Array.isArray(node.props['default']) ? node.props['default'] : new Array<Object>());
+    });
     next.complete = this.complete;
     next.calcUnavailable = this.resourceText('v133_rich_calc_unavailable');
     next.incomplete = this.resourceText('v133_rich_incomplete');
@@ -288,7 +312,7 @@ export struct RichAnswerView {
       this.richDoc.nodes.forEach((node: RichNode): void => {
         if (node.kind === 'button' || node.kind === 'form') {
           next.statuses.set(node.id, submissions.status(this.stateKey + ':sent:' + node.id,
-            richSendText(node, next.values)));
+            next.sendText(node)));
         }
       });
     }
@@ -657,7 +681,7 @@ struct RichNodeView {
   }
 
   private sendActionEnabled(): boolean {
-    return this.richState.canSend && richSendText(this.node(), this.richState.values) !== undefined
+    return this.richState.canSend && this.richState.sendText(this.node()) !== undefined
       && this.sendStatus() !== 'sending' && this.sendStatus() !== 'sent';
   }
 
@@ -670,8 +694,8 @@ struct RichNodeView {
   @Builder
   sendAction() {
     Column({ space: 8 }) {
-      if (richSendText(this.node(), this.richState.values) !== undefined) {
-        this.caption(() => richSendText(this.node(), this.richState.values) ?? '')
+      if (this.richState.sendText(this.node()) !== undefined) {
+        this.caption(() => this.richState.sendText(this.node()) ?? '')
       }
       Text(this.sendActionLabel())
         .fontSize(ROLE_BUTTON.size)
@@ -708,10 +732,65 @@ struct RichNodeView {
     .width('100%')
   }
 
+  private tableContent(): RichTableContent {
+    return projectRichTable(this.node(), this.richState.contentValues());
+  }
+
+  @Builder
+  stepContent(step: RichStepContent, row: boolean) {
+    Row({ space: UI_SPACE_INLINE }) {
+      if (step.status === 'done' || step.status === 'failed') {
+        SymbolGlyph(step.status === 'done' ? $r('sys.symbol.checkmark') : $r('sys.symbol.xmark'))
+          .fontSize(UI_ICON_SIZE_COMPACT)
+          .fontColor([step.status === 'failed' ? $r('app.color.danger') : $r('app.color.text_secondary')])
+      } else {
+        Text(step.status === 'current' ? '●' : '○').fontSize(UI_FONT_CAPTION)
+          .fontColor($r('app.color.text_secondary')).width(UI_ICON_SIZE_COMPACT)
+      }
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(step.label).fontSize(row ? UI_FONT_CAPTION : UI_FONT_BODY)
+          .fontColor(step.status === 'pending' ? $r('app.color.text_secondary') : $r('app.color.text_primary'))
+        if (!row && step.detail) this.caption(() => step.detail)
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+    }.alignItems(VerticalAlign.Top).layoutWeight(row ? 1 : undefined)
+  }
+
+  @Builder
+  stepsContent() {
+    if (this.label()) this.styledText(() => this.label(), ROLE_TEXT)
+    if (richString(this.node(), 'direction') === 'row') {
+      Row({ space: UI_SPACE_INLINE }) {
+        ForEach(projectRichSteps(this.node(), this.richState.contentValues()), (step: RichStepContent) => {
+          this.stepContent(step, true)
+        })
+      }.alignItems(VerticalAlign.Top).width('100%')
+    } else {
+      Column({ space: UI_SPACE_INLINE }) {
+        ForEach(projectRichSteps(this.node(), this.richState.contentValues()), (step: RichStepContent) => {
+          this.stepContent(step, false)
+        })
+      }.alignItems(HorizontalAlign.Start).width('100%')
+    }
+  }
+
   @Builder
   content() {
     if (richCalculationUnavailable(this.node(), this.richState.values)) {
       this.caption(() => this.richState.complete ? this.richState.calcUnavailable : '…')
+    } else if (this.node().kind === 'table') {
+      if (this.label()) this.styledText(() => this.label(), ROLE_TEXT)
+      RichAnswerTable({ table: this.tableContent(),
+        onChange: (row: number, column: number, value: string): void => {
+          this.host.changeTable(this.bind(), editRichTable(this.node(), this.richState.contentValues(), row, column, value));
+        } })
+    } else if (this.node().kind === 'steps') {
+      this.stepsContent()
+    } else if (this.node().kind === 'badge') {
+      Row() {
+        this.caption(() => richLabel(this.node(), this.richState.values))
+      }.padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+        .borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.bg_chip'))
+        .margin({ bottom: UI_SPACE_TIGHT })
     } else if (['image', 'video', 'audio'].includes(this.node().kind)) {
       ForEach(this.markdownSources(this.mediaText()), (text: string) => {
         this.renderMarkdown(text, `${this.nodeId}:media`)

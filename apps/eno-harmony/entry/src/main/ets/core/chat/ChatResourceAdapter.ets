@@ -6,7 +6,7 @@ export interface ChatResourceRef { collectionId: string; kind: string; id: strin
 export interface ChatResourceBlock { primitive: string; data: Record<string, Object> }
 export interface ChatResourceAction { id: string; disabled?: boolean }
 export interface ChatResource {
-  ref: ChatResourceRef; blocks: ChatResourceBlock[]; actions?: ChatResourceAction[];
+  ref: ChatResourceRef; blocks: ChatResourceBlock[]; actions?: ChatResourceAction[]; display?: Record<string, Object>;
 }
 export class ChatResourceAdapter {
   private generation: number = 0;

@@ -1,3 +1,4 @@
+import { DrawerGesture } from '../common/TaskDrawer';
 import { groupReplyDrag, groupReplyDirection } from '../../core/chat/ChatTimelinePresentation';
 import { GROUP_QUOTE_TRIGGER, GROUP_SWIPE_START, GROUP_SWIPE_LIMIT, GROUP_SWIPE_BADGE, UI_RADIUS_CAPSULE } from '../common/UiSurfaceTokens';
 import { UI_ICON_SIZE_STANDARD, UI_SPACE_TIGHT, uiAnimateFastState } from '../UiKit';
@@ -50,7 +51,7 @@ export struct ChatSwipeReply {
       .onGestureJudgeBegin((gesture: GestureInfo, event: BaseGestureEvent): GestureJudgeResult => {
         if (gesture.type !== GestureControl.GestureType.PAN_GESTURE) return GestureJudgeResult.CONTINUE;
         const pan = event as PanGestureEvent;
-        return this.replyEnabled && groupReplyDirection(pan.offsetX, pan.offsetY, GROUP_SWIPE_START, this.drawerRight) ?
+        return this.replyEnabled && !DrawerGesture.reserved() && groupReplyDirection(pan.offsetX, pan.offsetY, GROUP_SWIPE_START, this.drawerRight) ?
           GestureJudgeResult.CONTINUE : GestureJudgeResult.REJECT;
       })
   }
