@@ -147,7 +147,7 @@ export struct GroupSettingsSheet {
     return this.data?.selfWritable === true;
   }
 
-  private async requestClose(): Promise<void> {
+  private async requestClose(leave: boolean = false): Promise<void> {
     if (this.busy || this.confirming) return;
     if (this.draftChanged()) {
       this.confirming = true;
@@ -155,7 +155,7 @@ export struct GroupSettingsSheet {
       this.confirming = false;
       if (!discard) return;
     }
-    if (this.pages.length > 0) this.back();
+    if (!leave && this.pages.length > 0) this.back();
     else this.onClose();
   }
 
@@ -346,6 +346,7 @@ export struct GroupSettingsSheet {
     if (this.pages.length > 0) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: uiAccessibleString(this.getUIContext(), $r('app.string.v139_home_back')),
         actionEnabled: !this.busy, onAction: (): void => { void this.requestClose(); } })
+        .margin({ left: -UI_SPACE_PAGE, right: -UI_SPACE_PAGE })
     }
   }
 
@@ -424,13 +425,14 @@ export struct GroupSettingsSheet {
       if (this.data) {
         if (this.pages.length > 0) { this.subPage() } else { this.home() }
       }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_PAGE)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
 
   build() {
     Column() {
       UiPaneSheet({ heading: this.heading(), keyboardInset: this.keyboardInset, focusedInputId: this.focusedInputId,
-        showHeaderClose: this.pages.length === 0, onRequestClose: (): void => { void this.requestClose(); },
+        initiallyExpanded: true, edgeFade: true, contentDepth: this.pages.length,
+        onRequestClose: (): void => { void this.requestClose(); }, onHeaderClose: (): void => { void this.requestClose(true); },
         headerLeading: (): void => this.headerLeading(), headerAction: (): void => this.headerAction(),
         content: (): void => this.sheetBody() })
     }.width('100%').height('100%').padding({ bottom: this.keyboardInset })

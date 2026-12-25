@@ -414,7 +414,7 @@
     },
     {
       "name": "group169_access_question",
-      "value": "群中他人可如何使用 %1$s？"
+      "value": "群中他人可如何使用%1$s？"
     },
     {
       "name": "group169_access_none_title",
@@ -430,7 +430,7 @@
     },
     {
       "name": "group169_access_none_hint",
-      "value": "群中唯君能令 %1$s 回应。"
+      "value": "群中唯君能令%1$s回应。"
     },
     {
       "name": "group169_access_chat_hint",
@@ -438,7 +438,7 @@
     },
     {
       "name": "group169_access_tools_hint",
-      "value": "可用 %1$s 既有之工具与君之私人数据，结果全群可见。原有操作审批照常；撤回之后，已成之操作不可撤销。"
+      "value": "可用%1$s既有之工具与君之私人数据，结果全群可见。原有操作审批照常；撤回之后，已成之操作不可撤销。"
     },
     {
       "name": "group169_authorize_title",
@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "既启，群首以新题陈列，诸议各归其题，不复同步至群首。"
+      "value": "主堂每一发皆成一题，诸议尽归其内。群长与管事可随时改易。"
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "限常员立新题及题内答复之最小间隔；群主、执事与同伴不在此限。"
+      "value": "限常员立新话题之最小间隔；群主、执事与同伴不在此限。"
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "既撤，此链不复可入群。"
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "本群昵称与头像，仅显于此群"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "查验并批复待决之入群呈请。"
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "本组织及外宾账号皆可入此群。"
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "唯本组织账号可入，已在群之外宾不予移出。"
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "唯群主与管理员可邀新成员。"
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "唯本组织成员可邀，外宾不可。"
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "群内诸成员皆可邀新成员。"
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "唯群主与司理可纳同伴。"
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "组织内人可纳己之同伴，外客不得纳。"
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "凡在群者皆可纳己之同伴。"
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "不可复原，众皆不能再遣讯"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "合群皆可启新题。"
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "唯群长与管事可启新题，余者仍可于既成之题内答议。"
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "缓发间隔"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "限常员话题内连答之最小间隔；群主、执事与同伴不在此限。"
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "仅示于此群，不涉名籍与他群。"
     }
   ]
 }

@@ -166,6 +166,56 @@ test('leaving an edited group settings page keeps the draft until discard is con
   }
 });
 
+test('the close button leaves group settings from any page but still asks before dropping a draft', async () => {
+  const { sheet, seen } = settingsSheet();
+  sheet.open('manage');
+  sheet.open('joinRequests');
+  await sheet.requestClose(true);
+  assert.equal(seen.closed, 1);
+
+  const edited = settingsSheet();
+  edited.sheet.open('edit');
+  edited.sheet.name = 'Renamed';
+  const kept = edited.sheet.requestClose(true);
+  edited.seen.settle(false);
+  await kept;
+  assert.equal(edited.seen.closed, 0);
+  assert.equal(edited.sheet.page(), 'edit');
+  const dropped = edited.sheet.requestClose(true);
+  edited.seen.settle(true);
+  await dropped;
+  assert.equal(edited.seen.closed, 1);
+  assert.match(read('components/chat/settings/GroupSettingsSheet.ets'),
+    /onHeaderClose: \(\): void => \{ void this\.requestClose\(true\); \}/);
+});
+
+test('a settings page opens at its top and going back returns to where the previous page was left', () => {
+  const source = read('components/common/UiPaneSheet.ets');
+  const method = source.match(/^  private restoreContentPosition[\s\S]+?^  \}/m)[0];
+  const pane = Function('PaneSheetLayoutCallback', stripTypeScriptTypes(`class Pane { ${method} }`) + 'return new Pane();')(
+    class { constructor(run) { this.run = run; } });
+  let offset = 0;
+  const frames = [];
+  Object.assign(pane, { contentDepth: 0, shownDepth: 0, contentOffsets: [], mounted: true,
+    bodyScroller: { currentOffset: () => ({ yOffset: offset }), scrollTo: options => { offset = options.yOffset; } },
+    getUIContext: () => ({ postFrameCallback: callback => frames.push(callback) }) });
+  const show = depth => {
+    pane.contentDepth = depth;
+    pane.restoreContentPosition();
+    while (frames.length) frames.shift().run();
+    return offset;
+  };
+  offset = 320;
+  assert.equal(show(1), 0);
+  offset = 90;
+  assert.equal(show(2), 0);
+  assert.equal(show(1), 90);
+  assert.equal(show(0), 320);
+  assert.equal(show(1), 0);
+  assert.equal(show(0), 320);
+  assert.match(read('components/chat/settings/GroupSettingsSheet.ets'), /contentDepth: this\.pages\.length/);
+});
+
 test('opening and closing group editing ignores absent names and equivalent surrounding whitespace', async () => {
   for (const [name, draft] of [['', ''], ['  Project  ', 'Project'], ['Project', ' Project ']]) {
     const { sheet, seen, data } = settingsSheet();

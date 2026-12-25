@@ -1,6 +1,6 @@
 import { TeammateRosterEntry } from '../../../core/tasks/TeammateRoster';
 import { TeammateAvatar } from '../../TeammateAvatar';
-import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../../UiKit';
 import { uiAccessibleString } from '../../common/UiAccessibility';
 import { UiIconButton } from '../../common/UiActions';
@@ -8,6 +8,8 @@ import { UiListRow } from '../../common/UiList';
 import { uiMenuOptions } from '../../common/UiOverlay';
 import { glassTint, LocalControl, surfaceContentOpacity, surfaceSelectionFill } from '../../common/UiSurfaceModifiers';
 import { DRAWER_COMPANION_MIN_HEIGHT, GROUP_SETTINGS_ROW_AVATAR, SHEET_GLASS_LEVEL, UI_RADIUS_CONTROL } from '../../common/UiSurfaceTokens';
+
+export const GROUP_HINT_LINES = 8;
 
 export type GroupRowTrailing = 'none' | 'chevron' | 'more' | 'add' | 'check';
 
@@ -102,6 +104,7 @@ export interface GroupChoice {
 @Component
 export struct GroupChoiceRow {
   @Require @Prop label: ResourceStr = '';
+  @Prop detail?: ResourceStr;
   @Prop value?: ResourceStr;
   @Prop current: string = '';
   @Prop options: GroupChoice[] = [];
@@ -126,10 +129,51 @@ export struct GroupChoiceRow {
     }
   }
 
+  @Builder
+  private valueAnchor() {
+    Row({ space: UI_SPACE_TIGHT }) {
+      Text(this.currentLabel()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        .textAlign(TextAlign.End).flexShrink(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(UI_ICON_SIZE_COMPACT).flexShrink(0)
+        .fontColor([$r('app.color.text_secondary')])
+    }
+    .constraintSize({ maxWidth: '45%' })
+    .bindMenu(this.menuOpen, this.menu(), uiMenuOptions((): void => { this.menuOpen = false; }, Placement.BottomRight))
+  }
+
   build() {
-    UiListRow({ label: this.label, value: this.currentLabel(), showChevron: true, rowEnabled: this.rowEnabled,
+    UiListRow({ label: this.label, detail: this.detail, detailLines: GROUP_HINT_LINES, value: this.currentLabel(),
+      hasTrailing: true, trailing: (): void => this.valueAnchor(), rowEnabled: this.rowEnabled,
       onRowClick: (): void => { this.menuOpen = true; } })
-      .bindMenu(this.menuOpen, this.menu(), uiMenuOptions((): void => { this.menuOpen = false; }, Placement.BottomRight))
+  }
+}
+
+@Component
+export struct GroupPillButton {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
+  @Prop label: ResourceStr = '';
+  @Prop glyph?: Resource;
+  @Prop opensMenu: boolean = false;
+  @Prop actionEnabled: boolean = true;
+  onAction: () => void = (): void => {};
+
+  build() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: UI_SPACE_TIGHT }) {
+        if (this.glyph !== undefined) {
+          SymbolGlyph(this.glyph).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_primary')])
+        }
+        Text(this.label).fontSize(UI_FONT_ACTION_SMALL).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).maxLines(1)
+        if (this.opensMenu) {
+          SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(UI_SPACE_PAGE).fontColor([$r('app.color.text_secondary')])
+        }
+      }
+    }
+    .buttonStyle(ButtonStyleMode.TEXTUAL).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+    .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP }).enabled(this.actionEnabled)
+    .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode), true))
+    .onClick((): void => this.onAction())
   }
 }
 

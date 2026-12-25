@@ -1,8 +1,9 @@
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { harmonyV12String } from '../../../core/HarmonyStrings';
 import { UI_SPACE_GROUP } from '../../UiKit';
 import { uiAccessibleString } from '../../common/UiAccessibility';
 import { GlassListDivider } from '../../common/GlassListDivider';
-import { UiCard } from '../../common/UiList';
+import { UiListGroup } from '../../common/UiList';
 import { uiMenuOptions } from '../../common/UiOverlay';
 import { GROUP_SETTINGS_ROW_DIVIDER } from '../../common/UiSurfaceTokens';
 import { GroupNote, GroupPersonRow, GroupSearchField } from './GroupSettingsRows';
@@ -11,6 +12,7 @@ import { GroupSettingsData, GroupSettingsMember, groupAccessLabel, groupMembersI
 @Component
 export struct GroupMembersTab {
   @Require @Prop data: GroupSettingsData;
+  @Prop heading: string = '';
   @Prop busy: boolean = false;
   @State private query: string = '';
   @State private menuMember: string = '';
@@ -65,17 +67,20 @@ export struct GroupMembersTab {
   private memberMenu(member: GroupSettingsMember) {
     Menu() {
       if (this.mine(member)) {
-        MenuItem({ content: $r('app.string.group169_access_menu') }).onClick((): void => this.choose(member, this.onAccess))
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.checkmark_shield')), content: $r('app.string.group169_access_menu') })
+          .onClick((): void => this.choose(member, this.onAccess))
       }
       if (this.roleEditable(member)) {
-        MenuItem({ content: member.role === 'admin' ? $r('app.string.group169_remove_admin') : $r('app.string.group169_make_admin') })
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier(member.role === 'admin' ? $r('sys.symbol.person_badge_nosign') : $r('sys.symbol.person_badge_star')),
+          content: member.role === 'admin' ? $r('app.string.group169_remove_admin') : $r('app.string.group169_make_admin') })
           .onClick((): void => this.choose(member, this.onRole))
       }
       if (this.transferable(member)) {
-        MenuItem({ content: $r('app.string.group169_transfer') }).onClick((): void => this.choose(member, this.onTransfer))
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.crown')), content: $r('app.string.group169_transfer') })
+          .onClick((): void => this.choose(member, this.onTransfer))
       }
       if (this.removable(member)) {
-        MenuItem({ content: $r('app.string.group169_remove') }).contentFontColor($r('app.color.danger'))
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.minus_circle')), content: $r('app.string.group169_remove') }).contentFontColor($r('app.color.danger'))
           .onClick((): void => this.choose(member, this.onRemove))
       }
     }
@@ -101,7 +106,7 @@ export struct GroupMembersTab {
       GroupSearchField({ value: this.query, label: $r('app.string.group169_search_members'),
         onInput: (value: string): void => { this.query = value; } })
       if (this.shown().length > 0) {
-        UiCard({ inset: 0 }) {
+        UiListGroup({ heading: this.heading }) {
           ForEach(this.shown(), (member: GroupSettingsMember, index: number) => {
             if (index > 0) { GlassListDivider({ start: GROUP_SETTINGS_ROW_DIVIDER }) }
             this.memberRow(member)

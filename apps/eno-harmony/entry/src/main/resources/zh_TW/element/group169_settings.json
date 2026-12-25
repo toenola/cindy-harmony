@@ -414,7 +414,7 @@
     },
     {
       "name": "group169_access_question",
-      "value": "群組裡其他人可以怎樣使用 %1$s？"
+      "value": "群組裡其他人可以怎樣使用%1$s？"
     },
     {
       "name": "group169_access_none_title",
@@ -430,7 +430,7 @@
     },
     {
       "name": "group169_access_none_hint",
-      "value": "群組裡只有你能讓 %1$s 回應。"
+      "value": "群組裡只有你能讓%1$s回應。"
     },
     {
       "name": "group169_access_chat_hint",
@@ -438,7 +438,7 @@
     },
     {
       "name": "group169_access_tools_hint",
-      "value": "可以使用 %1$s 已有的工具和你的私人資料，結果全群可見。原有的操作核准照常；撤回後，已經完成的操作無法撤銷。"
+      "value": "可以使用%1$s已有的工具和你的私人資料，結果全群可見。原有的操作核准照常；撤回後，已經完成的操作無法撤銷。"
     },
     {
       "name": "group169_authorize_title",
@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "開啟後，群組首頁按新話題排列，回覆留在各自話題內，不支援將話題回覆同步到群組首頁。"
+      "value": "主時間軸每則訊息作為一個話題，所有討論留在對應話題內。群主和管理員可隨時切換。"
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "限制一般成員發新話題與話題內回覆的最小間隔；群主、管理員與夥伴不受限制。"
+      "value": "限制一般成員發布新話題的最小間隔；群主、管理員與夥伴不受限制。"
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "撤銷後，此連結將無法再用於加入群聊。"
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "本群暱稱和頭像，只在這個群組顯示"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "檢視並審核待處理的入群申請。"
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "本組織及外部帳號皆可加入此群組。"
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "僅限本組織帳號加入，既有外部成員不會被移出。"
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "僅群組擁有者與管理員可以邀請新成員。"
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "僅本組織成員可以邀請，外部成員不可邀請。"
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "群組內所有成員皆可邀請新成員。"
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "僅群組擁有者與管理員可以新增夥伴。"
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "僅本組織成員可以新增自己的夥伴，外部成員不可新增。"
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "群組內所有成員皆可新增自己的夥伴。"
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "無法復原，所有人都不能再傳訊息"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "所有群成員都可以發布新話題。"
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "僅群主和管理員可發布新話題；其他成員仍可在已有話題內回覆。"
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "發言間隔（慢速模式）"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "限制一般成員在話題內連續回覆的最小間隔；群主、管理員與夥伴不受限制。"
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "僅在本群顯示，不影響帳號或其他群。"
     }
   ]
 }

@@ -5,9 +5,9 @@ import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
 import { LengthMetrics } from '@kit.ArkUI';
 import { UiCard } from '../common/UiList';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
-import { UiEmptyState, UiInlineError } from '../common/UiStatus';
+import { UiInlineError } from '../common/UiStatus';
 import { GlassListDivider } from '../common/GlassListDivider';
-import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../UiKit';
+import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_SECTION } from '../UiKit';
 
 @Component
 export struct ChatJoinRequestsPanel {
@@ -109,7 +109,8 @@ export struct ChatJoinRequestsPanel {
         LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
           .accessibilityText($r('app.string.v166_join_requests'))
       } else if (this.requests.length === 0 && !this.error) {
-        UiEmptyState({ heading: $r('app.string.v166_join_requests_empty'), message: '' })
+        Text($r('app.string.v166_join_requests_empty')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .width('100%').textAlign(TextAlign.Center).padding(UI_SPACE_SECTION)
       } else {
         ForEach(this.requests, (request: ChatJoinRequest) => { this.requestCard(request) }, (request: ChatJoinRequest): string => request.id)
       }

@@ -1,3 +1,4 @@
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { UI_FONT_BODY, UI_SPACE_INLINE, UI_SPACE_PAGE } from '../../UiKit';
 import { TeammateAvatar } from '../../TeammateAvatar';
 import { UiActionButton, UiActionKind } from '../../common/UiActions';
@@ -54,10 +55,10 @@ export struct GroupProfilePage {
   @Builder
   private avatarOptions() {
     Menu() {
-      MenuItem({ content: $r('app.string.group169_change_avatar') })
+      MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.picture')), content: $r('app.string.group169_change_avatar') })
         .onClick((): void => { this.avatarMenu = false; this.onAvatar(false); })
       if (this.member.customAvatar) {
-        MenuItem({ content: $r('app.string.group169_reset_avatar') })
+        MenuItem({ symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_counterclockwise')), content: $r('app.string.group169_reset_avatar') })
           .onClick((): void => { this.avatarMenu = false; this.onAvatar(true); })
       }
     }
@@ -71,7 +72,7 @@ export struct GroupProfilePage {
           UiActionButton({ label: $r('app.string.group169_change_avatar'), kind: UiActionKind.Primary, compact: true,
             actionEnabled: this.fieldEnabled, onAction: (): void => { this.avatarMenu = true; } })
             .bindMenu(this.avatarMenu, this.avatarOptions(), uiMenuOptions((): void => { this.avatarMenu = false; }, Placement.Bottom))
-          GroupNote({ note: $r('app.string.group169_avatar_hint'), centered: true })
+          GroupNote({ note: this.member.customAvatar ? $r('app.string.group169_avatar_hint') : $r('app.string.group169_avatar_scope_hint') })
         } else {
           Text(this.member.name).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })

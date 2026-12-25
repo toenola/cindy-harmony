@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "Mengatur beranda grup menjadi daftar topik. Balasan tetap di dalam masing-masing topik dan tidak bisa dibagikan ke beranda grup."
+      "value": "Setiap kiriman utama memulai satu topik dan balasan tetap berada di dalamnya. Pemilik grup dan admin dapat beralih kapan saja."
     },
     {
       "name": "group169_topic_switch_title",
@@ -486,11 +486,11 @@
     },
     {
       "name": "group169_slow_message_hint",
-      "value": "Jeda minimum antar pesan untuk anggota. Pemilik grup, admin, dan rekan dikecualikan."
+      "value": "Jeda minimum antar pesan bagi anggota. Pemilik grup, admin, dan rekan tidak dibatasi."
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "Jeda minimum untuk topik baru dan balasan. Pemilik grup, admin, dan rekan dikecualikan."
+      "value": "Jeda minimum untuk membuat topik baru bagi anggota. Pemilik grup, admin, dan rekan tidak dibatasi."
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "Tidak ada lagi yang bisa bergabung lewat tautan ini."
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "Nama panggilan dan avatar grup, hanya tampil di grup ini"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "Tinjau permintaan bergabung yang tertunda."
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "Akun organisasi maupun eksternal dapat bergabung ke grup ini."
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "Hanya anggota organisasi yang dapat bergabung. Anggota eksternal yang ada tetap di grup."
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "Hanya pemilik dan admin grup yang dapat mengundang anggota baru."
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "Anggota organisasi dapat mengundang; anggota eksternal tidak dapat."
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "Semua anggota grup dapat mengundang anggota baru."
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "Hanya pemilik dan admin grup yang dapat menambahkan rekan."
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "Anggota organisasi dapat menambahkan rekan mereka; anggota eksternal tidak dapat."
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "Semua anggota dapat menambahkan rekan mereka."
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "Tidak bisa dipulihkan, semua orang tidak bisa lagi mengirim pesan"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "Semua anggota grup dapat membuat topik baru."
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "Hanya pemilik grup dan admin yang dapat membuat topik baru; anggota lain tetap dapat membalas di topik yang ada."
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "Mode lambat pesan"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "Jeda minimum antar balasan di dalam topik. Pemilik grup, admin, dan rekan tidak dibatasi."
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "Hanya tampil di grup ini. Akun dan grup lain tidak terpengaruh."
     }
   ]
 }

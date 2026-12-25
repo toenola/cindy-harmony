@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "Organise le fil principal par sujets. Les réponses restent dans chaque sujet et ne peuvent pas être partagées dans le fil principal."
+      "value": "Chaque publication principale crée un sujet et les réponses restent à l’intérieur. Le propriétaire et les administrateurs peuvent changer de mode à tout moment."
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "Délai minimal pour les nouveaux sujets et réponses. Le propriétaire, les admins et les amis sont exemptés."
+      "value": "Délai minimal entre deux nouveaux sujets pour les membres. Le propriétaire, les admins et les amis sont exemptés."
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "Plus personne ne pourra rejoindre le groupe avec ce lien."
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "Votre pseudo et votre photo, affichés uniquement dans ce groupe"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "Examiner les demandes d'adhésion en attente."
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "Les comptes internes et externes peuvent rejoindre ce groupe."
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "Seuls les membres de l'organisation peuvent rejoindre. Les membres externes existants restent."
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "Seuls le responsable et les administrateurs peuvent inviter."
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "Les membres de l'organisation peuvent inviter ; les externes ne le peuvent pas."
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "Tous les membres peuvent inviter de nouveaux membres."
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "Seuls le propriétaire et les administrateurs peuvent ajouter des amis."
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "Les membres de l’organisation peuvent ajouter leurs amis ; les membres externes ne le peuvent pas."
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "Tous les membres du groupe peuvent ajouter leurs amis."
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "Cette action est irréversible ; plus personne ne peut envoyer de messages"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "Tous les membres du groupe peuvent lancer de nouveaux sujets."
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "Seuls le propriétaire et les administrateurs peuvent lancer de nouveaux sujets ; les autres membres peuvent répondre dans les sujets existants."
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "Mode lent des messages"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "Délai minimal entre deux réponses dans un sujet pour les membres. Le propriétaire, les admins et les amis sont exemptés."
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "Affiché uniquement dans ce groupe. Votre compte et les autres groupes restent inchangés."
     }
   ]
 }

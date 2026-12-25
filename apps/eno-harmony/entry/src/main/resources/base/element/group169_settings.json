@@ -414,7 +414,7 @@
     },
     {
       "name": "group169_access_question",
-      "value": "群里其他人可以怎样使用 %1$s？"
+      "value": "群里其他人可以怎样使用%1$s？"
     },
     {
       "name": "group169_access_none_title",
@@ -430,7 +430,7 @@
     },
     {
       "name": "group169_access_none_hint",
-      "value": "群里只有你能让 %1$s 回应。"
+      "value": "群里只有你能让%1$s回应。"
     },
     {
       "name": "group169_access_chat_hint",
@@ -438,7 +438,7 @@
     },
     {
       "name": "group169_access_tools_hint",
-      "value": "可以使用 %1$s 已有的工具和你的私人资料，结果全群可见。原有的操作审批照常；撤回后，已经做完的操作不能撤销。"
+      "value": "可以使用%1$s已有的工具和你的私人资料，结果全群可见。原有的操作审批照常；撤回后，已经做完的操作不能撤销。"
     },
     {
       "name": "group169_authorize_title",
@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "开启后，群首页按新话题排列，回复留在各自话题内，不支持将话题回复同步到群首页。"
+      "value": "主时间线每条消息作为一个话题，所有讨论留在对应话题内。群主和管理员可随时切换。"
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "限制普通成员发新话题与话题内回复的最小间隔；群主、管理员与伙伴不受限制。"
+      "value": "限制普通成员发布新话题的最小间隔；群主、管理员与伙伴不受限制。"
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "撤销后，此链接将无法再用于加入群聊。"
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "本群昵称和头像，只在这个群显示"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "查看并审核待处理的入群申请。"
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "本组织及外部账号均可加入此群。"
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "仅本组织账号可加入，已有外部成员不会被移出。"
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "仅群主和管理员可以邀请新成员。"
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "仅本组织成员可以邀请，外部成员不可邀请。"
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "群内所有成员均可邀请新成员。"
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "仅群主和管理员可以添加伙伴。"
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "仅本组织成员可以添加自己的伙伴，外部成员不可添加。"
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "群内所有成员均可添加自己的伙伴。"
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "不可恢复，所有人都不能再发消息"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "所有群成员都可以发布新话题。"
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "仅群主和管理员可发布新话题；其他成员仍可在已有话题内回复。"
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "发言间隔（慢速模式）"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "限制普通成员在话题内连续回复的最小间隔；群主、管理员与伙伴不受限制。"
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "仅在本群显示，不影响账号或其他群。"
     }
   ]
 }

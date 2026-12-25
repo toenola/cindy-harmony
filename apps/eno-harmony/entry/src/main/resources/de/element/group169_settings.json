@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "Ordnet den Gruppen-Feed in Themen. Antworten bleiben im jeweiligen Thema und können nicht zurück in den Haupt-Feed geteilt werden."
+      "value": "Jeder Hauptbeitrag startet ein Thema und Antworten bleiben darin. Gruppenbesitzer und Admins können jederzeit wechseln."
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "Mindestwartezeit für neue Themen und Antworten. Gruppeninhaber, Admins und Freunde sind ausgenommen."
+      "value": "Mindestwartezeit zwischen neuen Themen für Mitglieder. Gruppeninhaber, Admins und Freunde sind ausgenommen."
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "Danach kann niemand mehr über diesen Link beitreten."
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "Dein Name und Profilbild, nur in dieser Gruppe sichtbar"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "Offene Beitrittsanfragen für diese Gruppe prüfen."
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "Sowohl Organisations- als auch externe Konten können beitreten."
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "Nur Organisationsmitglieder können beitreten. Bestehende externe Mitglieder bleiben."
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "Nur Gruppenleitung und Admins können neue Mitglieder einladen."
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "Organisationsmitglieder dürfen einladen; externe Mitglieder nicht."
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "Alle Gruppenmitglieder dürfen neue Mitglieder einladen."
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "Nur Gruppenleitung und Admins können Teamkollegen hinzufügen."
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "Organisationsmitglieder dürfen ihre Teamkollegen hinzufügen; externe nicht."
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "Alle Gruppenmitglieder dürfen ihre Teamkollegen hinzufügen."
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "Kann nicht rückgängig gemacht werden; niemand kann mehr Nachrichten senden"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "Alle Gruppenmitglieder können neue Themen starten."
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "Nur Gruppenbesitzer und Admins können neue Themen starten; andere Mitglieder können in bestehenden Themen antworten."
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "Langsamer Modus"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "Mindestwartezeit zwischen Antworten in Themen für Mitglieder. Gruppeninhaber, Admins und Freunde sind ausgenommen."
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "Nur in dieser Gruppe sichtbar. Dein Konto und andere Gruppen bleiben unverändert."
     }
   ]
 }

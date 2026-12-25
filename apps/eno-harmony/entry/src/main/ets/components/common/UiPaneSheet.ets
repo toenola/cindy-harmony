@@ -1,11 +1,11 @@
-import { FrameCallback, window } from '@kit.ArkUI';
+import { FrameCallback, LengthMetrics, window } from '@kit.ArkUI';
 import { SheetBase } from './UiSurfaceModifiers';
 import { UI_GLASS_SCOPE } from './UiGlassScope';
 import { PANE_SHEET_HANDLE_EXTENT, PaneSheetDrag, paneSheetDragLimit,
   paneSheetInputScrollDelta, paneSheetRestExtent, paneSheetScrimScale, paneSheetUsesEdgePan } from './PaneSheetExtent';
 import { PaneSheetScrollConnection, paneSheetScroll } from './PaneSheetScroll';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_CURVE_ENTER, UI_CURVE_EXIT, UI_FONT_TITLE_S, UI_MOTION_BASE,
-  UI_MOTION_FAST, UI_RADIUS_PILL } from '../UiKit';
+  UI_MOTION_FAST, UI_RADIUS_PILL, UI_SPACE_SECTION } from '../UiKit';
 
 let paneSheetNodeSequence: number = 0;
 
@@ -42,12 +42,15 @@ export struct UiPaneSheet {
   @Prop useWindowKeyboardInset: boolean = false;
   @Prop @Watch('scheduleInputReveal') focusedInputId: string = '';
   @Prop extendSystemBottom: boolean = true;
+  @Prop edgeFade: boolean = false;
+  @Prop @Watch('restoreContentPosition') contentDepth: number = 0;
   @BuilderParam headerLeading: () => void = this.emptyContent;
   @BuilderParam headerAction: () => void = this.emptyContent;
   @BuilderParam footer: () => void = this.emptyContent;
   @BuilderParam content: () => void = this.emptyContent;
   @BuilderParam nestedContent: (scroll: PaneSheetScrollConnection) => void = this.emptyNestedContent;
   onRequestClose: () => void = (): void => {};
+  onHeaderClose?: () => void;
   onDismissed: () => void = (): void => {};
   @State private paneExtent: number = 0;
   @State private keyboardGap: number = 0;
@@ -73,6 +76,8 @@ export struct UiPaneSheet {
   };
   private panOffset: number = 0;
   private scrollDragging: boolean = false;
+  private shownDepth: number = 0;
+  private readonly contentOffsets: number[] = [];
   private readonly bodyScroller: Scroller = new Scroller();
   private readonly bodyScrollId: string = paneSheetNodeId();
   private readonly drag: PaneSheetDrag = new PaneSheetDrag();
@@ -149,6 +154,17 @@ export struct UiPaneSheet {
     const delta = paneSheetInputScrollDelta(field.windowOffset.y, field.size.height,
       viewport.windowOffset.y, viewport.size.height);
     if (delta !== 0) this.bodyScroller.scrollBy(0, context.px2vp(delta));
+  }
+
+  private restoreContentPosition(): void {
+    if (this.contentDepth > this.shownDepth) this.contentOffsets[this.shownDepth] = this.bodyScroller.currentOffset()?.yOffset ?? 0;
+    const offset = this.contentDepth < this.shownDepth ? this.contentOffsets[this.contentDepth] : 0;
+    this.shownDepth = this.contentDepth;
+    this.bodyScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+    if (offset === 0) return;
+    this.getUIContext().postFrameCallback(new PaneSheetLayoutCallback((): void => {
+      if (this.mounted) this.bodyScroller.scrollTo({ xOffset: 0, yOffset: offset, animation: false });
+    }));
   }
 
   private syncKeyboardGap(): void {
@@ -320,7 +336,10 @@ export struct UiPaneSheet {
             .buttonStyle(ButtonStyleMode.TEXTUAL)
             .width(44).height(44).padding(0)
             .accessibilityText($r('app.string.v131_close'))
-            .onClick(() => this.onRequestClose())
+            .onClick(() => {
+              if (this.onHeaderClose !== undefined) this.onHeaderClose();
+              else this.onRequestClose();
+            })
           }
         }
         .width('100%').padding({ left: 16, right: 12 })
@@ -337,6 +356,7 @@ export struct UiPaneSheet {
         .align(Alignment.TopStart)
         .layoutWeight(1)
         .id(this.bodyScrollId)
+        .fadingEdge(this.edgeFade, { fadingEdgeLength: LengthMetrics.vp(UI_SPACE_SECTION) })
         .attributeModifier(paneSheetScroll(this.scroll, this.bodyScroller))
         .onAreaChange(() => this.scheduleInputReveal())
       } else {

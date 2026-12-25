@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "有効にすると、グループのメイン画面にトピックが並び、返信は各トピック内に収まります。メイン画面への共有はできません。"
+      "value": "メインタイムラインの各投稿がトピックとなり、返信はそのトピック内にまとまります。グループオーナーと管理者はいつでも切り替えられます。"
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "メンバーの新規トピック作成と返信の最小間隔。グループオーナー、管理者、仲間は対象外です。"
+      "value": "メンバーの新規トピック作成の最小間隔。グループオーナー、管理者、仲間は対象外です。"
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "このリンクからは参加できなくなります。"
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "このグループだけのニックネームと写真"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "保留中のグループ参加リクエストを確認・承認します。"
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "組織内および外部アカウントのどちらも参加できます。"
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "組織メンバーのみ参加できます。既存の外部メンバーは維持されます。"
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "グループオーナーと管理者のみ招待できます。"
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "組織メンバーのみ招待でき、外部メンバーは招待できません。"
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "すべての参加メンバーが招待できます。"
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "グループオーナーと管理者のみ仲間を追加できます。"
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "組織メンバーは自分の仲間を追加できます。外部メンバーは不可です。"
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "参加している全メンバーが自分の仲間を追加できます。"
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "元に戻せません。誰もメッセージを送れなくなります"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "すべてのメンバーが新しいトピックを投稿できます。"
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "新しいトピックを投稿できるのはオーナーと管理者のみです。他のメンバーも既存トピックに返信できます。"
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "発言間隔（低速モード）"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "メンバーのトピック内連続返信の最小間隔。グループオーナー、管理者、仲間は対象外です。"
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "このグループにのみ表示されます。アカウントや他のグループには影響しません。"
     }
   ]
 }

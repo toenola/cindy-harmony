@@ -9,6 +9,7 @@ export struct BotGroupDuoAvatar {
   @Prop diameter: number = 44;
   @Prop online: boolean = true;
   @Prop identities: TeammateRosterEntry[] = [];
+  @Prop ringLimit: number = Infinity;
 
   private picture(): TeammateRosterEntry {
     const row = new TeammateRosterEntry();
@@ -23,6 +24,10 @@ export struct BotGroupDuoAvatar {
     return this.identities.find((entry: TeammateRosterEntry): boolean => entry.deviceId === this.group.deviceId && entry.id === row.id) ?? row;
   }
 
+  private ring(slot: GroupAvatarSlot): number {
+    return Math.min(slot.ring, this.ringLimit);
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.group.picture) {
@@ -34,10 +39,10 @@ export struct BotGroupDuoAvatar {
       } else {
         ForEach(groupAvatarSlots(this.group.members.length, this.diameter, this.diameter === 44 ? 30 : this.diameter * 26 / 36), (slot: GroupAvatarSlot) => {
           Stack() {
-            TeammateAvatar({ teammate: this.member(slot.index), diameter: slot.size, online: this.online })
+            TeammateAvatar({ teammate: this.member(slot.index), diameter: slot.size + (slot.ring - this.ring(slot)) * 2, online: this.online })
           }.width(slot.size + slot.ring * 2).height(slot.size + slot.ring * 2)
             .borderRadius((slot.size + slot.ring * 2) / 2)
-            .border({ width: slot.ring, color: $r('app.color.bg_page') })
+            .border({ width: this.ring(slot), color: $r('app.color.bg_page') })
             .position({ x: slot.x, y: slot.y })
         }, (slot: GroupAvatarSlot): string => String(slot.index))
       }

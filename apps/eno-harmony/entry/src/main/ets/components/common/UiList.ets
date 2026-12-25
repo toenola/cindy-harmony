@@ -37,6 +37,10 @@ export struct UiListRow {
   @Require @Prop label: ResourceStr = '';
   @Prop value?: ResourceStr;
   @Prop detail?: ResourceStr;
+  @Prop detailLines: number = 2;
+  @Prop leadingGlyph?: Resource;
+  @Prop hasTrailing: boolean = false;
+  @BuilderParam trailing: () => void = this.emptyTrailing;
   @Prop destructive: boolean = false;
   @Prop leadingDot?: ResourceColor;
   @Prop checkedRow: boolean = false;
@@ -59,10 +63,17 @@ export struct UiListRow {
   }
 
   @Builder
+  private emptyTrailing() {}
+
+  @Builder
   private rowContent() {
     Row({ space: UI_SPACE_INLINE }) {
       if (this.leadingDot !== undefined) {
         Circle().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE).fill(this.leadingDot)
+      }
+      if (this.leadingGlyph !== undefined) {
+        SymbolGlyph(this.leadingGlyph).fontSize(UI_ICON_SIZE_COMPACT)
+          .fontColor([$r('app.color.text_secondary')]).flexShrink(0)
       }
       Column({ space: UI_SPACE_TIGHT }) {
         Text(this.label)
@@ -72,12 +83,14 @@ export struct UiListRow {
         if (this.detail !== undefined) {
           Text(this.detail)
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-            .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%').maxLines(this.detailLines).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      if (this.value !== undefined) {
+      if (this.hasTrailing) {
+        this.trailing()
+      } else if (this.value !== undefined) {
         Text(this.value)
           .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           .constraintSize({ maxWidth: '45%' })

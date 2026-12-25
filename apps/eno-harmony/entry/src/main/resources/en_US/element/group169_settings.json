@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "Organizes the group feed into topics. Replies stay inside each topic and cannot be shared back to the main feed."
+      "value": "Each main post starts a topic, and replies stay inside that topic. Group owner and admins can switch anytime."
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "Minimum wait between new topics and replies for members. Group owners, admins, and buddies are exempt."
+      "value": "Minimum wait between starting new topics for members. Group owners, admins, and buddies are exempt."
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "No one will be able to join with this link anymore."
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "Group nickname and photo, shown only here"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "Review pending requests to join this group."
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "Both organization and external accounts can join this group."
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "Only members of this organization can join. Existing external members stay in the group."
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "Only the group owner and admins can invite new members."
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "Organization members can invite; external members cannot."
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "All joined members can invite new members."
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "Only the group owner and admins can add buddies."
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "Organization members can add their buddies; external members cannot."
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "All joined members can add their buddies."
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "Can't be undone; no one can send messages"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "All group members can start new topics."
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "Only the group owner and admins can start new topics; other members can still reply inside existing topics."
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "Message slowmode"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "Minimum wait between replies inside topics for members. Group owners, admins, and buddies are exempt."
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "Only shown in this group. Your account and other groups stay unchanged."
     }
   ]
 }

@@ -458,7 +458,7 @@
     },
     {
       "name": "group169_topic_mode_hint",
-      "value": "Organiza o feed principal em tópicos. As respostas ficam dentro de cada tópico e não podem ser compartilhadas no feed principal."
+      "value": "Cada publicação principal inicia um tópico e as respostas ficam dentro dele. O proprietário e os administradores podem alternar quando quiserem."
     },
     {
       "name": "group169_topic_switch_title",
@@ -490,7 +490,7 @@
     },
     {
       "name": "group169_slow_topic_hint",
-      "value": "Espera mínima para novos tópicos e respostas. Dono do grupo, admins e amigos estão isentos."
+      "value": "Espera mínima entre novos tópicos para membros. Dono do grupo, admins e amigos estão isentos."
     },
     {
       "name": "group169_member_invites",
@@ -643,6 +643,70 @@
     {
       "name": "group169_revoke_invite_note",
       "value": "Ninguém mais poderá entrar com este link."
+    },
+    {
+      "name": "group169_profile_hint",
+      "value": "Seu apelido e sua foto, exibidos só neste grupo"
+    },
+    {
+      "name": "group169_join_requests_hint",
+      "value": "Analise solicitações pendentes para entrar no grupo."
+    },
+    {
+      "name": "group169_join_scope_any_hint",
+      "value": "Contas da organização e externas podem entrar neste grupo."
+    },
+    {
+      "name": "group169_join_scope_org_hint",
+      "value": "Somente membros da organização podem entrar. Membros externos atuais permanecem."
+    },
+    {
+      "name": "group169_member_invite_managers_hint",
+      "value": "Somente o proprietário e os administradores podem convidar."
+    },
+    {
+      "name": "group169_member_invite_org_hint",
+      "value": "Membros da organização podem convidar; membros externos não."
+    },
+    {
+      "name": "group169_member_invite_all_hint",
+      "value": "Todos os membros podem convidar novos membros."
+    },
+    {
+      "name": "group169_bot_invite_managers_hint",
+      "value": "Apenas o proprietário e os administradores podem adicionar amigos."
+    },
+    {
+      "name": "group169_bot_invite_org_hint",
+      "value": "Membros da organização podem adicionar seus amigos; membros externos não podem."
+    },
+    {
+      "name": "group169_bot_invite_all_hint",
+      "value": "Todos os membros do grupo podem adicionar seus amigos."
+    },
+    {
+      "name": "group169_dissolve_hint",
+      "value": "Não pode ser desfeito; ninguém poderá enviar mensagens"
+    },
+    {
+      "name": "group169_topic_post_all_hint",
+      "value": "Todos os membros do grupo podem criar novos tópicos."
+    },
+    {
+      "name": "group169_topic_post_managers_hint",
+      "value": "Somente o proprietário e os administradores podem criar novos tópicos; outros membros podem responder nos tópicos existentes."
+    },
+    {
+      "name": "group169_slow_message",
+      "value": "Modo lento de mensagens"
+    },
+    {
+      "name": "group169_slow_reply_hint",
+      "value": "Espera mínima entre respostas em tópicos para membros. Dono do grupo, admins e amigos estão isentos."
+    },
+    {
+      "name": "group169_avatar_scope_hint",
+      "value": "Exibido somente neste grupo. Sua conta e os outros grupos não serão alterados."
     }
   ]
 }
