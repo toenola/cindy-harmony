@@ -162,8 +162,12 @@ export struct ChatResourceWorkspace {
     this.fileQueue.onChanged = (rows: ComposerFile[]): void => { this.files = rows; };
   }
   aboutToDisappear(): void { clearTimeout(this.quoteTimer); this.flushDictation?.(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
-  private attachmentsAllowed(): boolean { return this.store?.resource?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['supportsAttachments'] === true; }
-  private title(): string { const value = this.store?.resource?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['name']; return typeof value === 'string' ? value : chatStrings(this.locale).groups; }
+  private currentResource(): ChatResource | null {
+    return this.version >= 0 ? this.store?.resource ?? null : null;
+  }
+
+  private attachmentsAllowed(): boolean { return this.currentResource()?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['supportsAttachments'] === true; }
+  private title(): string { const value = this.currentResource()?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['name']; return typeof value === 'string' ? value : chatStrings(this.locale).groups; }
   private async toggleLock(message: ChatHostMessage): Promise<void> {
     try {
       await this.store?.perform('lockTopic', { 'messageId': message.id, 'locked': !message.locked });
@@ -387,7 +391,7 @@ export struct ChatResourceWorkspace {
   }
 
   private avatar(message: ChatHostMessage): TeammateRosterEntry {
-    const group = this.store?.groupData();
+    const group = this.version >= 0 ? this.store?.groupData() : undefined;
     const members = group?.['members'] as Record<string, Object>[] | undefined;
     const member = message.authorBotId ? members?.find((row: Record<string, Object>): boolean =>
       readStr(row, 'botId') === message.authorBotId) : undefined;
@@ -435,7 +439,8 @@ export struct ChatResourceWorkspace {
   }
 
   private openHeaderSettings(): void {
-    if (this.store?.resource) this.onSettings(this.store.resource);
+    const resource = this.currentResource();
+    if (resource) this.onSettings(resource);
   }
 
   @Builder
@@ -464,10 +469,10 @@ export struct ChatResourceWorkspace {
         unread: this.mentionRows.length > 0, onAction: (): void => { void this.openMentions(); } })
     }
     ConversationHeaderButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
-      unread: this.topics().some((message: ChatHostMessage): boolean => message.threadUnread === true),
+      unread: this.version >= 0 && this.topics().some((message: ChatHostMessage): boolean => message.threadUnread === true),
       onAction: (): void => { this.topicsOpen = true; } })
     ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings,
-      actionEnabled: !!this.store?.resource, onAction: (): void => { if (this.store?.resource) this.onSettings(this.store.resource); } })
+      actionEnabled: !!this.currentResource(), onAction: (): void => this.openHeaderSettings() })
   }
 
   @Builder
@@ -589,7 +594,7 @@ export struct ChatResourceWorkspace {
       if (this.version >= 0 && this.store?.loading && !this.store.resource) {
         LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
       } else if (this.error || this.store?.error) {
-        UiInlineError({ message: chatErrorText(this.locale, this.error || this.store?.error || ''),
+        UiInlineError({ message: chatErrorText(this.locale, this.error || (this.version >= 0 ? this.store?.error ?? '' : '')),
           actionLabel: chatStrings(this.locale).retry,
           onAction: this.store ? (): void => { void this.store?.refresh(); } : undefined })
       }
@@ -611,7 +616,7 @@ export struct ChatResourceWorkspace {
                     .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
                 }
               }
-              if (this.processTarget(message) !== null) {
+              if (this.version >= 0 && this.processTarget(message) !== null) {
                 ChatProcessLine({ onDisclosure: (): void => this.timelineScroll.release(), duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
                   onPublicImage: (url: string, gallery: string[]): void => {
                             this.publicImageIndex = Math.max(0, gallery.indexOf(url));
@@ -639,7 +644,7 @@ export struct ChatResourceWorkspace {
                             this.publicImageIndex = Math.max(0, gallery.indexOf(url));
                             this.publicImages = gallery.includes(url) ? gallery : [url];
                           },
-                        canSend: !this.topicId && !this.store?.groupData()?.['archived'] && !this.store?.groupData()?.['dissolvedAt'],
+                        canSend: this.version >= 0 && !this.topicId && !this.store?.groupData()?.['archived'] && !this.store?.groupData()?.['dissolvedAt'],
                         onDiagram: (source: string): void => { this.diagramSource = source; },
                         onAttachmentLink: (id: string): void => {
                           const file = message.attachments.find((item: ChatHostAttachment): boolean => item.id === id);
@@ -695,14 +700,14 @@ export struct ChatResourceWorkspace {
         })
         .parallelGesture(TapGesture().onAction((): void => this.markTranscriptInteraction()))
         }, (topic: string): string => topic)
-      } else if (this.store?.resource && !this.topicId) {
+      } else if (this.currentResource() && !this.topicId) {
         UiEmptyState({ heading: $r('app.string.group169_timeline_empty_title'),
           message: $r('app.string.group169_timeline_empty_description') })
       }
   }
 
   private lockedTopic(): ChatHostMessage | undefined {
-    if (!this.topicId) return undefined;
+    if (!this.topicId || this.version < 0) return undefined;
     return this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.topicId && message.locked === true);
   }
 
@@ -721,16 +726,16 @@ export struct ChatResourceWorkspace {
           }
         }.padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
       }
-      ForEach(this.store?.pending ?? [], (pending: ChatHostPending) => {
+      ForEach(this.version >= 0 ? this.store?.pending ?? [] : [], (pending: ChatHostPending) => {
         Row({ space: UI_SPACE_INLINE }) {
           Text(pending.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, pending.state))
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
           UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: pending.state !== 'sending',
             onAction: (): void => { this.store?.retry(pending.clientId); } })
         }.width('100%').padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
-      }, (pending: ChatHostPending): string => pending.clientId)
+      }, (pending: ChatHostPending): string => pending.clientId + ':' + pending.state)
       if (this.version >= 0 && this.store?.interval()) {
-        Text(harmonyV12String(getContext(this), this.store?.groupData()?.['chatMode'] === 'topic' ?
+        Text(harmonyV12String(getContext(this), this.version >= 0 && this.store?.groupData()?.['chatMode'] === 'topic' ?
           (this.remaining ? 'link162_slowmodeTopicCooldown' : 'link162_slowmodeTopicActive') :
           (this.remaining ? 'link162_slowmodeCooldown' : 'link162_slowmodeActive'),
           slowDuration(getContext(this), this.remaining || this.store!.interval()))).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
@@ -746,7 +751,7 @@ export struct ChatResourceWorkspace {
     Column({ space: UI_SPACE_INLINE }) {
       if (this.quoteId && !this.topicId) {
         Row({ space: UI_SPACE_INLINE }) {
-          Text(this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.quoteId)?.content ?? '')
+          Text(this.version >= 0 ? this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.quoteId)?.content ?? '' : '')
             .fontSize(UI_FONT_SECONDARY).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel,
             onAction: (): void => { this.quoteId = ''; } })

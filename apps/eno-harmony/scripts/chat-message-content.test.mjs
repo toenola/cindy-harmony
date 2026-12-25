@@ -553,6 +553,94 @@ test('mention empty state waits for its own load and stays hidden during locatio
   assert.equal(view.targetMessage, 'mention');
 });
 
+test('hosted group controls react to the first resource after opening an existing or newly created group', async () => {
+  const workspace = '../pages/chat/ChatResourceWorkspace';
+  const code = read(workspace);
+  const header = methods(workspace, 'groupHeaderActions');
+  const editor = methods(workspace, 'conversationEditor').split('\n        .bindSheet')[0] + '\n  }';
+  const attachments = code.match(/^  private attachmentsAllowed\(\).+$/m)[0];
+  const resourceMethod = code.includes('private currentResource(') ? methods(workspace, 'currentResource') : '';
+  const storeSource = read('chat/ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const Store = Function('chatError', 'DlError', stripTypeScriptTypes(storeSource) + '\nreturn ChatResourceStore;')(
+    error => error.message, class extends Error {});
+  const panelPath = '../components/chat/ChatHomePanel';
+  const panelCode = read(panelPath);
+  const created = panelCode.match(/onCreated:(\(id:string,device:string\):void=>\{[^\n]+?\}),onReviewUnknown/)[1];
+  const createBinding = stripTypeScriptTypes('function created() { return ' + created + '; }');
+  const create = componentMethods('../components/chat/ChatGroupCreatePanel', ['create', 'candidates']);
+  const strings = () => ({ settings: 'settings', topics: 'topics', mentions: 'mentions' });
+
+  for (const newlyCreated of [false, true]) {
+    const readResource = Promise.withResolvers();
+    const fetchStarted = Promise.withResolvers();
+    const adapter = { deviceId: 'pc', get(id) { fetchStarted.resolve(id); return readResource.promise; } };
+    const disk = { read: async () => [] };
+    const makePanel = Function('ChatResourceStore', 'ChatResourceAdapter', 'ChatHostOutbox',
+      stripTypeScriptTypes('class Panel {' + methods(panelPath, 'openHost') + '}' + createBinding) +
+      '\nreturn { panel: new Panel(), created };');
+    const { panel, created: bindCreate } = makePanel(Store, function () { return adapter; }, function () { return disk; });
+    Object.assign(panel, { alive: true, storage: {}, cloudStore: { owner: 'me', registerOwnedDrain() {} }, generation: 1, hostNavigation: 0, selectedDevice: 'pc',
+      closeTail: Promise.resolve(), current: () => true, scopedInvoke() {}, checkHostedRestore() {}, syncCloudVisibility() {},
+      releaseHost() { this.hostNavigation++; }, onGroupSelection(device, group) { assert.deepEqual([device, group], ['pc', 'group']); } });
+    let opening;
+    const openHost = panel.openHost.bind(panel);
+    panel.openHost = (...args) => { opening = openHost(...args); return opening; };
+    if (newlyCreated) {
+      Object.assign(create, { mounted: true, name: 'New group', selected: [], actors: [], companions: [],
+        onCreated: bindCreate.call(panel),
+        adapter: { deviceId: 'pc', create: async () => ({
+          effects: [{ kind: 'navigate', target: { kind: 'resource', ref: { collectionId: 'bot-groups', kind: 'bot-group', id: 'group' } } }],
+        }) } });
+      await create.create();
+    } else {
+      void panel.openHost('group', 'pc');
+    }
+    assert.ok(opening, create.error);
+    const requested = await Promise.race([fetchStarted.promise, opening.then(() => '')]);
+    assert.equal(requested, 'group');
+    assert.equal(panel.mode, 'host');
+
+    const controls = new Map(), dependencies = new Map();
+    let readingVersion = false;
+    const remember = (name, enabled) => {
+      controls.set(name, enabled);
+      dependencies.set(name, readingVersion);
+      readingVersion = false;
+    };
+    const makeWorkspace = Function('ConversationHeaderButton', 'ConversationComposer', 'chatStrings', 'chatActionStrings',
+      'isWideSingleTaskPane', 'CHAT_SINGLE_PANE_MAX_WIDTH', 'UI_SPACE_GROUP', 'UI_SPACE_PAGE', '$r', 'ChatHostThumbnailQueue',
+      stripTypeScriptTypes('class Workspace {' + header + editor + attachments + resourceMethod +
+        methods(workspace, 'aboutToAppear') + '}') + '\nreturn new Workspace();');
+    const view = makeWorkspace(({ label, actionEnabled }) => remember(label, actionEnabled),
+      ({ showAddButton }) => remember('attach', showAddButton), strings, strings, () => false, 700, 16, 20,
+      key => key, class {});
+    let revision = 0;
+    Object.defineProperty(view, 'version', {
+      get() { readingVersion = true; return revision; },
+      set(value) { revision = value; readingVersion = false; if (dependencies.get('settings')) view.groupHeaderActions();
+        if (dependencies.get('attach')) view.conversationEditor(); },
+    });
+    Object.assign(view, { store: panel.host, draft: '', images: [], files: [], imageQueue: { allSettled: () => true },
+      fileQueue: { allSettled: () => true }, registerPaneBack() {}, topicChanged() {}, syncCooldown() {}, trackLatestMessage() {},
+      canReadMentions: () => false, topics: () => [] });
+    view.aboutToAppear();
+    view.groupHeaderActions();
+    view.conversationEditor();
+    assert.equal(controls.get('settings'), false);
+    assert.equal(controls.get('attach'), false);
+
+    const data = { supportsAttachments: newlyCreated, messages: [] };
+    readResource.resolve({ blocks: [{ primitive: 'bot-group-chat', data }] });
+    await panel.host.refresh();
+    assert.equal(controls.get('settings'), true);
+    assert.equal(controls.get('attach'), newlyCreated);
+    adapter.get = async () => { throw new Error('[NOT_FOUND] group'); };
+    await panel.host.refresh();
+    assert.equal(controls.get('settings'), false);
+    assert.equal(controls.get('attach'), false);
+  }
+});
+
 test('the built-in Cindy portrait appears on group messages and thread replies', () => {
   const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
   const avatars = read('chat/ChatMemberAvatar').replace(/^import .*$/gm, '').replace(/^export /gm, '');
