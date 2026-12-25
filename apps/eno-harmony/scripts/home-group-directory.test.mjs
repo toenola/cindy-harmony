@@ -228,9 +228,9 @@ test('drawer groups and partners share a row with the host, preview and group at
   const builders = ['drawerCompanionEntry', 'teammateRow', 'drawerGroupRow'].map(name =>
     page.match(new RegExp('  ' + name + '\\([\\s\\S]*?\\n  }'))[0]);
   const rows = [];
-  const deck = Function('DrawerCompanionRow', 'ResponseType', 'conversationPins', '$r',
+  const deck = Function('DrawerCompanionRow', 'ResponseType', 'conversationPins', '$r', 'homeTeammateKey',
     stripTypeScriptTypes(`class Drawer {\n${builders.join('\n')}\n}`) + '\nreturn new Drawer()')(
-    props => { rows.push(props); return { bindContextMenu() {} }; }, { LongPress: 1 }, { time: () => 0 }, key => key);
+    props => { rows.push(props); return { bindContextMenu() {} }; }, { LongPress: 1 }, { time: () => 0 }, key => key, () => 'partner');
   const hostedSource = group('hosted', 'Build', 1);
   Object.assign(hostedSource.display, { subtitle: 'Ada', preview: 'Ada: Ready\nfor review' });
   const hosted = runtime.hostedGroupRow('pc', hostedSource, 'en');
@@ -245,6 +245,9 @@ test('drawer groups and partners share a row with the host, preview and group at
     visibleTeammateByKey: new Map([['partner', teammate]]),
     companionDeviceLabel: () => 'eno-work',
     teammateRunning: () => false,
+    groupOnlineDevices: [], visibleTeammates: [], partnerAlerts: [], partnerDone: [],
+    teammateAvatarOnline: () => true, teammateOfflineDeviceIds: () => [],
+    teammateStatusLabel: () => '',
     pinnedTeammates: [],
     teammateKey: () => 'partner',
     companionMenu() {},
@@ -270,6 +273,27 @@ test('drawer groups and partners share a row with the host, preview and group at
   assert.deepEqual(rows.slice(-3).map(row => row.preview), [
     '', 'app.string.v165_group_no_messages', 'app.string.v165_group_preview_unavailable',
   ]);
+  const makeSummary = Function('TeammateRosterEntry', 'chatDisplayName',
+    stripTypeScriptTypes(read('chat/ChatConversationSummary')) + ';return chatConversationSummary;');
+  const summarize = makeSummary(class {}, (_snapshot, _id, name) => name);
+  const snapshotWithAvatar = { room: cloudRoom, messages: [], members: [
+    { id: 'ada', name: 'Ada', state: 'joined', avatar: 'https://example.com/ada.png' },
+    { id: 'bob', name: 'Bob', state: 'joined', avatar: 'cindy://avatar/preset/cindy' },
+  ] };
+  const [updated] = runtime.homeGroups([], [cloudRoom], [summarize(snapshotWithAvatar, 'me', () => '')], '');
+  deck.visibleGroupMap.set(updated.key(), updated);
+  deck.drawerCompanionEntry(updated.key());
+  assert.equal(rows.at(-1).group?.key(), cloud.key());
+  assert.deepEqual(rows.at(-1).group.members.map(member => [member.avatarKind, member.avatarValue]), [
+    ['image', 'https://example.com/ada.png'], ['asset', 'cindy://avatar/preset/cindy'],
+  ]);
+  deck.visibleTeammateByKey.set('partner', { ...teammate, avatarValue: 'https://example.com/replaced.png' });
+  deck.teammateAvatarOnline = () => false;
+  deck.teammateOfflineDeviceIds = () => ['pc'];
+  deck.drawerCompanionEntry('partner');
+  assert.equal(rows.at(-1).teammate.avatarValue, 'https://example.com/replaced.png');
+  assert.equal(rows.at(-1).avatarOnline, false);
+  assert.equal(rows.at(-1).avatarDimmed, true);
   const cachedDisk = new Map();
   const write = Promise.withResolvers();
   const preferences = { get: async key => cachedDisk.get(key) ?? '', put: async (key, value) => cachedDisk.set(key, value),

@@ -426,3 +426,18 @@ test('passive group restore stays unread until there is a transcript interaction
   workspace.markTranscriptInteraction();
   assert.deepEqual(reads, ['interaction', [['new'], true, true]]);
 });
+
+test('segmented activation skips the selected and disabled labels and allows available labels', () => {
+  const segmented = read('components/common/UiSegmented.ets');
+  const method = segmented.match(/^  private activate\([\s\S]+?^  \}/m)[0];
+  const create = Function(stripTypeScriptTypes('class Segmented {' + method + '}') + 'return new Segmented();');
+  const activations = [];
+  const view = Object.assign(create(), { selectedIndex: 0, disabledIndexes: [2],
+    onSelectionChange: index => activations.push(index) });
+  view.activate(0);
+  view.activate(2);
+  view.activate(1);
+  view.selectedIndex = 1;
+  view.activate(1);
+  assert.deepEqual(activations, [1]);
+});

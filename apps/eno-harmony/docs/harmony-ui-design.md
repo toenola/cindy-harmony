@@ -130,7 +130,7 @@
 | 列表行 / 分组标题 | List/ListItem/ListItemGroup + ComposeListItem，`UiListRow / UiListGroup`（SubHeader） | HarmonySettingsRow/Group 调用迁移时换公共组件，当前先并存，不修改调用方。复杂任务行保留业务内容，需原生横滑操作可选 HdsListItem；整行与尾部独立动作要分别确认读屏和键盘。 |
 | 卡片 | 列表专用卡优先 HdsListItemCard，任意内容容器用 `UiCard` | 用量或设置卡可逐步收敛，图表等保留自有内容；不叠加系统样式已有的阴影。 |
 | 空状态、异常 | ExceptionPrompt 用于异常，`UiInlineError`；`UiEmptyState` 用原生 Text/Button 组合 | 空不等于错，说明下一步；错误重试由调用方在可恢复时提供，别将既有空态一起换成告警。 |
-| 分段控件 | CapsuleSegmentButtonV2，`UiSegmented` | 替换 ChatSegmented。调用方控制选中索引，组件管输入和原生选中动画。不要用 Tabs 实现同一区域的短筛选。 |
+| 分段控件 | CapsuleSegmentButtonV2，`UiSegmented` | 调用方控制选中索引，CapsuleSegmentButtonV2 负责外观和选中动画。各段用等宽点击区，支持读屏和键盘激活。滑动不切段，竖滑交给外层滚动容器。不要用 Tabs 实现同一区域的短筛选。 |
 | 搜索框、表单编辑 | Search / TextInput | 任务搜索直接使用原生 Search，普通输入使用 TextInput；保留搜索提交、清除与键盘行为。 |
 | 开关 | Toggle(Switch) | 设置/伙伴/群聊开关保留原生语义；不要用颜色模拟开关状态。 |
 | 标签与筛选 | Chip / ChipGroup、Filter | 可选 Chip 用原生选中，静态标签不做按钮。多个独立维度可用 Filter；复杂任务筛选仍可依弹层标准使用选择表单。 |

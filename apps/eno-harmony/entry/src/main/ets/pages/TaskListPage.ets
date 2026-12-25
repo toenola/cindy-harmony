@@ -7,7 +7,6 @@ import { AppConfig } from '../AppConfig';
 import { recordOrEmpty } from '../core/tasks/TaskModels';
 import { HomeGroupDirectory } from '../core/chat/HomeGroupDirectory';
 import { HomeGroupRow, HomeCompanionOrder, homeGroups, homeSearchNeedle, matchesHomeGroup, mergeHomeGroups, orderHomeCompanions } from '../core/chat/HomeGroupRows';
-import { BotGroupDuoAvatar } from '../components/companions/BotGroupDuoAvatar';
 import { DrawerCompanionRow } from '../components/companions/DrawerCompanionRow';
 import { HomeGroupBadge } from '../components/companions/HomeGroupBadge';
 import { GLASS_RIM_WIDTH } from '../components/common/UiSurfaceTokens';
@@ -31,7 +30,7 @@ import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { DRAWER_AVATAR, DRAWER_COMPANION_AVATAR, DRAWER_GLASS_LEVEL, DRAWER_GROUP_MIN_HEIGHT } from '../components/common/UiSurfaceTokens';
+import { DRAWER_AVATAR, DRAWER_GLASS_LEVEL, DRAWER_GROUP_MIN_HEIGHT } from '../components/common/UiSurfaceTokens';
 import { DrawerGesture, drawerWidth, drawerSettlesOpen, drawerOpeningMotion } from '../components/common/TaskDrawer';
 import { DrawerSurface, surfaceSelectionFill, UiCardSurface } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
@@ -219,7 +218,6 @@ const PROJECT_INLINE_LIMIT = 3;
 
 interface DrawerTeammateBinding { row: TeammateRosterEntry }
 interface DrawerGroupBinding { row: HomeGroupRow }
-interface DrawerGroupAvatarBinding { row?: HomeGroupRow }
 
 interface TaskSectionHeaderBinding {
   stateKey?: string;
@@ -4104,7 +4102,8 @@ struct TaskListPage {
     if (this.teammateCompact) {
       ListItem() {
         CompanionStrip({
-          online: (row: TeammateRosterEntry): boolean => this.teammateAvatarOnline(row),
+          onlineDeviceIds: this.connectionStatus === 'online' ? this.devices.filter((device: PresenceSnapshot): boolean =>
+            device.online && device.remoteControlEnabled).map((device: PresenceSnapshot): string => device.deviceId) : [],
           offlineDeviceIds: this.teammateOfflineDeviceIds(),
           alerts: this.partnerAlerts, completedKeys: this.partnerDone, pinnedKeys: this.pinnedTeammates,
           togglePin: (row: TeammateRosterEntry): void => this.toggleCompanionPin(row),
@@ -4175,35 +4174,18 @@ struct TaskListPage {
   }
 
   @Builder
-  drawerTeammateAvatar($$: DrawerTeammateBinding) {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      TeammateAvatar({ teammate: $$.row, online: this.teammateAvatarOnline($$.row), diameter: DRAWER_COMPANION_AVATAR })
-        .opacity(this.teammateOfflineDeviceIds().includes($$.row.deviceId) ? 0.55 : 1)
-      if (this.partnerAlerts.includes(homeTeammateKey($$.row)) || this.partnerDone.includes(homeTeammateKey($$.row))) {
-        Circle().width(10).height(10).fill(this.partnerAlerts.includes(homeTeammateKey($$.row)) ?
-          $r('app.color.project_icon_yellow') : this.taskStatusTint('done'))
-          .stroke($r('app.color.bg_page')).strokeWidth(1.5).accessibilityText(this.teammateStatusLabel($$.row))
-      }
-    }
-  }
-
-  @Builder
   teammateRow($$: DrawerTeammateBinding) {
     DrawerCompanionRow({ title: $$.row.name, deviceLabel: this.companionDeviceLabel($$.row.deviceId),
       preview: this.teammateRunning($$.row) ? $r('app.string.teammate_activity_running') : $$.row.preview,
       pinned: this.pinnedTeammates.includes(this.teammateKey($$.row)),
       selected: this.chatDetailRequest === null && this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id,
-      avatar: (): void => this.drawerTeammateAvatar({ row: $$.row }),
+      teammate: $$.row, avatarOnline: this.teammateAvatarOnline($$.row),
+      avatarDimmed: this.teammateOfflineDeviceIds().includes($$.row.deviceId),
+      avatarStatusColor: this.partnerAlerts.includes(homeTeammateKey($$.row)) ? $r('app.color.project_icon_yellow') :
+        this.partnerDone.includes(homeTeammateKey($$.row)) ? this.taskStatusTint('done') : undefined,
+      avatarStatusLabel: this.teammateStatusLabel($$.row),
       onOpen: (): void => this.openTeammate($$.row),
     }).bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
-  }
-
-  @Builder
-  drawerGroupAvatar($$: DrawerGroupAvatarBinding) {
-    if ($$.row) {
-      BotGroupDuoAvatar({ group: $$.row, diameter: DRAWER_COMPANION_AVATAR, identities: this.visibleTeammates,
-        online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
-    }
   }
 
   @Builder
@@ -4218,7 +4200,7 @@ struct TaskListPage {
         ($$.row.preview || ($$.row.deviceId || $$.row.preview === '' ? $r('app.string.v165_group_no_messages') : '')),
       pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
       selected: this.selectedGroupKey === $$.row.key(),
-      avatar: (): void => this.drawerGroupAvatar({ row: this.visibleGroupMap.get($$.row.key()) }),
+      group: $$.row, identities: this.visibleTeammates, avatarOnline: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId),
       badge: (): void => this.drawerGroupBadge({ row: $$.row }),
       onOpen: (): void => this.openDrawerGroup($$.row),
     })

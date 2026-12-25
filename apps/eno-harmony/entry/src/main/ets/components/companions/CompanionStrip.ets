@@ -43,6 +43,8 @@ interface CompanionCellBinding {
   row: TeammateRosterEntry;
 }
 
+interface CompanionGroupBinding { row: HomeGroupRow }
+
 @Component
 export struct CompanionStrip {
   @StorageProp(PIN_REVISION) private groupPinRevision: number = 0;
@@ -67,7 +69,9 @@ export struct CompanionStrip {
     return keys;
   }
   @Prop offlineDeviceIds: string[] = [];
-  online: (row: TeammateRosterEntry) => boolean = (_row: TeammateRosterEntry): boolean => false;
+  @Prop onlineDeviceIds: string[] = [];
+
+  private online(row: TeammateRosterEntry): boolean { return this.onlineDeviceIds.includes(row.deviceId); }
   @Prop completedKeys: string[] = [];
   @Prop pinnedKeys: string[] = [];
   togglePin: (row: TeammateRosterEntry) => void = (_row: TeammateRosterEntry): void => {};
@@ -141,20 +145,20 @@ export struct CompanionStrip {
   }
 
   @Builder
-  groupCell(group: HomeGroupRow) {
+  groupCell($$: CompanionGroupBinding) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        BotGroupDuoAvatar({ group: group, diameter: COMPANION_AVATAR_SIZE, identities: this.identities,
-          online: !group.deviceId || this.groupOnlineDevices.includes(group.deviceId) })
-        HomeGroupBadge({ group: group })
+        BotGroupDuoAvatar({ group: $$.row, diameter: COMPANION_AVATAR_SIZE, identities: this.identities,
+          online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
+        HomeGroupBadge({ group: $$.row })
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-      this.nameLabel(group.title, this.groupPinRevision >= 0 && conversationPins.time(group.id, group.deviceId) > 0, 1)
+      this.nameLabel($$.row.title, this.groupPinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0, 1)
     }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
       .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT).focusable(true)
-      .backgroundColor(surfaceSelectionFill(this.selectedGroupKey === group.key()))
-      .accessibilitySelected(this.selectedGroupKey === group.key())
-      .bindContextMenu(this.groupPinMenu(group), ResponseType.LongPress)
-      .onClick(() => this.openGroup(group))
+      .backgroundColor(surfaceSelectionFill(this.selectedGroupKey === $$.row.key()))
+      .accessibilitySelected(this.selectedGroupKey === $$.row.key())
+      .bindContextMenu(this.groupPinMenu($$.row), ResponseType.LongPress)
+      .onClick(() => this.openGroup($$.row))
   }
 
   build() {
@@ -162,7 +166,7 @@ export struct CompanionStrip {
       Row({ space: 8 }) {
         ForEach(this.renderKeys(), (key: string) => {
           if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry }, key)
-          else if (this.groups.has(key)) this.groupCell(this.groups.get(key) as HomeGroupRow)
+          else if (this.groups.has(key)) this.groupCell({ row: this.groups.get(key) as HomeGroupRow })
         }, (key: string): string => key)
       }.justifyContent(FlexAlign.Start).alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
     }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)

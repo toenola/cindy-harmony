@@ -1,5 +1,9 @@
+import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
+import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
+import { TeammateAvatar } from '../TeammateAvatar';
+import { BotGroupDuoAvatar } from './BotGroupDuoAvatar';
 import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTAINER, UI_SPACE_PAGE, UI_SPACE_TIGHT } from '../UiKit';
-import { DRAWER_COMPANION_GAP, DRAWER_COMPANION_MIN_HEIGHT, DRAWER_COMPANION_PADDING_X,
+import { DRAWER_COMPANION_AVATAR, DRAWER_COMPANION_GAP, DRAWER_COMPANION_MIN_HEIGHT, DRAWER_COMPANION_PADDING_X,
   DRAWER_COMPANION_PADDING_Y, DRAWER_COMPANION_ROW_GAP } from '../common/UiSurfaceTokens';
 import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 
@@ -14,7 +18,13 @@ export struct DrawerCompanionRow {
   @Prop preview: ResourceStr = '';
   @Prop pinned: boolean = false;
   @Prop selected: boolean = false;
-  @BuilderParam avatar: () => void;
+  @Prop group?: HomeGroupRow;
+  @Prop teammate?: TeammateRosterEntry;
+  @Prop identities: TeammateRosterEntry[] = [];
+  @Prop avatarOnline: boolean = false;
+  @Prop avatarDimmed: boolean = false;
+  @Prop avatarStatusColor?: ResourceColor;
+  @Prop avatarStatusLabel: string = '';
   @BuilderParam badge: () => void = this.emptyBadge;
   onOpen: () => void = (): void => {};
 
@@ -30,7 +40,19 @@ export struct DrawerCompanionRow {
 
   build() {
     Row({ space: DRAWER_COMPANION_GAP }) {
-      this.avatar()
+      if (this.group) {
+        BotGroupDuoAvatar({ group: this.group, diameter: DRAWER_COMPANION_AVATAR, identities: this.identities,
+          online: this.avatarOnline })
+      } else if (this.teammate) {
+        Stack({ alignContent: Alignment.TopEnd }) {
+          TeammateAvatar({ teammate: this.teammate, online: this.avatarOnline, diameter: DRAWER_COMPANION_AVATAR })
+            .opacity(this.avatarDimmed ? 0.55 : 1)
+          if (this.avatarStatusColor !== undefined) {
+            Circle().width(10).height(10).fill(this.avatarStatusColor)
+              .stroke($r('app.color.bg_page')).strokeWidth(1.5).accessibilityText(this.avatarStatusLabel)
+          }
+        }
+      }
       Column({ space: UI_SPACE_TIGHT }) {
         if (this.pinned) {
           Text($r('app.string.link162_pinned')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.accent'))
