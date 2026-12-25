@@ -518,7 +518,7 @@ export struct ChatHomePanel {
         }
         .onRefreshing((): void => { void this.pullHostRefresh(); }).layoutWeight(1).width('100%')
       }else if(this.mode==='host'){
-        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
+        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,localCompanions:this.localCompanions,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },

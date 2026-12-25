@@ -4,10 +4,16 @@ import { ChatActor, ChatAssistantComputer, ChatHttpError, ChatJoinDecision, Chat
 import { ChatInviteShares } from '../../../core/chat/ChatInvitationStore';
 import { ChatJoinRequestPage, cloudJoinPolicy } from '../../../core/chat/ChatJoinControl';
 import { ChatStore } from '../../../core/chat/ChatStore';
+import { TeammateRosterEntry } from '../../../core/tasks/TeammateRoster';
 import { GroupInviteCandidate, GroupSettingsComputer, GroupSettingsData, GroupSettingsInput, GroupSettingsMember,
   GroupSettingsSource, groupAvatarEntry } from './GroupSettingsModel';
 
 const ASSISTANT_AVATAR = 'cindy://avatar/preset/cindy';
+
+export function cloudMemberAvatar(member: ChatMember, name: string): TeammateRosterEntry {
+  return groupAvatarEntry(member.id, name,
+    member.assistant === true ? ASSISTANT_AVATAR : member.groupAvatar ?? member.avatar ?? '');
+}
 
 export class CloudGroupSettings implements GroupSettingsSource {
   private readonly store: ChatStore;
@@ -123,8 +129,7 @@ export class CloudGroupSettings implements GroupSettingsSource {
     row.ownerName = member.ownerName ?? this.store.page!.snapshot.members.find((other: ChatMember): boolean =>
       other.id === member.ownerActorId && other.kind === 'human' && other.state === 'joined')?.name ?? '';
     row.customAvatar = !!member.groupAvatar;
-    row.avatar = groupAvatarEntry(member.id, row.name,
-      row.assistant ? ASSISTANT_AVATAR : member.groupAvatar ?? member.avatar ?? '');
+    row.avatar = cloudMemberAvatar(member, row.name);
     return row;
   }
 

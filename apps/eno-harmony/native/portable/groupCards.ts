@@ -34,18 +34,36 @@ export function chatMentionSegments(text: string, message: Parameters<typeof cha
 }
 
 import { readBotGroupProcessMessages, projectBotGroupProcess, type BotGroupProcessMessage, type BotGroupProcessRef } from '../../../../packages/maker-shared/src/botGroupProcess'
+import { projectWorkActivities, resolveWorkStepState, summarizeTeammateWork, type ProjectedToolActivity } from '../../../../packages/maker-shared/src/workActivityProjection'
+import { describeToolUse, type ToolUseDescriptor } from '../../../../packages/maker-shared/src/toolUseDescriptor'
+
+function processLine(descriptor: ToolUseDescriptor, key = '', hasError = false) {
+  const named = descriptor.kind === 'command' && !descriptor.command
+    ? { ...descriptor, command: descriptor.toolName } : descriptor
+  return { kind: 'tool', key, toolName: descriptor.toolName, descriptor: named, status: 'done', hasError }
+}
+
+function toolLine(activity: ProjectedToolActivity) {
+  const { toolName, toolInput } = activity.message
+  const source = describeToolUse(toolName ?? '', toolInput, activity.message)
+  const descriptor = source.kind === 'command' && activity.intentOverride && !source.description
+    ? { ...source, intent: activity.intentOverride } : source
+  return processLine(descriptor, activity.key, resolveWorkStepState(activity, source) === 'error')
+}
 
 export async function loadGroupProcess(
   ref: BotGroupProcessRef, read: (clientId: string) => Promise<BotGroupProcessMessage[]>, cancelled: () => boolean,
 ) {
   const messages = await readBotGroupProcessMessages(ref, read, cancelled)
   const process = projectBotGroupProcess(messages, false)
-  const entries = process.segments.flatMap(segment => segment.kind === 'content'
-    ? [{ id: segment.key, kind: 'text', value: segment.item.text ?? '' }]
-    : segment.items.flatMap(item => item.kind === 'thinking'
-      ? [{ id: item.key, kind: 'thinking', value: '' }]
-      : (item.toolCalls ?? []).map(tool => ({ id: tool.clientId, kind: 'tool', value: tool.toolName ?? '' }))))
-  return { entries, durationMs: process.durationMs ?? -1 }
+  const segments = process.segments.map(segment => {
+    if (segment.kind === 'content') return { id: segment.key, kind: 'text', text: segment.item.text ?? '', lines: [] }
+    const { activities } = projectWorkActivities(segment.items, false, true)
+    const { latestTool } = summarizeTeammateWork(activities)
+    return { id: segment.key, kind: 'work', text: '', ...(latestTool ? { title: processLine(latestTool) } : {}),
+      lines: activities.flatMap(activity => activity.kind === 'tool' ? [toolLine(activity)] : []) }
+  })
+  return { segments, durationMs: process.durationMs ?? -1 }
 }
 
 export { parseBotGroupAttachmentLinkHref } from '../../../../packages/maker-shared/src/botGroupAttachmentLinks'

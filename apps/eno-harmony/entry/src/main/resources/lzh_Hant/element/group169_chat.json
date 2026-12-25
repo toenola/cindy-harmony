@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "此番無可示之處理記錄"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "已思"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "尚無與議或見及之話題"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "此群尚無話題"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "無相合之話題"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "錄之"
     }
   ]
 }

@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "Für diese Antwort sind keine Prozessdetails vorhanden"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "Nachgedacht"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "Noch keine Threads mit deiner Beteiligung oder Erwähnung"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "Noch keine Threads in dieser Gruppe"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "Keine passenden Threads"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "Kopieren"
     }
   ]
 }

@@ -32,7 +32,9 @@ export function computeBotGroupSlowmodeCooldownMs(input: GroupCooldown): number
 export interface ChatMentionSegment { text: string; tone: string }
 export function chatMentionSegments(text: string, message: Object, roster: Object[], selfMemberId: string): ChatMentionSegment[]
 
-export interface GroupProcessEntry { id: string; kind: string; value: string }
-export interface GroupProcessView { entries: GroupProcessEntry[]; durationMs: number }
+export interface GroupProcessSegment {
+  id: string; kind: string; text: string; title?: Record<string, Object>; lines: Record<string, Object>[]
+}
+export interface GroupProcessView { segments: GroupProcessSegment[]; durationMs: number }
 export function loadGroupProcess(ref: Object, read: (clientId: string) => Promise<Object[]>, cancelled: () => boolean): Promise<GroupProcessView>
 export function parseBotGroupAttachmentLinkHref(url: string): string | null

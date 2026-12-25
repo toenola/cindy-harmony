@@ -81,6 +81,7 @@ export struct ConversationNavigation {
 export struct ConversationHeaderSurface {
   @Prop surface: ResourceColor = $r('app.color.task_detail_surface');
   @Prop tintControls: boolean = false;
+  @Prop maskHeight: number = CONVERSATION_HEADER_MASK_HEIGHT;
   @BuilderParam content: () => void;
 
   build() {
@@ -96,7 +97,7 @@ export struct ConversationHeaderSurface {
             })
             .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
         }
-        .width('100%').height(CONVERSATION_HEADER_MASK_HEIGHT)
+        .width('100%').height(this.maskHeight)
         .position({ x: 0, y: 0 })
         .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
         .hitTestBehavior(HitTestMode.None)

@@ -4198,9 +4198,11 @@ struct TaskListPage {
   }
 
   @Builder
-  drawerGroupAvatar($$: DrawerGroupBinding) {
-    BotGroupDuoAvatar({ group: $$.row, diameter: DRAWER_COMPANION_AVATAR, identities: this.visibleTeammates,
-      online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
+  drawerGroupAvatar(key: string) {
+    if (this.visibleGroupMap.has(key)) {
+      BotGroupDuoAvatar({ group: this.visibleGroupMap.get(key)!, diameter: DRAWER_COMPANION_AVATAR, identities: this.visibleTeammates,
+        online: !this.visibleGroupMap.get(key)!.deviceId || this.groupOnlineDevices.includes(this.visibleGroupMap.get(key)!.deviceId) })
+    }
   }
 
   @Builder
@@ -4215,7 +4217,7 @@ struct TaskListPage {
         ($$.row.preview || ($$.row.deviceId || $$.row.preview === '' ? $r('app.string.v165_group_no_messages') : '')),
       pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
       selected: this.selectedGroupKey === $$.row.key(),
-      avatar: (): void => this.drawerGroupAvatar({ row: $$.row }),
+      avatar: (): void => this.drawerGroupAvatar($$.row.key()),
       badge: (): void => this.drawerGroupBadge({ row: $$.row }),
       onOpen: (): void => this.openDrawerGroup($$.row),
     })

@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "Balasan ini tidak punya catatan proses untuk ditampilkan"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "Sudah berpikir"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "Belum ada thread yang kamu ikuti atau yang menyebutmu"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "Belum ada thread di grup ini"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "Tidak ada thread yang cocok"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "Salin"
     }
   ]
 }

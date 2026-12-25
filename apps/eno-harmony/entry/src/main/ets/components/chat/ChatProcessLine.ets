@@ -1,12 +1,65 @@
 import { AppServices } from '../../core/AppServices';
 import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
-import { GroupProcessEntry, loadGroupProcess } from '../../core/chat/groupCards';
+import { GroupProcessSegment, loadGroupProcess } from '../../core/chat/groupCards';
 import { DlInvokeOptions } from '../../core/device-link/DlClient';
+import { formatHistoryWorkLine } from '../../core/messages/HistoryLinePresentation';
+import { readStr } from '../../core/tasks/TaskModels';
 import { unwrapInvokeResult } from '../../core/tasks/TaskStore';
 import { ChatMessageBody } from './ChatMessageBody';
 import { UiActionButton } from '../common/UiActions';
 import { harmonyV12String } from '../../core/HarmonyStrings';
-import { UI_FONT_CAPTION, UI_ICON_SIZE_STANDARD, UI_SPACE_INLINE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { GROUP_PROCESS_RAIL_INSET } from '../common/UiSurfaceTokens';
+import { UI_FONT_CAPTION, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN,
+  uiAnimateState, uiRevealTransition } from '../UiKit';
+
+@Component
+struct ChatProcessWork {
+  segment: GroupProcessSegment = { id: '', kind: 'work', text: '', lines: [] };
+  @State private expanded: boolean = false;
+
+  private lineText(line: Record<string, Object>): string {
+    const context = this.getUIContext().getHostContext();
+    return formatHistoryWorkLine(line, (key: string, args: string[]): string => harmonyV12String(context, key, ...args));
+  }
+
+  @Builder
+  private toolLine(line: Record<string, Object>) {
+    Row({ space: UI_SPACE_INLINE }) {
+      SymbolGlyph(line['hasError'] === true ? $r('sys.symbol.exclamationmark_circle') : $r('sys.symbol.checkmark'))
+        .fontSize(UI_FONT_CAPTION)
+        .fontColor([line['hasError'] === true ? $r('app.color.danger') : $r('app.color.text_tertiary')])
+      Text(this.lineText(line)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+    }.width('100%')
+  }
+
+  build() {
+    Column() {
+      if (this.segment.title) {
+        Row({ space: UI_SPACE_INLINE }) {
+          SymbolGlyph($r('sys.symbol.code')).fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_secondary')])
+          Text(this.lineText(this.segment.title)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+          SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+            .fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_tertiary')])
+        }.constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+          .accessibilityRole(AccessibilityRoleType.BUTTON)
+          .onClick((): void => uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; }))
+        if (this.expanded) {
+          Column({ space: UI_SPACE_INLINE }) {
+            ForEach(this.segment.lines, (line: Record<string, Object>) => { this.toolLine(line) },
+              (line: Record<string, Object>): string => readStr(line, 'key'))
+          }.width('100%').padding({ left: UI_SPACE_PAGE, bottom: UI_SPACE_INLINE }).transition(uiRevealTransition())
+        }
+      } else {
+        Row({ space: UI_SPACE_INLINE }) {
+          SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_secondary')])
+          Text($r('app.string.group169_process_thought')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        }
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+}
 
 @Component
 export struct ChatProcessLine {
@@ -19,7 +72,7 @@ export struct ChatProcessLine {
   @State private failed: boolean = false;
   @State private loaded: boolean = false;
   @State private measuredDuration: number = -1;
-  @State private entries: GroupProcessEntry[] = [];
+  @State private segments: GroupProcessSegment[] = [];
   private request: number = 0;
 
   aboutToDisappear(): void { this.request++; }
@@ -58,7 +111,7 @@ export struct ChatProcessLine {
         return value as Object[];
       }, (): boolean => !current());
       if (!current()) return;
-      this.entries = result.entries;
+      this.segments = result.segments;
       this.loaded = true;
       this.measuredDuration = result.durationMs;
     } catch (_error) {
@@ -69,7 +122,7 @@ export struct ChatProcessLine {
   }
 
   private toggle(): void {
-    this.expanded = !this.expanded;
+    uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; });
     if (!this.expanded) { this.request++; this.pending = false; }
     else if (!this.loaded) void this.load();
   }
@@ -95,34 +148,44 @@ export struct ChatProcessLine {
     return harmonyV12String(context, 'group169_took', duration);
   }
 
+  @Builder
+  private details() {
+    Column({ space: UI_SPACE_GROUP }) {
+      if (this.pending) {
+        LoadingProgress().width(UI_SPACE_PAGE).height(UI_SPACE_PAGE)
+      } else if (this.failed) {
+        Text($r('app.string.group169_unavailable')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        UiActionButton({ label: $r('app.string.group169_retry'), compact: true, onAction: (): void => { void this.load(); } })
+      } else if (this.loaded && !this.segments.length) {
+        Text($r('app.string.group169_empty')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+      }
+      ForEach(this.segments, (segment: GroupProcessSegment) => {
+        if (segment.kind === 'text') {
+          ChatMessageBody({ content: segment.text, rich: true, onPublicImage: this.onPublicImage,
+            messageKey: JSON.stringify(['group-process', this.target()?.executionId, segment.id]) })
+        } else {
+          ChatProcessWork({ segment: segment })
+        }
+      }, (segment: GroupProcessSegment): string => segment.id)
+    }.width('100%').alignItems(HorizontalAlign.Start)
+      .padding({ left: UI_SPACE_GROUP })
+      .border({ width: { left: 1 }, color: $r('app.color.border') })
+  }
+
   build() {
-    Column({ space: UI_SPACE_TIGHT }) {
+    Column() {
       Row({ space: UI_SPACE_TIGHT }) {
-        SymbolGlyph($r('sys.symbol.doc_text')).fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_tertiary')])
+        SymbolGlyph($r('sys.symbol.layer')).fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_tertiary')])
         Text(this.label()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
         SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
           .fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_tertiary')])
-      }.height(UI_ICON_SIZE_STANDARD)
-        .responseRegion({ x: 0, y: (UI_ICON_SIZE_STANDARD - UI_TOUCH_TARGET_MIN) / 2,
-          width: '100%', height: UI_TOUCH_TARGET_MIN })
+      }.height(UI_TOUCH_TARGET_MIN)
         .accessibilityRole(AccessibilityRoleType.BUTTON).onClick((): void => this.toggle())
       if (this.expanded) {
-        if (this.pending) {
-          LoadingProgress().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE)
-        } else if (this.failed) {
-          Text($r('app.string.group169_unavailable')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          UiActionButton({ label: $r('app.string.group169_retry'), compact: true, onAction: (): void => { void this.load(); } })
-        } else if (this.loaded && !this.entries.length) {
-          Text($r('app.string.group169_empty')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-        }
-        ForEach(this.entries, (entry: GroupProcessEntry) => {
-          if (entry.kind === 'text') {
-            ChatMessageBody({ content: entry.value, rich: true, onPublicImage: this.onPublicImage,
-              messageKey: JSON.stringify(['group-process', this.target()?.executionId, entry.id]) })
-          } else Text(entry.kind === 'thinking' ? $r('app.string.sys_thinking') : entry.value)
-            .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-        }, (entry: GroupProcessEntry): string => entry.id)
+        Column() { this.details() }.width('100%').padding({ left: GROUP_PROCESS_RAIL_INSET })
+          .transition(uiRevealTransition())
       }
     }.alignItems(HorizontalAlign.Start)
+      .margin({ top: -UI_SPACE_INLINE, bottom: this.expanded ? 0 : -UI_SPACE_INLINE })
   }
 }

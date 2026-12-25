@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "이 응답에 표시할 처리 기록이 없습니다"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "생각함"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "참여했거나 멘션된 스레드가 아직 없습니다"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "이 그룹에 아직 스레드가 없습니다"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "일치하는 스레드가 없습니다"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "복사"
     }
   ]
 }

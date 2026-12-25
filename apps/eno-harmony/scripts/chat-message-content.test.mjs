@@ -74,8 +74,31 @@ test('the inline process shows commentary and tools before the next prompt, and 
   ];
   const readPage = async id => { assert.equal(id, 'anchor'); return rows; };
   const result = await loadGroupProcess({ clientId: 'anchor' }, readPage, () => false);
-  assert.deepEqual(result.entries.map(row => [row.kind, row.value]), [['text', 'Checking the totals.'], ['tool', 'Read']]);
-  assert.deepEqual((await loadGroupProcess({ clientId: 'anchor' }, readPage, () => true)).entries, []);
+  assert.deepEqual(result.segments.map(row => [row.kind, row.text, row.lines.length]), [['text', 'Checking the totals.', 0], ['work', '', 1]]);
+  assert.deepEqual((await loadGroupProcess({ clientId: 'anchor' }, readPage, () => true)).segments, []);
+});
+
+test('the inline process groups tools between commentary and names them like the task page', async () => {
+  const tool = (clientId, toolName, input) => ({ clientId, role: 'tool_use', toolUseId: clientId, content: { toolName, input } });
+  const rows = [
+    { clientId: 'anchor', role: 'user', content: 'question' },
+    { clientId: 'thought', role: 'thinking', content: 'private reasoning' },
+    { clientId: 'comment', role: 'assistant', content: 'Checking the logs.', agentMeta: { assistantPhase: 'commentary' } },
+    tool('bare', 'exec', null),
+    tool('query', 'mcp:orders:mysql_execute_sql', { sql: 'select 1' }),
+    tool('read', 'Read', { file_path: '/work/report.md' }),
+    { clientId: 'done', role: 'assistant', content: 'answer', agentMeta: { assistantPhase: 'final_answer', turnCompleted: true } },
+  ];
+  const { segments } = await loadGroupProcess({ clientId: 'anchor' }, async id => id === 'anchor' ? rows : rows.slice(-1), () => false);
+  const naming = ['tasks/TaskModels', 'messages/WaitDuration', 'messages/HistoryLinePresentation'].map(read).join('\n')
+    .replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, '');
+  const formatHistoryWorkLine = Function(stripTypeScriptTypes(naming) + '\nreturn formatHistoryWorkLine;')();
+  const label = line => formatHistoryWorkLine(line, (key, args) => [key.replace('v132_history_action_', ''), ...args].join(' ').trim());
+  assert.deepEqual(segments.map(row => row.kind), ['work', 'text', 'work']);
+  assert.equal(segments[0].title, undefined);
+  assert.doesNotMatch(JSON.stringify(segments), /private reasoning/);
+  assert.deepEqual(segments[2].lines.map(label), ['run_command', 'use orders · mysql execute sql', 'read report.md']);
+  assert.equal(label(segments[2].title), 'read report.md');
 });
 
 function richSender(page) {

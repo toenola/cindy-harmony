@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "Aucun détail du traitement à afficher pour cette réponse"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "Réflexion"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "Aucun fil auquel vous avez participé ou où vous avez été mentionné"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "Aucun fil dans ce groupe pour le moment"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "Aucun fil correspondant"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "Copier"
     }
   ]
 }

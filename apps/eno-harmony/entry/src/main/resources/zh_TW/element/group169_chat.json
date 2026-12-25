@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "本輪沒有可顯示的過程記錄"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "已思考"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "還沒有你參與或提到你的話題"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "這個群聊還沒有話題"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "沒有符合的話題"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "複製"
     }
   ]
 }

@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "这条回复没有可显示的过程记录"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "已思考"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "还没有你参与或提到你的话题"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "这个群聊还没有话题"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "没有匹配的话题"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "复制"
     }
   ]
 }

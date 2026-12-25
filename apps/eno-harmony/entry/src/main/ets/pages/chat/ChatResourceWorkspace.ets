@@ -5,13 +5,14 @@ import { ChatProcessLine } from '../../components/chat/ChatProcessLine';
 import { ChatMember } from '../../core/chat/ChatModels';
 import { ChatMentionSegment, chatMentionSegments } from '../../core/chat/groupCards';
 import { GROUP_QUOTE_STRIPE } from '../../components/common/UiSurfaceTokens';
-import { CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
+import { CONVERSATION_HEADER_TITLE_MASK_HEIGHT, CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
 import { ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
 import { ConversationContextSheet, conversationContextSheetOptions } from '../../components/ConversationContextSheet';
 import { ConversationScaffold } from '../../components/ConversationScaffold';
 import { DrawerGesture } from '../../components/common/TaskDrawer';
+import { hostMemberAvatar } from '../../components/chat/settings/HostGroupSettings';
 import { ChatSelectText } from '../../components/chat/ChatSelectText';
 import { ChatThreadEntry } from '../../components/chat/ChatThreadEntry';
 import { ThreadResponder, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
@@ -37,7 +38,7 @@ import { HostMessageCards } from '../../components/chat/HostMessageCards';
 import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../components/common/UiActions';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
-import { UiInlineError } from '../../components/common/UiStatus';
+import { UiEmptyState, UiInlineError } from '../../components/common/UiStatus';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN, UI_ICON_SIZE_STANDARD } from '../../components/UiKit';
 import { ConversationComposer, ComposerImage } from '../../components/ConversationComposer';
@@ -57,6 +58,7 @@ import { ChatDraftText, consumeChatDraftText } from '../../core/chat/ChatDraftHa
 /** Host resource groups keep their existing path. Cloud-only topic/reaction controls are not fabricated. */
 @Component
 export struct ChatResourceWorkspace {
+  @Prop localCompanions: TeammateRosterEntry[] = [];
   @Prop keyboardInset: number = 0;
   @Prop bottomInset: number = 0;
   private conversationScroller: Scroller = new Scroller();
@@ -304,12 +306,20 @@ export struct ChatResourceWorkspace {
   private groupMark(): HomeGroupRow {
     const row = new HomeGroupRow();
     row.title = this.title();
-    const members = this.store?.groupData()?.['members'] as Record<string, Object>[] | undefined;
+    const group = this.version >= 0 ? this.store?.groupData() : undefined;
+    const deviceId = this.store?.adapter.deviceId ?? '';
+    row.deviceId = deviceId;
+    row.picture = readStr(group, 'avatarUrl');
+    const members = group?.['members'] as Record<string, Object>[] | undefined;
     row.members = (members ?? []).map((member: Record<string, Object>): TeammateRosterEntry => {
       const entry = new TeammateRosterEntry();
       entry.id = String(member['botId'] ?? '');
       entry.name = String(member['name'] ?? member['botName'] ?? '');
       entry.avatarFallback = Array.from(entry.name)[0] ?? '';
+      const avatar = hostMemberAvatar(member, entry.name, group?.['serverBacked'] === true, deviceId, this.localCompanions);
+      entry.deviceId = avatar.deviceId;
+      entry.avatarKind = avatar.avatarKind;
+      entry.avatarValue = avatar.avatarValue;
       return entry;
     });
     return row;
@@ -398,7 +408,8 @@ export struct ChatResourceWorkspace {
 
   @Builder
   conversationHeader() {
-    ConversationHeaderSurface({ content: (): void => this.centeredHeader() })
+    ConversationHeaderSurface({ tintControls: true, maskHeight: CONVERSATION_HEADER_TITLE_MASK_HEIGHT,
+      content: (): void => this.centeredHeader() })
   }
 
   @Builder
@@ -436,11 +447,15 @@ export struct ChatResourceWorkspace {
 
   @Builder
   topicContent() {
-    UiCard({ inset: 0 }) {
-      ForEach(this.topics(), (message: ChatHostMessage) => {
-        UiListRow({ label: message.authorName, detail: message.content, showChevron: true,
-          onRowClick: (): void => { this.topicsOpen = false; this.topicId = message.id; } })
-      }, (message: ChatHostMessage): string => message.id)
+    if (this.version >= 0 && this.topics().length) {
+      UiCard({ inset: 0 }) {
+        ForEach(this.topics(), (message: ChatHostMessage) => {
+          UiListRow({ label: message.authorName, detail: message.content, showChevron: true,
+            onRowClick: (): void => { this.topicsOpen = false; this.topicId = message.id; } })
+        }, (message: ChatHostMessage): string => message.id)
+      }
+    } else {
+      UiEmptyState({ heading: $r('app.string.group169_topics_empty_all') })
     }
   }
 

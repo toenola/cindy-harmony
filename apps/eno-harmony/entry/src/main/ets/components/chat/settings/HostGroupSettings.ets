@@ -9,6 +9,14 @@ import { GroupInviteCandidate, GroupSettingsComputer, GroupSettingsData, GroupSe
 
 const JOIN_FIELDS: string[] = ['joinScope', 'joinVerification', 'memberInvitePermission', 'botInvitePermission', 'disablePublicAddress'];
 
+export function hostMemberAvatar(member: Record<string, Object>, name: string, serverBacked: boolean, deviceId: string,
+  companions: TeammateRosterEntry[]): TeammateRosterEntry {
+  const botId = readStr(member, 'botId');
+  const bot = !serverBacked || member['actorKind'] === 'bot';
+  return companions.find((entry: TeammateRosterEntry): boolean => bot && entry.deviceId === deviceId && entry.id === botId)
+    ?? groupAvatarEntry(botId, name, readStr(member, 'avatarUrl') || readStr(member, 'avatar'), deviceId);
+}
+
 export class HostGroupSettings implements GroupSettingsSource {
   private readonly host: ChatResourceStore;
   private readonly deviceId: string;
@@ -135,8 +143,7 @@ export class HostGroupSettings implements GroupSettingsSource {
     row.access = readStr(member, 'guestAccess') || 'chat';
     row.accessRevision = readNum(member, 'accessRevision', -1);
     row.ownerName = readStr(member, 'ownerName');
-    row.avatar = this.companions().find((entry: TeammateRosterEntry): boolean => row.bot && entry.deviceId === this.deviceId && entry.id === botId)
-      ?? groupAvatarEntry(botId, row.name, readStr(member, 'avatarUrl') || readStr(member, 'avatar'), this.deviceId);
+    row.avatar = hostMemberAvatar(member, row.name, serverBacked, this.deviceId, this.companions());
     return row;
   }
 

@@ -7,6 +7,7 @@ import { UI_CONVERSATION_SEGMENT_MAX_WIDTH } from '../../components/common/UiSur
 import { ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
 import { ConversationContextSheet, conversationContextSheetOptions } from '../../components/ConversationContextSheet';
 import { ConversationScaffold } from '../../components/ConversationScaffold';
+import { cloudMemberAvatar } from '../../components/chat/settings/CloudGroupSettings';
 import { ChatSelectText } from '../../components/chat/ChatSelectText';
 import { ChatRecentReactions, GROUP_REACTION_EMOJIS, quickGroupReactions } from '../../core/chat/ChatRecentReactions';
 import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
@@ -14,7 +15,7 @@ import { ChatConversationSummary } from '../../core/chat/ChatConversationSummary
 import { ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
 import { chatMentionQuery, chatInsertMention } from '../../core/chat/ChatTimelinePresentation';
 import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
-import { GROUP_HEADER_AVATAR_SIZE, GROUP_HEADER_NOTIFICATION_DOT, CHAT_SINGLE_PANE_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
+import { CONVERSATION_HEADER_TITLE_MASK_HEIGHT, GROUP_HEADER_AVATAR_SIZE, GROUP_HEADER_NOTIFICATION_DOT, CHAT_SINGLE_PANE_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
 import { TaskCenteredHeader } from '../TaskCenteredHeader';
 import { UiPaneSheet } from '../../components/common/UiPaneSheet';
 import { UiCard, UiListRow } from '../../components/common/UiList';
@@ -33,7 +34,7 @@ import { UI_FONT_SECONDARY, UI_RADIUS_CAPSULE, UI_SPACE_GROUP, UI_SPACE_INLINE, 
 import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
-import { UiInlineError } from '../../components/common/UiStatus';
+import { UiEmptyState, UiInlineError } from '../../components/common/UiStatus';
 import { uiToast, uiConfirm, uiConfirmCopy } from '../../components/common/UiOverlay';
 import { ChatInvitationStore } from '../../core/chat/ChatInvitationStore';
 import { ChatInvitePanel } from '../../components/chat/ChatInvitePanel';
@@ -116,6 +117,7 @@ export struct ChatWorkspace {
   private thumbnails: ChatHostThumbnailQueue | null = null;
   @State private topicSearch: string = '';
   @State private topicScope: number = 1;
+  @State private topicsLoaded: boolean = false;
   @State private showMentionNotice: boolean = true;
   @State private firstUnreadId: string = '';
   @State private atLatest: boolean = true;
@@ -257,25 +259,28 @@ export struct ChatWorkspace {
     this.closeMenu();
     this.menu = menu;
     this.topicSearch = '';
+    this.topicsLoaded = false;
     void this.run(async (): Promise<void> => {
-      if (menu === 'topics') await this.store?.loadTopics();
-      else await this.store?.loadMentions();
+      if (menu === 'topics') {
+        await this.store?.loadTopics();
+        this.topicsLoaded = true;
+      } else await this.store?.loadMentions();
     });
+  }
+
+  private topicsEmptyText(): Resource {
+    if (this.topicSearch.trim()) return $r('app.string.group169_topics_empty_search');
+    return this.topicScope === 0 ? $r('app.string.group169_topics_empty_mine') : $r('app.string.group169_topics_empty_all');
   }
 
   private groupMark(): HomeGroupRow {
     const row = new HomeGroupRow();
-    const snapshot = this.store?.page?.snapshot;
+    const snapshot = this.version >= 0 ? this.store?.page?.snapshot : undefined;
     row.title = snapshot?.room.name ?? '';
     const avatar = snapshot?.room.avatar ?? '';
     row.picture = /^https:\/\//i.test(avatar) ? avatar : '';
     row.members = (snapshot?.members ?? []).filter((member: ChatMember): boolean => member.state === 'joined')
-      .map((member: ChatMember): TeammateRosterEntry => {
-        const entry = new TeammateRosterEntry();
-        entry.name = member.nickname || member.name;
-        entry.avatarFallback = Array.from(entry.name)[0] ?? '';
-        return entry;
-      });
+      .map((member: ChatMember): TeammateRosterEntry => cloudMemberAvatar(member, member.nickname || member.name));
     return row;
   }
 
@@ -334,7 +339,8 @@ export struct ChatWorkspace {
 
   @Builder
   conversationHeader() {
-    ConversationHeaderSurface({ content: (): void => this.centeredHeader() })
+    ConversationHeaderSurface({ tintControls: true, maskHeight: CONVERSATION_HEADER_TITLE_MASK_HEIGHT,
+      content: (): void => this.centeredHeader() })
   }
 
   @Builder
@@ -375,18 +381,23 @@ export struct ChatWorkspace {
         Search({ value: this.topicSearch, placeholder: $r('app.string.g1_search_topics') })
           .onChange((value: string): void => { this.topicSearch = value; })
       }
-      UiCard({ inset: 0 }) {
-        ForEach(this.panelRows(), (message: ChatMessage) => {
-          UiListRow({ label: this.memberName(message.authorId, message.author.name), detail: this.panelText(message), showChevron: true,
-            leadingDot: this.store?.mentionUnread(message.id) ? $r('app.color.accent') : undefined, onRowClick: (): void => {
-            if (this.menu === 'mentions') { void this.run((): Promise<void> => this.selectMention(message)); return; }
-            const store = this.store;
-            if (!store?.page) return;
-            const room = store.page.snapshot.room.id;
-            this.closeMenu();
-            void this.run((): Promise<void> => store.open(room, message.id));
-          } })
-        }, (message: ChatMessage): string => message.id + ':' + this.panelText(message))
+      if (this.version >= 0 && this.menu === 'topics' && this.topicsLoaded && !this.panelRows().length) {
+        UiEmptyState({ heading: this.topicsEmptyText() })
+      }
+      if (this.version >= 0 && this.panelRows().length) {
+        UiCard({ inset: 0 }) {
+          ForEach(this.panelRows(), (message: ChatMessage) => {
+            UiListRow({ label: this.memberName(message.authorId, message.author.name), detail: this.panelText(message), showChevron: true,
+              leadingDot: this.store?.mentionUnread(message.id) ? $r('app.color.accent') : undefined, onRowClick: (): void => {
+              if (this.menu === 'mentions') { void this.run((): Promise<void> => this.selectMention(message)); return; }
+              const store = this.store;
+              if (!store?.page) return;
+              const room = store.page.snapshot.room.id;
+              this.closeMenu();
+              void this.run((): Promise<void> => store.open(room, message.id));
+            } })
+          }, (message: ChatMessage): string => message.id + ':' + this.panelText(message))
+        }
       }
       if (this.menu === 'topics' && this.store?.topicBefore) {
         UiActionButton({ label: chatStrings(this.locale).older, compact: true,

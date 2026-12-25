@@ -55,6 +55,26 @@
     {
       "name": "group169_empty",
       "value": "この返信には表示できる処理記録がありません"
+    },
+    {
+      "name": "group169_process_thought",
+      "value": "考えました"
+    },
+    {
+      "name": "group169_topics_empty_mine",
+      "value": "参加したスレッドやメンションされたスレッドはまだありません"
+    },
+    {
+      "name": "group169_topics_empty_all",
+      "value": "このグループにはまだスレッドがありません"
+    },
+    {
+      "name": "group169_topics_empty_search",
+      "value": "一致するスレッドがありません"
+    },
+    {
+      "name": "group169_select_copy",
+      "value": "コピー"
     }
   ]
 }
