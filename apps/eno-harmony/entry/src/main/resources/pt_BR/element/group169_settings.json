@@ -393,6 +393,14 @@
       "value": "Remover do grupo"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "As solicitações ativas neste grupo serão interrompidas. Tarefas iniciadas de forma independente continuarão em execução."
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "Parar e remover"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "Isso afeta apenas este grupo. Seu amigo permanece na sua conta."
     },

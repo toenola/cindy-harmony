@@ -235,7 +235,7 @@ export struct ChatHomePanel {
   }
   private releaseHost():void{
     this.hostNavigation++;const old=this.host,remove=this.offHostDrain;this.offHost?.();this.offHost=null;this.offHostDrain=null;this.host=null;this.activeHostDevice='';
-    if(old){const drain=old.shutdown();this.closeTail=this.closeTail.catch(():void=>{}).then(():Promise<void>=>drain).then(():void=>{remove?.();},():void=>{remove?.();});}
+    if(old){this.settingsOpen=false;const drain=old.shutdown();this.closeTail=this.closeTail.catch(():void=>{}).then(():Promise<void>=>drain).then(():void=>{remove?.();},():void=>{remove?.();});}
   }
   private async showHostList():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}this.mode='host-list';this.syncCloudVisibility();this.releaseHost();await this.directory?.refresh();}
   private async showCreate():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}try{if(!await this.directory?.probe())throw new Error('UNSUPPORTED_OPERATION');this.mode='create';this.error='';this.syncCloudVisibility();}catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}}

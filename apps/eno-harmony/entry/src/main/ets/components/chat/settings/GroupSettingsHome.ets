@@ -278,9 +278,9 @@ export struct GroupSettingsHome {
       UiListGroup({ heading: '', headingHidden: true, footer: $r('app.string.group169_manage_hint') }) {
         UiListRow({ label: $r('app.string.group169_manage'), showChevron: true, rowEnabled: !this.busy,
           onRowClick: (): void => this.onOpen('manage', '') })
-        if (this.data.support.joinControl) {
+        if (this.data.support.joinControl && !this.data.archived) {
           GlassListDivider({ start: UI_SPACE_PAGE })
-          UiListRow({ label: $r('app.string.group169_join_requests'), showChevron: true, rowEnabled: !this.busy,
+          UiListRow({ label: $r('app.string.group169_join_requests'), showChevron: true, rowEnabled: this.data.online && !this.busy,
             value: (this.data.joinPolicy?.pendingCount ?? 0) > 0 ? String(this.data.joinPolicy?.pendingCount) : undefined,
             onRowClick: (): void => this.onOpen('joinRequests', '') })
         }

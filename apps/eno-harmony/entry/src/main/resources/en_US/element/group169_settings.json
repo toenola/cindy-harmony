@@ -393,6 +393,14 @@
       "value": "Remove from group"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "Removing this buddy stops its active requests in this group. Sessions opened independently keep running."
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "Stop and remove"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "This only affects this group. Your buddy stays in your account."
     },

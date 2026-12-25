@@ -393,6 +393,14 @@
       "value": "Keluarkan dari grup"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "Mengeluarkan Rekan menghentikan permintaan aktifnya di grup ini. Tugas yang dibuka terpisah tetap berjalan."
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "Hentikan dan keluarkan"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "Ini hanya memengaruhi grup ini. Rekan tetap ada di akunmu."
     },

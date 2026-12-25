@@ -393,6 +393,14 @@
       "value": "グループから退出"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "このグループでの処理中のリクエストは停止します。独立して開始したタスクは続行します。"
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "停止して退出"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "このグループにのみ適用されます。仲間はアカウントに残ります。"
     },

@@ -2,6 +2,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { ChatJoinRequestPage } from '../../../core/chat/ChatJoinControl';
 import { ChatJoinDecision } from '../../../core/chat/ChatModels';
 import { chatErrorText } from '../../../core/chat/ChatStrings';
+import { harmonyV12String } from '../../../core/HarmonyStrings';
 import { UI_ICON_SIZE_STANDARD, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../../UiKit';
 import { uiAccessibleString } from '../../common/UiAccessibility';
 import { UiActionButton, UiActionKind, UiIconButton } from '../../common/UiActions';
@@ -15,7 +16,7 @@ import { GroupManagePage } from './GroupManagePage';
 import { GroupEditPage, GroupProfilePage } from './GroupProfilePages';
 import { GroupSettingsHome } from './GroupSettingsHome';
 import { GroupInviteCandidate, GroupSettingsData, GroupSettingsInput, GroupSettingsMember, GroupSettingsSource,
-  groupMembership, groupOwnBots, groupSelf, groupSettingsErrorCode } from './GroupSettingsModel';
+  groupMembership, groupOwnBots, groupSelf, groupSettingsConflict, groupSettingsErrorCode } from './GroupSettingsModel';
 
 export function confirmGroupSettingsDiscard(context: UIContext): Promise<boolean> {
   return uiConfirm(context, uiConfirmCopy($r('app.string.v140_companion_create_unsaved_title'),
@@ -46,6 +47,7 @@ export struct GroupSettingsSheet {
   @State private successorId: string = '';
   @State private link: string = '';
   @State private candidates: GroupInviteCandidate[] = [];
+  private editRevision?: number;
   @State private busy: boolean = false;
   @State private error: ResourceStr = '';
   @State private focusedInputId: string = '';
@@ -74,8 +76,8 @@ export struct GroupSettingsSheet {
   private reachable(page: string, data: GroupSettingsData): boolean {
     switch (page) {
       case 'manage': return data.manager;
-      case 'edit': return data.writable;
-      case 'joinRequests': return data.manager && data.support.joinControl;
+      case 'edit': return data.manager;
+      case 'joinRequests': return data.manager && data.support.joinControl && !data.archived;
       case 'profile': return data.support.profile && !data.dissolved;
       case 'companion': return data.support.ownBots && this.companion(data) !== undefined;
       case 'inviteBots': return data.canInviteBots;
@@ -111,6 +113,7 @@ export struct GroupSettingsSheet {
       this.savedName = data.name;
       this.savedTopic = data.topic;
       this.savedDescription = data.description;
+      this.editRevision = data.revision;
     }
     if (page === 'profile') {
       this.nickname = groupSelf(data)?.nickname ?? '';
@@ -139,6 +142,11 @@ export struct GroupSettingsSheet {
     return this.page() === 'profile' && this.nickname.trim() !== this.savedNickname.trim();
   }
 
+  private canSave(): boolean {
+    if (this.page() === 'edit') return this.data?.writable === true && this.name.trim().length > 0;
+    return this.data?.selfWritable === true;
+  }
+
   private async requestClose(): Promise<void> {
     if (this.busy || this.confirming) return;
     if (this.draftChanged()) {
@@ -163,7 +171,7 @@ export struct GroupSettingsSheet {
   private errorMessage(error: Object, fallback: Resource): ResourceStr {
     const code = groupSettingsErrorCode(error);
     if (code.includes('ORG_POLICY_LOCKED')) return $r('app.string.v166_join_org_locked');
-    if (/REVISION_CONFLICT|PRECONDITION_FAILED/.test(code)) return $r('app.string.group169_conflict');
+    if (groupSettingsConflict(error)) return $r('app.string.group169_conflict');
     const text = chatErrorText(this.locale, code);
     return text === chatErrorText(this.locale, 'CHAT_UNAVAILABLE') ? fallback : text;
   }
@@ -199,7 +207,15 @@ export struct GroupSettingsSheet {
     if (this.name.trim() !== this.savedName.trim()) input['name'] = this.name.trim();
     if (this.topic.trim() !== this.savedTopic.trim()) input['topic'] = this.topic.trim();
     if (this.description.trim() !== this.savedDescription.trim()) input['description'] = this.description.trim();
-    if (await this.act('update', input)) this.back();
+    if (this.editRevision !== undefined) input['expectedRevision'] = this.editRevision;
+    const saved = await this.run(async (): Promise<void> => {
+      try { await this.source!.perform('update', input); }
+      catch (error) {
+        if (groupSettingsConflict(error as Object)) this.editRevision = undefined;
+        throw error as Error;
+      }
+    });
+    if (saved) this.back();
   }
 
   private async changeAvatar(group: boolean, reset: boolean): Promise<void> {
@@ -277,9 +293,12 @@ export struct GroupSettingsSheet {
 
   private async remove(member: GroupSettingsMember): Promise<void> {
     const own = member.bot && member.own;
+    const answering = own && this.data?.members.some((row: GroupSettingsMember): boolean => row.id === member.id && row.answering) === true;
     const title = $r('app.string.group169_remove_title', member.name);
-    const note = own ? $r('app.string.group169_remove_own_note', member.name, this.data?.name ?? '') : $r('app.string.group169_remove_note');
-    const action = own ? $r('app.string.group169_remove_own') : $r('app.string.group169_remove');
+    const ownNote = harmonyV12String(getContext(this), 'group169_remove_own_note', member.name, this.data?.name ?? '');
+    const note: ResourceStr = !own ? $r('app.string.group169_remove_note') : answering ?
+      ownNote + '\n\n' + harmonyV12String(getContext(this), 'group169_remove_active_note') : ownNote;
+    const action = answering ? $r('app.string.group169_stop_remove') : own ? $r('app.string.group169_remove_own') : $r('app.string.group169_remove');
     if (await this.confirm(uiConfirmCopy(title, note, action, $r('app.string.v139_home_cancel'), true))) {
       await this.act('member', { 'actorId': member.id, 'action': 'remove' }, $r('app.string.group169_lifecycle_failed'));
     }
@@ -337,7 +356,7 @@ export struct GroupSettingsSheet {
         .accessibilityText($r('app.string.task_detail_saving'))
     } else if (this.draftChanged()) {
       UiActionButton({ label: $r('app.string.v139_home_save'), kind: UiActionKind.Primary, compact: true,
-        actionEnabled: this.page() !== 'edit' || this.name.trim().length > 0,
+        actionEnabled: this.canSave(),
         onAction: (): void => { void this.save(); } })
     }
   }

@@ -102,7 +102,8 @@ export struct GroupManagePage {
     }
     if (this.data.support.assistant) {
       UiListGroup({ heading: '', headingHidden: true, footer: $r('app.string.group169_assistant_hint') }) {
-        UiListRow({ label: $r('app.string.group169_assistant'), switchValue: this.data.assistantEnabled, rowEnabled: this.editable(),
+        UiListRow({ label: $r('app.string.group169_assistant'), switchValue: this.data.assistantEnabled,
+          rowEnabled: this.data.assistantWritable && !this.busy,
           onRowClick: (): void => this.toggle('assistant', !this.data.assistantEnabled) })
       }
     }

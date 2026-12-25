@@ -13,6 +13,7 @@ export class GroupSettingsMember {
   assistant: boolean = false;
   external: boolean = false;
   paused: boolean = false;
+  answering: boolean = false;
   customAvatar: boolean = false;
   role: string = '';
   access: string = 'chat';
@@ -65,6 +66,7 @@ export class GroupSettingsSupport {
 export class GroupSettingsData {
   id: string = '';
   name: string = '';
+  revision?: number;
   picture: string = '';
   deviceId: string = '';
   topic: string = '';
@@ -94,6 +96,7 @@ export class GroupSettingsData {
   allowMentionAllBots: boolean = false;
   replyInThread: boolean = false;
   assistantEnabled: boolean = false;
+  assistantWritable: boolean = false;
   singleSpeaker: boolean = false;
   responseMode: string = 'mentioned';
   speakingMode: string = 'auto';
@@ -195,4 +198,8 @@ export function groupRoleLabel(role: string): Resource {
 export function groupSettingsErrorCode(error: Object): string {
   if (error instanceof ChatHttpError && error.code) return error.code;
   return error instanceof Error ? error.message : 'CHAT_UNAVAILABLE';
+}
+
+export function groupSettingsConflict(error: Object): boolean {
+  return /REVISION_CONFLICT|PRECONDITION_FAILED/.test(groupSettingsErrorCode(error));
 }

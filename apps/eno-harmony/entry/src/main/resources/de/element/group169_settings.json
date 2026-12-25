@@ -393,6 +393,14 @@
       "value": "Aus Gruppe entfernen"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "Aktive Anfragen dieses Freundes in dieser Gruppe werden gestoppt. Unabhängig gestartete Aufgaben laufen weiter."
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "Stoppen und entfernen"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "Dies betrifft nur diese Gruppe. Dein Freund bleibt in deinem Konto."
     },
