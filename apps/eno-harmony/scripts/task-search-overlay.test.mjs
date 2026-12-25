@@ -11,7 +11,7 @@ function searchView() {
   const back = task.match(/registerComposerBack\?\.\(\((\): boolean => \{[\s\S]*?\n    })\);/)[1];
   return Function('ScrollAlign', 'setTimeout', 'uiAnimateState', stripTypeScriptTypes(`
     class View {
-      ${['updateSearchQuery', 'focusSearchHit', 'closeSearch'].map(method).join('\n')}
+      ${['updateSearchQuery', 'focusSearchHit', 'closeSearch', 'closeFilePreview'].map(method).join('\n')}
       back = (${back}
     }`) + '\nreturn new View();')({ CENTER: 'center' }, () => 0, (_context, change) => change());
 }
@@ -30,6 +30,7 @@ test('back closes task search after open panels and leaves other back actions al
   const view = searchView();
   let picker = true;
   Object.assign(view, { previewImages: [], searchOpen: true, searchQuery: 'refund', fullScreenInput: false,
+    mermaidViewerSource: '', filePreviewOpen: false, filePreviewGeneration: 0,
     activePaneSheet: () => '', getUIContext: () => ({}), dismissActiveComposerPicker: () => picker });
   assert.equal(view.back(), true);
   assert.equal(view.searchOpen, true);
@@ -37,6 +38,26 @@ test('back closes task search after open panels and leaves other back actions al
   assert.equal(view.back(), true);
   assert.deepEqual([view.searchOpen, view.searchQuery], [false, '']);
   assert.equal(view.back(), false);
+});
+
+test('back closes the topmost preview before the layers behind it, with or without task search', () => {
+  for (const searchOpen of [true, false]) {
+    const view = searchView();
+    let sheet = 'message';
+    Object.assign(view, { previewImages: [], searchOpen, searchQuery: '', fullScreenInput: false,
+      mermaidViewerSource: 'graph TD', filePreviewOpen: true, filePreviewGeneration: 0, filePreviewText: 'report',
+      activePaneSheet: () => sheet, closePaneSheet: () => { sheet = ''; },
+      getUIContext: () => ({}), dismissActiveComposerPicker: () => false });
+    const layers = () => [view.mermaidViewerSource, sheet, view.filePreviewOpen, view.searchOpen];
+    assert.equal(view.back(), true);
+    assert.deepEqual(layers(), ['', 'message', true, searchOpen]);
+    assert.equal(view.back(), true);
+    assert.deepEqual(layers(), ['', '', true, searchOpen]);
+    assert.equal(view.back(), true);
+    assert.deepEqual([...layers(), view.filePreviewText], ['', '', false, searchOpen, '']);
+    assert.equal(view.back(), searchOpen);
+    assert.equal(view.searchOpen, false);
+  }
 });
 
 test('typing a task search query moves to its first match like iOS', () => {

@@ -2094,12 +2094,20 @@ export struct TaskPageContent {
         this.closeImagePreview();
         return true;
       }
+      if (this.mermaidViewerSource.length > 0) {
+        this.mermaidViewerSource = '';
+        return true;
+      }
       if (this.activePaneSheet().length > 0) {
         if (this.activePaneSheet() === 'teammate') this.teammateSettingsBackSignal += 1;
         else this.closePaneSheet();
         return true;
       }
       if (this.dismissActiveComposerPicker()) return true;
+      if (this.filePreviewOpen) {
+        this.closeFilePreview();
+        return true;
+      }
       if (!this.searchOpen || this.fullScreenInput) return false;
       this.closeSearch();
       return true;

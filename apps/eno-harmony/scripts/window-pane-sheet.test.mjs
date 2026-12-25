@@ -181,7 +181,7 @@ test('each share close entry releases resources immediately and allows another p
   const released = [];
   Object.assign(task, {
     shareStage: flow.currentStage(), shareSelection: { isActive: () => true },
-    pageLifecycleGeneration: 1, pendingInteractions: [], previewImages: [], subagentDetailKey: '', messageActionItemKey: '',
+    pageLifecycleGeneration: 1, pendingInteractions: [], previewImages: [], mermaidViewerSource: '', subagentDetailKey: '', messageActionItemKey: '',
     v12String: key => key,
     activeInteractionIndex: () => 0, composerPickerOpen: () => false,
     selectedShareableMessages: () => [{}], readingItemsStreaming: () => false, shareVisibleUserTextOverrides: () => new Map(),
