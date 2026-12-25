@@ -491,7 +491,7 @@ test('rebuilding the main timeline after fullscreen input drops used topic ancho
 test('cloud and hosted mention panels display the localized empty state only with no rows', () => {
   const key = 'app.string.group169_mentions_empty';
   const cases = [
-    ['ChatWorkspace', 'panelContent', { menu: 'mentions', version: 0, panelRows() { return this.rows; } }],
+    ['ChatWorkspace', 'panelContent', { menu: 'mentions', version: 0, panelLoaded: true, panelRows() { return this.rows; } }],
     ['ChatResourceWorkspace', 'mentionsContent', { mentionsBusy: false, mentionError: '' }],
   ];
   for (const [page, builder, initial] of cases) {
@@ -507,6 +507,83 @@ test('cloud and hosted mention panels display the localized empty state only wit
     render.call(state);
     assert.deepEqual(headings, [key]);
   }
+});
+
+test('mention empty state waits for its own load and stays hidden during location', async () => {
+  const workspace = '../pages/chat/ChatWorkspace';
+  const view = componentMethods(workspace, ['openMenu', 'closeMenu', 'run', 'selectMention']);
+  const content = methods(workspace, 'panelContent');
+  const empty = content.match(/else if (\([^\n]+\)) \{\n +UiEmptyState\(\{ heading: \$r\('app.string.group169_mentions_empty'\)/)[1];
+  const showsEmpty = Function('return function () { return ' + empty + '; }');
+  const topics = Promise.withResolvers(), failedMentions = Promise.withResolvers();
+  const loadedMentions = Promise.withResolvers(), locate = Promise.withResolvers();
+  const store = {
+    closeTopics() {},
+    loadTopics: () => topics.promise,
+    loadMentions: () => failedMentions.promise,
+    locate: () => locate.promise,
+  };
+  Object.assign(view, { store, menu: '', panelLoadRevision: 0, version: 0, panelRows: () => [], alive: true,
+    cancelMentionRead() {}, updateMentionRead() {} });
+  const run = view.run.bind(view);
+  let completed;
+  view.run = action => (completed = run(action));
+  const visible = showsEmpty().bind(view);
+
+  view.openMenu('topics');
+  const earlier = completed;
+  view.openMenu('mentions');
+  assert.equal(visible(), false);
+  topics.resolve();
+  await earlier;
+  assert.equal(visible(), false);
+  failedMentions.reject(new Error('CHAT_UNAVAILABLE'));
+  await completed;
+  assert.equal(visible(), false);
+
+  store.loadMentions = () => loadedMentions.promise;
+  view.openMenu('mentions');
+  loadedMentions.resolve();
+  await completed;
+  assert.equal(visible(), true);
+  const positioning = view.selectMention({ id: 'mention' });
+  assert.equal(visible(), false);
+  locate.resolve('mention');
+  await positioning;
+  assert.equal(view.targetMessage, 'mention');
+});
+
+test('the built-in Cindy portrait appears on group messages and thread replies', () => {
+  const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
+  const avatars = read('chat/ChatMemberAvatar').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const hostSource = read('../components/chat/settings/HostGroupSettings');
+  const hostAvatar = hostSource.slice(hostSource.indexOf('export function hostMemberAvatar'), hostSource.indexOf('export class HostGroupSettings'));
+  const readStr = (row, key) => row?.[key] ?? '';
+  class TeammateRosterEntry {}
+  const helpers = Function('TeammateRosterEntry', 'readStr', stripTypeScriptTypes(presentation + avatars + hostAvatar.replace('export ', '')) +
+    '\nreturn { cloudMemberAvatar, groupAvatarEntry, latestThreadResponders, hostMemberAvatar };')(TeammateRosterEntry, readStr);
+  const picture = 'cindy://avatar/preset/cindy';
+  const cloud = componentMethods('../components/chat/ChatTimeline', ['avatar', 'authorAvatar', 'threadAvatars', 'replies'], {
+    ...helpers, compareChatSequence: (a, b) => Number(a) - Number(b),
+  });
+  const reply = { authorId: 'cindy', author: { name: 'Cindy' }, threadRootId: 'root', seq: '1' };
+  Object.assign(cloud, { author: message => message.author.name, threadReplies: [reply], members: [
+    { id: 'cindy', state: 'joined', assistant: true }, { id: 'left', state: 'left', avatar: 'https://example.com/left.png' },
+  ] });
+  assert.equal(cloud.avatar(reply).avatarValue, picture);
+  assert.equal(cloud.threadAvatars('root')[0].avatarValue, picture);
+  assert.equal(cloud.avatar({ authorId: 'left', author: { name: 'Original' } }).avatarFallback, 'O');
+
+  const computer = componentMethods('../pages/chat/ChatResourceWorkspace', ['avatar', 'groupMark', 'threadAvatars'], {
+    ...helpers, readStr, HomeGroupRow: class {}, TeammateRosterEntry,
+  });
+  Object.assign(computer, { localCompanions: [], version: 0, title: () => 'Group', store: {
+    adapter: { deviceId: 'mac' },
+    groupData: () => ({ serverBacked: true, members: [{ botId: 'cindy', name: 'Cindy', assistant: true, avatar: picture }] }),
+  } });
+  assert.equal(computer.avatar({ authorBotId: 'cindy', authorName: 'Cindy' }).avatarValue, picture);
+  assert.equal(computer.threadAvatars({ responders: [{ id: 'cindy', name: 'Cindy' }] })[0].avatarValue, picture);
+  assert.equal(computer.avatar({ authorBotId: 'left', authorName: 'Original' }).avatarFallback, 'O');
 });
 
 test('bound table subtotals feed aggregate labels and both forms of send', async () => {

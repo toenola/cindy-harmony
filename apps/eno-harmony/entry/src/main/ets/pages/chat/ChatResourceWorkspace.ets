@@ -1,3 +1,4 @@
+import { groupAvatarEntry } from '../../core/chat/ChatMemberAvatar';
 import { ChatReadingPosition, ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../../components/common/UiSurfaceTokens';
 import { brandOverlay } from '../../components/common/UiSurfaceModifiers';
@@ -386,9 +387,12 @@ export struct ChatResourceWorkspace {
   }
 
   private avatar(message: ChatHostMessage): TeammateRosterEntry {
-    const entry = new TeammateRosterEntry();
-    entry.avatarFallback = Array.from(message.authorName)[0] ?? '';
-    return entry;
+    const group = this.store?.groupData();
+    const members = group?.['members'] as Record<string, Object>[] | undefined;
+    const member = message.authorBotId ? members?.find((row: Record<string, Object>): boolean =>
+      readStr(row, 'botId') === message.authorBotId) : undefined;
+    return member ? hostMemberAvatar(member, message.authorName, group?.['serverBacked'] === true,
+      this.store?.adapter.deviceId ?? '', this.localCompanions) : groupAvatarEntry(message.authorBotId, message.authorName, '');
   }
 
   private continued(message: ChatHostMessage, previous?: ChatHostMessage): boolean {

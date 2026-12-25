@@ -277,16 +277,18 @@ test('drawer groups and partners share a row with the host, preview and group at
     stripTypeScriptTypes(read('chat/ChatMemberAvatar') + read('chat/ChatConversationSummary')) + ';return chatConversationSummary;');
   const summarize = makeSummary(class {}, (_snapshot, _id, name) => name);
   const snapshotWithAvatar = { room: cloudRoom, messages: [], members: [
-    { id: 'ada', name: 'Ada', state: 'joined', avatar: 'https://example.com/ada.png', groupAvatar: 'https://example.com/group-ada.png' },
     { id: 'cindy', name: 'Cindy', state: 'joined', assistant: true },
+    { id: 'ada', name: 'Ada', state: 'joined', avatar: 'https://example.com/ada.png', groupAvatar: 'https://example.com/group-ada.png' },
     { id: 'bob', name: 'Bob', state: 'joined', avatar: 'cindy://avatar/preset/dash' },
   ] };
-  const [updated] = runtime.homeGroups([], [cloudRoom], [summarize(snapshotWithAvatar, 'me', () => '')], '');
+  const summary = summarize(snapshotWithAvatar, 'me', () => '');
+  assert.deepEqual(summary.avatars, ['https://example.com/group-ada.png']);
+  const [updated] = runtime.homeGroups([], [cloudRoom], [summary], '');
   deck.visibleGroupMap.set(updated.key(), updated);
   deck.drawerCompanionEntry(updated.key());
   assert.equal(rows.at(-1).group?.key(), cloud.key());
   assert.deepEqual(rows.at(-1).group.members.map(member => [member.avatarKind, member.avatarValue]), [
-    ['image', 'https://example.com/group-ada.png'], ['asset', 'cindy://avatar/preset/cindy'], ['asset', 'cindy://avatar/preset/dash'],
+    ['asset', 'cindy://avatar/preset/cindy'], ['image', 'https://example.com/group-ada.png'], ['asset', 'cindy://avatar/preset/dash'],
   ]);
   deck.visibleTeammateByKey.set('partner', { ...teammate, avatarValue: 'https://example.com/replaced.png' });
   deck.teammateAvatarOnline = () => false;

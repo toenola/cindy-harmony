@@ -123,7 +123,8 @@ export struct ChatWorkspace {
   private thumbnails: ChatHostThumbnailQueue | null = null;
   @State private topicSearch: string = '';
   @State private topicScope: number = 1;
-  @State private topicsLoaded: boolean = false;
+  @State private panelLoaded: boolean = false;
+  private panelLoadRevision: number = 0;
   @State private showMentionNotice: boolean = true;
   @State private firstUnreadId: string = '';
   @State private atLatest: boolean = true;
@@ -195,7 +196,7 @@ export struct ChatWorkspace {
       this.lastMembers = members;
       this.memberCount = count;
       const labels = JSON.stringify(members?.map((member: ChatMember) =>
-        [member.id, member.name, member.nickname, member.kind, member.ownerActorId, member.state, member.assistant]) ?? []);
+        [member.id, member.name, member.nickname, member.kind, member.ownerActorId, member.state, member.assistant, member.avatar, member.groupAvatar]) ?? []);
       if (labels !== this.memberLabels) { this.memberLabels = labels; this.memberRevision++; }
     }
     const next = page ? JSON.stringify([this.store?.owner, page.snapshot.room.id, page.threadRootId]) : '';
@@ -287,12 +288,14 @@ export struct ChatWorkspace {
     this.closeMenu();
     this.menu = menu;
     this.topicSearch = '';
-    this.topicsLoaded = false;
+    this.panelLoaded = false;
+    const revision = ++this.panelLoadRevision;
+    const store = this.store;
+    if (!store) return;
     void this.run(async (): Promise<void> => {
-      if (menu === 'topics') {
-        await this.store?.loadTopics();
-        this.topicsLoaded = true;
-      } else await this.store?.loadMentions();
+      if (menu === 'topics') await store.loadTopics();
+      else await store.loadMentions();
+      if (this.panelLoadRevision === revision && this.menu === menu) this.panelLoaded = true;
     });
   }
 
@@ -409,9 +412,9 @@ export struct ChatWorkspace {
         Search({ value: this.topicSearch, placeholder: $r('app.string.g1_search_topics') })
           .onChange((value: string): void => { this.topicSearch = value; })
       }
-      if (this.version >= 0 && this.menu === 'topics' && this.topicsLoaded && !this.panelRows().length) {
+      if (this.version >= 0 && this.menu === 'topics' && this.panelLoaded && !this.panelRows().length) {
         UiEmptyState({ heading: this.topicsEmptyText() })
-      } else if (this.version >= 0 && this.menu === 'mentions' && !this.panelRows().length) {
+      } else if (this.version >= 0 && this.menu === 'mentions' && this.panelLoaded && !this.panelRows().length) {
         UiEmptyState({ heading: $r('app.string.group169_mentions_empty') })
       }
       if (this.version >= 0 && this.panelRows().length) {
@@ -505,6 +508,8 @@ export struct ChatWorkspace {
     try {
       this.cancelMentionRead(); this.targetMessage = '';
       if (message.threadRootId) this.rememberMainPosition();
+      this.panelLoaded = false;
+      this.panelLoadRevision++;
       const target = await store.locate(message, (): boolean => this.alive && this.foreground && this.store === store && this.menu === 'mentions');
       if (target && this.alive && this.store === store) {
         this.readingPosition = undefined;

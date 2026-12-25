@@ -40,6 +40,6 @@ export function chatConversationSummary(snapshot: ChatSnapshot, self: string, at
     unread: muted ? 0 : incoming.length, mentioned: !muted && incoming.some((m: ChatMessage): boolean => !!m.mentions?.includes(self)),
     timestamp: Math.max(Date.parse(snapshot.room.created_at) || 0, latest ? Date.parse(latest.createdAt) || 0 : 0),
     members: members.slice(0, 5),
-    avatars: members.filter((member: TeammateRosterEntry): boolean => !!member.avatarValue).slice(0, 4)
+    avatars: members.filter((member: TeammateRosterEntry): boolean => member.avatarKind === 'image').slice(0, 4)
       .map((member: TeammateRosterEntry): string => member.avatarValue), head: snapshot.room.head ?? String(snapshot.room.revision) };
 }

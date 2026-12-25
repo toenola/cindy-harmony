@@ -1,3 +1,4 @@
+import { cloudMemberAvatar, groupAvatarEntry } from '../../core/chat/ChatMemberAvatar';
 import { ChatReadingPosition, ChatTimelineScroll } from './ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../common/UiSurfaceTokens';
 import { uiAnimateState } from '../UiKit';
@@ -136,14 +137,7 @@ export struct ChatTimeline {
   private threadAvatars(root: string): TeammateRosterEntry[] {
     const people = this.replies(root).sort((a: ChatMessage, b: ChatMessage): number => compareChatSequence(b.seq, a.seq))
       .map((message: ChatMessage): ThreadResponder => ({ id: message.authorId, name: this.author(message) }));
-    return latestThreadResponders(people).map((person: ThreadResponder): TeammateRosterEntry => {
-      const entry = new TeammateRosterEntry();
-      entry.id = person.id;
-      entry.avatarFallback = Array.from(person.name)[0] ?? '';
-      entry.avatarValue = this.members.find((member: ChatMember): boolean => member.id === person.id)?.avatar ?? '';
-      entry.avatarKind = entry.avatarValue.startsWith('cindy://avatar/') ? 'asset' : entry.avatarValue.startsWith('https://') ? 'image' : 'emoji';
-      return entry;
-    });
+    return latestThreadResponders(people).map((person: ThreadResponder): TeammateRosterEntry => this.authorAvatar(person.id, person.name));
   }
 
   private threadUnread(root: string): boolean {
@@ -155,11 +149,12 @@ export struct ChatTimeline {
   private isOwn(message: ChatMessage): boolean { return !!this.viewerId && this.viewerId === message.authorId; }
 
   private avatar(message: ChatMessage): TeammateRosterEntry {
-    const entry = new TeammateRosterEntry();
-    entry.avatarFallback = Array.from(this.author(message))[0] ?? '';
-    const picture = this.members.find((member: ChatMember): boolean => member.id === message.authorId)?.avatar ?? '';
-    if (/^https:\/\//i.test(picture)) { entry.avatarKind = 'image'; entry.avatarValue = picture; }
-    return entry;
+    return this.authorAvatar(message.authorId, this.author(message));
+  }
+
+  private authorAvatar(id: string, name: string): TeammateRosterEntry {
+    const member = this.members.find((row: ChatMember): boolean => row.id === id && row.state === 'joined');
+    return member ? cloudMemberAvatar(member, name) : groupAvatarEntry(id, name, '');
   }
 
   private continued(message: ChatMessage, index: number, includeReactions: boolean = true): boolean {
