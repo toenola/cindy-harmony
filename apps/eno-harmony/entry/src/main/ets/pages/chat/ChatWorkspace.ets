@@ -71,6 +71,7 @@ export struct ChatWorkspace {
   @State private paneWidth: number = 0;
 
   private changeFullScreen(open: boolean): void {
+    if (open) this.readingPosition = undefined;
     this.restoreInputFocus = open || this.inputFocused;
     this.fullScreenInput = open;
   }
@@ -504,6 +505,7 @@ export struct ChatWorkspace {
       if (message.threadRootId) this.rememberMainPosition();
       const target = await store.locate(message, (): boolean => this.alive && this.foreground && this.store === store && this.menu === 'mentions');
       if (target && this.alive && this.store === store) {
+        this.readingPosition = undefined;
         this.targetMessage = target;
         this.menu = '';
         this.updateMentionRead();

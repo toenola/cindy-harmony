@@ -429,6 +429,65 @@ test('computer group entry uses the read receipt, host read time or topic unread
   assert.equal(view.entryIndex(), 0);
 });
 
+test('selecting a mention from a topic lands on the target in the main timeline', async () => {
+  const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
+  const chatEntryIndex = Function(stripTypeScriptTypes(presentation) + '\nreturn chatEntryIndex;')();
+  const view = componentMethods('../pages/chat/ChatWorkspace', ['selectMention']);
+  const timeline = componentMethods('../components/chat/ChatTimeline', ['entryIndex'], { chatEntryIndex });
+  const mention = { id: 'mention', threadRootId: '' };
+  const store = {
+    async locate(message, active) {
+      assert.equal(active(), true);
+      view.readingPosition = { id: 'previously-visible', y: 26, atEnd: false };
+      return message.id;
+    },
+  };
+  Object.assign(view, { store, menu: 'mentions', alive: true, foreground: true,
+    cancelMentionRead() {}, updateMentionRead() {} });
+  await view.selectMention(mention);
+  Object.assign(timeline, {
+    messageIds: () => ['topic', 'previously-visible', 'mention'],
+    readingPosition: view.readingPosition, targetMessage: view.targetMessage,
+  });
+  assert.equal(timeline.entryIndex(), 2);
+});
+
+test('rebuilding the main timeline after fullscreen input drops used topic anchors and preserves pending ones', () => {
+  const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
+  const chatEntryIndex = Function(stripTypeScriptTypes(presentation) + '\nreturn chatEntryIndex;')();
+  const cloud = componentMethods('../pages/chat/ChatWorkspace', ['changeFullScreen']);
+  const timeline = componentMethods('../components/chat/ChatTimeline', ['entryIndex'], { chatEntryIndex });
+  const host = componentMethods('../pages/chat/ChatResourceWorkspace',
+    ['changeFullScreen', 'enterTopic', 'entryIndex', 'listedMessages', 'messageIds', 'restoredReadingPosition'], { chatEntryIndex });
+  const position = { id: 'previously-visible', y: 26, atEnd: false };
+  const ids = ['topic', position.id, 'newest'];
+  const messages = ids.map(id => ({ id, kind: 'message' }));
+  Object.assign(timeline, { messageIds: () => ids, targetMessage: '' });
+  Object.assign(host, { store: { messages, groupData: () => ({}) }, topicId: '',
+    timelineScroll: { readingPosition: () => position } });
+
+  cloud.topicReturnPosition = position;
+  cloud.changeFullScreen(true);
+  cloud.changeFullScreen(false);
+  assert.equal(cloud.topicReturnPosition, position);
+  cloud.readingPosition = position;
+  timeline.readingPosition = cloud.readingPosition;
+  assert.equal(timeline.entryIndex(), 1);
+  cloud.changeFullScreen(true);
+  cloud.changeFullScreen(false);
+  timeline.readingPosition = cloud.readingPosition;
+  assert.equal(timeline.entryIndex(), -1);
+
+  host.enterTopic('topic');
+  host.changeFullScreen(true);
+  host.changeFullScreen(false);
+  host.topicId = '';
+  assert.equal(host.entryIndex(), 1);
+  host.changeFullScreen(true);
+  host.changeFullScreen(false);
+  assert.equal(host.entryIndex(), -1);
+});
+
 test('bound table subtotals feed aggregate labels and both forms of send', async () => {
   const {
     richContentValues, richContentLabel, richContentUnavailable, richStructuredSend, editRichTable,

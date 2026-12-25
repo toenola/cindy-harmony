@@ -87,6 +87,10 @@ export struct ChatResourceWorkspace {
   @State private paneWidth: number = 0;
 
   private changeFullScreen(open: boolean): void {
+    if (open && !this.topicId) {
+      this.topicReturnPosition = undefined;
+      this.returnFromTopic = '';
+    }
     this.restoreInputFocus = open || this.inputFocused;
     this.fullScreenInput = open;
   }
