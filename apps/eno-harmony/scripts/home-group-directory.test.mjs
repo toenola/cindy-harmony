@@ -407,7 +407,7 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   assert.equal(listVisible.call({ conversationOnly: failedCloud.directGroup(), store }), false);
 });
 
-test('canceling group creation or an invitation returns to the existing drawer without showing the legacy list', () => {
+test('canceling group creation or an invitation returns to the existing drawer without showing the legacy list', async () => {
   const source = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
   const body = (text, name) => text.match(new RegExp('  private ' + name + '\\([\\s\\S]*?\\n  }'))[0];
   const panel = source('components/chat/ChatHomePanel');
@@ -419,9 +419,9 @@ test('canceling group creation or an invitation returns to the existing drawer w
     setDrawer(open) { this.drawerOpen = open; }, listPaneShown() { return this.drawerOpen; },
     updateKeyboardAvoidance() {}, selectGroupDetail() {} });
   const make = Function(stripTypeScriptTypes('class Panel {' +
-    ['closeCreate', 'closeInvitation', 'closeGroup', 'groupBack', 'syncCloudVisibility', 'pendingHostGroup']
-      .map(name => body(panel, name)).join('\n') + '}') + ';return new Panel()');
-  const createHeader = panel.slice(panel.indexOf("else if(this.mode==='create'){SettingsHeader("));
+    ['closeCreate', 'closeInvitation', 'closeGroup', 'groupBack', 'syncCloudVisibility', 'pendingHostGroup', 'creationSurface']
+      .map(name => body(panel, name)).join('\n') + panel.match(/  private async showCreate\([\s\S]*?\n  }/)[0] + '}') + ';return new Panel()');
+  const createHeader = panel.slice(panel.indexOf('else if(this.creationSurface()){SettingsHeader('));
   const backAction = createHeader.match(/goBack: (.*),/)[1];
   const cancelCreate = Function(stripTypeScriptTypes('function cancel() { (' + backAction + ')(); }') + ';return cancel')();
   for (const mode of ['create', 'invite']) {
@@ -441,6 +441,32 @@ test('canceling group creation or an invitation returns to the existing drawer w
     }
     assert.equal(drawer.drawerOpen, true);
     assert.equal(drawer.chatDetailRequest, null);
+  }
+  for (const phase of ['loading', 'failed']) {
+    drawer.openGroupCreate('pc');
+    let answer;
+    const view = Object.assign(make(), { mode: 'cloud', initialCreate: drawer.chatDetailRequest.createToken, selectedDevice: 'pc',
+      alive: true, foreground: true, reviewingCreate: false, cloudStore: { page: null }, onCloudVisibility() {},
+      directory: { probe: () => new Promise(resolve => { answer = resolve; }) },
+      onClose() { this.alive = false; drawer.closeChatDetail(); } });
+    const probing = view.showCreate();
+    if (phase === 'failed') {
+      answer(false);
+      await probing;
+    }
+    assert.deepEqual([view.createLoading, view.error], phase === 'loading' ? [true, ''] : [false, 'UNSUPPORTED_OPERATION']);
+    assert.equal(view.creationSurface(), true);
+    assert.equal(drawer.drawerOpen, false);
+    cancelCreate.call(view);
+    assert.equal(drawer.drawerOpen, true);
+    assert.equal(drawer.chatDetailRequest, null);
+    answer(true);
+    await probing;
+    assert.equal(view.mode, 'cloud');
+  }
+  for (const state of [{ mode: 'invite', initialCreate: 1 }, { mode: 'cloud', initialCreate: 1, reviewingCreate: true },
+    { mode: 'cloud', initialCreate: 0 }]) {
+    assert.equal(Object.assign(make(), { reviewingCreate: false }, state).creationSurface(), false);
   }
 });
 

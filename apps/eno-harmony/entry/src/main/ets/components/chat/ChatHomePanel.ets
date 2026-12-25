@@ -515,7 +515,7 @@ export struct ChatHomePanel {
           showCreate: false,
         })}
 
-        else if(this.mode==='create'){SettingsHeader({
+        else if(this.creationSurface()){SettingsHeader({
           heading: $r('app.string.group169_create_title'),
           goBack: ():void=>this.closeCreate(),
         })}
