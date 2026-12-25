@@ -25,7 +25,7 @@ export struct UiSegmented {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         CapsuleSegmentButtonV2({ items: this.nativeItems(), selectedIndex: this.selectedIndex })
-      }.hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS).enabled(false).accessibilityLevel('no-hide-descendants')
+      }.hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS).focusable(false).accessibilityLevel('no-hide-descendants')
         .onAreaChange((_old: Area, area: Area): void => { this.visualHeight = Number(area.height); })
       Row() {
         ForEach(this.labels, (_label: ResourceStr, index: number) => {

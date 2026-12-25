@@ -1,4 +1,4 @@
-import { ChatTimelineScroll } from './ChatTimelineScroll';
+import { ChatReadingPosition, ChatTimelineScroll } from './ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../common/UiSurfaceTokens';
 import { uiAnimateState } from '../UiKit';
 import { ChatMessageBody } from './ChatMessageBody';
@@ -67,8 +67,9 @@ export struct ChatTimeline {
   @State private timelineWidth: number = 0;
   @Prop paneWidth: number = 0;
   thumbnailQueue: ChatHostThumbnailQueue | null = null;
-  onPublicImage: (url: string) => void = () => {};
+  onPublicImage: (url: string, gallery: string[]) => void = () => {};
   onGallery: (ids: string[], index: number) => void = () => {};
+  @Prop readingPosition?: ChatReadingPosition;
   @Prop firstUnreadId: string = '';
   @Prop hasEarlier: boolean = false;
   timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
@@ -97,10 +98,17 @@ export struct ChatTimeline {
     if (index >= 0) {
       this.timelineScroll.release();
       this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+      this.highlight(this.targetMessage);
     }
   }
   @Prop @Watch('messagesChanged') messages: ChatMessage[] = [];
-  aboutToAppear(): void { this.timelineScroll.reset(this.messageIds()); }
+  aboutToAppear(): void {
+    this.timelineScroll.reset(this.messageIds());
+    if (this.targetMessage && this.targetIndex() >= 0) {
+      this.timelineScroll.release();
+      this.highlight(this.targetMessage);
+    }
+  }
 
   private messageIds(): string[] { return this.messages.map((message: ChatMessage): string => message.id); }
 
@@ -274,6 +282,10 @@ export struct ChatTimeline {
     if (index < 0) return;
     this.timelineScroll.release();
     this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+    this.highlight(id);
+  }
+
+  private highlight(id: string): void {
     clearTimeout(this.quoteTimer);
     uiAnimateState(this.getUIContext(), (): void => { this.quoteHighlight = id; });
     this.quoteTimer = setTimeout((): void => {
@@ -309,11 +321,12 @@ export struct ChatTimeline {
     return JSON.stringify([message.id, message.seq, message.authorId, message.author, message.createdAt,
       message.locked, message.deleted, message.threadRootId, message.content, message.replyCount, message.origin,
       message.mentions, message.mentionAudience, this.memberRevision, this.canLock(message), this.author(message),
-      this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id,
+      this.viewerId, this.canReact, this.preference, this.mode, this.locale,
       this.continued(message, index, false), this.firstUnreadId === message.id]);
   }
 
   private entryIndex(): number {
+    if (this.readingPosition) return this.readingPosition.atEnd ? -1 : this.messageIds().indexOf(this.readingPosition.id);
     return chatEntryIndex(this.messageIds(), this.targetMessage, this.firstUnreadId, this.hasEarlier);
   }
 
@@ -420,7 +433,7 @@ export struct ChatTimeline {
           }.alignItems(VerticalAlign.Top).justifyContent(this.isOwn(message) ? FlexAlign.End : FlexAlign.Start)
             .width('100%').borderRadius(UI_RADIUS_CONTENT)
             .backgroundColor(this.quoteHighlight === message.id ? brandOverlay(SURFACE_SELECTED_OPACITY) : Color.Transparent)
-            .border({ width: this.targetMessage === message.id ? 1 : 0, color: $r('app.color.accent') })
+
           }
           }.width('100%')
         }.padding({ top: index === 0 ? 0 : this.continued(message, index) ? UI_SPACE_INLINE : UI_SPACE_SECTION,
@@ -431,7 +444,7 @@ export struct ChatTimeline {
           this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.scroller);
         })
       }, (message: ChatMessage, index: number): string => this.rowKey(message, index))
-    }.onScrollIndex((start: number, end: number): void => { this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.scroller); this.reportViewport(); })
+    }.onScrollIndex((start: number, end: number): void => { this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.scroller, this.readingPosition); this.reportViewport(); })
     .onDidScroll((): void => this.reportViewport())
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;

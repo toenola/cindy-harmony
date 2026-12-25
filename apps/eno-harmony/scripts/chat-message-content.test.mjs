@@ -186,6 +186,32 @@ test('tapping a copied markdown image token still opens the gallery for its own 
   ]);
 });
 
+test('a rich image opens a message gallery in display order with Markdown images and repeated URLs', () => {
+  const raw = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const { richGalleryMarkdown, splitRichAnswer } = Function(stripTypeScriptTypes(raw) +
+    '\nreturn { richGalleryMarkdown, splitRichAnswer };')();
+  const content = read('../components/MessageContent');
+  const gallerySource = content.slice(content.indexOf('export function richMessageImageUrls'), content.indexOf('\n@Builder'));
+  const collect = Function('parseMarkdown', 'richGalleryMarkdown', stripTypeScriptTypes(gallerySource.replace('export ', '')) +
+    '\nreturn richMessageImageUrls;')(parseMarkdown, richGalleryMarkdown);
+  const url = name => 'https://example.test/' + name + '.png';
+  const images = ['second', 'first', 'third'].map((name, index) => JSON.stringify({
+    version: index === 0 ? 1 : undefined, seq: index + 1, op: 'create', id: 'photo' + index, kind: 'image',
+    props: { src: url(name) },
+  }));
+  const message = ['![first](' + url('first') + ')', '', '```cindy-ui', ...images, '```', '',
+    '![last](' + url('last') + ')'].join('\n');
+  const parts = splitRichAnswer(message).map(part => ({ ...part, complete: true, mdBlocks: parseMarkdown(part.source) }));
+  const gallery = collect(parts, () => new Map());
+  const expected = ['first', 'second', 'third', 'last'].map(url);
+  assert.deepEqual(gallery, expected);
+  const task = componentMethods('../pages/TaskPage', ['openMarkdownGallery']);
+  const opens = [];
+  Object.assign(task, { markdownGalleries: new Map(), openGalleryUrls: (...args) => opens.push(args) });
+  task.openMarkdownGallery({ url: url('third'), seq: 0 }, gallery);
+  assert.deepEqual(opens, [[url('third'), expected]]);
+});
+
 test('only cards actually rendered disappear from body text, including a hosted plan with an available card', () => {
   const message = { id: 'm', content: [
     { type: 'text', text: 'Body' },
@@ -365,7 +391,7 @@ test('entry selects an explicit target ahead of unread and defaults to the newes
 test('computer group entry uses the read receipt, host read time or topic unread count', () => {
   const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
   const { chatEntryIndex } = Function(stripTypeScriptTypes(presentation) + '\nreturn { chatEntryIndex };')();
-  const view = componentMethods('../pages/chat/ChatResourceWorkspace', ['entryIndex', 'listedMessages', 'enterTopic'], {
+  const view = componentMethods('../pages/chat/ChatResourceWorkspace', ['entryIndex', 'listedMessages', 'enterTopic', 'messageIds', 'restoredReadingPosition'], {
     chatEntryIndex,
     compareChatSequence: (a, b) => Number(BigInt(a) - BigInt(b)),
   });
@@ -378,7 +404,7 @@ test('computer group entry uses the read receipt, host read time or topic unread
     { id: 'reply-mine', threadRootId: 'root', kind: 'message', isSelf: true },
   ];
   const store = { messages, groupData: () => ({ readSequence: '1' }), resource: {} };
-  Object.assign(view, { store, topicId: '' });
+  Object.assign(view, { store, topicId: '', timelineScroll: { readingPosition: () => undefined } });
   assert.equal(view.entryIndex(), 1);
   store.groupData = () => ({});
   store.resource.display = { lastReadAt: 1 };
@@ -390,6 +416,16 @@ test('computer group entry uses the read receipt, host read time or topic unread
   messages[0].threadUnreadCount = 2;
   assert.equal(view.entryIndex(), 1);
   view.topicId = '';
+  assert.equal(view.entryIndex(), 0);
+  view.timelineScroll.readingPosition = () => ({ id: 'second', y: 26, atEnd: false });
+  view.enterTopic('root');
+  view.topicId = '';
+  assert.equal(view.entryIndex(), 1);
+  view.timelineScroll.readingPosition = () => ({ id: 'own', y: 16, atEnd: true });
+  view.enterTopic('root');
+  view.topicId = '';
+  assert.equal(view.entryIndex(), -1);
+  store.messages = messages.filter(message => message.id !== 'own');
   assert.equal(view.entryIndex(), 0);
 });
 
@@ -459,6 +495,33 @@ test('timeline follows append and tail growth, using the latest viewport when ea
   timeline.layout(1, 2, false, scroller);
   assert.equal(timeline.update(['older', 'a', 'b', 'c', 'd'], scroller), false);
   assert.deepEqual(calls[2], [2, false, 'start', { extraOffset: 22 }]);
+});
+
+test('returning from a topic restores the visible row offset or resumes bottom following', () => {
+  const timeline = timelineController();
+  const calls = [];
+  let atEnd = false;
+  const scroller = {
+    isAtEnd: () => atEnd,
+    getItemRect: index => { assert.equal(index, 1); return { height: 120, y: 26 }; },
+    scrollToIndex: (...args) => calls.push(args),
+    scrollEdge: edge => calls.push(edge),
+  };
+  timeline.reset(['root', 'reading', 'tail']);
+  timeline.layout(1, 2, false, scroller);
+  const position = timeline.readingPosition(scroller);
+  timeline.reset(['root', 'reply']);
+  timeline.layout(1, 1, false, scroller);
+  timeline.reset(['root', 'reading', 'tail']);
+  timeline.layout(1, 2, false, scroller, position);
+  assert.deepEqual(calls.splice(0), [[1, false, 'start', { extraOffset: 22 }]]);
+  assert.equal(timeline.update(['root', 'reading', 'tail', 'new'], scroller), true);
+  atEnd = true;
+  const bottom = timeline.readingPosition(scroller);
+  timeline.reset(['root', 'reading', 'tail', 'new']);
+  timeline.layout(1, 3, true, scroller, bottom);
+  assert.equal(timeline.update(['root', 'reading', 'tail', 'new', 'next'], scroller), false);
+  assert.deepEqual(calls, ['bottom', [4, false, 'end']]);
 });
 
 test('the full process and its tool disclosure suspend following until the reader returns to the bottom', () => {

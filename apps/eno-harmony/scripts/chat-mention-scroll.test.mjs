@@ -58,7 +58,7 @@ test('back closes the group overlay before returning from a topic to its root in
     visits.push([room, topic]); this.page = { snapshot: page.snapshot, threadRootId: topic };
   } };
   let navigation;
-  const group = Object.assign(new Group(), { store, menu: 'topics', gallery: [], run(action) { navigation = action(); } });
+  const group = Object.assign(new Group(), { store, menu: 'topics', gallery: [], publicImages: [], run(action) { navigation = action(); } });
 
   assert.equal(group.handlePaneBack(), true);
   assert.deepEqual(visits, ['close topics']);
@@ -67,6 +67,47 @@ test('back closes the group overlay before returning from a topic to its root in
   assert.deepEqual(visits, ['close topics', ['group', '']]);
   assert.equal(group.targetMessage, 'topic');
   assert.equal(group.handlePaneBack(), false);
+});
+
+test('returning through the cloud workspace preserves the reading position without selecting the topic root', async () => {
+  const workspace = source('pages/chat/ChatWorkspace');
+  const methods = workspace.slice(workspace.indexOf('  private sync()'), workspace.indexOf('  aboutToAppear()')) +
+    workspace.slice(workspace.indexOf('  private closeMenu()'), workspace.indexOf('  private openMenu('));
+  const Group = Function(stripTypeScriptTypes('class Group {' + methods + '}') + ';return Group')();
+  const position = { id: 'reading', y: 26, atEnd: false };
+  const snapshot = { room: { id: 'group' }, members: [] };
+  const main = { snapshot, threadRootId: '' };
+  let navigation;
+  const store = {
+    page: main, me: { actor: { id: 'me' } },
+    async open(_id, threadRootId = '') {
+      this.page = null; group.sync();
+      this.page = { snapshot, threadRootId }; group.sync();
+    },
+    timelineMessages() { return this.page === null ? [] : rows; },
+  };
+  let rows = [{ id: 'topic' }, { id: 'reading' }, { id: 'newest' }];
+  const group = Object.assign(new Group(), { store, gallery: [], publicImages: [],
+    timelineScroll: { readingPosition: () => position },
+    drafts: { read() {}, write() {} }, draftContent() {}, applyDraft() {}, cancelMentionRead() {}, syncCooldown() {},
+    run(action) { navigation = action(); },
+  });
+  group.sync();
+  group.openTopic('topic');
+  await navigation;
+  assert.equal(store.page.threadRootId, 'topic');
+  assert.equal(group.handlePaneBack(), true);
+  await navigation;
+  assert.equal(group.readingPosition, position);
+  assert.equal(group.targetMessage, '');
+
+  group.openTopic('topic');
+  await navigation;
+  rows = rows.filter(row => row.id !== 'reading');
+  assert.equal(group.handlePaneBack(), true);
+  await navigation;
+  assert.equal(group.readingPosition, undefined);
+  assert.equal(group.targetMessage, 'topic');
 });
 
 test('a local link closing leaves the open cloud room alone and reports a host disconnection', () => {

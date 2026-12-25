@@ -1214,3 +1214,23 @@ export function richAnswerVisibleText(source: string,
   }).join('\n\n');
   return snapshot;
 }
+
+export function richGalleryMarkdown(source: string, complete: boolean, edited: Map<string, RichValue>): string {
+  const doc = new RichAnswerStream().update(source, complete);
+  const values = richResolvedValues(doc, edited);
+  const parts: string[] = [];
+  const visit = (id: string): void => {
+    const node = doc.nodes.get(id);
+    if (!node) return;
+    if (node.kind === 'image') parts.push(richMediaMarkdown(node, '', ''));
+    else if (node.kind === 'markdown') parts.push(richString(node, 'text'));
+    if (node.kind === 'details' && !values.get(richBind(node))) return;
+    if (node.kind === 'tabs') {
+      const selected = String(values.get(richBind(node)));
+      const active = node.children.includes(selected) ? selected : node.children[0];
+      if (active) visit(active);
+    } else node.children.forEach(visit);
+  };
+  doc.roots.forEach(visit);
+  return parts.join('\n\n');
+}

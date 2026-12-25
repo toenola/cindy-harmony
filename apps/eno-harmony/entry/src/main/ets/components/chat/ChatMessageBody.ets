@@ -19,7 +19,7 @@ export struct ChatMessageBody {
   @Prop canSend: boolean = false;
   @Prop bodyColor: ResourceColor = $r('app.color.text_primary');
   mentions: (text: string) => ChatMentionSegment[] = (): ChatMentionSegment[] => [];
-  onPublicImage: (url: string) => void = () => {};
+  onPublicImage: (url: string, gallery: string[]) => void = () => {};
   onAttachmentLink: (id: string) => void = () => {};
   onDiagram: (source: string) => void = () => {};
   onSend: (text: string, id: string) => Promise<boolean> = async (): Promise<boolean> => false;
@@ -53,12 +53,12 @@ export struct ChatMessageBody {
   }
 
   @Builder
-  publicImage(token: InlineToken) {
+  publicImage(token: InlineToken, gallery: () => string[]) {
     if (this.parts().length > 0 && /^https:\/\//i.test(token.url)) {
       Image(token.url).width(token.width > 0 ? Math.min(token.width, 260) : 220)
         .aspectRatio(token.width > 0 && token.height > 0 ? token.width / token.height : 4 / 3)
         .constraintSize({ maxWidth: '100%' }).objectFit(ImageFit.Contain)
-        .accessibilityText(token.value).onClick((): void => this.onPublicImage(token.url))
+        .accessibilityText(token.value).onClick((): void => this.onPublicImage(token.url, gallery().filter((url: string): boolean => /^https:\/\//i.test(url))))
     } else {
       Text(token.value ? '[' + token.value + ']' : $r('app.string.v133_process_image'))
         .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
@@ -93,7 +93,7 @@ export struct ChatMessageBody {
     MessageContent({
       blocks: this.blocks(), parts: this.parts(), readingSize: this.readingSize, selectable: false,
       allowBlockSelection: false, initialTableWidth: this.availableWidth,
-      inlineImage: (token: InlineToken): void => this.publicImage(token),
+      inlineImage: (token: InlineToken, gallery: () => string[]): void => this.publicImage(token, gallery),
       constrainToParent: this.blocks().some((block: MdBlock): boolean => block.type === 'table'),
       messageKey: this.messageKey, stateKey: AppServices.instance.auth.cacheAccountId + ':' + this.messageKey,
       bodyColor: this.bodyColor, sendEnabled: this.canSend, onSend: this.onSend,

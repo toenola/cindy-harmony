@@ -1,3 +1,4 @@
+import { RichValue, richGalleryMarkdown } from '../core/messages/RichAnswer';
 import { UiActionButton } from './common/UiActions';
 import { UI_SPACE_TIGHT } from './UiKit';
 import { AppServices } from '../core/AppServices';
@@ -22,8 +23,25 @@ function normalizeMessageSessionLink(url: string): string {
   return url.replace(/^xdt-maker:\/\//i, 'cindy://');
 }
 
+export function richMessageImageUrls(parts: RenderRichPart[], edits: (key: number) => Map<string, RichValue>): string[] {
+  const urls = new Set<string>();
+  const add = (tokens: InlineToken[]): void => {
+    tokens.forEach((token: InlineToken): void => { if (token.kind === 'image' && token.url) urls.add(token.url); });
+  };
+  parts.forEach((part: RenderRichPart): void => {
+    const blocks = part.kind === 'rich' ? parseMarkdown(richGalleryMarkdown(part.source, part.complete, edits(part.key))) : part.mdBlocks;
+    blocks.forEach((block: MdBlock): void => {
+      add(block.inlineTokens);
+      block.itemTokens.forEach(add);
+      block.headerTokens.forEach(add);
+      block.rowTokens.forEach((row: InlineToken[][]): void => row.forEach(add));
+    });
+  });
+  return Array.from(urls);
+}
+
 @Builder
-function plainMessageImage(token: InlineToken) {
+function plainMessageImage(token: InlineToken, _gallery: () => string[]) {
   if (token.value) Text('[' + token.value + ']').fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
 }
 
@@ -46,7 +64,7 @@ export struct MessageContent {
   @Prop sendEnabled: boolean = false;
   @Prop sendRevision: number = 0;
   @State private tableViewports: Map<number, number> = new Map();
-  @BuilderParam inlineImage: (token: InlineToken) => void = plainMessageImage;
+  @BuilderParam inlineImage: (token: InlineToken, gallery: () => string[]) => void = plainMessageImage;
   onDiagram: (source: string) => void = () => {};
   onCopy: (text: string, notice: string) => void = () => {};
   prepareTokens: (tokens: InlineToken[]) => InlineToken[] = (tokens: InlineToken[]): InlineToken[] => tokens;
@@ -134,7 +152,8 @@ export struct MessageContent {
     Column({ space: 4 }) {
       ForEach(groupInlineTokens(tokens), (group: InlineTokenGroup) => {
         if (group.image !== null) {
-          this.inlineImage(group.image)
+          this.inlineImage(group.image, (): string[] => richMessageImageUrls(this.parts,
+            (key: number): Map<string, RichValue> => AppServices.instance.richAnswerMemory.get(this.stateKey + ':' + key)))
         } else {
           this.inlineTokensText(
             group.tokens, fontSize, heading, secondary, constrainToParent)

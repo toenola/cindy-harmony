@@ -71,7 +71,7 @@ struct ChatProcessWork {
 export struct ChatProcessLine {
   @Prop duration: number = -1;
   target: () => ChatOwnedTaskTarget | null = () => null;
-  onPublicImage: (url: string) => void = () => {};
+  onPublicImage: (url: string, gallery: string[]) => void = () => {};
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   @State private expanded: boolean = false;
   onDisclosure: () => void = () => {};

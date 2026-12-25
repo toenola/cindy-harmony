@@ -1,4 +1,4 @@
-import { ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
+import { ChatReadingPosition, ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
 import { AppServices } from '../../core/AppServices';
 import { ChatUploadOperation } from '../../core/chat/ChatUploadLifetime';
@@ -62,6 +62,9 @@ export struct ChatWorkspace {
   private interactedAfterRestore: boolean = false;
   @State private hasNewMessages: boolean = false;
   private timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
+  private topicReturnRoom: string = '';
+  private topicReturnPosition?: ChatReadingPosition;
+  @State private readingPosition: ChatReadingPosition | undefined = undefined;
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private pickerViewport: number = 0;
@@ -113,7 +116,8 @@ export struct ChatWorkspace {
   @State private selectionText: string = '';
   @State private diagramSource: string = '';
   @State private gallery: string[] = [];
-  @State private publicImageUrl: string = '';
+  @State private publicImages: string[] = [];
+  private publicImageIndex: number = 0;
   @State private galleryIndex: number = 0;
   private thumbnails: ChatHostThumbnailQueue | null = null;
   @State private topicSearch: string = '';
@@ -204,7 +208,16 @@ export struct ChatWorkspace {
       const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
       this.firstUnreadId = read && read.read_seq !== '0' ? messages.find((message: ChatMessage): boolean =>
         !message.deleted && message.origin !== 'import' && message.authorId !== this.store?.me?.actor.id && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
-      this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.publicImageUrl = ''; this.thumbnails?.reset(); this.showMentionNotice = true;
+      this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.publicImages = []; this.thumbnails?.reset(); this.showMentionNotice = true;
+      if (page && page.snapshot.room.id !== this.topicReturnRoom) {
+        this.topicReturnRoom = '';
+        this.topicReturnPosition = undefined;
+        this.readingPosition = undefined;
+      }
+      this.readingPosition = page && !page.threadRootId && this.topicReturnRoom === page.snapshot.room.id &&
+        this.topicReturnPosition && messages.some((message: ChatMessage): boolean => message.id === this.topicReturnPosition?.id)
+        ? this.topicReturnPosition : undefined;
+      if (page && !page.threadRootId) this.topicReturnPosition = undefined;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
       if (!this.store?.me) { this.drafts.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
     }
@@ -234,7 +247,7 @@ export struct ChatWorkspace {
   private handlePaneBack(): boolean {
     if (this.diagramSource) { this.diagramSource = ''; return true; }
     if (this.selectionText) { this.selectionText = ''; return true; }
-    if (this.publicImageUrl) { this.publicImageUrl = ''; return true; }
+    if (this.publicImages.length) { this.publicImages = []; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.detailsId) { this.detailsId = ''; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
@@ -246,9 +259,27 @@ export struct ChatWorkspace {
     const anchor = page.threadRootId;
     void this.run(async (): Promise<void> => {
       await store.open(page.snapshot.room.id);
-      if (store.page?.snapshot.room.id === page.snapshot.room.id && !store.page.threadRootId) this.targetMessage = anchor;
+      if (store.page?.snapshot.room.id === page.snapshot.room.id && !store.page.threadRootId && !this.readingPosition) {
+        this.targetMessage = anchor;
+      }
     });
     return true;
+  }
+
+  private openTopic(id: string): void {
+    const store = this.store;
+    const page = store?.page;
+    if (!store || !page) return;
+    this.rememberMainPosition();
+    this.closeMenu();
+    void this.run((): Promise<void> => store.open(page.snapshot.room.id, id));
+  }
+
+  private rememberMainPosition(): void {
+    const page = this.store?.page;
+    if (!page || page.threadRootId) return;
+    this.topicReturnRoom = page.snapshot.room.id;
+    this.topicReturnPosition = this.timelineScroll.readingPosition(this.conversationScroller);
   }
 
   private openMenu(menu: string): void {
@@ -386,11 +417,7 @@ export struct ChatWorkspace {
             UiListRow({ label: this.memberName(message.authorId, message.author.name), detail: this.panelText(message), showChevron: true,
               leadingDot: this.store?.mentionUnread(message.id) ? $r('app.color.accent') : undefined, onRowClick: (): void => {
               if (this.menu === 'mentions') { void this.run((): Promise<void> => this.selectMention(message)); return; }
-              const store = this.store;
-              if (!store?.page) return;
-              const room = store.page.snapshot.room.id;
-              this.closeMenu();
-              void this.run((): Promise<void> => store.open(room, message.id));
+              this.openTopic(message.id);
             } })
           }, (message: ChatMessage): string => message.id + ':' + this.panelText(message))
         }
@@ -474,6 +501,7 @@ export struct ChatWorkspace {
     this.locatingMention = true;
     try {
       this.cancelMentionRead(); this.targetMessage = '';
+      if (message.threadRootId) this.rememberMainPosition();
       const target = await store.locate(message, (): boolean => this.alive && this.foreground && this.store === store && this.menu === 'mentions');
       if (target && this.alive && this.store === store) {
         this.targetMessage = target;
@@ -812,7 +840,7 @@ export struct ChatWorkspace {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
         ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
-          hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; this.atLatest = false; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
+          readingPosition: this.readingPosition, hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; this.atLatest = false; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
           richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           onDiagram: (source: string): void => { this.diagramSource = source; },
           onRichSend: (message: ChatMessage, value: string, id: string): Promise<boolean> => this.sendRich(message, value, id),
@@ -823,7 +851,11 @@ export struct ChatWorkspace {
             return block ? ownedChatTask(message, block, snapshot, store.actors, store.me.actor.id, this.canControlDevice) : null;
           },
           foreground: this.foreground, thumbnailQueue: this.thumbnails,
-          onPublicImage: (url: string): void => { this.publicImageUrl = url; },
+          onPublicImage: (url: string, gallery: string[]): void => {
+            const index = gallery.indexOf(url);
+            this.publicImageIndex = Math.max(0, index);
+            this.publicImages = index >= 0 ? gallery : [url];
+          },
           onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
@@ -849,7 +881,7 @@ export struct ChatWorkspace {
           onDelete: (message: ChatMessage): void => { void this.deleteMessage(message); },
           canLock: (message: ChatMessage): boolean => this.store?.canLock(message) === true,
           toggleLock: (message: ChatMessage): void => this.toggleLock(message),
-          onTopic: (message: ChatMessage): void => { const id = this.store?.page?.snapshot.room.id; if (id) this.run(async (): Promise<void> => { await this.store?.open(id, message.threadRootId || message.id); }); },
+          onTopic: (message: ChatMessage): void => this.openTopic(message.threadRootId || message.id),
           onMention: (message: ChatMessage): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(message.authorId)) this.mentions = this.mentions.concat([message.authorId]); this.draft += `@${this.memberName(message.authorId, message.author.name)} `; },
           onMedia: (id: string): void => { const room = this.store?.page?.snapshot.room.id; if (room) this.onMedia(room, id); },
           onDetails: (id: string, emoji: string): void => { this.initialEmoji = emoji; this.detailsId = id; },
@@ -892,8 +924,7 @@ export struct ChatWorkspace {
               const store = this.store;
               const unread = store?.unreadTopics() ?? [];
               if (unread.length === 1 && store?.page) {
-                const room = store.page.snapshot.room.id;
-                void this.run((): Promise<void> => store.open(room, unread[0].id));
+                this.openTopic(unread[0].id);
               } else {
                 this.topicScope = 0;
                 this.openMenu('topics');
@@ -959,10 +990,10 @@ export struct ChatWorkspace {
       if (this.selectionText) {
         ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })
       }
-      if (this.publicImageUrl) {
-        ChatImageGallery({ references: [this.publicImageUrl], initialIndex: 0,
+      if (this.publicImages.length) {
+        ChatImageGallery({ references: this.publicImages, initialIndex: this.publicImageIndex,
           load: async (url: string): Promise<string> => url,
-          onClose: (): void => { this.publicImageUrl = ''; } })
+          onClose: (): void => { this.publicImages = []; } })
       }
       if (this.gallery.length && this.store?.page) {
         ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,

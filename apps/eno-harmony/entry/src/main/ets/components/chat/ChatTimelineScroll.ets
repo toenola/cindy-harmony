@@ -1,6 +1,12 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 
+export interface ChatReadingPosition {
+  id: string;
+  y: number;
+  atEnd: boolean;
+}
+
 export class ChatTimelineScroll {
   private first: number = -1;
   private last: number = -1;
@@ -18,12 +24,29 @@ export class ChatTimelineScroll {
     this.tailHeight = 0;
   }
 
-  layout(first: number, last: number, openAtBottom: boolean, scroller: Scroller): void {
+  readingPosition(scroller: Scroller): ChatReadingPosition | undefined {
+    const id = this.ids[this.first];
+    if (!id) return undefined;
+    const box = scroller.getItemRect(this.first);
+    if (box.height <= 0) return undefined;
+    return { id, y: box.y, atEnd: scroller.isAtEnd() };
+  }
+
+  layout(first: number, last: number, openAtBottom: boolean, scroller: Scroller, position?: ChatReadingPosition): void {
     if (first < 0) return;
     const initial = this.first < 0;
     this.first = first;
     this.last = last;
-    if (initial && openAtBottom && !this.suspended) this.jumpLatest(scroller);
+    if (!initial || this.suspended) return;
+    if (openAtBottom || position?.atEnd) this.jumpLatest(scroller);
+    else if (position) {
+      const index = this.ids.indexOf(position.id);
+      if (index >= 0) {
+        this.release();
+        scroller.scrollToIndex(index, false, ScrollAlign.START,
+          { extraOffset: LengthMetrics.vp(CONVERSATION_LIST_TOP_INSET - position.y) });
+      }
+    }
   }
 
   viewport(atEnd: boolean): void { if (atEnd && !this.suspended) this.pinned = true; }

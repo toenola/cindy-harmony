@@ -1,4 +1,4 @@
-import { ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
+import { ChatReadingPosition, ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../../components/common/UiSurfaceTokens';
 import { brandOverlay } from '../../components/common/UiSurfaceModifiers';
 import { uiAnimateState } from '../../components/UiKit';
@@ -74,8 +74,10 @@ export struct ChatResourceWorkspace {
   @State private hasNewMessages: boolean = false;
   private timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
   private returnFromTopic: string = '';
+  private topicReturnPosition?: ChatReadingPosition;
 
   private enterTopic(id: string): void {
+    if (!this.topicId) this.topicReturnPosition = this.timelineScroll.readingPosition(this.conversationScroller);
     this.returnFromTopic = id;
     this.topicId = id;
   }
@@ -241,7 +243,8 @@ export struct ChatResourceWorkspace {
   @State private selectionText: string = '';
   @State private diagramSource: string = '';
   @State private gallery: string[] = [];
-  @State private publicImageUrl: string = '';
+  @State private publicImages: string[] = [];
+  private publicImageIndex: number = 0;
   @State private galleryIndex: number = 0;
   @State private wideTimeline: boolean = false;
   @State private timelineWidth: number = 0;
@@ -301,7 +304,14 @@ export struct ChatResourceWorkspace {
     return Math.max(0, bubble - 2 * UI_SPACE_GROUP);
   }
 
+  private restoredReadingPosition(): ChatReadingPosition | undefined {
+    const position = this.topicReturnPosition;
+    return !this.topicId && position && this.messageIds().includes(position.id) ? position : undefined;
+  }
+
   private entryIndex(): number {
+    const position = this.restoredReadingPosition();
+    if (position) return position.atEnd ? -1 : this.messageIds().indexOf(position.id);
     const rows = this.listedMessages();
     const incoming = rows.filter((row: ChatHostMessage): boolean =>
       row.kind === 'message' && !row.deleted && !row.isSelf && row.id !== this.topicId);
@@ -394,7 +404,7 @@ export struct ChatResourceWorkspace {
   private handleBack(): boolean {
     if (this.diagramSource) { this.diagramSource = ''; return true; }
     if (this.selectionText) { this.selectionText = ''; return true; }
-    if (this.publicImageUrl) { this.publicImageUrl = ''; return true; }
+    if (this.publicImages.length) { this.publicImages = []; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
     if (this.topicsOpen) { this.topicsOpen = false; return true; }
@@ -593,7 +603,10 @@ export struct ChatResourceWorkspace {
               }
               if (this.processTarget(message) !== null) {
                 ChatProcessLine({ onDisclosure: (): void => this.timelineScroll.release(), duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
-                  onPublicImage: (url: string): void => { this.publicImageUrl = url; },
+                  onPublicImage: (url: string, gallery: string[]): void => {
+                            this.publicImageIndex = Math.max(0, gallery.indexOf(url));
+                            this.publicImages = gallery.includes(url) ? gallery : [url];
+                          },
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
               if (message.deleted || hostChatBody(message.content, this.store?.resource, message.card) || message.quote) {
@@ -612,7 +625,10 @@ export struct ChatResourceWorkspace {
                       ChatMessageBody({ content: hostChatBody(message.content, this.store?.resource, message.card), rich: message.authorKind === 'bot',
                         messageKey: JSON.stringify(['host-group', this.store?.adapter.deviceId, this.store?.groupId, message.id]), plain: message.isSelf === true,
                         availableWidth: this.bodyWidth(message),
-                        onPublicImage: (url: string): void => { this.publicImageUrl = url; },
+                        onPublicImage: (url: string, gallery: string[]): void => {
+                            this.publicImageIndex = Math.max(0, gallery.indexOf(url));
+                            this.publicImages = gallery.includes(url) ? gallery : [url];
+                          },
                         canSend: !this.topicId && !this.store?.groupData()?.['archived'] && !this.store?.groupData()?.['dissolvedAt'],
                         onDiagram: (source: string): void => { this.diagramSource = source; },
                         onAttachmentLink: (id: string): void => {
@@ -658,7 +674,7 @@ export struct ChatResourceWorkspace {
         }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card, message.replyCount, message.responders, message.threadUnread]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
       }.onScrollIndex((start: number, end: number): void => {
-        this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.conversationScroller);
+        this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.conversationScroller, this.restoredReadingPosition());
         this.reportViewport();
       }).onDidScroll((): void => this.reportViewport()).layoutWeight(1).width('100%')
         .contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
@@ -783,7 +799,7 @@ export struct ChatResourceWorkspace {
     clearTimeout(this.quoteTimer);
     this.quoteHighlight = '';
     this.flushDictation?.();
-    this.publicImageUrl = '';
+    this.publicImages = [];
     this.hasNewMessages = false;
     this.atEnd = false;
     this.visibleIds.clear();
@@ -833,10 +849,10 @@ export struct ChatResourceWorkspace {
     if (this.selectionText) {
       ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })
     }
-    if (this.publicImageUrl) {
-      ChatImageGallery({ references: [this.publicImageUrl], initialIndex: 0,
+    if (this.publicImages.length) {
+      ChatImageGallery({ references: this.publicImages, initialIndex: this.publicImageIndex,
         load: async (url: string): Promise<string> => url,
-        onClose: (): void => { this.publicImageUrl = ''; } })
+        onClose: (): void => { this.publicImages = []; } })
     }
     if (this.gallery.length) {
       ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,

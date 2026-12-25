@@ -17495,12 +17495,12 @@ export struct TaskPageContent {
     return token.height > 0 ? Math.min(token.height, 260) : Math.round(width * 0.75);
   }
 
-  private openMarkdownGallery(token: InlineToken): void {
-    this.openGalleryUrls(token.url, this.markdownGalleries.get(token.seq) ?? [token.url]);
+  private openMarkdownGallery(token: InlineToken, richImages: string[] = []): void {
+    this.openGalleryUrls(token.url, richImages.includes(token.url) ? richImages : this.markdownGalleries.get(token.seq) ?? [token.url]);
   }
 
   @Builder
-  mdInlineImage(token: InlineToken) {
+  mdInlineImage(token: InlineToken, gallery: () => string[]) {
     if ((this.imageSources.get(token.url) ?? '').length > 0) {
       Image(this.imageSources.get(token.url) ?? '')
         .width(this.markdownImageWidth(token))
@@ -17510,7 +17510,7 @@ export struct TaskPageContent {
         .clickEffect(UI_CLICK_EFFECT)
         .onClick(() => {
           if (this.shareSelectionActive) return;
-          this.openMarkdownGallery(token);
+          this.openMarkdownGallery(token, gallery());
         })
         .onError(() => this.handleNativeImageError(token.url, this.markdownImageRef(token)))
     } else if (this.imageStatus(token.url) === 'error') {
@@ -17546,7 +17546,7 @@ export struct TaskPageContent {
       readingSize: this.readingSize, menuId: this.workdirChipMenu,
       initialTableWidth: this.messageAreaWidth > 0 ?
         Math.max(280, this.messageAreaWidth - (this.messageAreaWidth <= 360 ? 48 : 64)) : 0,
-      inlineImage: (token: InlineToken): void => this.mdInlineImage(token),
+      inlineImage: (token: InlineToken, gallery: () => string[]): void => this.mdInlineImage(token, gallery),
       onDiagram: (source: string): void => { this.mermaidViewerSource = source; },
       onCopy: (text: string, notice: string): void => this.copyPlainText(text, notice),
       prepareTokens: (tokens: InlineToken[]): InlineToken[] => this.sentInlineTokens(tokens),
