@@ -12,7 +12,7 @@ export interface ChatActor {
   homeDeviceId?: string | null; disabled?: boolean;
 }
 export interface ChatMember {
-  id: string; kind: string; name: string; state: string; ownerActorId: string;
+  id: string; kind: string; name: string; state: string; ownerActorId: string; ownerName?: string; groupAvatar?: string | null;
   role: string; external?: boolean; assistant?: boolean; avatar?: string | null; nickname?: string | null; guestAccess?: string; accessRevision?: number;
 }
 export type ChatJoinScope = 'any' | 'org_only';
@@ -31,6 +31,17 @@ export interface ChatRoom {
   id: string; name: string; kind: string; avatar?: string | null; head?: string; archived: boolean; revision: number;
   created_at: string; updated_at: string; dissolved_at?: string | null;
   assistant?: boolean;
+  assistant_device_id?: string | null;
+  topic?: string;
+  description?: string;
+  response_mode?: 'all' | 'mentioned';
+  speaking_mode?: 'auto' | 'sequential';
+  organizer_id?: string | null;
+  allow_mention_all_bots?: boolean;
+  bot_reply_in_thread?: boolean;
+  topic_post_permission?: 'all' | 'managers';
+  default_notification_scope?: 'all' | 'mentions';
+  chat_mode_changed_seq?: string | null;
   chat_mode?: string;
   slowmode_seconds?: number;
   topic_post_slowmode_seconds?: number;
@@ -54,7 +65,9 @@ export interface ChatMessage {
   reactions?: ChatReaction[]; revision?: number; origin?: string; mentions?: string[]; mentionAudience?: string;
 }
 export interface ChatRead { thread_key: string; read_seq: string; muted?: boolean; following?: boolean; notification_scope?: string | null }
+export interface ChatAssistantComputer { id: string; name: string }
 export interface ChatSnapshot {
+  assistantComputers?: ChatAssistantComputer[];
   room: ChatRoom; members: ChatMember[]; messages: ChatMessage[]; cursor: string; reads?: ChatRead[];
 }
 export interface ChatMe { actor: ChatActor; capabilities?: Record<string, Object> }

@@ -641,6 +641,8 @@ export class ChatStore {
     } else if (type === 'notifications') {
       if (!self || !this.capability('groupNotificationSettings')) throw new Error('UNSUPPORTED_OPERATION');
       suffix = '/read'; body['readSeq'] = '0'; body['notificationMode'] = input['mode'];
+    } else if (type === 'assistantDevice') {
+      suffix = '/assistant-device'; body['deviceId'] = input['deviceId'];
     } else if (type === 'deleteMessage') {
       const id = chatId(input['messageId'] as string);
       const target = page.messages.find((message: ChatMessage): boolean => message.id === id);
@@ -650,6 +652,25 @@ export class ChatStore {
     } else if (type === 'leave') {
       if (!self) throw new Error('ROLE_REQUIRED');
       suffix = '/members'; body['actorId'] = self.id; body['action'] = 'leave';
+      const transfer = input['transferToActorId'] as string | undefined;
+      if (transfer) {
+        if (snapshot.room.kind !== 'group') throw new Error('GROUP_REQUIRED');
+        const targetId = chatId(transfer);
+        const owners = snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined' && m.role === 'owner');
+        const owner = owners.find((m: ChatMember): boolean => m.id === self.id || m.ownerActorId === self.id);
+        if (owner && !owners.some((m: ChatMember): boolean => m.id !== self.id && m.ownerActorId !== self.id)) {
+          const recipient = snapshot.members.find((m: ChatMember): boolean => m.id === targetId && m.state === 'joined');
+          if (!recipient) throw new Error('MEMBER_NOT_FOUND');
+          if (recipient.kind !== 'human') throw new Error('HUMAN_OWNER_REQUIRED');
+          if (this.capability('groupOwnerTransferLeave') && self.role === 'owner') {
+            body['transferOwnerTo'] = targetId;
+          } else {
+            const transferBody: Record<string, Object> = { 'operationId': operationId + ':transfer', 'actorId': targetId };
+            await this.api.manage(room, '/transfer', 'POST', transferBody, owner.id);
+            if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
+          }
+        }
+      }
     } else {
       if (!manager || snapshot.room.dissolved_at || (snapshot.room.archived && type !== 'restore')) throw new Error('ROLE_REQUIRED');
       actor = manager.id;
@@ -673,7 +694,17 @@ export class ChatStore {
             if (!this.capability('groupSlowmode')) throw new Error('UNSUPPORTED_OPERATION');
             body[field] = input[field];
           }
-          ['name', 'topic', 'description'].forEach((key: string): void => { if (input[key] !== undefined) body[key] = input[key]; });
+          const gatedFields: Record<string, string> = {
+            'chatMode': 'groupTopicMode', 'topicPostPermission': 'groupTopicMode',
+            'botReplyInThread': 'groupBotReplyInThread', 'assistant': 'groupAssistant'
+          };
+          Object.keys(gatedFields).forEach((key: string): void => {
+            if (input[key] === undefined) return;
+            if (!this.capability(gatedFields[key])) throw new Error('UNSUPPORTED_OPERATION');
+            body[key] = input[key];
+          });
+          ['name', 'topic', 'description', 'responseMode', 'speakingMode', 'organizerId', 'allowMentionAllBots']
+            .forEach((key: string): void => { if (input[key] !== undefined) body[key] = input[key]; });
           if (input['avatar'] !== undefined) {
             if (!this.capability('groupAvatar')) throw new Error('UNSUPPORTED_OPERATION');
             body['avatar'] = input['avatar'];
@@ -708,7 +739,15 @@ export class ChatStore {
       } this.management.set(operationId, prepared);
     }
     if (prepared.room !== room || prepared.suffix !== suffix || prepared.actor !== actor) throw new Error('CHAT_OPERATION_CHANGED');
-    const result = await this.api.manage(room, prepared.suffix, prepared.method, prepared.body, prepared.actor);
+    let result: Object;
+    try {
+      result = await this.api.manage(room, prepared.suffix, prepared.method, prepared.body, prepared.actor);
+    } catch (error) {
+      if (type !== 'leave' || !input['transferToActorId'] || prepared.body['transferOwnerTo'] !== undefined ||
+        (error instanceof ChatHttpError && error.status >= 400 && error.status < 500)) throw error as Error;
+      if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
+      result = await this.api.manage(room, prepared.suffix, prepared.method, prepared.body, prepared.actor);
+    }
     prepared.settled = true;
     if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
     if (type === 'leave') { this.page = null; this.navigation++; this.notify(); }
