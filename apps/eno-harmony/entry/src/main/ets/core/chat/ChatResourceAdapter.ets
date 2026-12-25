@@ -38,7 +38,6 @@ export class ChatResourceAdapter {
       || !Array.isArray(result.blocks) || !result.blocks.some((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')) throw new Error('UNSUPPORTED_GROUP_RESOURCE');
     return result;
   }
-  /** Only host-declared enabled actions can be executed. No local role extrapolation. */
   async act(resource: ChatResource, actionId: string, input: Record<string, Object>): Promise<Object | undefined> {
     if (actionId === 'mask' || actionId === 'mask-mentions') throw new Error('UNSUPPORTED_OPERATION');
     return this.invokeDeclaredAction(resource, actionId, input);
@@ -59,7 +58,7 @@ export class ChatResourceAdapter {
   private async invokeDeclaredAction(resource: ChatResource, actionId: string, input: Record<string, Object>): Promise<Object | undefined> {
     const fresh = await this.get(resource.ref.id);
     const action = fresh.actions?.find((a: ChatResourceAction): boolean => a.id === actionId);
-    if (!action || action.disabled === true) throw new Error('UNSUPPORTED_OPERATION');
+    if (action?.disabled === true) throw new Error('UNSUPPORTED_OPERATION');
     return this.invokeAction(resource.ref.id, actionId, input);
   }
 

@@ -36,12 +36,10 @@ export interface ChatRoom {
   description?: string;
   response_mode?: 'all' | 'mentioned';
   speaking_mode?: 'auto' | 'sequential';
-  organizer_id?: string | null;
   allow_mention_all_bots?: boolean;
   bot_reply_in_thread?: boolean;
   topic_post_permission?: 'all' | 'managers';
   default_notification_scope?: 'all' | 'mentions';
-  chat_mode_changed_seq?: string | null;
   chat_mode?: string;
   slowmode_seconds?: number;
   topic_post_slowmode_seconds?: number;

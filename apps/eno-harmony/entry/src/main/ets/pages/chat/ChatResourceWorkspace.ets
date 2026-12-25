@@ -233,8 +233,9 @@ export struct ChatResourceWorkspace {
   @State private mentionError: string = '';
 
   private canReadMentions(): boolean {
-    return this.store?.groupData()?.['supportsPersonalMask'] === true &&
-      this.store.resource?.actions?.some(action => action.id === 'mask-mentions' && !action.disabled) === true;
+    const data = this.store?.groupData();
+    return data?.['serverBacked'] === true && data['supportsPersonalMask'] === true &&
+      this.store?.resource?.actions?.some(action => action.id === 'mask-mentions' && action.disabled === true) !== true;
   }
 
   private async openMentions(): Promise<void> {
