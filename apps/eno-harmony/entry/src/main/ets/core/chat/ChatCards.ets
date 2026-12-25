@@ -1,5 +1,5 @@
 import { ChatBlock, ChatMember, ChatMessage, ChatActor, ChatSnapshot } from './ChatModels';
-export interface ChatCardView { key: string; kind: string; title: string; state: string; summary: string }
+export interface ChatCardView { key: string; blockIndex: number; kind: string; title: string; state: string; summary: string }
 export interface ChatOwnedTaskTarget { deviceId: string; sessionId: string; clientId: string; executionId: string; kind: string }
 function text(record: Record<string, Object | null>, key: string, max: number): string { return typeof record[key] === 'string' ? (record[key] as string).slice(0, max) : ''; }
 /** Cards are display snapshots; no state or permission is inferred from their prose. */
@@ -12,12 +12,20 @@ export function chatCards(message: ChatMessage): ChatCardView[] {
       const state = text(block.data, 'state', 30);
       if (!['started','waiting','completed','failed','cancelled','timed-out','running','pending','done','stopped'].includes(state)) return;
       const title = text(block.data, 'title', 120);
-      if (title.trim()) cards.push({ key: `${message.id}:${i}`, kind: 'task', title, state, summary: text(block.data, 'summary', 400) });
+      if (title.trim()) cards.push({ key: `${message.id}:${i}`, blockIndex: i, kind: 'task', title, state, summary: text(block.data, 'summary', 400) });
     } else if (block.namespace === 'cindy.plan' && block.schemaRevision === 1 && block.fallback?.trim()) {
-      cards.push({ key: `${message.id}:${i}`, kind: 'plan', title: block.fallback, state: '', summary: '' });
+      cards.push({ key: `${message.id}:${i}`, blockIndex: i, kind: 'plan', title: block.fallback, state: '', summary: '' });
     }
   }); return cards;
 }
+export function chatBodyText(message: ChatMessage): string {
+  const rendered = new Set(chatCards(message).map((card: ChatCardView): number => card.blockIndex));
+  return message.content.filter((block: ChatBlock, i: number): boolean =>
+    !rendered.has(i) && block.type !== 'media' && block.namespace !== 'cindy.quote' && block.namespace !== 'cindy.work-record')
+    .map((block: ChatBlock): string => block.text ?? block.fallback ?? block.caption ?? '')
+    .filter((text: string): boolean => !!text.trim()).join('\n');
+}
+
 /** Only an account-owned BOT may offer a task locator, never an arbitrary user's card. */
 export function ownedChatTask(message: ChatMessage, block: ChatBlock, snapshot: ChatSnapshot, actors: ChatActor[],
   self: string, canControl: (deviceId: string) => boolean): ChatOwnedTaskTarget | null {

@@ -6,21 +6,32 @@ import { unwrapInvokeResult } from '../../core/tasks/TaskStore';
 import { ChatMessageBody } from './ChatMessageBody';
 import { UiActionButton } from '../common/UiActions';
 import { harmonyV12String } from '../../core/HarmonyStrings';
-import { UI_FONT_CAPTION, UI_SPACE_INLINE, UI_SPACE_TIGHT } from '../UiKit';
+import { UI_FONT_CAPTION, UI_ICON_SIZE_STANDARD, UI_SPACE_INLINE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 
 @Component
 export struct ChatProcessLine {
   @Prop duration: number = -1;
   target: () => ChatOwnedTaskTarget | null = () => null;
-  @Prop foreground: boolean = true;
+  onPublicImage: (url: string) => void = () => {};
+  @Prop @Watch('foregroundChanged') foreground: boolean = true;
   @State private expanded: boolean = false;
   @State private pending: boolean = false;
   @State private failed: boolean = false;
+  @State private loaded: boolean = false;
   @State private measuredDuration: number = -1;
   @State private entries: GroupProcessEntry[] = [];
   private request: number = 0;
 
   aboutToDisappear(): void { this.request++; }
+
+  private foregroundChanged(): void {
+    if (!this.foreground && this.pending) {
+      this.request++;
+      this.pending = false;
+    } else if (this.foreground && this.expanded && !this.loaded) {
+      void this.load();
+    }
+  }
 
   private async load(): Promise<void> {
     const target = this.target();
@@ -48,6 +59,7 @@ export struct ChatProcessLine {
       }, (): boolean => !current());
       if (!current()) return;
       this.entries = result.entries;
+      this.loaded = true;
       this.measuredDuration = result.durationMs;
     } catch (_error) {
       if (current()) this.failed = true;
@@ -59,7 +71,7 @@ export struct ChatProcessLine {
   private toggle(): void {
     this.expanded = !this.expanded;
     if (!this.expanded) { this.request++; this.pending = false; }
-    else void this.load();
+    else if (!this.loaded) void this.load();
   }
 
   private label(): string {
@@ -90,19 +102,22 @@ export struct ChatProcessLine {
         Text(this.label()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
         SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
           .fontSize(UI_FONT_CAPTION).fontColor([$r('app.color.text_tertiary')])
-      }.accessibilityRole(AccessibilityRoleType.BUTTON).onClick((): void => this.toggle())
+      }.height(UI_ICON_SIZE_STANDARD)
+        .responseRegion({ x: 0, y: (UI_ICON_SIZE_STANDARD - UI_TOUCH_TARGET_MIN) / 2,
+          width: '100%', height: UI_TOUCH_TARGET_MIN })
+        .accessibilityRole(AccessibilityRoleType.BUTTON).onClick((): void => this.toggle())
       if (this.expanded) {
         if (this.pending) {
           LoadingProgress().width(UI_SPACE_INLINE).height(UI_SPACE_INLINE)
         } else if (this.failed) {
           Text($r('app.string.group169_unavailable')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
           UiActionButton({ label: $r('app.string.group169_retry'), compact: true, onAction: (): void => { void this.load(); } })
-        } else if (!this.entries.length) {
+        } else if (this.loaded && !this.entries.length) {
           Text($r('app.string.group169_empty')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
         }
         ForEach(this.entries, (entry: GroupProcessEntry) => {
           if (entry.kind === 'text') {
-            ChatMessageBody({ content: entry.value, rich: true,
+            ChatMessageBody({ content: entry.value, rich: true, onPublicImage: this.onPublicImage,
               messageKey: JSON.stringify(['group-process', this.target()?.executionId, entry.id]) })
           } else Text(entry.kind === 'thinking' ? $r('app.string.sys_thinking') : entry.value)
             .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
