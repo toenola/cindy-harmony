@@ -1,3 +1,4 @@
+import { hostChatBody } from '../../core/chat/HostCards';
 import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
 import { ChatMessageBody } from '../../components/chat/ChatMessageBody';
 import { ChatProcessLine } from '../../components/chat/ChatProcessLine';
@@ -223,8 +224,10 @@ export struct ChatResourceWorkspace {
   @State private selectionText: string = '';
   @State private diagramSource: string = '';
   @State private gallery: string[] = [];
+  @State private publicImageUrl: string = '';
   @State private galleryIndex: number = 0;
   @State private wideTimeline: boolean = false;
+  @State private timelineWidth: number = 0;
   @State @Watch('topicChanged') private topicId: string = '';
   @State private topicsOpen: boolean = false;
   @State private mentionsOpen: boolean = false;
@@ -263,6 +266,12 @@ export struct ChatResourceWorkspace {
   private jumpToMessage(id: string): void {
     const index = this.listedMessages().findIndex((row: ChatHostMessage): boolean => row.id === id);
     if (index >= 0) this.conversationScroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+  }
+
+  private bodyWidth(message: ChatHostMessage): number {
+    const row = (this.timelineWidth || this.paneWidth) - 2 * UI_SPACE_PAGE;
+    const bubble = message.isSelf ? row * 0.82 : row - GROUP_AVATAR_SIZE - GROUP_AUTHOR_GAP;
+    return Math.max(0, bubble - 2 * UI_SPACE_GROUP);
   }
 
   private listedMessages(): ChatHostMessage[] {
@@ -329,6 +338,7 @@ export struct ChatResourceWorkspace {
   private handleBack(): boolean {
     if (this.diagramSource) { this.diagramSource = ''; return true; }
     if (this.selectionText) { this.selectionText = ''; return true; }
+    if (this.publicImageUrl) { this.publicImageUrl = ''; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
     if (this.topicsOpen) { this.topicsOpen = false; return true; }
@@ -520,9 +530,10 @@ export struct ChatResourceWorkspace {
               }
               if (this.processTarget(message) !== null) {
                 ChatProcessLine({ duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
+                  onPublicImage: (url: string): void => { this.publicImageUrl = url; },
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
-              if (message.deleted || message.content || message.quote) {
+              if (message.deleted || hostChatBody(message.content, this.store?.resource, message.card) || message.quote) {
                 ChatSwipeReply({ replyEnabled: !message.deleted && message.kind === 'message' && !this.topicId, onReply: (): void => { this.quoteId = message.id; } }) {
                   Column({ space: UI_SPACE_INLINE }) {
                     if (!message.deleted && message.quote) {
@@ -534,9 +545,11 @@ export struct ChatResourceWorkspace {
                     if (message.deleted || message.authorKind === 'system') {
                       Text(message.deleted ? chatStrings(this.locale).removed : this.systemText(message)).fontSize(UI_FONT_BODY)
                         .fontColor($r('app.color.text_primary'))
-                    } else if (message.content) {
-                      ChatMessageBody({ content: message.content, rich: message.authorKind === 'bot',
-                        messageKey: JSON.stringify(['host-group', this.store?.adapter.deviceId, this.store?.groupId, this.topicId, message.id]),
+                    } else if (hostChatBody(message.content, this.store?.resource, message.card)) {
+                      ChatMessageBody({ content: hostChatBody(message.content, this.store?.resource, message.card), rich: message.authorKind === 'bot',
+                        messageKey: JSON.stringify(['host-group', this.store?.adapter.deviceId, this.store?.groupId, message.id]), plain: message.isSelf === true,
+                        availableWidth: this.bodyWidth(message),
+                        onPublicImage: (url: string): void => { this.publicImageUrl = url; },
                         canSend: !this.topicId && !this.store?.groupData()?.['archived'] && !this.store?.groupData()?.['dissolvedAt'],
                         onDiagram: (source: string): void => { this.diagramSource = source; },
                         onAttachmentLink: (id: string): void => {
@@ -692,6 +705,7 @@ export struct ChatResourceWorkspace {
   private topicChanged(): void {
     this.flushDictation?.();
     this.lastMessageId = '';
+    this.publicImageUrl = '';
     this.hasNewMessages = false;
     this.atEnd = true;
     this.trackLatestMessage();
@@ -726,6 +740,11 @@ export struct ChatResourceWorkspace {
     if (this.selectionText) {
       ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })
     }
+    if (this.publicImageUrl) {
+      ChatImageGallery({ references: [this.publicImageUrl], initialIndex: 0,
+        load: async (url: string): Promise<string> => url,
+        onClose: (): void => { this.publicImageUrl = ''; } })
+    }
     if (this.gallery.length) {
       ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
         load: (source: string): Promise<string> => this.resolveHostMedia(this.store?.adapter.deviceId ?? '', source, false),
@@ -744,6 +763,9 @@ export struct ChatResourceWorkspace {
           content: (): void => this.topicContent(), onRequestClose: (): void => { this.topicsOpen = false; } })
       }.width('100%').height('100%').padding({ bottom: this.keyboardInset })
     }
-    }.width('100%').height('100%').onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
+    }.width('100%').height('100%').onAreaChange((_old: Area, area: Area): void => {
+      this.timelineWidth = Number(area.width);
+      this.wideTimeline = this.timelineWidth >= 600;
+    })
   }
 }

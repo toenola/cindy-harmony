@@ -19,6 +19,9 @@ export function groupData(resource: ChatResource): GroupData {
 export function messagePlan(resource: ChatResource, card: HostCard): GroupPlan | undefined {
   return card.kind === 'plan' ? groupData(resource).plans?.find((p: GroupPlan) => p.id === card.planId) : undefined;
 }
+export function hostChatBody(content: string, resource?: ChatResource | null, card?: HostCard): string {
+  return resource && card && messagePlan(resource, card) ? '' : content;
+}
 export function liveTasks(card: HostCard): LiveTask[] {
   return card.liveTasks ?? (card.liveTask ? [card.liveTask] : []);
 }

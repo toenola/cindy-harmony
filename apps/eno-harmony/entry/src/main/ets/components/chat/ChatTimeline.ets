@@ -27,7 +27,7 @@ import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_
   UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { ChatMentionSegment, chatMentionSegments } from '../../core/chat/groupCards';
 import { brandOverlay, UiCardSurface } from '../common/UiSurfaceModifiers';
-import { chatCards, chatModeNotice, chatProcess, ChatCardView, ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
+import { chatBodyText, chatCards, chatModeNotice, chatProcess, ChatCardView, ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { ChatMessage, ChatMember, ChatBlock, ChatReaction, chatMessageText } from '../../core/chat/ChatModels';
 import { chatActionStrings } from '../../core/chat/ChatStrings';
 import { ChatStrings } from '../../core/chat/ChatStrings';
@@ -54,7 +54,6 @@ export struct ChatTimeline {
   @Prop quickReactions: string[] = [];
   @Prop threadReplies: ChatMessage[] = [];
   @Prop threadReads: ChatRead[] = [];
-  @Prop threadId: string = '';
   @Prop richSendEnabled: boolean = false;
   onDiagram: (source: string) => void = () => {};
   onRichSend: (message: ChatMessage, text: string, id: string) => Promise<boolean> = async (): Promise<boolean> => false;
@@ -62,7 +61,10 @@ export struct ChatTimeline {
   @Prop roomId: string = '';
   @Prop foreground: boolean = true;
   @State private wideTimeline: boolean = false;
+  @State private timelineWidth: number = 0;
+  @Prop paneWidth: number = 0;
   thumbnailQueue: ChatHostThumbnailQueue | null = null;
+  onPublicImage: (url: string) => void = () => {};
   onGallery: (ids: string[], index: number) => void = () => {};
   @Prop firstUnreadId: string = '';
   @Prop initialIndex: number = 0;
@@ -133,10 +135,10 @@ export struct ChatTimeline {
     return entry;
   }
 
-  private continued(message: ChatMessage, index: number): boolean {
+  private continued(message: ChatMessage, index: number, includeReactions: boolean = true): boolean {
     const previous = this.messages[index - 1];
     if (!previous || message.id === this.firstUnreadId || message.origin === 'system' || previous.origin === 'system' ||
-      previous.replyCount || previous.reactions?.length || message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote')) return false;
+      previous.replyCount || (includeReactions && previous.reactions?.length) || message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote')) return false;
     const at = Date.parse(message.createdAt), before = Date.parse(previous.createdAt);
     if (this.isOwn(message)) return this.isOwn(previous) && Math.floor(at / 60_000) === Math.floor(before / 60_000);
     return chatContinuesAuthor(previous.authorId, message.authorId, before, at);
@@ -159,7 +161,7 @@ export struct ChatTimeline {
   }
 
   private ownReaction(message: ChatMessage, emoji: string): ChatReaction {
-    return message.reactions?.find((reaction: ChatReaction): boolean => reaction.emoji === emoji) ?? { emoji: emoji, count: 0, me: false };
+    return this.liveReactions(message.id).find((reaction: ChatReaction): boolean => reaction.emoji === emoji) ?? { emoji: emoji, count: 0, me: false };
   }
 
   @Builder
@@ -245,14 +247,18 @@ export struct ChatTimeline {
 
   onLocateQuote: (id: string) => void = () => {};
 
-  private bodyText(message: ChatMessage): string {
-    return message.content.filter((block: ChatBlock): boolean =>
-      block.type !== 'media' && block.namespace !== 'cindy.quote' && block.namespace !== 'cindy.work-record')
-      .map((block: ChatBlock): string => block.text ?? block.fallback ?? block.caption ?? '').filter((text: string): boolean => !!text.trim()).join('\n');
+  private bodyWidth(message: ChatMessage): number {
+    const row = (this.timelineWidth || this.paneWidth) - 2 * UI_SPACE_PAGE;
+    const bubble = this.isOwn(message) ? row * 0.82 : row - GROUP_AVATAR_SIZE - GROUP_AUTHOR_GAP;
+    return Math.max(0, bubble - 2 * UI_SPACE_GROUP);
+  }
+
+  private liveReactions(messageId: string): ChatReaction[] {
+    return this.messages.find((message: ChatMessage): boolean => message.id === messageId)?.reactions ?? [];
   }
 
   private hasBubble(message: ChatMessage): boolean {
-    return message.deleted || !!this.bodyText(message) || chatCards(message).length > 0 ||
+    return message.deleted || !!chatBodyText(message) || chatCards(message).length > 0 ||
       message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote' || (block.type === 'media' && !!block.mediaId));
   }
 
@@ -263,6 +269,14 @@ export struct ChatTimeline {
     const key = change.chatMode === 'topic' ? 'group169_mode_topic' : 'group169_mode_standard';
     const name = change.actorName || this.author(message).trim();
     return name ? harmonyV12String(context, key + '_by', name) : harmonyV12String(context, key);
+  }
+
+  private rowKey(message: ChatMessage, index: number): string {
+    return JSON.stringify([message.id, message.seq, message.authorId, message.author, message.createdAt,
+      message.locked, message.deleted, message.threadRootId, message.content, message.replyCount, message.origin,
+      message.mentions, message.mentionAudience, this.memberRevision, this.canLock(message), this.author(message),
+      this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id,
+      this.continued(message, index, false), this.firstUnreadId === message.id]);
   }
 
   build() {
@@ -304,7 +318,8 @@ export struct ChatTimeline {
               }
               if (this.processTarget(message) !== null) {
                 ChatProcessLine({ duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
-                  foreground: this.foreground, target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
+                  foreground: this.foreground, onPublicImage: this.onPublicImage,
+                  target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
               if (this.hasBubble(message)) {
                 ChatSwipeReply({ replyEnabled: this.interactive && !message.deleted, onReply: (): void => this.onQuote(message) }) {
@@ -316,9 +331,10 @@ export struct ChatTimeline {
                     if (message.deleted) {
                       Text(this.labels.removed).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
                         .fontColor($r('app.color.text_primary'))
-                    } else if (this.bodyText(message)) {
-                      ChatMessageBody({ content: this.bodyText(message), rich: message.author.kind === 'bot',
-                        messageKey: JSON.stringify(['cloud-group', this.roomId, this.threadId, message.id]),
+                    } else if (chatBodyText(message)) {
+                      ChatMessageBody({ content: chatBodyText(message), rich: message.author.kind === 'bot',
+                        messageKey: JSON.stringify(['cloud-group', this.roomId, message.id]), plain: this.isOwn(message),
+                        availableWidth: this.bodyWidth(message), onPublicImage: this.onPublicImage,
                         bodyColor: this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'),
                         canSend: this.richSendEnabled, onDiagram: this.onDiagram,
                         onAttachmentLink: (id: string): void => {
@@ -355,8 +371,8 @@ export struct ChatTimeline {
                 ChatThreadEntry({ count: message.replyCount, avatars: this.threadAvatars(message.id), unread: this.threadUnread(message.id),
                   onOpen: (): void => this.onTopic(message) })
               }
-              if (message.reactions?.length && this.interactive) {
-                ChatReactionBar({ reactions: message.reactions,
+              if (this.liveReactions(message.id).length > 0 && this.interactive) {
+                ChatReactionBar({ reactions: this.liveReactions(message.id),
                   onToggle: (reaction: ChatReaction) => { if (this.canReact) this.onReact(message, reaction); },
                   onDetails: (emoji: string) => this.onDetails(message.id, emoji) })
               }
@@ -372,7 +388,7 @@ export struct ChatTimeline {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
         })
-      }, (message: ChatMessage, index: number): string => JSON.stringify([message, this.memberRevision, this.canLock(message), this.author(message), this.viewerId, this.canReact, this.preference, this.mode, this.locale, this.targetMessage === message.id, this.continued(message, index), this.firstUnreadId === message.id]))
+      }, (message: ChatMessage, index: number): string => this.rowKey(message, index))
     }.onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
@@ -381,7 +397,10 @@ export struct ChatTimeline {
       }
     })
     .parallelGesture(TapGesture().onAction((): void => this.onMessageTap()))
-    .onAreaChange((_old: Area, area: Area): void => { this.wideTimeline = Number(area.width) >= 600; })
+    .onAreaChange((_old: Area, area: Area): void => {
+      this.timelineWidth = Number(area.width);
+      this.wideTimeline = this.timelineWidth >= 600;
+    })
     .width('100%').height('100%').contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
   }
 }

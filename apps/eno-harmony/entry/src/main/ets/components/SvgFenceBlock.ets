@@ -8,6 +8,7 @@ const SVG_FENCE_FALLBACK_HEIGHT = 220;
 @Component
 export struct SvgFenceBlock {
   @Prop @Watch('resetSource') source: string = '';
+  @Prop selectable: boolean = true;
   @Prop closed: boolean = false;
   @Prop codeFontSize: string = '14fp';
   onCopy: (source: string) => void = (_source: string): void => {};
@@ -79,7 +80,8 @@ export struct SvgFenceBlock {
           .wordBreak(WordBreak.BREAK_ALL)
           .fontSize(this.codeFontSize)
           .fontFamily('monospace')
-          .copyOption(CopyOptions.LocalDevice)
+          .copyOption(this.selectable ? CopyOptions.LocalDevice : CopyOptions.None)
+          .textSelectable(this.selectable ? TextSelectableMode.SELECTABLE_UNFOCUSABLE : TextSelectableMode.UNSELECTABLE)
           .fontColor($r('app.color.code_text'))
           .padding(10)
           .backgroundColor($r('app.color.bg_code'))

@@ -6,10 +6,10 @@ import { loadGroupProcess } from '../entry/src/main/ets/core/chat/groupCards.js'
 
 const root = new URL('../entry/src/main/ets/core/', import.meta.url);
 const read = path => readFileSync(new URL(path + '.ets', root), 'utf8');
-const source = ['messages/UrlTextBoundary', 'messages/MarkdownParser', 'messages/MarkdownTableLayout', 'chat/ChatCards']
+const source = ['messages/UrlTextBoundary', 'messages/MarkdownParser', 'messages/MarkdownTableLayout', 'chat/ChatCards', 'chat/HostCards']
   .map(read).join('\n').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-const { parseMarkdown, buildMarkdownTableColumnWidths, chatCards, chatProcess, chatModeNotice } =
-  Function(stripTypeScriptTypes(source) + '\nreturn { parseMarkdown, buildMarkdownTableColumnWidths, chatCards, chatProcess, chatModeNotice };')();
+const { parseMarkdown, buildMarkdownTableColumnWidths, chatCards, chatBodyText, hostChatBody, chatProcess, chatModeNotice } =
+  Function(stripTypeScriptTypes(source) + '\nreturn { parseMarkdown, buildMarkdownTableColumnWidths, chatCards, chatBodyText, hostChatBody, chatProcess, chatModeNotice };')();
 
 test('human group markdown preserves explicit line breaks and still parses emphasis', () => {
   const content = 'First **line**\nnext line\n\nLast paragraph';
@@ -33,6 +33,8 @@ test('the message table adapts to its own viewport and keeps wide columns readab
     buildMarkdownTableColumnWidths);
   view.tableViewports = new Map();
   view.tableWidths = new Map();
+  view.initialTableWidth = 396;
+  assert.deepEqual(view.tableColumnWidths(table), [132, 132, 132]);
   view.resize(table, { width: 256 });
   assert.deepEqual(view.tableColumnWidths(table), [96, 96, 96]);
   view.resize(table, { width: 401 });
@@ -113,4 +115,118 @@ test('a hosted group rich button uses the current group and never sends a topic 
   workspace.topicId = 'topic';
   assert.equal(await workspace.sendRich(source, 'Topic only', 'other'), false);
   assert.equal(calls.length, 1);
+});
+
+function methods(path, ...names) {
+  const source = read(path);
+  return names.map(name => {
+    const start = source.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'));
+    assert.notEqual(start, -1, name);
+    return source.slice(start, source.indexOf('\n  }', start) + 4);
+  }).join('\n');
+}
+
+function componentMethods(path, names, globals = {}) {
+  return Function(...Object.keys(globals), stripTypeScriptTypes('class Component {' + methods(path, ...names) + '}') +
+    '\nreturn new Component();')(...Object.values(globals));
+}
+
+test('tapping a copied markdown image token still opens the gallery for its own message', () => {
+  const task = componentMethods('../pages/TaskPage', ['ensureInlineImageSources', 'openMarkdownGallery']);
+  const opens = [];
+  Object.assign(task, {
+    markdownGalleries: new Map(), messageGalleries: new WeakMap(),
+    markdownImageRef: token => token, ensureImageSource() {}, openGalleryUrls: (...args) => opens.push(args),
+  });
+  const first = parseMarkdown('![shared](https://example.test/shared.png) ![first](https://example.test/1.png)')[0].inlineTokens;
+  const second = parseMarkdown('![shared](https://example.test/shared.png) ![second](https://example.test/2.png)')[0].inlineTokens;
+  task.ensureInlineImageSources(first, []);
+  task.ensureInlineImageSources(second, []);
+  task.openMarkdownGallery(structuredClone(second[0]));
+  task.openMarkdownGallery(structuredClone(first[0]));
+  assert.deepEqual(opens, [
+    ['https://example.test/shared.png', ['https://example.test/shared.png', 'https://example.test/2.png']],
+    ['https://example.test/shared.png', ['https://example.test/shared.png', 'https://example.test/1.png']],
+  ]);
+});
+
+test('only cards actually rendered disappear from body text, including a hosted plan with an available card', () => {
+  const message = { id: 'm', content: [
+    { type: 'text', text: 'Body' },
+    { type: 'card', namespace: 'cindy.task', schemaRevision: 2, data: { title: 'Shown', state: 'done' }, fallback: 'Task card' },
+    { type: 'card', namespace: 'cindy.plan', schemaRevision: 1, data: {}, fallback: 'Plan card' },
+    { type: 'card', namespace: 'cindy.task', schemaRevision: 2, data: { title: '', state: 'done' }, fallback: 'Empty title fallback' },
+    { type: 'card', namespace: 'cindy.task', schemaRevision: 2, data: { title: 'Unknown', state: 'unrecognized' }, fallback: 'Unknown state fallback' },
+  ] };
+  assert.deepEqual(chatCards(message).map(card => card.title), ['Shown', 'Plan card']);
+  assert.equal(chatBodyText(message), 'Body\nEmpty title fallback\nUnknown state fallback');
+  const resource = { blocks: [{ primitive: 'bot-group-chat', data: { plans: [{ id: 'p' }] } }] };
+  assert.equal(hostChatBody('Plan card', resource, { kind: 'plan', planId: 'p' }), '');
+  assert.equal(hostChatBody('Missing plan fallback', resource, { kind: 'plan', planId: 'gone' }), 'Missing plan fallback');
+  assert.equal(hostChatBody('Task commentary', resource, { kind: 'message', task: { taskId: 't' } }), 'Task commentary');
+});
+
+test('group block selection is disabled independently of task streaming selection', () => {
+  const view = componentMethods('../components/MessageContent', ['blockCopyOption', 'blockSelectionMode'], {
+    CopyOptions: { LocalDevice: 'local', None: 'none' },
+    TextSelectableMode: { SELECTABLE_UNFOCUSABLE: 'selectable', UNSELECTABLE: 'unselectable' },
+  });
+  view.selectable = false;
+  view.allowBlockSelection = true;
+  assert.deepEqual([view.blockCopyOption(), view.blockSelectionMode()], ['local', 'selectable']);
+  view.allowBlockSelection = false;
+  assert.deepEqual([view.blockCopyOption(), view.blockSelectionMode()], ['none', 'unselectable']);
+});
+
+test('my group messages preserve Markdown punctuation and whitespace and still highlight mentions', () => {
+  const markdownTypes = Function(stripTypeScriptTypes(source) + '\nreturn { InlineToken, MdBlock };')();
+  const view = componentMethods('../components/chat/ChatMessageBody', ['blocks', 'literalBlocks', 'prepareTokens'],
+    { ...markdownTypes, parseMarkdown });
+  const text = '  **bold**\n\n  @Ada code';
+  Object.assign(view, {
+    content: text, plain: true, rich: false,
+    mentions(value) {
+      const i = value.indexOf('@Ada');
+      return i < 0 ? [{ text: value, tone: 'text' }] :
+        [{ text: value.slice(0, i), tone: 'text' }, { text: '@Ada', tone: 'plain' }, { text: value.slice(i + 4), tone: 'text' }];
+    },
+  });
+  const [block] = view.blocks();
+  assert.equal(block.inlineTokens[0].value, text);
+  assert.deepEqual(view.prepareTokens(block.inlineTokens).map(t => [t.kind, t.value]), [
+    ['text', '  **bold**\n\n  '], ['mention', '@Ada'], ['text', ' code'],
+  ]);
+  view.plain = false;
+  assert.equal(view.blocks()[0].inlineTokens.some(t => t.kind === 'strong'), true);
+});
+
+test('a reaction update refreshes the badges without replacing the process row', () => {
+  const timeline = componentMethods('../components/chat/ChatTimeline', ['rowKey', 'liveReactions']);
+  const message = { id: 'm', authorId: 'bot', revision: 1, content: [{ type: 'text', text: 'hello' }] };
+  Object.assign(timeline, { messages: [message], canLock: () => false, author: () => 'Bot', continued: () => false });
+  const key = timeline.rowKey(message, 0);
+  const updated = { ...message, revision: 2, reactions: [{ emoji: '👍', count: 1, me: true }] };
+  timeline.messages = [updated];
+  assert.equal(timeline.rowKey(updated, 0), key);
+  assert.deepEqual(timeline.liveReactions('m'), updated.reactions);
+  assert.notEqual(timeline.rowKey({ ...updated, content: [{ type: 'text', text: 'edited' }] }, 0), key);
+});
+
+test('returning to an expanded process retries an interrupted read but not an already loaded one', () => {
+  const line = componentMethods('../components/chat/ChatProcessLine', ['foregroundChanged']);
+  let loads = 0;
+  Object.assign(line, { expanded: true, pending: true, loaded: false, failed: false, request: 1, load() { loads++; } });
+  line.foreground = false;
+  line.foregroundChanged();
+  assert.equal(line.pending, false);
+  assert.equal(line.request, 2);
+  line.foreground = true;
+  line.foregroundChanged();
+  assert.equal(loads, 1);
+  line.failed = true;
+  line.foregroundChanged();
+  assert.equal(loads, 2);
+  line.loaded = true;
+  line.foregroundChanged();
+  assert.equal(loads, 2);
 });

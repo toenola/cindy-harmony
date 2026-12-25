@@ -1071,7 +1071,6 @@ export struct TaskPageContent {
   @State private composerEditorViewport: number = 0;
   @State private askBodyHeights: Map<string, number> = new Map();
   @State private askFooterHeights: Map<string, number> = new Map();
-  /** 完成态 Markdown 数组身份稳定；缓存连续文本组，避免页面状态刷新时重复线性分组。 */
   private richMarkdownCache: Map<string, RichMarkdownCacheEntry> = new Map();
   private processImageRefs: Map<string, RemoteImageRef> = new Map();
   /** 生图交付重试：'' 空闲 / pending / failed。 */
@@ -1520,6 +1519,7 @@ export struct TaskPageContent {
   @State @Watch('syncPreview') imageStates: Map<string, RemoteMediaViewState> = new Map();
   private interruptedImages: Map<string, () => void> = new Map();
   private messageGalleries: WeakMap<Object, string[]> = new WeakMap<Object, string[]>();
+  private markdownGalleries: Map<number, string[]> = new Map();
   private imageResolutions: Map<string, Promise<string>> = new Map();
   private ossUrlCache: Map<string, string> = new Map();
   /** 全屏预览中的图片 URL（空 = 无预览）。 */
@@ -2271,6 +2271,7 @@ export struct TaskPageContent {
     this.composerSurfaceVisible = false;
     this.composerBlurGeneration += 1;
     this.imageSources = new Map();
+    this.markdownGalleries.clear();
     this.localImagePreviews = new Map();
     this.imageStates = new Map();
     this.imageResolutions.clear();
@@ -17494,6 +17495,10 @@ export struct TaskPageContent {
     return token.height > 0 ? Math.min(token.height, 260) : Math.round(width * 0.75);
   }
 
+  private openMarkdownGallery(token: InlineToken): void {
+    this.openGalleryUrls(token.url, this.markdownGalleries.get(token.seq) ?? [token.url]);
+  }
+
   @Builder
   mdInlineImage(token: InlineToken) {
     if ((this.imageSources.get(token.url) ?? '').length > 0) {
@@ -17505,7 +17510,7 @@ export struct TaskPageContent {
         .clickEffect(UI_CLICK_EFFECT)
         .onClick(() => {
           if (this.shareSelectionActive) return;
-          this.openGalleryUrls(token.url, this.messageGalleries.get(token) ?? [token.url]);
+          this.openMarkdownGallery(token);
         })
         .onError(() => this.handleNativeImageError(token.url, this.markdownImageRef(token)))
     } else if (this.imageStatus(token.url) === 'error') {
@@ -17539,6 +17544,8 @@ export struct TaskPageContent {
       parseRichMarkdown: (text: string, key: string): MdBlock[] => this.richAnswerMarkdownBlocks(text, key),
       onSend: (text: string, clientId: string): Promise<boolean> => this.sendRichMessage(text, clientId),
       readingSize: this.readingSize, menuId: this.workdirChipMenu,
+      initialTableWidth: this.messageAreaWidth > 0 ?
+        Math.max(280, this.messageAreaWidth - (this.messageAreaWidth <= 360 ? 48 : 64)) : 0,
       inlineImage: (token: InlineToken): void => this.mdInlineImage(token),
       onDiagram: (source: string): void => { this.mermaidViewerSource = source; },
       onCopy: (text: string, notice: string): void => this.copyPlainText(text, notice),
@@ -17601,7 +17608,6 @@ export struct TaskPageContent {
     return blocks;
   }
 
-  /** 消息内的 Mermaid 预览（对齐 Mobile 内联预览高 220）；透明遮罩接住点按，列表滚动不被网页吞掉。 */
   @Builder
   thinkingTextSpans(tokens: ThinkingTextToken[]) {
     ForEach(tokens, (token: ThinkingTextToken) => {
@@ -18648,7 +18654,7 @@ export struct TaskPageContent {
       if (token.kind !== 'image' || token.url.length === 0) continue;
       if (gallery) {
         if (!gallery.includes(token.url)) gallery.push(token.url);
-        this.messageGalleries.set(token, gallery);
+        this.markdownGalleries.set(token.seq, gallery);
       }
       const ref = this.markdownImageRef(token);
       this.ensureImageSource(token.url, ref);

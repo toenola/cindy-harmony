@@ -34,6 +34,8 @@ export struct MessageContent {
   @Prop parts: RenderRichPart[] = [];
   @Prop readingSize: number = 0;
   @Prop selectable: boolean = true;
+  @Prop allowBlockSelection: boolean = true;
+  @Prop initialTableWidth: number = 0;
   @Prop constrainToParent: boolean = false;
   @Prop bodyColor: ResourceColor = $r('app.color.text_primary');
   @Prop menuId: number = -1;
@@ -57,7 +59,16 @@ export struct MessageContent {
   parseRichMarkdown: (text: string, key: string) => MdBlock[] = (text: string): MdBlock[] => parseMarkdown(text);
   onSend: (text: string, id: string) => Promise<boolean> = async (): Promise<boolean> => false;
   private tableWidths: Map<MdBlock, number[]> = new Map();
+  private seededWidth: number = 0;
   private markdownSelectableGroupCache: Map<MdBlock[], MdSelectableBlockGroup[]> = new Map();
+
+  private blockCopyOption(): CopyOptions {
+    return this.allowBlockSelection ? CopyOptions.LocalDevice : CopyOptions.None;
+  }
+
+  private blockSelectionMode(): TextSelectableMode {
+    return this.allowBlockSelection ? TextSelectableMode.SELECTABLE_UNFOCUSABLE : TextSelectableMode.UNSELECTABLE;
+  }
 
   private localized(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), key); }
 
@@ -350,6 +361,7 @@ export struct MessageContent {
     } else if (b.type === 'code' && svgFenceLanguage(b.lang)) {
       SvgFenceBlock({
         source: b.code,
+        selectable: this.allowBlockSelection,
         closed: b.fenceClosed,
         codeFontSize: readingFont(UI_FONT_SECONDARY, this.readingSize),
         onCopy: (source: string): void => this.onCopy(source, this.localized('v152_svg_copied')),
@@ -370,7 +382,8 @@ export struct MessageContent {
           .wordBreak(WordBreak.BREAK_ALL)
           .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
           .fontFamily('monospace')
-          .copyOption(CopyOptions.LocalDevice)
+          .copyOption(this.blockCopyOption())
+          .textSelectable(this.blockSelectionMode())
           .fontColor($r('app.color.code_text'))
           .padding(10)
           .backgroundColor($r('app.color.bg_code'))
@@ -462,7 +475,8 @@ export struct MessageContent {
       Text(source)
         .fontSize(UI_FONT_SECONDARY)
         .fontFamily(kind === 'math' || kind === 'latex' || kind === 'tex' ? 'serif' : 'monospace')
-        .copyOption(CopyOptions.LocalDevice)
+        .copyOption(this.blockCopyOption())
+        .textSelectable(this.blockSelectionMode())
         .fontColor($r('app.color.code_text'))
         .maxLines(24).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').padding(10).backgroundColor($r('app.color.bg_code'))
@@ -485,7 +499,11 @@ export struct MessageContent {
 
 
   private tableColumnWidths(b: MdBlock): number[] {
-    const viewport = this.tableViewports.get(b.seq) ?? 0;
+    if (this.seededWidth !== this.initialTableWidth) {
+      this.seededWidth = this.initialTableWidth;
+      this.tableWidths.clear();
+    }
+    const viewport = this.tableViewports.get(b.seq) ?? this.initialTableWidth;
     const compact = viewport <= 360;
     const saved = this.tableWidths.get(b);
     if (saved !== undefined) return saved;
@@ -646,7 +664,8 @@ export struct MessageContent {
     }
     .fontSize(readingFont(fontSize, this.readingSize))
     .lineHeight(fontSize === UI_FONT_CHAT_BODY ? readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize) : 0)
-    .copyOption(CopyOptions.LocalDevice)
+    .copyOption(this.blockCopyOption())
+    .textSelectable(this.blockSelectionMode())
     .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
     .fontColor(secondary ? $r('app.color.text_secondary') : this.bodyColor)
     .textAlign(TextAlign.Start)
