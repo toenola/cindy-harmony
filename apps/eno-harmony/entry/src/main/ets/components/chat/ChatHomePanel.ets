@@ -287,26 +287,37 @@ export struct ChatHomePanel {
   private hostPaneBack?: () => boolean;
   private settingsClose?: () => void;
   private settingsSource: GroupSettingsSource | null = null;
+  private settingsGroupId: string = '';
+  private settingsDeviceId: string = '';
 
   private openCloudSettings(): void {
-    if (!this.cloudStore) return;
-    this.openSettings(new CloudGroupSettings(this.cloudStore, this.services?.shares ?? null, (): Promise<string> => this.avatar()));
+    const store = this.cloudStore;
+    const groupId = store?.page?.snapshot.room.id;
+    if (!store || !groupId) return;
+    this.openSettings(new CloudGroupSettings(store, this.services?.shares ?? null, (): Promise<string> => this.avatar()), groupId);
   }
 
   private openHostSettings(): void {
     if (!this.host) return;
     this.openSettings(new HostGroupSettings(this.host, this.activeHostDevice, (): boolean => this.relayOnline(),
-      (): TeammateRosterEntry[] => this.localCompanions, (): ChatActor[] => this.cloudStore?.actors ?? []));
+      (): TeammateRosterEntry[] => this.localCompanions, (): ChatActor[] => this.cloudStore?.actors ?? []),
+      this.host.groupId, this.activeHostDevice);
   }
 
-  private openSettings(source: GroupSettingsSource): void {
+  private openSettings(source: GroupSettingsSource, groupId: string, deviceId: string = ''): void {
     this.getUIContext().getFocusController().clearFocus();
     this.settingsSource = source;
+    this.settingsGroupId = groupId;
+    this.settingsDeviceId = deviceId;
     this.settingsOpen = true;
   }
 
   private groupExited(): void {
     this.settingsOpen = false;
+    const host = this.mode === 'host';
+    const groupId = host ? this.host?.groupId : this.mode === 'cloud' ? this.cloudStore?.page?.snapshot.room.id : undefined;
+    const deviceId = host ? this.activeHostDevice : '';
+    if (groupId && (groupId !== this.settingsGroupId || deviceId !== this.settingsDeviceId)) return;
     if (this.directGroup()) this.closeGroup();
     else if (this.mode === 'host') void this.showHostList();
     else this.cloudStore?.closePage();
@@ -437,7 +448,7 @@ export struct ChatHomePanel {
 
   @Builder
   groupSettingsOverlay() {
-    if (this.settingsOpen && (this.mode === 'host' || this.inCloudConversation())) {
+    if (this.settingsOpen) {
       GroupSettingsSheet({ source: this.settingsSource, locale: this.locale, keyboardInset: this.conversationKeyboardInset,
         registerClose: (handler: (() => void) | undefined): void => { this.settingsClose = handler; },
         onClose: (): void => { this.settingsOpen = false; }, onExited: (): void => this.groupExited() })

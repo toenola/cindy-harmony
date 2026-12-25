@@ -54,7 +54,7 @@ export struct ChatMessageBody {
 
   @Builder
   publicImage(token: InlineToken) {
-    if (/^https:\/\//i.test(token.url)) {
+    if (this.parts().length > 0 && /^https:\/\//i.test(token.url)) {
       Image(token.url).width(token.width > 0 ? Math.min(token.width, 260) : 220)
         .aspectRatio(token.width > 0 && token.height > 0 ? token.width / token.height : 4 / 3)
         .constraintSize({ maxWidth: '100%' }).objectFit(ImageFit.Contain)

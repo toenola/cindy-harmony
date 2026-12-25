@@ -230,3 +230,33 @@ test('returning to an expanded process retries an interrupted read but not an al
   line.foregroundChanged();
   assert.equal(loads, 2);
 });
+
+test('ordinary Markdown and HTML image tokens render alt text without constructing remote images', () => {
+  const parser = Function(stripTypeScriptTypes(source) + '\nreturn { InlineToken, MdBlock };')();
+  const richSource = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const { hasRichAnswer, splitRichAnswer } = Function(stripTypeScriptTypes(richSource) +
+    '\nreturn { hasRichAnswer, splitRichAnswer };')();
+  const markdown = '![chart](https://example.test/chart.png)\n\n<img src="https://example.test/logo.png" alt="logo">';
+  const requests = [], labels = [];
+  const chain = new Proxy({}, { get: () => () => chain });
+  const view = componentMethods('../components/chat/ChatMessageBody', ['blocks', 'literalBlocks', 'parts', 'publicImage'], {
+    ...parser, parseMarkdown,
+    buildRichParts: (_key, text) => hasRichAnswer(text) ? splitRichAnswer(text) : [],
+    Image: url => { requests.push(url); return chain; },
+    Text: label => { labels.push(label); return chain; },
+    readingFont: () => 12, UI_FONT_CAPTION: 12, $r: key => key,
+    TextSelectableMode: { UNSELECTABLE: 'unselectable' },
+    ImageFit: { Contain: 'contain' },
+  });
+  Object.assign(view, { content: markdown, rich: true });
+  const tokens = view.blocks().flatMap(block => block.inlineTokens).filter(token => token.kind === 'image');
+  assert.equal(tokens.length, 2);
+  tokens.forEach(token => view.publicImage(token));
+  assert.deepEqual(requests, []);
+  assert.deepEqual(labels, ['[chart]', '[logo]']);
+  view.content += '\n\n```cindy-ui\n{"version":1,"seq":1,"op":"create","id":"heading","kind":"heading"}\n```';
+  tokens.forEach(token => view.publicImage(token));
+  view.publicImage({ ...tokens[0], url: 'http://example.test/chart.png' });
+  assert.deepEqual(requests, ['https://example.test/chart.png', 'https://example.test/logo.png']);
+  assert.deepEqual(labels, ['[chart]', '[logo]', '[chart]']);
+});

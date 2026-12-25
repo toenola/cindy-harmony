@@ -8,7 +8,7 @@ export interface LiveTask {
 interface Process { groupId: string; deviceId: string; sessionId?: string; clientId?: string; executionId?: string; durationMs?: number; startedTasks?: LiveTask[] }
 interface PlanRef { id: string }
 export interface GroupData {
-  openPlan?: PlanRef; plans?: GroupPlan[]; members?: GroupMember[]; archived?: boolean; dissolvedAt?: number; supportsGroupExecution?: boolean
+  openPlan?: PlanRef; plans?: GroupPlan[]; members?: GroupMember[]; archived?: boolean; dissolvedAt?: number
 }
 export interface HostCard {
   kind: string; planId?: string; task?: LiveTask; liveTasks?: LiveTask[]; liveTask?: LiveTask; process?: Process
@@ -32,7 +32,7 @@ export function privateTasks(card: HostCard, group: string): LiveTask[] {
 }
 export function planAllowed(resource: ChatResource, plan: GroupPlan, action: string, step?: GroupStep): boolean {
   const data = groupData(resource);
-  if (data.supportsGroupExecution === false || data.archived || data.dissolvedAt ||
+  if (data.archived || data.dissolvedAt ||
     data.openPlan?.id !== plan.id || plan.canManage === false) return false;
   const id = ['reassign','skip','remove'].includes(action) ? 'plan-edit' : 'plan-' + action;
   if (resource.actions?.some((a: ChatResourceAction): boolean => a.id === id && a.disabled === true)) return false;

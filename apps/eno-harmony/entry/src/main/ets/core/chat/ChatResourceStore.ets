@@ -66,7 +66,7 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
     result.push({ responders: Array.isArray(responders) ? (responders as Record<string, Object>[]).slice(0, 3)
         .map((reply: Record<string, Object>): ThreadResponder => ({ id: String(reply['authorBotId'] ?? reply['id'] ?? ''), name: String(reply['authorName'] ?? '') })) : [],
       threadUnread: Number(unread?.['count'] ?? 0) > 0, id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
-      isSelf: r['isSelf'] === true, kind: r['kind'] as string,
+      isSelf: r['authorKind'] === 'user' && r['isSelf'] !== false, kind: r['kind'] as string,
       quote: r['deleted'] === true ? undefined : r['quote'] as ChatHostQuote | undefined,
       mentions: r['mentions'] as ChatHostMention | undefined,
       chatModeChange: r['deleted'] === true ? undefined : r['chatModeChange'] as ChatModeNotice | undefined,
@@ -234,7 +234,13 @@ export class ChatResourceStore {
   }
   async perform(action:string,input:Record<string,Object>):Promise<void>{
     const resource=this.resource;if(!resource||this.disposed)throw new Error('CHAT_NOT_READY');
-    await this.adapter.act(resource,action,input);if(!this.disposed)await this.refresh();
+    try {
+      await this.adapter.act(resource, action, input);
+    } catch (error) {
+      if (!this.disposed) await this.refresh().catch((): void => {});
+      throw error as Error;
+    }
+    if (!this.disposed) await this.refresh();
   }
   async markRead(visible: string[], atEnd: boolean, foreground: boolean): Promise<void> {
     const resource = this.resource; if (!resource || !foreground || !atEnd || this.disposed) return;

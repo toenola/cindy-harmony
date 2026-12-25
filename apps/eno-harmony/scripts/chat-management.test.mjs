@@ -7,7 +7,7 @@ const read = name => readFileSync(new URL('../entry/src/main/ets/core/chat/' + n
 const store = read('ChatStore');
 const models = read('ChatModels');
 const manage = store.slice(store.indexOf('  async manage('), store.indexOf('  async revokeInvite('));
-const listState = store.slice(store.indexOf('  private mergeListState('), store.indexOf('  async actorHead('));
+const listState = store.slice(store.indexOf('  private mergeListState('), store.indexOf('  async loadConversations('));
 const roomId = '00000000-0000-4000-8000-000000000010';
 const Store = Function(stripTypeScriptTypes(models.replace(/^import .*$/gm, '').replace(/^export /gm, '') +
   '\nclass Store {' + manage + listState + "\ncapability(key) { return this.me.capabilities[key] === 1; }\n}") + '\nreturn Store;')();
@@ -110,7 +110,7 @@ test('hosted resource actions work without a listing and respect explicitly disa
   const { ChatResourceAdapter, planAllowed } = Function(stripTypeScriptTypes(adapterSource + cards) +
     '\nreturn { ChatResourceAdapter, planAllowed };')();
   const group = { ref: { id: roomId, kind: 'bot-group', collectionId: 'bot-groups' },
-    blocks: [{ primitive: 'bot-group-chat', data: { openPlan: { id: 'plan' }, supportsGroupExecution: true } }] };
+    blocks: [{ primitive: 'bot-group-chat', data: { openPlan: { id: 'plan' } } }] };
   const calls = [];
   const adapter = new ChatResourceAdapter(async (_device, channel, [request]) => {
     if (channel.endsWith(':get')) return group;
@@ -141,4 +141,90 @@ test('hosted resource actions work without a listing and respect explicitly disa
   await assert.rejects(adapter.act(group, 'send', { text: 'Blocked' }), /UNSUPPORTED_OPERATION/);
   assert.equal(planAllowed(group, plan, 'start'), false);
   assert.deepEqual(calls, ['send', 'read', 'mask-mentions']);
+});
+
+test('a hidden notification before the dissolve response preserves success and the newly opened group', async () => {
+  const { instance } = setup({ groupLifecycleVersion: 1, groupDissolveHide: 1 });
+  const panel = read('../../components/chat/ChatHomePanel');
+  const exited = panel.slice(panel.indexOf('  private groupExited('), panel.indexOf('  private groupBack('));
+  const Panel = Function(stripTypeScriptTypes('class Panel {' + exited + '}') + '\nreturn Panel;')();
+  for (const nextRoom of [undefined, 'another-room']) {
+    instance.page = { snapshot: await instance.api.snapshot(roomId) };
+    instance.rooms = [instance.page.snapshot.room];
+    instance.listStates.clear();
+    const listState = { conversationId: roomId, hidden: true, revision: 1 };
+    const result = { listState };
+    instance.api.manage = async () => {
+      await instance.actorChanged({ changes: [{ type: 'conversation.list.changed', data: listState }] }, false);
+      assert.equal(instance.page, null);
+      if (nextRoom) instance.page = { snapshot: { room: { id: nextRoom } } };
+      return result;
+    };
+    assert.equal(await instance.manage('dissolve', {}, 'dissolve-' + nextRoom), result);
+    const view = Object.assign(new Panel(), {
+      settingsOpen: true, settingsGroupId: roomId, settingsDeviceId: '', mode: 'cloud',
+      cloudStore: instance, directGroup: () => false,
+    });
+    let closes = 0;
+    instance.closePage = () => { closes++; instance.page = null; };
+    view.groupExited();
+    assert.equal(view.settingsOpen, false);
+    assert.equal(closes, nextRoom ? 0 : 1);
+    assert.equal(instance.page?.snapshot.room.id, nextRoom);
+  }
+});
+
+test('leave and atomic transfer-and-leave succeed when a subscription refresh clears the page first', async () => {
+  const refresh = store.slice(store.indexOf('  async refresh()'), store.indexOf('  async loadOlder()'));
+  class ChatHttpError extends Error { status = 403; }
+  const makeRefresh = Function('ChatHttpError', 'chatError',
+    stripTypeScriptTypes('class Store {' + refresh + '}') + '\nreturn new Store();');
+  for (const input of [{}, { transferToActorId: '00000000-0000-4000-8000-000000000001' }]) {
+    const { instance } = setup({ groupOwnerTransferLeave: 1 }, input.transferToActorId ? 'owner' : 'member');
+    Object.assign(instance, {
+      invalidateRead() {}, coalesce: (_key, read) => read(),
+      history: { async page() { throw new ChatHttpError('FORBIDDEN'); } },
+    });
+    const refreshStore = makeRefresh(ChatHttpError, error => error.message);
+    instance.refresh = refreshStore.refresh;
+    instance.noteRoomLoadFailure = refreshStore.noteRoomLoadFailure;
+    const result = {};
+    instance.api.manage = async () => {
+      await assert.rejects(instance.refresh(), /FORBIDDEN/);
+      assert.equal(instance.page, null);
+      return result;
+    };
+    assert.equal(await instance.manage('leave', input, 'leave'), result);
+  }
+});
+
+test('a hosted write conflict refreshes the revision once and keeps the original failure', async () => {
+  const source = read('ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  class DlError extends Error {}
+  const ChatResourceStore = Function('DlError', 'chatError', stripTypeScriptTypes(source) + '\nreturn ChatResourceStore;')(
+    DlError, error => error.message);
+  const conflict = new Error('REVISION_CONFLICT');
+  const group = revision => ({ blocks: [{ primitive: 'bot-group-chat', data: { revision, messages: [] } }] });
+  for (const refreshFails of [false, true]) {
+    let reads = 0;
+    const instance = new ChatResourceStore('account', 'group', {
+      async act() { throw conflict; },
+      async get() { reads++; if (refreshFails) throw Error('OFFLINE'); return group(3); },
+    }, {});
+    instance.resource = group(2);
+    await assert.rejects(instance.perform('update', { expectedRevision: 2 }), error => error === conflict);
+    assert.equal(reads, 1);
+    if (!refreshFails) assert.equal(instance.groupData().revision, 3);
+  }
+});
+
+test('host messages distinguish local authors without a flag from other users in connected groups', () => {
+  const source = read('ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const chatHostMessages = Function('chatHostAttachments', stripTypeScriptTypes(source) + '\nreturn chatHostMessages;')(() => []);
+  const messages = [
+    { authorKind: 'user' }, { authorKind: 'user', isSelf: false },
+    { authorKind: 'user', isSelf: true }, { authorKind: 'bot' },
+  ].map((row, sequence) => ({ ...row, id: String(sequence), content: 'Hi', sequence, createdAt: 1, kind: 'message' }));
+  const resource = { blocks: [{ primitive: 'bot-group-chat', data: { messages } }] };
+  assert.deepEqual(chatHostMessages(resource).map(message => message.isSelf), [true, false, true, false]);
 });

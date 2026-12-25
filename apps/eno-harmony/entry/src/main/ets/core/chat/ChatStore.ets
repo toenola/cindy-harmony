@@ -753,8 +753,11 @@ export class ChatStore {
       result = await this.api.manage(room, prepared.suffix, prepared.method, prepared.body, prepared.actor);
     }
     prepared.settled = true;
-    if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
-    if (type === 'leave') { this.page = null; this.navigation++; this.notify(); }
+    const leaving = type === 'leave' || type === 'dissolve';
+    if (!this.current(g) || (!leaving && nav !== this.navigation)) throw new Error('OWNER_CHANGED');
+    if (type === 'leave') {
+      if (this.page?.snapshot.room.id === room) { this.page = null; this.navigation++; this.notify(); }
+    }
     else if (type === 'dissolve') {
       const listState = (result as Record<string, Object>)?.['listState'] as ChatListState | undefined;
       if (listState?.conversationId === room) {
