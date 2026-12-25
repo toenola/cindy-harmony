@@ -8,7 +8,7 @@ export interface LiveTask {
 interface Process { groupId: string; deviceId: string; sessionId?: string; clientId?: string; executionId?: string; durationMs?: number; startedTasks?: LiveTask[] }
 interface PlanRef { id: string }
 export interface GroupData {
-  openPlan?: PlanRef; plans?: GroupPlan[]; members?: GroupMember[]; archived?: boolean; dissolvedAt?: number
+  openPlan?: PlanRef; plans?: GroupPlan[]; members?: GroupMember[]; archived?: boolean; dissolvedAt?: number; supportsGroupExecution?: boolean
 }
 export interface HostCard {
   kind: string; planId?: string; task?: LiveTask; liveTasks?: LiveTask[]; liveTask?: LiveTask; process?: Process
@@ -29,9 +29,10 @@ export function privateTasks(card: HostCard, group: string): LiveTask[] {
 }
 export function planAllowed(resource: ChatResource, plan: GroupPlan, action: string, step?: GroupStep): boolean {
   const data = groupData(resource);
-  if (data.archived || data.dissolvedAt || data.openPlan?.id !== plan.id || plan.canManage === false) return false;
+  if (data.supportsGroupExecution === false || data.archived || data.dissolvedAt ||
+    data.openPlan?.id !== plan.id || plan.canManage === false) return false;
   const id = ['reassign','skip','remove'].includes(action) ? 'plan-edit' : 'plan-' + action;
-  if (!resource.actions?.some((a: ChatResourceAction) => a.id === id && !a.disabled)) return false;
+  if (resource.actions?.some((a: ChatResourceAction): boolean => a.id === id && a.disabled === true)) return false;
   if (action === 'auto-continue') return plan.kind === 'work' && plan.canManage === true && plan.canSetAutoContinue === true &&
     typeof plan.autoContinue === 'boolean' && ['proposed','running','waiting'].includes(plan.status);
   if (action === 'skip') return !!step && canSkipBotGroupPlanStep(plan, step);

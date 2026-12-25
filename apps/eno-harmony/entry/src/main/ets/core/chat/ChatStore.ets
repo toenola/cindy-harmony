@@ -612,7 +612,9 @@ export class ChatStore {
     const self = snapshot.members.find((m: ChatMember): boolean => m.id === me.actor.id && m.state === 'joined');
     let suffix = '', method = 'POST', actor: string | undefined = undefined;
     const body: Record<string, Object | null> = {}; body['operationId'] = operationId;
-    if (snapshot.room.dissolved_at || (snapshot.room.archived && type !== 'restore')) throw new Error('GROUP_CLOSED');
+    if (snapshot.room.dissolved_at || (snapshot.room.archived && type !== 'restore' && type !== 'leave' && type !== 'dissolve')) {
+      throw new Error('GROUP_CLOSED');
+    }
     const targetMember = snapshot.members.find((m: ChatMember): boolean => m.id === input['actorId']);
     const ownedBot = targetMember?.kind === 'bot' && targetMember.ownerActorId === me.actor.id && !targetMember.assistant;
     if (type === 'invite') {
@@ -672,7 +674,7 @@ export class ChatStore {
         }
       }
     } else {
-      if (!manager || snapshot.room.dissolved_at || (snapshot.room.archived && type !== 'restore')) throw new Error('ROLE_REQUIRED');
+      if (!manager) throw new Error('ROLE_REQUIRED');
       actor = manager.id;
       if (type === 'lockTopic') {
         const id = chatId(input['messageId'] as string);
@@ -686,7 +688,8 @@ export class ChatStore {
         suffix = '/join-requests/' + chatId(input['requestId'] as string) + '/decide';
         body['decision'] = input['decision'];
       } else if (type === 'update' || type === 'archive' || type === 'restore') {
-        method = 'PATCH'; body['expectedRevision'] = snapshot.room.revision;
+        method = 'PATCH';
+        body['expectedRevision'] = type === 'update' ? input['expectedRevision'] ?? snapshot.room.revision : snapshot.room.revision;
         if (type !== 'update') body['archived'] = type === 'archive';
         else {
           for (const field of ['slowmodeSeconds', 'topicPostSlowmodeSeconds']) {
@@ -703,7 +706,7 @@ export class ChatStore {
             if (!this.capability(gatedFields[key])) throw new Error('UNSUPPORTED_OPERATION');
             body[key] = input[key];
           });
-          ['name', 'topic', 'description', 'responseMode', 'speakingMode', 'organizerId', 'allowMentionAllBots']
+          ['name', 'topic', 'description', 'responseMode', 'speakingMode', 'allowMentionAllBots']
             .forEach((key: string): void => { if (input[key] !== undefined) body[key] = input[key]; });
           if (input['avatar'] !== undefined) {
             if (!this.capability('groupAvatar')) throw new Error('UNSUPPORTED_OPERATION');
@@ -727,6 +730,7 @@ export class ChatStore {
       } else if (type === 'dissolve') {
         if (!this.capability('groupLifecycleVersion') || manager.role !== 'owner') throw new Error('UNSUPPORTED_OPERATION');
         suffix = '/dissolve'; body['expectedRevision'] = snapshot.room.revision;
+        if (this.capability('groupDissolveHide')) body['hideFromList'] = true;
       } else if (type === 'invite') { suffix = '/invite-links'; }
       else throw new Error('UNSUPPORTED_OPERATION');
     }
@@ -751,6 +755,21 @@ export class ChatStore {
     prepared.settled = true;
     if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
     if (type === 'leave') { this.page = null; this.navigation++; this.notify(); }
+    else if (type === 'dissolve') {
+      const listState = (result as Record<string, Object>)?.['listState'] as ChatListState | undefined;
+      if (listState?.conversationId === room) {
+        try { this.mergeListState(listState); } catch (_error) {}
+      }
+      if (this.listStates.get(room)?.hidden !== true && this.capability('conversationListStateVersion')) {
+        await this.setHidden(room, true, operationId + ':hide').catch((): void => {});
+      }
+      if (!this.current(g)) return result;
+      if (this.listStates.get(room)?.hidden !== true) {
+        this.rooms = this.rooms.filter((row: ChatRoom): boolean => row.id !== room);
+        if (this.page?.snapshot.room.id === room) { this.page = null; this.navigation++; }
+      }
+      this.notify();
+    }
     else if (type === 'lockTopic' || type === 'deleteMessage' || input['slowmodeSeconds'] !== undefined || input['topicPostSlowmodeSeconds'] !== undefined) {
       await this.refresh();
     } else await this.refresh().catch((): void => {});
