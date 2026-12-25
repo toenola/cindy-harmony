@@ -671,7 +671,7 @@ export struct ChatResourceWorkspace {
                 ChatHostAttachmentRow({ attachment, deviceId: this.store?.adapter.deviceId ?? '', locale: this.locale,
                   foreground: this.foreground, queue: this.media, onOpen: this.onHostMedia })
               }, (attachment: ChatHostAttachment): string => JSON.stringify([attachment.id, attachment.reference, attachment.state, attachment.category]))
-            }.constraintSize({ maxWidth: message.isSelf ? '82%' : '100%' })
+            }.width(message.isSelf ? '82%' : '100%').layoutWeight(message.isSelf ? 0 : 1)
               .alignItems(message.isSelf ? HorizontalAlign.End : HorizontalAlign.Start)
             }.width('100%').alignItems(VerticalAlign.Top).justifyContent(message.isSelf ? FlexAlign.End : FlexAlign.Start)
               .borderRadius(UI_RADIUS_CONTENT)

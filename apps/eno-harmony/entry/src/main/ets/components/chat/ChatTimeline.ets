@@ -299,7 +299,7 @@ export struct ChatTimeline {
   }
 
   private hasBubble(message: ChatMessage): boolean {
-    return message.deleted || !!chatBodyText(message) || chatCards(message).length > 0 ||
+    return message.deleted || !!chatBodyText(message) ||
       message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote' || (block.type === 'media' && !!block.mediaId));
   }
 
@@ -391,13 +391,6 @@ export struct ChatTimeline {
                         onSend: (value: string, id: string): Promise<boolean> => this.onRichSend(message, value, id) })
                     }
                     if (!message.deleted) {
-                      ForEach(chatCards(message), (card: ChatCardView) => {
-                        Column({ space: UI_SPACE_TIGHT }) {
-                          Text(card.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).maxLines(3)
-                          if (card.summary) { Text(card.summary).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
-                        }.width('100%').padding(UI_SPACE_GROUP).attributeModifier(new UiCardSurface(false, true))
-                        .onClick((): void => this.onCard(message))
-                      }, (card: ChatCardView): string => card.key)
                       if (this.imageBlocks(message).length) { this.imageStrip(message) }
                       ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId && !this.isImage(block)), (block: ChatBlock) => {
                         ChatHostAttachmentRow({ attachment: this.fileAttachment(block), foreground: this.foreground, locale: this.locale,
@@ -413,6 +406,19 @@ export struct ChatTimeline {
                     .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
                 }
               }
+              ForEach(chatCards(message), (card: ChatCardView) => {
+                ChatSwipeReply({ replyEnabled: this.interactive, onReply: (): void => this.onQuote(message) }) {
+                  Column({ space: UI_SPACE_TIGHT }) {
+                    Text(card.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
+                      .maxLines(card.kind === 'plan' ? undefined : 3).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (card.summary) { Text(card.summary).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
+                  }.width('100%').alignItems(HorizontalAlign.Start).padding(UI_SPACE_GROUP)
+                    .attributeModifier(new UiCardSurface(false, true))
+                    .onClick((): void => this.onCard(message))
+                    .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
+                    .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
+                }
+              }, (card: ChatCardView): string => card.key)
               if (message.replyCount && this.allowTopics && !message.deleted) {
                 ChatThreadEntry({ count: message.replyCount, avatars: this.threadAvatars(message.id), unread: this.threadUnread(message.id),
                   onOpen: (): void => this.onTopic(message) })
@@ -424,7 +430,7 @@ export struct ChatTimeline {
               }
             }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)
               .layoutWeight(this.isOwn(message) ? 0 : 1)
-              .constraintSize({ maxWidth: this.isOwn(message) ? '82%' : '100%' })
+              .width(this.isOwn(message) ? '82%' : '100%')
           }.alignItems(VerticalAlign.Top).justifyContent(this.isOwn(message) ? FlexAlign.End : FlexAlign.Start)
             .width('100%').borderRadius(UI_RADIUS_CONTENT)
             .backgroundColor(this.quoteHighlight === message.id ? brandOverlay(SURFACE_SELECTED_OPACITY) : Color.Transparent)

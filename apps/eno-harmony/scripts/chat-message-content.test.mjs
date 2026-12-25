@@ -757,3 +757,30 @@ test('an append while bottom following is suspended shows the new messages butto
   assert.deepEqual([cloud.atLatest, cloud.hasNewMessages], [false, true], 'cloud shows its jump button and indicator');
   assert.deepEqual([host.atEnd, host.hasNewMessages], [false, true], 'host shows its jump button and indicator');
 });
+
+test('message cards stand outside the bubble and every row fits its own column', () => {
+  const plan = { type: 'card', namespace: 'cindy.plan', schemaRevision: 1, fallback: '1. Ada\n2. Lin', data: { planId: 'plan' } };
+  const text = { type: 'text', text: 'Please start' };
+  const view = componentMethods('../components/chat/ChatTimeline', ['hasBubble'], { chatBodyText, chatCards });
+  assert.equal(view.hasBubble({ id: 'card', content: [plan] }), false);
+  assert.equal(view.hasBubble({ id: 'both', content: [text, plan] }), true);
+  assert.equal(view.hasBubble({ id: 'gone', deleted: true, content: [plan] }), true);
+
+  const cloud = read('../components/chat/ChatTimeline');
+  const card = cloud.slice(cloud.indexOf('ForEach(chatCards(message)'), cloud.indexOf('(card: ChatCardView): string => card.key'));
+  const bubble = cloud.slice(cloud.indexOf('if (this.hasBubble(message))'), cloud.indexOf('ForEach(chatCards(message)'));
+  assert.match(bubble, /\.borderRadius\(UI_RADIUS_CONTENT\)/);
+  assert.match(card, /\.width\('100%'\)\.alignItems\(HorizontalAlign\.Start\)/);
+  assert.match(card, /ChatSwipeReply\(/);
+  const title = card.match(/Text\(card\.title\)[\s\S]*?\.maxLines\((.+?)\)(\.textOverflow\(.*\))/);
+  const lines = Function('card', 'return ' + title[1]);
+  const task = { type: 'card', namespace: 'cindy.task', schemaRevision: 1, data: { title: 'Build', state: 'running' } };
+  assert.deepEqual(chatCards({ id: 'kinds', content: [plan, task] }).map(lines), [undefined, 3]);
+  assert.match(title[2], /TextOverflow\.Ellipsis/);
+  assert.equal(card.match(/bindContextMenu\(this\.messageMenu\(message\)/g).length, 2);
+  for (const [source, own] of [[cloud, 'this.isOwn(message)'], [read('../pages/chat/ChatResourceWorkspace'), 'message.isSelf']]) {
+    assert.ok(source.includes(`.width(${own} ? '82%' : '100%')`));
+    assert.ok(source.includes(`.layoutWeight(${own} ? 0 : 1)`));
+    assert.doesNotMatch(source, /maxWidth: [^\n]*'82%'/);
+  }
+});
