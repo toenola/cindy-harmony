@@ -80,6 +80,9 @@
     {"name": "group169_timeline_empty_title", "value": "Noch keine Nachrichten in dieser Gruppe"},
     {"name": "group169_timeline_empty_description", "value": "Sag etwas zum Einstieg, dann beteiligen sich deine Freunde. Erwähne einen Freund mit @, damit nur dieser antwortet."},
     {"name": "group169_table_add_row", "value": "Zeile hinzufügen"},
-    {"name": "group169_table_remove_row", "value": "Zeile entfernen"}
+    {"name": "group169_table_remove_row", "value": "Zeile entfernen"},
+    {"name": "group169_create_title", "value": "Neuer Gruppenchat"},
+    {"name": "group169_create_name_example", "value": "z. B. Wochenendtrip"},
+    {"name": "group169_create_members", "value": "Freunde auswählen"}
   ]
 }

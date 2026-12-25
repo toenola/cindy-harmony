@@ -421,8 +421,8 @@ test('canceling group creation or an invitation returns to the existing drawer w
   const make = Function(stripTypeScriptTypes('class Panel {' +
     ['closeCreate', 'closeInvitation', 'closeGroup', 'groupBack', 'syncCloudVisibility', 'pendingHostGroup']
       .map(name => body(panel, name)).join('\n') + '}') + ';return new Panel()');
-  const createHeader = panel.slice(panel.indexOf("else if(this.mode==='create'){this.headerBar("));
-  const backAction = createHeader.match(/onBack: (.*),/)[1];
+  const createHeader = panel.slice(panel.indexOf("else if(this.mode==='create'){SettingsHeader("));
+  const backAction = createHeader.match(/goBack: (.*),/)[1];
   const cancelCreate = Function(stripTypeScriptTypes('function cancel() { (' + backAction + ')(); }') + ';return cancel')();
   for (const mode of ['create', 'invite']) {
     if (mode === 'create') drawer.openGroupCreate('pc');
@@ -793,4 +793,39 @@ test('a terminal authoritative refresh identifies the unavailable cached room', 
     assert.equal(store.unavailableRoomId, status === 503 ? '' : 'room');
     assert.equal(store.page, status === 503 ? page : null);
   }
+});
+
+test('group creation shows each companion avatar and submits only the companions still selected', async () => {
+  const panel = readFileSync(new URL('../entry/src/main/ets/components/chat/ChatGroupCreatePanel.ets', import.meta.url), 'utf8');
+  const avatarSource = readFileSync(new URL('../entry/src/main/ets/core/chat/ChatMemberAvatar.ets', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const methods = ['create', 'candidates', 'avatarFor', 'toggle']
+    .map(name => panel.match(new RegExp('  private (?:async )?' + name + '\\([\\s\\S]*?\\n  }'))[0]).join('\n');
+  const view = Function('TeammateRosterEntry', stripTypeScriptTypes(avatarSource + 'class Panel {' + methods + '}') +
+    ';return new Panel();')(class {});
+  const requests = [];
+  const local = { id: 'ada', deviceId: 'pc', avatarKind: 'media', avatarValue: 'cindy-media://ada' };
+  const adapter = { deviceId: 'pc', create: async (name, bots) => {
+    requests.push([name, bots]);
+    return { effects: [{ kind: 'navigate', target: { kind: 'resource', ref: { collectionId: 'bot-groups', kind: 'bot-group', id: 'g' } } }] };
+  } };
+  const created = [];
+  Object.assign(view, { adapter, name: 'Trip', selected: [], busy: false, unknown: false, mounted: true,
+    companions: [local, { id: 'lin', deviceId: 'other' }], onCreated: (...args) => created.push(args), actors: [
+      { id: 'a', kind: 'bot', externalId: 'ada', homeDeviceId: 'pc', name: 'Ada' },
+      { id: 'b', kind: 'bot', externalId: 'lin', homeDeviceId: 'laptop', name: 'Lin', avatar: 'https://example.test/lin.png' },
+      { id: 'c', kind: 'bot', externalId: 'kim', homeDeviceId: 'laptop', name: '金' },
+      { id: 'd', kind: 'human', externalId: 'user', name: 'User' },
+      { id: 'e', kind: 'bot', externalId: 'off', name: 'Off', disabled: true },
+    ] });
+  const candidates = view.candidates();
+  assert.deepEqual(candidates.map(actor => actor.id), ['a', 'b', 'c']);
+  const avatars = candidates.map(actor => view.avatarFor(actor));
+  assert.equal(avatars[0], local);
+  assert.deepEqual([avatars[1].avatarKind, avatars[1].avatarValue], ['image', 'https://example.test/lin.png']);
+  assert.deepEqual([avatars[2].avatarKind, avatars[2].avatarFallback], [undefined, '金']);
+  for (const id of ['c', 'a', 'b', 'b']) view.toggle(id);
+  await view.create();
+  assert.deepEqual(requests, [['Trip', ['ada', 'kim']]]);
+  assert.deepEqual(created, [['g', 'pc']]);
 });

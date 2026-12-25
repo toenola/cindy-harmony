@@ -80,6 +80,9 @@
     {"name": "group169_timeline_empty_title", "value": "Nenhuma mensagem neste grupo ainda"},
     {"name": "group169_timeline_empty_description", "value": "Diga algo para começar e seus amigos participarão. Use @ para mencionar um amigo e só ele responder."},
     {"name": "group169_table_add_row", "value": "Adicionar linha"},
-    {"name": "group169_table_remove_row", "value": "Remover linha"}
+    {"name": "group169_table_remove_row", "value": "Remover linha"},
+    {"name": "group169_create_title", "value": "Nova conversa em grupo"},
+    {"name": "group169_create_name_example", "value": "Ex.: Viagem de fim de semana"},
+    {"name": "group169_create_members", "value": "Escolher amigos"}
   ]
 }

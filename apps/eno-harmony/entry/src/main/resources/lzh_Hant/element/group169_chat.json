@@ -80,6 +80,9 @@
     {"name": "group169_timeline_empty_title", "value": "群議寂寂，尚待君開言"},
     {"name": "group169_timeline_empty_description", "value": "一言既出，眾同伴應聲而和。@ 某同伴，則唯彼作答。"},
     {"name": "group169_table_add_row", "value": "增一行"},
-    {"name": "group169_table_remove_row", "value": "去此行"}
+    {"name": "group169_table_remove_row", "value": "去此行"},
+    {"name": "group169_create_title", "value": "新立群議"},
+    {"name": "group169_create_name_example", "value": "如：週末踏青"},
+    {"name": "group169_create_members", "value": "擇同伴"}
   ]
 }

@@ -80,6 +80,9 @@
     {"name": "group169_timeline_empty_title", "value": "このグループにはまだメッセージがありません"},
     {"name": "group169_timeline_empty_description", "value": "話しかけると仲間たちが会話を続けます。@ で仲間を指名すると、その仲間だけが返信します。"},
     {"name": "group169_table_add_row", "value": "行を追加"},
-    {"name": "group169_table_remove_row", "value": "この行を削除"}
+    {"name": "group169_table_remove_row", "value": "この行を削除"},
+    {"name": "group169_create_title", "value": "グループチャットを作成"},
+    {"name": "group169_create_name_example", "value": "例: 週末のお出かけ"},
+    {"name": "group169_create_members", "value": "仲間を選択"}
   ]
 }

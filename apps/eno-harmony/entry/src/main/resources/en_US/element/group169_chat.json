@@ -80,6 +80,9 @@
     {"name": "group169_timeline_empty_title", "value": "No messages in this group yet"},
     {"name": "group169_timeline_empty_description", "value": "Say something to get started and your buddies will join in. @ a buddy to have only them reply."},
     {"name": "group169_table_add_row", "value": "Add row"},
-    {"name": "group169_table_remove_row", "value": "Remove row"}
+    {"name": "group169_table_remove_row", "value": "Remove row"},
+    {"name": "group169_create_title", "value": "New Group Chat"},
+    {"name": "group169_create_name_example", "value": "e.g. Weekend Trip"},
+    {"name": "group169_create_members", "value": "Choose Buddies"}
   ]
 }

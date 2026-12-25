@@ -1,6 +1,7 @@
 import { ChatActor } from '../../core/chat/ChatModels';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { WallpaperLayer } from '../WallpaperLayer';
+import { SettingsHeader } from '../common/SettingsHeader';
 import { UiPanelHeading } from '../common/UiNavigation';
 import { UiListRow } from '../common/UiList';
 import { UiInlineError } from '../common/UiStatus';
@@ -275,6 +276,10 @@ export struct ChatHomePanel {
     }
   }
 
+  private creationSurface(): boolean {
+    return this.mode === 'create' || (this.initialCreate > 0 && this.mode === 'cloud' && !this.reviewingCreate);
+  }
+
   private directGroup(): boolean {
     return !!(this.initialGroupId || this.initialCloudRoomId);
   }
@@ -510,11 +515,9 @@ export struct ChatHomePanel {
           showCreate: false,
         })}
 
-        else if(this.mode==='create'){this.headerBar({
-          title: homeLabels(this.locale).create,
-          onBack: ():void=>this.closeCreate(),
-          backEnabled: true,
-          showCreate: false,
+        else if(this.mode==='create'){SettingsHeader({
+          heading: $r('app.string.group169_create_title'),
+          goBack: ():void=>this.closeCreate(),
         })}
 
         else{this.headerBar({
@@ -544,7 +547,7 @@ export struct ChatHomePanel {
           acceptLabel:chatActionStrings(this.locale).join,openLabel:chatStrings(this.locale).groups,retryLabel:chatStrings(this.locale).retry,
           uncertainLabel:chatStrings(this.locale).unknown,onJoined:(id:string):void=>{this.invitationJoined(id);}}).layoutWeight(1)
       }else if(this.mode==='create'){
-        ChatGroupCreatePanel({adapter:this.adapter,actors:this.cloudStore?.actors??[],locale:this.locale,onCreated:(id:string,device:string):void=>{this.onGroupSelection(device, id);void this.openHost(id);},onReviewUnknown:():void=>this.reviewCreateResult()}).layoutWeight(1)
+        ChatGroupCreatePanel({adapter:this.adapter,actors:this.cloudStore?.actors??[],companions:this.localCompanions,keyboardInset:this.conversationKeyboardInset,locale:this.locale,onCreated:(id:string,device:string):void=>{this.onGroupSelection(device, id);void this.openHost(id);},onReviewUnknown:():void=>this.reviewCreateResult()}).layoutWeight(1)
       }else if(this.mode==='host-list'){
         if(this.version>=0&&this.directory?.loading){LoadingProgress().width(32).height(32)}
         if(this.version>=0&&this.directory?.error){UiInlineError({ message: chatErrorText(this.locale,this.directory.error) })}
@@ -573,7 +576,7 @@ export struct ChatHomePanel {
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.cloudPaneBack = handler; },
           onBack:():void=>this.cloudBack(),onLocalCompanion:this.onLocalCompanion,deviceName:this.deviceName,canControlDevice:this.canControlDevice,onOwnedTask:this.onOwnedTask,onMedia:this.onMedia,onSettings:():void=>this.openCloudSettings()}).layoutWeight(1)
       }
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').backgroundColor(this.creationSurface()?$r('app.color.task_detail_surface'):Color.Transparent)
     this.groupSettingsOverlay()
     }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
   }

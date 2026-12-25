@@ -144,6 +144,7 @@ export const GROUP_AVATAR_RING = 1;
 export const GROUP_SETTINGS_ROW_AVATAR = 40;
 export const GROUP_SETTINGS_CAMERA_BADGE = 24;
 export const GROUP_SETTINGS_ROW_DIVIDER = 68;
+export const GROUP_CREATE_MAX_WIDTH = 640;
 export const GROUP_AUTHOR_GAP = 10;
 export const GROUP_QUOTE_STRIPE = 3;
 export const GROUP_PROCESS_RAIL_INSET = 6;

@@ -80,6 +80,9 @@
     {"name": "group169_timeline_empty_title", "value": "Belum ada pesan di grup ini"},
     {"name": "group169_timeline_empty_description", "value": "Katakan sesuatu untuk memulai, Rekan akan ikut menanggapi. @ satu Rekan agar hanya dia yang membalas."},
     {"name": "group169_table_add_row", "value": "Tambah baris"},
-    {"name": "group169_table_remove_row", "value": "Hapus baris"}
+    {"name": "group169_table_remove_row", "value": "Hapus baris"},
+    {"name": "group169_create_title", "value": "Obrolan grup baru"},
+    {"name": "group169_create_name_example", "value": "Contoh: jalan-jalan akhir pekan"},
+    {"name": "group169_create_members", "value": "Pilih Rekan"}
   ]
 }
