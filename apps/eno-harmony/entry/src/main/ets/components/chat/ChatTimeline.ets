@@ -260,7 +260,7 @@ export struct ChatTimeline {
     const change = chatModeNotice(message);
     if (!change) return chatMessageText(message);
     const context = this.getUIContext().getHostContext();
-    const key = change.chatMode === 'topic' ? 'group169_topic' : 'group169_standard';
+    const key = change.chatMode === 'topic' ? 'group169_mode_topic' : 'group169_mode_standard';
     const name = change.actorName || this.author(message).trim();
     return name ? harmonyV12String(context, key + '_by', name) : harmonyV12String(context, key);
   }

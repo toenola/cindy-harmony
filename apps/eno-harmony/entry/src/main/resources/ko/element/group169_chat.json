@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "여기서부터 주제 모드"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "여기서부터 일반 채팅"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s님이 주제 모드를 켰습니다 · 새 메시지가 주제로 표시됩니다"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s님이 일반 채팅으로 전환했습니다"
     },
     {

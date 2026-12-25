@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "ここからトピックモード"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "ここから通常チャット"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s がトピックモードをオンにしました · 以降の投稿はトピックとして表示されます"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s が通常チャットに切り替えました"
     },
     {

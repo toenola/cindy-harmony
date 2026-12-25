@@ -189,7 +189,7 @@ export struct ChatResourceWorkspace {
     const change = message.chatModeChange;
     if (!change || (change.chatMode !== 'standard' && change.chatMode !== 'topic')) return message.content;
     const context = this.getUIContext().getHostContext();
-    const key = change.chatMode === 'topic' ? 'group169_topic' : 'group169_standard';
+    const key = change.chatMode === 'topic' ? 'group169_mode_topic' : 'group169_mode_standard';
     const name = change.actorName?.trim() || message.authorName.trim();
     return name ? harmonyV12String(context, key + '_by', name) : harmonyV12String(context, key);
   }

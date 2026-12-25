@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "O modo tópico começa aqui"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "A conversa normal continua aqui"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s ativou o modo tópico · novas mensagens aparecem como tópicos"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s mudou para a conversa normal"
     },
     {

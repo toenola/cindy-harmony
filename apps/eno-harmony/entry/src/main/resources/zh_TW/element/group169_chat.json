@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "從這裡開始使用話題模式"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "從這裡恢復一般對話"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s 開啟了話題模式 · 以下新訊息以話題呈現"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s 切換回了一般對話"
     },
     {

@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "自此始用话题之式"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "自此复归常谈"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s 启话题之式 · 嗣后新言以话题陈列"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s 复归常谈"
     },
     {
