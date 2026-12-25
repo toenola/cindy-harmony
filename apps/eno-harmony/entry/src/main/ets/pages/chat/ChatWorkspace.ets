@@ -1,3 +1,4 @@
+import { UiEmptyState } from '../../components/common/UiStatus';
 import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
 import { AppServices } from '../../core/AppServices';
 import { ChatUploadOperation } from '../../core/chat/ChatUploadLifetime';
@@ -204,8 +205,8 @@ export struct ChatWorkspace {
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
       this.cancelMentionRead(); this.visibleMessages = []; this.atLatest = true; this.hasNewMessages = false;
       const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
-      this.firstUnreadId = read && read.read_seq !== '0' ? page?.messages.find((message: ChatMessage): boolean =>
-        !message.deleted && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
+      this.firstUnreadId = read && read.read_seq !== '0' ? messages.find((message: ChatMessage): boolean =>
+        !message.deleted && message.origin !== 'import' && message.authorId !== this.store?.me?.actor.id && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
       this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.publicImageUrl = ''; this.thumbnails?.reset(); this.showMentionNotice = true;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
       if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
@@ -789,6 +790,9 @@ export struct ChatWorkspace {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
+        if (this.store.timelineMessages().length) {
+          ForEach([this.draftKey], (_scope: string) => {
+            if (this.store?.page) {
         ChatTimeline({ scroller: this.conversationScroller, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
           richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           onDiagram: (source: string): void => { this.diagramSource = source; },
@@ -804,7 +808,7 @@ export struct ChatWorkspace {
           onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
-          interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', initialIndex: this.positions.get(this.draftKey) ?? 0, targetMessage: this.targetMessage,
+          interactive: this.store.page.snapshot.room.kind !== 'direct', allowTopics: this.store.page.snapshot.room.kind === 'group', targetMessage: this.targetMessage,
           onCard: (message: ChatMessage): void => {
             const page = this.store?.page; if (!page || !this.store?.me) return;
             for (let i = 0; i < message.content.length; i++) {
@@ -820,7 +824,6 @@ export struct ChatWorkspace {
             if (this.markTranscriptInteraction()) void this.viewport(this.visibleMessages, this.atLatest, this.positions.get(this.draftKey) ?? 0);
           },
           onViewport: (ids: string[], atEnd: boolean, first: number): void => { this.viewport(ids, atEnd, first); },
-          onLocateQuote: (id: string): void => { this.targetMessage = id; },
           onQuote: (message: ChatMessage): void => { this.quoteRevision++; this.quoteId = message.id; },
           onAddReaction: (message: ChatMessage): void => { this.reactionId = message.id; },
           canDelete: (message: ChatMessage): boolean => this.store?.canDeleteMessage(message) === true,
@@ -833,6 +836,12 @@ export struct ChatWorkspace {
           onDetails: (id: string, emoji: string): void => { this.initialEmoji = emoji; this.detailsId = id; },
           onReact: (message: ChatMessage, reaction: ChatReaction): void => this.toggleReaction(message.id, reaction),
         }).layoutWeight(1)
+            }
+          }, (scope: string): string => scope)
+        } else if (!this.store.page.threadRootId && this.store.page.snapshot.room.kind === 'group') {
+          UiEmptyState({ heading: $r('app.string.group169_timeline_empty_title'),
+            message: $r('app.string.group169_timeline_empty_description') })
+        }
     }
   }
 

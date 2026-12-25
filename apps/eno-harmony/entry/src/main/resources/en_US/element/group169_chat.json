@@ -55,6 +55,10 @@
     {
       "name": "group169_empty",
       "value": "No process details to show for this reply"
-    }
+    },
+    {"name": "group169_timeline_empty_title", "value": "No messages in this group yet"},
+    {"name": "group169_timeline_empty_description", "value": "Say something to get started and your buddies will join in. @ a buddy to have only them reply."},
+    {"name": "group169_table_add_row", "value": "Add row"},
+    {"name": "group169_table_remove_row", "value": "Remove row"}
   ]
 }

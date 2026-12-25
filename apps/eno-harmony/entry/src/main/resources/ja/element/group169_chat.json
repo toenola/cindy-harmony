@@ -55,6 +55,10 @@
     {
       "name": "group169_empty",
       "value": "この返信には表示できる処理記録がありません"
-    }
+    },
+    {"name": "group169_timeline_empty_title", "value": "このグループにはまだメッセージがありません"},
+    {"name": "group169_timeline_empty_description", "value": "話しかけると仲間たちが会話を続けます。@ で仲間を指名すると、その仲間だけが返信します。"},
+    {"name": "group169_table_add_row", "value": "行を追加"},
+    {"name": "group169_table_remove_row", "value": "この行を削除"}
   ]
 }

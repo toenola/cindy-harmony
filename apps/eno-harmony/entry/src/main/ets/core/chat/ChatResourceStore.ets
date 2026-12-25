@@ -23,7 +23,7 @@ export interface ChatHostMessage {
   locked?: boolean; canLock?: boolean; isSelf?: boolean; kind?: string; replyCount?: number;
   authorKind: string; content: string; deleted: boolean; createdAt: number; threadRootId: string;
   attachments: ChatHostAttachment[];
-  responders?: ThreadResponder[]; threadUnread?: boolean;
+  responders?: ThreadResponder[]; threadUnread?: boolean; threadUnreadCount?: number;
 }
 export interface ChatHostPending {
   owner: string; deviceId: string; groupId: string; clientId: string;
@@ -65,7 +65,7 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
     const unread = r['threadUnread'] as Record<string, Object> | undefined;
     result.push({ responders: Array.isArray(responders) ? (responders as Record<string, Object>[]).slice(0, 3)
         .map((reply: Record<string, Object>): ThreadResponder => ({ id: String(reply['authorBotId'] ?? reply['id'] ?? ''), name: String(reply['authorName'] ?? '') })) : [],
-      threadUnread: Number(unread?.['count'] ?? 0) > 0, id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
+      threadUnread: Number(unread?.['count'] ?? 0) > 0, threadUnreadCount: Number(unread?.['count'] ?? 0), id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
       isSelf: r['authorKind'] === 'user' && r['isSelf'] !== false, kind: r['kind'] as string,
       quote: r['deleted'] === true ? undefined : r['quote'] as ChatHostQuote | undefined,
       mentions: r['mentions'] as ChatHostMention | undefined,

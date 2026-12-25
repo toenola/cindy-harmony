@@ -55,6 +55,10 @@
     {
       "name": "group169_empty",
       "value": "这条回复没有可显示的过程记录"
-    }
+    },
+    {"name": "group169_timeline_empty_title", "value": "群里还没有消息"},
+    {"name": "group169_timeline_empty_description", "value": "说一句话开始，伙伴们会接着聊。@ 某位伙伴就只让它回答。"},
+    {"name": "group169_table_add_row", "value": "添加一行"},
+    {"name": "group169_table_remove_row", "value": "删除这一行"}
   ]
 }

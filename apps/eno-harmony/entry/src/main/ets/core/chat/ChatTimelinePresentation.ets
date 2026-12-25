@@ -41,3 +41,10 @@ export function groupReplyDirection(x: number, y: number, start: number, drawerR
   const travel = drawerRight ? x : -x;
   return travel >= start && travel > Math.abs(y) * 1.5;
 }
+
+export function chatEntryIndex(ids: string[], target: string, unread: string): number {
+  const targetIndex = target ? ids.indexOf(target) : -1;
+  if (targetIndex >= 0) return targetIndex;
+  const unreadIndex = unread ? ids.indexOf(unread) : -1;
+  return unreadIndex >= 0 ? unreadIndex : Math.max(0, ids.length - 1);
+}

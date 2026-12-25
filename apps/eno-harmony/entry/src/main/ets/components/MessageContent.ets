@@ -1,3 +1,5 @@
+import { UiActionButton } from './common/UiActions';
+import { UI_SPACE_TIGHT } from './UiKit';
 import { AppServices } from '../core/AppServices';
 import { MdBlock, InlineToken, InlineTokenGroup, MdSelectableBlockGroup, MdSelectableTextBlock,
   groupInlineTokens, groupMarkdownSelectableBlocks, parseMarkdown } from '../core/messages/MarkdownParser';
@@ -377,7 +379,12 @@ export struct MessageContent {
         b.lang.toLowerCase(),
       )
     } else if (b.type === 'code') {
-      Column({ space: 4 }) {
+      Column({ space: UI_SPACE_TIGHT }) {
+        Row() {
+          Blank()
+          UiActionButton({ label: $r('app.string.v152_svg_copy'), compact: true,
+            onAction: (): void => this.onCopy(b.code, this.localized('v152_svg_copied')) })
+        }.width('100%')
         Text(b.code)
           .wordBreak(WordBreak.BREAK_ALL)
           .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))

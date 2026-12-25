@@ -1,3 +1,5 @@
+import { uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
+import { DrawerGesture } from './common/TaskDrawer';
 import { galleryDestination, galleryDrag } from '../core/messages/UserImageStrip';
 import { GLASS_RIM_WIDTH } from './common/UiSurfaceTokens';
 import { UiIconButton } from './common/UiActions';
@@ -170,6 +172,7 @@ export struct ImageViewer {
       }, (index: number): string => String(index))
     }
     .width('100%').height('100%')
+    .clip(true)
     .onAreaChange((_previous: Area, area: Area): void => this.updateViewport(area))
     .gesture(GestureGroup(GestureMode.Parallel,
       PinchGesture({ fingers: 2 })
@@ -203,10 +206,13 @@ export struct ImageViewer {
     })
   }
 
-  build() {
+  @Builder
+  viewer() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column().width('100%').height('100%')
         .backgroundColor($r('app.color.chat_overlay_surface'))
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
+          [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
         .opacity(Math.max(0.08, 1 - this.dismissY / (DISMISS_DISTANCE * 2)))
         .hitTestBehavior(HitTestMode.None)
       this.imageCanvas()
@@ -246,6 +252,11 @@ export struct ImageViewer {
       }
     }
     .width('100%').height('100%')
-    .clip(true)
+    .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
+  }
+
+  build() {
+    Column().width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+      .bindContentCover(true, this.viewer(), uiWindowPaneSheetOptions((): void => this.onClose()))
   }
 }

@@ -55,6 +55,10 @@
     {
       "name": "group169_empty",
       "value": "此番无可示之处理记录"
-    }
+    },
+    {"name": "group169_timeline_empty_title", "value": "群议寂寂，尚待君开言"},
+    {"name": "group169_timeline_empty_description", "value": "一言既出，众同伴应声而和。@ 某同伴，则唯彼作答。"},
+    {"name": "group169_table_add_row", "value": "增一行"},
+    {"name": "group169_table_remove_row", "value": "去此行"}
   ]
 }

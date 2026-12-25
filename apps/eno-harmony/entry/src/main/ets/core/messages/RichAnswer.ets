@@ -10,7 +10,7 @@ export const RICH_ANSWER_LANGUAGE = 'cindy-ui';
 export const RICH_ANSWER_KINDS: string[] = [
   'text', 'markdown', 'heading', 'icon', 'stack', 'row', 'grid', 'group', 'divider',
   'image', 'video', 'audio', 'code', 'math', 'diagram', 'stat', 'chart', 'svg',
-  'range', 'input', 'check', 'select', 'button', 'form', 'details', 'tabs',
+  'range', 'input', 'check', 'select', 'button', 'form', 'details', 'tabs', 'table', 'steps', 'badge',
 ];
 export const RICH_CONTAINER_KINDS: string[] = ['stack', 'row', 'grid', 'group', 'form', 'details', 'tabs'];
 /** 渲染 `props.text` 的种类：只有它们能被 append，也只有它们接受裸字符串 props。 */
@@ -605,7 +605,7 @@ export function richResolvedValues(doc: RichDocument, edited?: Map<string, RichV
     if (values.has(id)) return values.get(id);
     if (visiting.has(id) || visiting.size >= RICH_MAX_DEPTH) return undefined;
     const node = doc.nodes.get(id);
-    if (node === undefined || (node.kind !== 'stat' && node.kind !== 'text' && node.kind !== 'heading')) {
+    if (node === undefined || !['stat', 'text', 'heading', 'badge'].includes(node.kind)) {
       return undefined;
     }
     visiting.add(id);
@@ -704,7 +704,7 @@ export function richLabel(node: RichNode, values: RichValues): string {
 
 /** 组件内的计算不可用提示；不影响其它正文与控件。 */
 export function richCalculationUnavailable(node: RichNode, values: RichValues): boolean {
-  if (node.kind === 'stat' || node.kind === 'text' || node.kind === 'heading') {
+  if (['stat', 'text', 'heading', 'badge'].includes(node.kind)) {
     return richValue(node, values) === undefined;
   }
   const data = node.props['data'];
@@ -1127,7 +1127,8 @@ export function richMediaMarkdown(node: RichNode, openVideo: string, openMedia: 
   if (src === null) return '';
   const alt = richString(node, 'alt').replace(/[\[\]\\\n\r]/g, '');
   if (node.kind === 'image') {
-    return /[\s()<>]/.test(src) ? alt : `![${alt}](${src})`;
+    if (/[<>\r\n]/.test(src)) return alt;
+    return /[\s()]/.test(src) ? `![${alt}](<${src}>)` : `![${alt}](${src})`;
   }
   const watch = node.kind === 'video' ? richYoutubeWatchUrl(src) : '';
   if (watch.length > 0) return `[${alt.length > 0 ? alt : openVideo}](${watch})`;
