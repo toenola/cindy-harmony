@@ -444,6 +444,71 @@ test('canceling group creation or an invitation returns to the existing drawer w
   }
 });
 
+test('canceling creation or an invitation restores the originating group only until a new group is selected', () => {
+  const page = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8');
+  const methods = ['openDrawerGroup', 'openGroupCreate', 'openGroupInvitation', 'openDrawerChats', 'cancelDeferredHostedGroupRestore',
+    'showRestoredGroup', 'selectGroupDetail']
+    .map(name => page.match(new RegExp('  private ' + name + '\\([\\s\\S]*?\\n  }'))[0]).join('\n');
+  const close = page.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0];
+  const binding = page.slice(page.indexOf('ForEach(this.chatDetailRequest ?'));
+  const selected = binding.slice(binding.indexOf('onGroupSelection:') + 'onGroupSelection:'.length, binding.indexOf(',\n          onLocalCompanion:'));
+  const resolveSelection = Function(stripTypeScriptTypes('function select(request) { return ' + selected + '; }') + '\nreturn select;')();
+  const make = Function('AppServices', 'HomeModuleRequest', stripTypeScriptTypes('class Page {' + methods + close + '}') + '\nreturn new Page();');
+  const cloud = { id: 'cloud', title: 'Cloud Group', deviceId: '' };
+  const hosted = { id: 'hosted', title: 'Computer Group', deviceId: 'pc' };
+  const service = { auth: { cacheAccountId: 'owner', sessionEpoch: 1 }, taskAccountTransition: { active: false } };
+  const remembered = new Map();
+  service.taskListPreferences = {
+    read: () => ({ lastGroupViewed: remembered }),
+    rememberGroupView: (owner, device, group) => {
+      if (group) remembered.set(owner, [device, group]);
+      else remembered.delete(owner);
+    },
+  };
+  const view = Object.assign(make({ instance: service }, class {}), {
+    residentAccountEpoch: 1, drawerOpen: true, chatDetailVisit: 0, groupCreateToken: 0, groupOnlineDevices: ['pc'],
+    selectedGroupKey: '', moduleDevice: () => 'pc', canOpenDrawerGroupHost: () => true, updateKeyboardAvoidance() {},
+    listPaneShown() { return this.drawerOpen; }, setDrawer(open) { this.drawerOpen = open; },
+  });
+
+  view.openDrawerGroup(cloud);
+  view.setDrawer(true);
+  view.openGroupCreate('pc');
+  const createVisit = view.chatDetailRequest.presentationId;
+  view.closeChatDetail();
+  assert.equal(view.chatDetailRequest?.cloudRoomId, 'cloud');
+  assert.notEqual(view.chatDetailRequest.presentationId, createVisit);
+  assert.equal(view.chatDetailRequest.passiveGroupRestore, true);
+  assert.equal(view.drawerOpen, false);
+
+  view.openDrawerGroup(hosted);
+  view.setDrawer(true);
+  view.openGroupInvitation('https://example.test/invite');
+  view.closeChatDetail();
+  assert.equal(view.chatDetailRequest?.groupId, 'hosted');
+  assert.equal(view.chatDetailRequest.deviceId, 'pc');
+
+  view.setDrawer(true);
+  view.openGroupCreate('pc');
+  resolveSelection.call(view, view.chatDetailRequest)('pc', 'new');
+  view.closeChatDetail();
+  assert.equal(view.chatDetailRequest, null);
+
+  view.openDrawerGroup(hosted);
+  view.setDrawer(true);
+  view.openGroupInvitation('https://example.test/invite');
+  view.groupOnlineDevices = [];
+  view.closeChatDetail();
+  assert.equal(view.chatDetailRequest, null);
+
+  view.openDrawerGroup(cloud);
+  view.setDrawer(true);
+  view.openGroupCreate('pc');
+  service.auth.sessionEpoch++;
+  view.closeChatDetail();
+  assert.equal(view.chatDetailRequest, null);
+});
+
 test('a group opened from the legacy list handles settings, mentions and topics before leaving the room', async () => {
   const source = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
   const body = (text, name, prefix = 'private ') => text.match(new RegExp('  ' + prefix + name + '\\([\\s\\S]*?\\n  }'))[0];

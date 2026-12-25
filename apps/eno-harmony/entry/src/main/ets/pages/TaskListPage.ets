@@ -294,11 +294,19 @@ struct TaskListPage {
   private chatDetailVisit: number = 0;
   private chatDetailBack?: () => boolean;
   private readonly closeChatDetail: () => void = (): void => {
-    const restoreDrawer = this.chatDetailRequest?.restoreDrawer === true;
+    const request = this.chatDetailRequest;
+    const previous = request?.returnGroup;
+    if (previous && this.residentAccountEpoch === AppServices.instance.auth.sessionEpoch &&
+      !AppServices.instance.taskAccountTransition.active &&
+      (!previous.deviceId || this.groupOnlineDevices.includes(previous.deviceId))) {
+      this.showRestoredGroup(previous.deviceId, previous.groupId, previous.restoreDrawer);
+      this.updateKeyboardAvoidance();
+      return;
+    }
     this.chatDetailRequest = null;
     this.selectGroupDetail('', '');
     this.updateKeyboardAvoidance();
-    if (restoreDrawer) this.setDrawer(true);
+    if (request?.restoreDrawer) this.setDrawer(true);
   };
   private groupRestorePending(request: HomeModuleRequest): boolean {
     return request.passiveGroupRestore && request.presentationId !== this.observedChatDetailVisit;
@@ -1080,13 +1088,13 @@ struct TaskListPage {
     else if (last) this.restoreOnOnline = reconcile;
   }
 
-  private showRestoredGroup(device: string, groupId: string): void {
+  private showRestoredGroup(device: string, groupId: string, restoreDrawer: boolean = true): void {
     const request = new HomeModuleRequest();
     request.kind = 'chat';
     request.deviceId = device;
     request.groupId = device ? groupId : '';
     request.cloudRoomId = device ? '' : groupId;
-    request.restoreDrawer = true;
+    request.restoreDrawer = restoreDrawer;
     request.passiveGroupRestore = true;
     request.presentationId = ++this.chatDetailVisit;
     this.chatDetailRequest = request;
@@ -3580,6 +3588,14 @@ struct TaskListPage {
 
   private openDrawerChats(request: HomeModuleRequest): void {
     this.cancelDeferredHostedGroupRestore();
+    const current = this.chatDetailRequest;
+    if (current && this.selectedGroupKey && (request.createToken > 0 || (request.invitation && !request.groupId && !request.cloudRoomId))) {
+      const app = AppServices.instance;
+      const group = app.taskListPreferences.read().lastGroupViewed.get(app.auth.cacheAccountId);
+      if (group && this.selectedGroupKey === JSON.stringify(['group', group[0], group[1]])) {
+        request.returnGroup = { deviceId: group[0], groupId: group[1], restoreDrawer: current.restoreDrawer };
+      }
+    }
     request.restoreDrawer = this.listPaneShown();
     request.presentationId = ++this.chatDetailVisit;
     this.newSessionDraftOpen = false;
@@ -3951,11 +3967,17 @@ struct TaskListPage {
               this.chatDetailBack = handler;
             }
           },
-          onClose: this.closeChatDetail, passiveGroupRestore: this.groupRestorePending(request),
+          onClose: (): void => {
+            if (this.chatDetailRequest?.presentationId === request.presentationId) this.closeChatDetail();
+          }, passiveGroupRestore: this.groupRestorePending(request),
           onRestoredInteraction: (): void => this.confirmGroupRestore(request.presentationId),
           onUnavailableRestore: (): void => this.unavailableGroupRestore(request.presentationId),
           onToggleConversationDrawer: (): void => this.toggleListPane(),
-          onGroupSelection: (device: string, group: string): void => this.selectGroupDetail(device, group),
+          onGroupSelection: (device: string, group: string): void => {
+            if (this.chatDetailRequest?.presentationId !== request.presentationId) return;
+            request.returnGroup = undefined;
+            this.selectGroupDetail(device, group);
+          },
           onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
           onChooseComputer: (): void => this.openDeviceScopeMenu(),
           onOpenTask: (device: string, session: string, message?: string): void => {

@@ -37,6 +37,12 @@ import { readFileBytes } from '../core/attachments/ImagePreprocess';
 import { OwnedHostMedia } from '../core/attachments/OwnedHostMedia';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 
+export interface HomeGroupReturn {
+  deviceId: string;
+  groupId: string;
+  restoreDrawer: boolean;
+}
+
 export class HomeModuleRequest {
   restoreProject: boolean = false;
   kind: string = ''; // chat/shared/project
@@ -48,6 +54,7 @@ export class HomeModuleRequest {
   passiveGroupRestore: boolean = false;
   presentationId: number = 0;
   restoreDrawer: boolean = false;
+  returnGroup?: HomeGroupReturn;
   projectKey: string = '';
   title: string = '';
   create: boolean = false;
