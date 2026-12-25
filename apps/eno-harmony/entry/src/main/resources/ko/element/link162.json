@@ -121,10 +121,6 @@
       "value": "느린 모드 · %1$s 후 새 주제 작성 가능"
     },
     {
-      "name": "link162_slowmodeSection",
-      "value": "느린 모드"
-    },
-    {
       "name": "link162_slowmodeOff",
       "value": "끄기"
     },

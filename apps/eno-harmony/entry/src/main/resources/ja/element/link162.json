@@ -121,10 +121,6 @@
       "value": "低速モード · あと %1$s でトピック作成可能"
     },
     {
-      "name": "link162_slowmodeSection",
-      "value": "低速モード"
-    },
-    {
       "name": "link162_slowmodeOff",
       "value": "オフ"
     },

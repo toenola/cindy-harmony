@@ -1,4 +1,3 @@
-import { safeErrorMessage } from '../../core/tasks/TaskModels';
 import { AppServices } from '../../core/AppServices';
 import { ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { ChatResourceStore } from '../../core/chat/ChatResourceStore';
@@ -53,8 +52,7 @@ export struct HostMessageCards {
     this.failed = false;
     this.pending = true;
     try { await this.store.perform(step ? 'plan-edit' : 'plan-' + action, input); }
-    catch (err) {
-      if (/CONFLICT|REVISION/.test(safeErrorMessage(err))) await this.store.refresh();
+    catch {
       this.failed = true;
     } finally { this.pending = false; }
   }

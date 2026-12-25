@@ -121,10 +121,6 @@
       "value": "慢速模式 · 还需 %1$s 可发新话题"
     },
     {
-      "name": "link162_slowmodeSection",
-      "value": "慢速模式"
-    },
-    {
       "name": "link162_slowmodeOff",
       "value": "关闭"
     },

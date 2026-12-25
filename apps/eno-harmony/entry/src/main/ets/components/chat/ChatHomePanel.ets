@@ -313,6 +313,7 @@ export struct ChatHomePanel {
   }
 
   private groupExited(): void {
+    if (!this.alive) return;
     this.settingsOpen = false;
     const host = this.mode === 'host';
     const groupId = host ? this.host?.groupId : this.mode === 'cloud' ? this.cloudStore?.page?.snapshot.room.id : undefined;

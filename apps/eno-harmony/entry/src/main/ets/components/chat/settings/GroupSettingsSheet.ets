@@ -67,7 +67,10 @@ export struct GroupSettingsSheet {
 
   private sync(): void {
     const data = this.source?.read();
-    if (!data) return;
+    if (!data || data.dissolved) {
+      if (!this.busy && (data?.dissolved === true || this.data !== undefined)) this.onClose();
+      return;
+    }
     if (this.pages.some((page: string): boolean => !this.reachable(page, data))) this.returnHome();
     this.data = data;
     this.candidates = this.source?.candidates() ?? [];
@@ -176,12 +179,15 @@ export struct GroupSettingsSheet {
     return text === chatErrorText(this.locale, 'CHAT_UNAVAILABLE') ? fallback : text;
   }
 
-  private async run(task: () => Promise<void>, fallback: Resource = $r('app.string.group169_save_failed')): Promise<boolean> {
+  private async run(task: () => Promise<void>, fallback: Resource = $r('app.string.group169_save_failed'),
+    exiting: boolean = false): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
     this.error = '';
+    let succeeded = false;
     try {
       await task();
+      succeeded = true;
       return true;
     } catch (error) {
       const message = this.errorMessage(error as Object, fallback);
@@ -190,7 +196,7 @@ export struct GroupSettingsSheet {
       return false;
     } finally {
       this.busy = false;
-      this.sync();
+      if (!exiting || !succeeded) this.sync();
     }
   }
 
@@ -305,7 +311,8 @@ export struct GroupSettingsSheet {
   }
 
   private async exit(type: string, input: GroupSettingsInput): Promise<void> {
-    if (await this.act(type, input, $r('app.string.group169_lifecycle_failed'))) this.onExited();
+    if (await this.run((): Promise<void> => this.source!.perform(type, input),
+      $r('app.string.group169_lifecycle_failed'), true)) this.onExited();
   }
 
   private async lifecycle(action: string): Promise<void> {

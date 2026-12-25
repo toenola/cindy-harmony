@@ -13,7 +13,7 @@ export function slowDuration(context: common.Context, seconds: number): string {
 @Component
 export struct ChatSlowmode {
   @Prop seconds: number = 0;
-  @Prop label: Resource = $r('app.string.link162_messageSlowmode');
+  @Require @Prop label: Resource;
   @Prop detail?: ResourceStr;
   @Prop busy: boolean = false;
   change: (seconds: number) => void = (): void => {};

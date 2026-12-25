@@ -162,7 +162,7 @@ test('a hidden notification before the dissolve response preserves success and t
     };
     assert.equal(await instance.manage('dissolve', {}, 'dissolve-' + nextRoom), result);
     const view = Object.assign(new Panel(), {
-      settingsOpen: true, settingsGroupId: roomId, settingsDeviceId: '', mode: 'cloud',
+      alive: true, settingsOpen: true, settingsGroupId: roomId, settingsDeviceId: '', mode: 'cloud',
       cloudStore: instance, directGroup: () => false,
     });
     let closes = 0;
@@ -171,6 +171,11 @@ test('a hidden notification before the dissolve response preserves success and t
     assert.equal(view.settingsOpen, false);
     assert.equal(closes, nextRoom ? 0 : 1);
     assert.equal(instance.page?.snapshot.room.id, nextRoom);
+    view.alive = false;
+    view.directGroup = () => true;
+    view.closeGroup = () => assert.fail('An unmounted panel closed the active conversation');
+    instance.page = null;
+    view.groupExited();
   }
 });
 
@@ -198,23 +203,73 @@ test('leave and atomic transfer-and-leave succeed when a subscription refresh cl
   }
 });
 
-test('a hosted write conflict refreshes the revision once and keeps the original failure', async () => {
+test('a hosted write conflict refreshes once, retaining chat history on transient read failure', async () => {
   const source = read('ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  class DlError extends Error {}
-  const ChatResourceStore = Function('DlError', 'chatError', stripTypeScriptTypes(source) + '\nreturn ChatResourceStore;')(
-    DlError, error => error.message);
+  class DlError extends Error { constructor(code) { super(code); this.code = code; } }
+  const ChatResourceStore = Function('DlError', 'chatError', 'chatHostAttachments',
+    stripTypeScriptTypes(source) + '\nreturn ChatResourceStore;')(DlError, error => error.message, () => []);
   const conflict = new Error('REVISION_CONFLICT');
-  const group = revision => ({ blocks: [{ primitive: 'bot-group-chat', data: { revision, messages: [] } }] });
-  for (const refreshFails of [false, true]) {
-    let reads = 0;
+  const messages = ['one', 'two', 'three'].map((id, sequence) => ({
+    id, kind: 'message', authorKind: 'user', content: id, sequence, createdAt: 1,
+  }));
+  const group = revision => ({ blocks: [{ primitive: 'bot-group-chat', data: { revision, messages } }] });
+  for (const code of ['', 'TIMEOUT', 'NOT_FOUND', 'FORBIDDEN']) {
+    let reads = 0, fail = false;
     const instance = new ChatResourceStore('account', 'group', {
       async act() { throw conflict; },
-      async get() { reads++; if (refreshFails) throw Error('OFFLINE'); return group(3); },
+      async get() { reads++; if (fail && code) throw new DlError(code); return group(fail ? 3 : 2); },
     }, {});
-    instance.resource = group(2);
+    await instance.refresh();
+    fail = true;
     await assert.rejects(instance.perform('update', { expectedRevision: 2 }), error => error === conflict);
-    assert.equal(reads, 1);
-    if (!refreshFails) assert.equal(instance.groupData().revision, 3);
+    assert.equal(reads, 2);
+    const unavailable = code === 'NOT_FOUND' || code === 'FORBIDDEN';
+    assert.equal(instance.resourceUnavailable, unavailable);
+    assert.equal(instance.groupData()?.revision, unavailable ? undefined : code ? 2 : 3);
+    assert.deepEqual(instance.messages.map(message => message.id), unavailable ? [] : ['one', 'two', 'three']);
+    assert.equal(instance.error, code);
+  }
+});
+
+test('group settings close on external removal or dissolution and use the exit callback for their own mutation', async () => {
+  const sheet = read('../../components/chat/settings/GroupSettingsSheet');
+  const methods = ['aboutToAppear', 'sync', 'run', 'exit'].map(name => {
+    const start = sheet.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'));
+    return sheet.slice(start, sheet.indexOf('\n  }', start) + 4);
+  }).join('\n');
+  const Sheet = Function('$r', stripTypeScriptTypes('class Sheet {' + methods + '}') + '\nreturn Sheet;')(key => key);
+  for (const next of [undefined, { dissolved: true }]) {
+    const view = new Sheet(), events = [];
+    let data, changed, finish;
+    Object.assign(view, {
+      pages: [],
+      source: {
+        read: () => data, candidates: () => [],
+        onChanged(fn) { changed = fn; return () => {}; },
+        perform: () => new Promise(resolve => { finish = resolve; }),
+      },
+      registerClose() {}, onClose: () => events.push('close'), onExited: () => events.push('exit'),
+    });
+    view.aboutToAppear();
+    assert.deepEqual(events, []);
+    data = { id: 'group' };
+    changed();
+    assert.equal(view.data, data);
+    changed();
+    assert.deepEqual(events, []);
+    data = next;
+    changed();
+    assert.deepEqual(events, ['close']);
+    events.length = 0;
+    data = { id: 'group' };
+    changed();
+    const pending = view.exit('dissolve', {});
+    data = next;
+    changed();
+    assert.deepEqual(events, []);
+    finish();
+    await pending;
+    assert.deepEqual(events, ['exit']);
   }
 });
 

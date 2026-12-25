@@ -166,7 +166,7 @@ export class ChatResourceStore {
         this.error = chatError(e);
         this.resourceUnavailable = e instanceof DlError ? e.code === 'NOT_FOUND' || e.code === 'FORBIDDEN'
           : this.error.startsWith('[NOT_FOUND] ') || this.error.startsWith('[FORBIDDEN] ');
-        this.resource = null; this.messages = [];
+        if (this.resourceUnavailable) { this.resource = null; this.messages = []; }
       }
     }
     finally { if (!this.disposed && revision === this.refreshRevision) { this.loading = false; this.notify(); } }

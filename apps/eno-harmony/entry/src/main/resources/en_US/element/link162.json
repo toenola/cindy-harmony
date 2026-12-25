@@ -121,10 +121,6 @@
       "value": "Slowmode · wait %1$s to start a topic"
     },
     {
-      "name": "link162_slowmodeSection",
-      "value": "Slowmode"
-    },
-    {
       "name": "link162_slowmodeOff",
       "value": "Off"
     },
