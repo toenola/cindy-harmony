@@ -2,6 +2,7 @@ import { HomeGroupRow, GroupAvatarSlot, groupAvatarSlots } from '../../core/chat
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { TeammateAvatar } from '../TeammateAvatar';
 import { UI_ICON_SIZE_STANDARD } from '../UiKit';
+import { GROUP_AVATAR_RING } from '../common/UiSurfaceTokens';
 
 @Component
 export struct BotGroupDuoAvatar {
@@ -9,7 +10,6 @@ export struct BotGroupDuoAvatar {
   @Prop diameter: number = 44;
   @Prop online: boolean = true;
   @Prop identities: TeammateRosterEntry[] = [];
-  @Prop ringLimit: number = Infinity;
 
   private picture(): TeammateRosterEntry {
     const row = new TeammateRosterEntry();
@@ -25,7 +25,7 @@ export struct BotGroupDuoAvatar {
   }
 
   private ring(slot: GroupAvatarSlot): number {
-    return Math.min(slot.ring, this.ringLimit);
+    return Math.min(slot.ring, GROUP_AVATAR_RING);
   }
 
   build() {

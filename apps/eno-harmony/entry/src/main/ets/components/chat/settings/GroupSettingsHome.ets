@@ -11,7 +11,7 @@ import { UiCard, UiListGroup, UiListRow } from '../../common/UiList';
 import { uiMenuOptions } from '../../common/UiOverlay';
 import { UiSegmented } from '../../common/UiSegmented';
 import { surfaceContentOpacity } from '../../common/UiSurfaceModifiers';
-import { GROUP_SETTINGS_AVATAR, GROUP_SETTINGS_AVATAR_RING, GROUP_SETTINGS_CAMERA_BADGE, GROUP_SETTINGS_ROW_DIVIDER,
+import { GROUP_SETTINGS_AVATAR, GROUP_SETTINGS_CAMERA_BADGE, GROUP_SETTINGS_ROW_DIVIDER,
   UI_RADIUS_PILL } from '../../common/UiSurfaceTokens';
 import { GroupMembersTab } from './GroupMembersTab';
 import { GROUP_HINT_LINES, GroupChoice, GroupChoiceRow, GroupPersonRow, GroupPillButton } from './GroupSettingsRows';
@@ -97,7 +97,7 @@ struct GroupSettingsHero {
           .onClick((): void => { this.inviteMenu = false; this.onInviteFriends(); })
       }
       if (this.data.support.inviteBots) {
-        MenuItem(this.inviteItem($r('sys.symbol.robot'), $r('app.string.group169_invite_bots'), this.botsHint(), this.data.canInviteBots))
+        MenuItem(this.inviteItem($r('sys.symbol.person_2'), $r('app.string.group169_invite_bots'), this.botsHint(), this.data.canInviteBots))
           .enabled(this.data.canInviteBots)
           .onClick((): void => { this.inviteMenu = false; this.onInviteBots(); })
       }
@@ -106,7 +106,7 @@ struct GroupSettingsHero {
 
   @Builder
   private picture() {
-    BotGroupDuoAvatar({ group: this.mark(), diameter: GROUP_SETTINGS_AVATAR, ringLimit: GROUP_SETTINGS_AVATAR_RING,
+    BotGroupDuoAvatar({ group: this.mark(), diameter: GROUP_SETTINGS_AVATAR,
       online: this.data.online })
   }
 

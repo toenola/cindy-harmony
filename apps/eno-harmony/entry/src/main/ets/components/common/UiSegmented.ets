@@ -13,11 +13,22 @@ export struct UiSegmented {
     }));
   }
 
+  private keepHorizontal(recognizers: GestureRecognizer[]): void {
+    for (const recognizer of recognizers) {
+      if (recognizer.getType() !== GestureControl.GestureType.PAN_GESTURE || recognizer.isBuiltIn()
+        || !recognizer.isHostBelongsTo(this.getUniqueId())) continue;
+      (recognizer as PanRecognizer).getPanGestureOptions().setDirection(PanDirection.Horizontal);
+    }
+  }
+
   build() {
-    CapsuleSegmentButtonV2({
-      items: this.nativeItems(),
-      selectedIndex: this.selectedIndex,
-      $selectedIndex: (index: number) => this.onSelectionChange(index),
-    })
+    Column() {
+      CapsuleSegmentButtonV2({
+        items: this.nativeItems(),
+        selectedIndex: this.selectedIndex,
+        $selectedIndex: (index: number) => this.onSelectionChange(index),
+      })
+    }
+    .onTouchTestDone((_event: BaseGestureEvent, recognizers: GestureRecognizer[]) => this.keepHorizontal(recognizers))
   }
 }
