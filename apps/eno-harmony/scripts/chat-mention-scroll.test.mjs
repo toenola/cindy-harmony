@@ -8,7 +8,9 @@ const timeline = source('components/chat/ChatTimeline')
 const store = source('core/chat/ChatStore')
 const resume = store.slice(store.indexOf('  resumeRoomReading('), store.indexOf('  async markRead('))
 const callback = timeline.slice(timeline.indexOf('.onWillScroll('), timeline.indexOf('.parallelGesture(TapGesture()', timeline.indexOf('.onWillScroll(')))
-const Pane = Function('ScrollSource', stripTypeScriptTypes('class Pane { ' + resume + ' bind() { this' + callback + ' } }') + ';return Pane')({ DRAG: 0, SCROLL_BAR: 4, OTHER_USER_INPUT: 3, SCROLLER: 6 })
+const reportStart = timeline.indexOf('  private reportViewport(')
+const reportViewport = timeline.slice(reportStart, timeline.indexOf('\n  }', reportStart) + 4)
+const Pane = Function('ScrollSource', stripTypeScriptTypes('class Pane { ' + resume + reportViewport + ' bind() { this' + callback + ' } }') + ';return Pane')({ DRAG: 0, SCROLL_BAR: 4, OTHER_USER_INPUT: 3, SCROLLER: 6 })
 
 test('group headers use the workspace locale when ArkUI invokes their builders on a child', () => {
   for (const file of ['ChatWorkspace', 'ChatResourceWorkspace']) {
@@ -33,14 +35,15 @@ test('group headers use the workspace locale when ArkUI invokes their builders o
 test('only the first user drag after location rechecks an unchanged bottom viewport', () => {
   const calls = []
   const pane = Object.assign(new Pane(), { locatedTail: '30', visible: new Set(['mention', 'tail']),
-    first: 1, end: 2, messages: [{}, {}, {}], onWillScroll(fn) { this.scroll = fn },
+    atEnd: true, timelineScroll: { viewport() {}, release() {} }, onWillScroll(fn) { this.scroll = fn },
     onUserScroll() { return this.resumeRoomReading() }, onViewport(...args) { calls.push(args) } })
+  pane.scroller = { isAtEnd: () => pane.atEnd }
   pane.bind()
   pane.scroll(1, 0, 6)
   assert.equal(pane.locatedTail, '30')
   for (let frame = 0; frame < 6; frame++) pane.scroll(1, 0, 0)
-  assert.deepEqual(calls, [[['mention', 'tail'], true, 1]])
-  pane.locatedTail = '30'; pane.end = 1; pane.scroll(1, 0, 4)
+  assert.deepEqual(calls, [[['mention', 'tail'], true]])
+  pane.locatedTail = '30'; pane.atEnd = false; pane.scroll(1, 0, 4)
   assert.equal(pane.locatedTail, '')
   assert.equal(calls.length, 1)
 })

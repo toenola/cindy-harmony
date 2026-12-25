@@ -1,3 +1,4 @@
+import { ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
 import { AppServices } from '../../core/AppServices';
 import { ChatUploadOperation } from '../../core/chat/ChatUploadLifetime';
@@ -60,7 +61,7 @@ export struct ChatWorkspace {
   onRestoredInteraction: () => void = (): void => {};
   private interactedAfterRestore: boolean = false;
   @State private hasNewMessages: boolean = false;
-  private lastMessageId: string = '';
+  private timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private pickerViewport: number = 0;
@@ -151,7 +152,6 @@ export struct ChatWorkspace {
   private flushDictation?: () => void;
   private quoteRevision: number = 0;
   private mentionRevision: number = 0;
-  private positions: Map<string, number> = new Map();
   private readGeneration: number = 0;
   private reading: boolean = false;
   private off: (() => void) | null = null;
@@ -195,10 +195,6 @@ export struct ChatWorkspace {
     }
     const next = page ? JSON.stringify([this.store?.owner, page.snapshot.room.id, page.threadRootId]) : '';
     const messages = this.store?.timelineMessages() ?? [];
-    const tail = messages[messages.length - 1];
-    if (next === this.draftKey && !this.atLatest && this.lastMessageId && tail?.id !== this.lastMessageId &&
-      messages.some((message: ChatMessage): boolean => message.id === this.lastMessageId)) this.hasNewMessages = true;
-    this.lastMessageId = tail?.id ?? '';
     if (next !== this.draftKey) {
       this.flushDictation?.();
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
@@ -210,7 +206,7 @@ export struct ChatWorkspace {
         !message.deleted && message.origin !== 'import' && message.authorId !== this.store?.me?.actor.id && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
       this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.publicImageUrl = ''; this.thumbnails?.reset(); this.showMentionNotice = true;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
-      if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
+      if (!this.store?.me) { this.drafts.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
     }
     this.syncCooldown();
     this.version++;
@@ -567,12 +563,21 @@ export struct ChatWorkspace {
     return true;
   }
 
-  private async viewport(ids: string[], atEnd: boolean, first: number): Promise<void> {
+  private async loadOlder(): Promise<void> {
+    const store = this.store;
+    if (!store) return;
+    const messages = store.timelineMessages();
+    this.timelineScroll.capture(messages.map((message: ChatMessage): string => message.id), this.conversationScroller);
+    const key = this.draftKey;
+    await this.run(async (): Promise<void> => { await store.loadOlder(); });
+    if (key === this.draftKey && messages[0]?.id === store.timelineMessages()[0]?.id) this.timelineScroll.clearAnchor();
+  }
+
+  private async viewport(ids: string[], atEnd: boolean): Promise<void> {
     this.visibleMessages = ids;
     this.atLatest = atEnd;
     if (atEnd) this.hasNewMessages = false;
     this.updateMentionRead();
-    if (this.draftKey) this.positions.set(this.draftKey, first);
     if (this.targetMessage && !ids.includes(this.targetMessage) && atEnd) this.targetMessage = '';
     if ((this.passiveRestore && !this.interactedAfterRestore) || this.locatingMention || this.menu === 'mentions' || this.reading || !this.foreground || !atEnd) return;
     const store = this.store, generation = this.readGeneration;
@@ -798,12 +803,13 @@ export struct ChatWorkspace {
         }
         if (this.store.page.before) {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
-            onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
+            onAction: (): void => { void this.loadOlder(); } })
         }
         if (this.store.timelineMessages().length) {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
-        ChatTimeline({ scroller: this.conversationScroller, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
+        ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
+          hasEarlier: !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
           richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           onDiagram: (source: string): void => { this.diagramSource = source; },
           onRichSend: (message: ChatMessage, value: string, id: string): Promise<boolean> => this.sendRich(message, value, id),
@@ -831,9 +837,9 @@ export struct ChatWorkspace {
             return (this.store?.resumeRoomReading() ?? false) || firstInteraction;
           },
           onMessageTap: (): void => {
-            if (this.markTranscriptInteraction()) void this.viewport(this.visibleMessages, this.atLatest, this.positions.get(this.draftKey) ?? 0);
+            if (this.markTranscriptInteraction()) void this.viewport(this.visibleMessages, this.atLatest);
           },
-          onViewport: (ids: string[], atEnd: boolean, first: number): void => { this.viewport(ids, atEnd, first); },
+          onViewport: (ids: string[], atEnd: boolean): void => { void this.viewport(ids, atEnd); },
           onQuote: (message: ChatMessage): void => { this.quoteRevision++; this.quoteId = message.id; },
           onAddReaction: (message: ChatMessage): void => { this.reactionId = message.id; },
           canDelete: (message: ChatMessage): boolean => this.store?.canDeleteMessage(message) === true,

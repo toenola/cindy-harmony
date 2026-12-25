@@ -219,6 +219,7 @@ const PROJECT_INLINE_LIMIT = 3;
 
 interface DrawerTeammateBinding { row: TeammateRosterEntry }
 interface DrawerGroupBinding { row: HomeGroupRow }
+interface DrawerGroupAvatarBinding { row?: HomeGroupRow }
 
 interface TaskSectionHeaderBinding {
   stateKey?: string;
@@ -4198,10 +4199,10 @@ struct TaskListPage {
   }
 
   @Builder
-  drawerGroupAvatar(key: string) {
-    if (this.visibleGroupMap.has(key)) {
-      BotGroupDuoAvatar({ group: this.visibleGroupMap.get(key)!, diameter: DRAWER_COMPANION_AVATAR, identities: this.visibleTeammates,
-        online: !this.visibleGroupMap.get(key)!.deviceId || this.groupOnlineDevices.includes(this.visibleGroupMap.get(key)!.deviceId) })
+  drawerGroupAvatar($$: DrawerGroupAvatarBinding) {
+    if ($$.row) {
+      BotGroupDuoAvatar({ group: $$.row, diameter: DRAWER_COMPANION_AVATAR, identities: this.visibleTeammates,
+        online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
     }
   }
 
@@ -4217,7 +4218,7 @@ struct TaskListPage {
         ($$.row.preview || ($$.row.deviceId || $$.row.preview === '' ? $r('app.string.v165_group_no_messages') : '')),
       pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
       selected: this.selectedGroupKey === $$.row.key(),
-      avatar: (): void => this.drawerGroupAvatar($$.row.key()),
+      avatar: (): void => this.drawerGroupAvatar({ row: this.visibleGroupMap.get($$.row.key()) }),
       badge: (): void => this.drawerGroupBadge({ row: $$.row }),
       onOpen: (): void => this.openDrawerGroup($$.row),
     })

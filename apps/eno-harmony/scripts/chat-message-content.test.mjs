@@ -285,7 +285,7 @@ test('ordinary Markdown and HTML image tokens render alt text without constructi
 });
 
 test('parsed rich tables resolve row expressions, formatted values, links and edits', async () => {
-  const { projectRichTable, editRichTable, projectRichSteps } = await import('../entry/src/main/ets/core/messages/richAnswerContent.js');
+  const { projectRichTable, editRichTable, projectRichSteps, richContentValues } = await import('../entry/src/main/ets/core/messages/richAnswerContent.js');
   const raw = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
   const RichAnswerStream = Function(stripTypeScriptTypes(raw) + '\nreturn RichAnswerStream;')();
   const columns = [
@@ -312,10 +312,12 @@ test('parsed rich tables resolve row expressions, formatted values, links and ed
   assert.equal(report.rows[0][2].text, (10500).toLocaleString());
   assert.equal(report.rows[0][2].align, 'right');
   const review = doc.nodes.get('review');
-  assert.equal(projectRichTable(review, { price }).rows[0][0].link, 'https://example.test/');
-  const rows = JSON.parse(editRichTable(review, { price }, 0, 1, '6'));
+  const values = richContentValues(doc.nodes, new Map([['price', price]]), new Map());
+  assert.equal(projectRichTable(review, values).rows[0][0].link, 'https://example.test/');
+  const rows = JSON.parse(editRichTable(review, values, 0, 1, '6'));
   assert.deepEqual(rows, [{ name: 'Ada', orders: 6, url: 'https://example.test/' }]);
-  assert.equal(projectRichTable(review, { price, rows }).rows[0][2].text, (31.5).toLocaleString());
+  const edited = richContentValues(doc.nodes, new Map([['price', price]]), new Map([['rows', rows]]));
+  assert.equal(projectRichTable(review, edited).rows[0][2].text, (31.5).toLocaleString());
   assert.deepEqual(projectRichSteps(doc.nodes.get('steps'), {}), [{ label: 'Review', status: 'done', detail: 'Ada' }]);
 });
 
@@ -339,6 +341,8 @@ test('entry selects an explicit target ahead of unread and defaults to the newes
   const ids = ['early', 'unread', 'recent', 'newest'];
   assert.equal(chatEntryIndex(ids, '', ''), 3);
   assert.equal(chatEntryIndex(ids, '', 'unread'), 1);
+  assert.equal(chatEntryIndex(ids, '', 'early'), 3);
+  assert.equal(chatEntryIndex(ids, '', 'early', true), 0);
   assert.equal(chatEntryIndex(ids, 'early', 'unread'), 0);
   assert.equal(chatEntryIndex(['older', ...ids], 'recent', 'unread'), 3);
   assert.equal(chatEntryIndex(['topic', 'reply-one', 'reply-two'], '', ''), 2);
@@ -348,7 +352,7 @@ test('entry selects an explicit target ahead of unread and defaults to the newes
 test('computer group entry uses the read receipt, host read time or topic unread count', () => {
   const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
   const { chatEntryIndex } = Function(stripTypeScriptTypes(presentation) + '\nreturn { chatEntryIndex };')();
-  const view = componentMethods('../pages/chat/ChatResourceWorkspace', ['entryIndex', 'listedMessages'], {
+  const view = componentMethods('../pages/chat/ChatResourceWorkspace', ['entryIndex', 'listedMessages', 'enterTopic'], {
     chatEntryIndex,
     compareChatSequence: (a, b) => Number(BigInt(a) - BigInt(b)),
   });
@@ -368,8 +372,76 @@ test('computer group entry uses the read receipt, host read time or topic unread
   assert.equal(view.entryIndex(), 1);
   store.resource.display = {};
   assert.equal(view.entryIndex(), 2);
-  view.topicId = 'root';
+  view.enterTopic('root');
   assert.equal(view.entryIndex(), 2);
-  messages[0].threadUnreadCount = 0;
+  messages[0].threadUnreadCount = 2;
   assert.equal(view.entryIndex(), 3);
+  view.topicId = '';
+  assert.equal(view.entryIndex(), 0);
+});
+
+test('bound table subtotals feed aggregate labels and both forms of send', async () => {
+  const {
+    richContentValues, richContentLabel, richContentUnavailable, richStructuredSend, editRichTable,
+  } = await import('../entry/src/main/ets/core/messages/richAnswerContent.js');
+  const ref = key => ({ ref: key });
+  const expr = (op, ...args) => ({ op, args });
+  const table = { id: 'ordersTable', kind: 'table', props: { bind: 'orders', columns: [
+    { key: 'qty', input: 'number' }, { key: 'price' },
+    { key: 'sub', value: expr('mul', ref('row.qty'), ref('row.price')) },
+  ], default: [{ name: null, qty: 2, price: 3 }, { qty: 1, price: 5 }] } };
+  const total = { id: 'total', kind: 'stat', props: { value: expr('sum', ref('orders'), 'sub') } };
+  const count = { id: 'count', kind: 'text', props: { value: expr('len', ref('orders')) } };
+  const receipt = { id: 'receipt', kind: 'button', props: { send: expr('concat', 'Total: ', ref('total')) } };
+  const sendTable = { id: 'sendTable', kind: 'form', props: { send: expr('json', ref('orders')) } };
+  const nodes = new Map([table, total, count, receipt, sendTable].map(node => [node.id, { ...node, children: [] }]));
+  const context = richContentValues(nodes, new Map(), new Map());
+  assert.equal(richContentUnavailable(total, context), false);
+  assert.equal(richContentLabel(total, context), '11');
+  assert.equal(richContentLabel(count, context), '2');
+  assert.equal(richStructuredSend(receipt, context), 'Total: 11');
+  assert.deepEqual(JSON.parse(richStructuredSend(sendTable, context)), [
+    { qty: 2, price: 3, sub: 6 }, { qty: 1, price: 5, sub: 5 },
+  ]);
+  const edited = JSON.parse(editRichTable(table, context, 0, 0, '3'));
+  const updated = richContentValues(nodes, new Map(), new Map([['orders', edited]]));
+  assert.equal(richContentLabel(total, updated), '14');
+});
+
+test('retained rich table cells read their current row after a middle deletion and a subtotal edit', () => {
+  const cell = componentMethods('../components/RichAnswerTable', ['item', 'text']);
+  const table = rows => ({ rows: rows.map(text => [{ text }]) });
+  Object.assign(cell, { cells: { table: table(['first', 'removed', 'third']) }, row: 1, column: 0 });
+  assert.equal(cell.text(), 'removed');
+  cell.cells.table = table(['first', 'third']);
+  assert.equal(cell.text(), 'third');
+  cell.cells.table = table(['first', 'new subtotal']);
+  assert.equal(cell.text(), 'new subtotal');
+});
+
+test('timeline follows append and tail growth at the bottom, leaves history readers in place', () => {
+  const source = read('../components/chat/ChatTimelineScroll').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const Scroll = Function('LengthMetrics', 'ScrollAlign', 'Edge', 'CONVERSATION_LIST_TOP_INSET',
+    stripTypeScriptTypes(source) + '\nreturn ChatTimelineScroll;')(
+    { vp: value => value }, { START: 'start', END: 'end' }, { Bottom: 'bottom' }, 48);
+  const calls = [];
+  const scroller = {
+    scrollEdge: edge => calls.push(edge),
+    scrollToIndex: (...args) => calls.push(args),
+    getItemRect: index => { assert.equal(index, 1); return { height: 120, y: 26 }; },
+  };
+  const timeline = new Scroll();
+  timeline.reset(['a', 'b']);
+  timeline.viewport(true);
+  assert.equal(timeline.update(['a', 'b', 'c'], scroller), false);
+  timeline.rowResized('c', 50, 100, scroller);
+  assert.deepEqual(calls, [[2, false, 'end'], 'bottom']);
+  timeline.release();
+  assert.equal(timeline.update(['a', 'b', 'c', 'd'], scroller), true);
+  timeline.rowResized('d', 50, 100, scroller);
+  assert.equal(calls.length, 2);
+  timeline.visibleIndex(1);
+  timeline.capture(['a', 'b', 'c', 'd'], scroller);
+  assert.equal(timeline.update(['older', 'a', 'b', 'c', 'd'], scroller), false);
+  assert.deepEqual(calls[2], [2, false, 'start', { extraOffset: 22 }]);
 });

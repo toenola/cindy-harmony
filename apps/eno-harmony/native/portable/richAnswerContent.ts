@@ -1,10 +1,8 @@
-import { richDisplay, richNumberInput, richSafeUrl, richSendText, richSteps, richTableColumns, richTableRows,
+import { richData, richDisplay, richNumberInput, richSafeUrl, richSendText, richSteps, richResolvedValues, richLabel, richCalculationUnavailable, richTableColumns, richTableRows,
   type RichData, type RichNode, type RichValues } from '../../../../packages/maker-shared/src/richAnswer';
 
 function tableRows(node: RichNode, values: RichValues): Record<string, RichData>[] {
-  const bind = typeof node.props.bind === 'string' ? node.props.bind : '';
-  const props = { ...node.props, bind: undefined, rows: bind ? values[bind] ?? node.props.default : node.props.rows };
-  return richTableRows({ ...node, props }, values) as Record<string, RichData>[];
+  return richTableRows(node, values) as Record<string, RichData>[];
 }
 
 export function projectRichTable(node: RichNode, values: RichValues) {
@@ -42,8 +40,19 @@ export function projectRichSteps(node: RichNode, values: RichValues) {
   return richSteps(node, values);
 }
 
-export function richContentValues(scalar: Map<string, RichData | undefined>, tables: Map<string, RichData>): RichValues {
-  return Object.fromEntries([...scalar, ...tables]);
+export function richContentValues(nodes: Map<string, RichNode>, scalar: Map<string, RichData>, tables: Map<string, RichData>): RichValues {
+  const document = { nodes, roots: [], revision: 0, issues: 0, rejectedLines: [], rejectedCount: 0 };
+  const edits = new Map<string, RichData | undefined>(scalar);
+  tables.forEach((value, key) => edits.set(key, richData(value)));
+  return richResolvedValues(document, Object.fromEntries(edits));
+}
+
+export function richContentLabel(node: RichNode, values: RichValues): string {
+  return richLabel(node, values);
+}
+
+export function richContentUnavailable(node: RichNode, values: RichValues): boolean {
+  return richCalculationUnavailable(node, values);
 }
 
 export function richStructuredSend(node: RichNode, values: RichValues): string | undefined {

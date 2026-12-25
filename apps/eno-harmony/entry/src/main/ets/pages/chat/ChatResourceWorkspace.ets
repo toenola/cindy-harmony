@@ -1,3 +1,4 @@
+import { ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../../components/common/UiSurfaceTokens';
 import { brandOverlay } from '../../components/common/UiSurfaceModifiers';
 import { uiAnimateState } from '../../components/UiKit';
@@ -71,7 +72,13 @@ export struct ChatResourceWorkspace {
   onRestoredInteraction: () => void = (): void => {};
   private interactedAfterRestore: boolean = false;
   @State private hasNewMessages: boolean = false;
-  private lastMessageId: string = '';
+  private timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
+  private returnFromTopic: string = '';
+
+  private enterTopic(id: string): void {
+    this.returnFromTopic = id;
+    this.topicId = id;
+  }
   @State private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private pickerViewport: number = 0;
@@ -105,7 +112,7 @@ export struct ChatResourceWorkspace {
   private imageQueue: ComposerImageQueue = new ComposerImageQueue();
   private fileQueue: ComposerFileQueue = new ComposerFileQueue();
   private visibleIds: Set<string> = new Set();
-  @State private atEnd: boolean = true;
+  @State private atEnd: boolean = false;
   private markTranscriptInteraction(): void {
     if (!this.passiveRestore || this.interactedAfterRestore) return;
     this.interactedAfterRestore = true;
@@ -164,7 +171,6 @@ export struct ChatResourceWorkspace {
     const members = data['members'] as Record<string, Object>[];
     const mentions = message.authorKind === 'bot' && members.some((member: Record<string, Object>): boolean =>
       member['botId'] === message.authorBotId && member['status'] === 'active') ? [message.authorBotId] : [];
-    this.atEnd = true;
     try { await store.send(value, mentions, clientId); return true; }
     catch (_error) { return false; }
   }
@@ -276,6 +282,7 @@ export struct ChatResourceWorkspace {
   private jumpToMessage(id: string): void {
     const index = this.listedMessages().findIndex((row: ChatHostMessage): boolean => row.id === id);
     if (index < 0) return;
+    this.timelineScroll.release();
     this.conversationScroller.scrollToIndex(index, false, ScrollAlign.CENTER);
     clearTimeout(this.quoteTimer);
     uiAnimateState(this.getUIContext(), (): void => { this.quoteHighlight = id; });
@@ -307,7 +314,9 @@ export struct ChatResourceWorkspace {
           ? compareChatSequence(row.serverSequence, readSeq) > 0
           : typeof lastReadAt === 'number' && lastReadAt > 0 && row.createdAt > lastReadAt)?.id ?? '';
     }
-    return chatEntryIndex(rows.map((row: ChatHostMessage): string => row.id), '', unread);
+    return chatEntryIndex(rows.map((row: ChatHostMessage): string => row.id),
+      this.topicId ? '' : this.returnFromTopic, unread, data?.['hasMoreBefore'] === true,
+      this.topicId ? incoming[0]?.id ?? '' : '');
   }
 
   private listedMessages(): ChatHostMessage[] {
@@ -485,7 +494,7 @@ export struct ChatResourceWorkspace {
       UiCard({ inset: 0 }) {
         ForEach(this.topics(), (message: ChatHostMessage) => {
           UiListRow({ label: message.authorName, detail: message.content, showChevron: true,
-            onRowClick: (): void => { this.topicsOpen = false; this.topicId = message.id; } })
+            onRowClick: (): void => { this.topicsOpen = false; this.enterTopic(message.id); } })
         }, (message: ChatHostMessage): string => message.id)
       }
     } else {
@@ -518,7 +527,7 @@ export struct ChatResourceWorkspace {
         MenuItem({ content: $r('app.string.g1_select_text') }).onClick((): void => { this.selectionText = message.content; })
         MenuItem({ content: chatActionStrings(this.locale).quote }).onClick((): void => { this.quoteId = message.id; })
         if (!message.threadRootId && !!message.replyCount) {
-          MenuItem({ content: chatActionStrings(this.locale).topics }).onClick((): void => { this.topicId = message.id; })
+          MenuItem({ content: chatActionStrings(this.locale).topics }).onClick((): void => { this.enterTopic(message.id); })
         }
       }
       if (message.canLock && !message.deleted) {
@@ -626,7 +635,7 @@ export struct ChatResourceWorkspace {
               if (message.locked) { Text($r('app.string.link162_lockedBadge')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
               if (!this.topicId && message.replyCount) {
                 ChatThreadEntry({ count: message.replyCount, avatars: this.threadAvatars(message), unread: message.threadUnread === true,
-                  onOpen: (): void => { this.topicId = message.id; } })
+                  onOpen: (): void => { this.enterTopic(message.id); } })
               }
               if (this.imagesFor(message).length) { this.imageStrip(message) }
               ForEach(message.attachments.filter((item: ChatHostAttachment): boolean => item.category !== 'image'), (attachment: ChatHostAttachment) => {
@@ -639,14 +648,21 @@ export struct ChatResourceWorkspace {
               .borderRadius(UI_RADIUS_CONTENT)
               .backgroundColor(this.quoteHighlight === message.id ? brandOverlay(SURFACE_SELECTED_OPACITY) : Color.Transparent)
           }.padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: index === 0 ? 0 :
-            this.continued(message, this.listedMessages()[index - 1]) ? UI_SPACE_INLINE : UI_SPACE_SECTION }).onVisibleAreaChange([0,0.5,1], (visible: boolean, ratio: number): void => { if (visible && ratio>=0.5) this.visibleIds.add(message.id); else this.visibleIds.delete(message.id); this.readVisible(); })
+            this.continued(message, this.listedMessages()[index - 1]) ? UI_SPACE_INLINE : UI_SPACE_SECTION }).onVisibleAreaChange([0,0.5,1], (visible: boolean, ratio: number): void => { if (visible && ratio>=0.5) this.visibleIds.add(message.id); else this.visibleIds.delete(message.id); this.reportViewport(); })
+          .onAreaChange((previous: Area, area: Area): void => {
+            this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.conversationScroller);
+          })
         }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card, message.replyCount, message.responders, message.threadUnread]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
-      }.maintainVisibleContentPosition(true).onScrollIndex((_start: number,end: number): void => { this.atEnd=end >= this.listedMessages().length - 1; if (this.atEnd) this.hasNewMessages = false; this.readVisible(); }).layoutWeight(1).width('100%')
+      }.onScrollIndex((start: number): void => {
+        this.timelineScroll.visibleIndex(start);
+        this.reportViewport();
+      }).onDidScroll((): void => this.reportViewport()).layoutWeight(1).width('100%')
         .contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
         .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
           if (source !== ScrollSource.DRAG && source !== ScrollSource.SCROLL_BAR && source !== ScrollSource.OTHER_USER_INPUT) return;
           this.markTranscriptInteraction();
+          this.timelineScroll.release();
         })
         .parallelGesture(TapGesture().onAction((): void => this.markTranscriptInteraction()))
         }, (topic: string): string => topic)
@@ -764,20 +780,24 @@ export struct ChatResourceWorkspace {
     clearTimeout(this.quoteTimer);
     this.quoteHighlight = '';
     this.flushDictation?.();
-    this.lastMessageId = '';
     this.publicImageUrl = '';
     this.hasNewMessages = false;
     this.atEnd = false;
     this.visibleIds.clear();
-    this.trackLatestMessage();
+    this.timelineScroll.reset(this.messageIds());
   }
 
+  private messageIds(): string[] { return this.listedMessages().map((row: ChatHostMessage): string => row.id); }
+
   private trackLatestMessage(): void {
-    const rows = this.listedMessages();
-    const tail = rows[rows.length - 1];
-    if (!this.atEnd && this.lastMessageId && tail?.id !== this.lastMessageId &&
-      rows.some((message: ChatHostMessage): boolean => message.id === this.lastMessageId)) this.hasNewMessages = true;
-    this.lastMessageId = tail?.id ?? '';
+    if (this.timelineScroll.update(this.messageIds(), this.conversationScroller)) this.hasNewMessages = true;
+  }
+
+  private reportViewport(): void {
+    this.atEnd = this.conversationScroller.isAtEnd();
+    this.timelineScroll.viewport(this.atEnd);
+    if (this.atEnd) this.hasNewMessages = false;
+    void this.readVisible();
   }
 
   build() {

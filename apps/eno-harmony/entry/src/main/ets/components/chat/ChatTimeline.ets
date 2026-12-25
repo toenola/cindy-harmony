@@ -1,3 +1,4 @@
+import { ChatTimelineScroll } from './ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../common/UiSurfaceTokens';
 import { uiAnimateState } from '../UiKit';
 import { ChatMessageBody } from './ChatMessageBody';
@@ -69,6 +70,9 @@ export struct ChatTimeline {
   onPublicImage: (url: string) => void = () => {};
   onGallery: (ids: string[], index: number) => void = () => {};
   @Prop firstUnreadId: string = '';
+  @Prop hasEarlier: boolean = false;
+  timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
+  onNewMessages: () => void = () => {};
   @Prop @Watch('locate') targetMessage: string = '';
   @Prop @Watch('jumpLatest') scrollToLatestRevision: number = 0;
   private jumpLatest(): void {
@@ -84,17 +88,31 @@ export struct ChatTimeline {
   onAddReaction: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onUserScroll: () => boolean = (): boolean => false;
   onMessageTap: () => void = (): void => {};
-  onViewport: (ids: string[], atEnd: boolean, first: number) => void = (_ids: string[], _atEnd: boolean, _first: number): void => {};
-  private first: number = 0;
-  private end: number = -1;
+  onViewport: (ids: string[], atEnd: boolean) => void = (_ids: string[], _atEnd: boolean): void => {};
   private targetIndex(): number {
     return this.messages.findIndex((m: ChatMessage): boolean => m.id === this.targetMessage);
   }
   private locate(): void {
     const index = this.targetIndex();
-    if (index >= 0) this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+    if (index >= 0) {
+      this.timelineScroll.release();
+      this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+    }
   }
-  @Prop messages: ChatMessage[] = [];
+  @Prop @Watch('messagesChanged') messages: ChatMessage[] = [];
+  aboutToAppear(): void { this.timelineScroll.reset(this.messageIds()); }
+
+  private messageIds(): string[] { return this.messages.map((message: ChatMessage): string => message.id); }
+
+  private messagesChanged(): void {
+    if (this.timelineScroll.update(this.messageIds(), this.scroller)) this.onNewMessages();
+  }
+
+  private reportViewport(): void {
+    const atEnd = this.scroller.isAtEnd();
+    this.timelineScroll.viewport(atEnd);
+    this.onViewport(Array.from(this.visible), atEnd);
+  }
   @Prop labels: ChatStrings = new ChatStrings();
   canLock: (message: ChatMessage) => boolean = (): boolean => false;
   toggleLock: (message: ChatMessage) => void = (): void => {};
@@ -254,6 +272,7 @@ export struct ChatTimeline {
   private locateQuote(id: string): void {
     const index = this.messages.findIndex((message: ChatMessage): boolean => message.id === id);
     if (index < 0) return;
+    this.timelineScroll.release();
     this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
     clearTimeout(this.quoteTimer);
     uiAnimateState(this.getUIContext(), (): void => { this.quoteHighlight = id; });
@@ -295,7 +314,7 @@ export struct ChatTimeline {
   }
 
   build() {
-    List({ scroller: this.scroller, initialIndex: chatEntryIndex(this.messages.map((row: ChatMessage): string => row.id), this.targetMessage, this.firstUnreadId) }) {
+    List({ scroller: this.scroller, initialIndex: chatEntryIndex(this.messageIds(), this.targetMessage, this.firstUnreadId, this.hasEarlier) }) {
       ForEach(this.messages, (message: ChatMessage, index: number) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
@@ -403,14 +422,18 @@ export struct ChatTimeline {
         }.padding({ top: index === 0 ? 0 : this.continued(message, index) ? UI_SPACE_INLINE : UI_SPACE_SECTION,
           left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }).onVisibleAreaChange([0, 0.5, 1], (visible: boolean, ratio: number): void => {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
-          this.onViewport(Array.from(this.visible), this.end >= this.messages.length - 1, this.first);
+          this.reportViewport();
+        }).onAreaChange((previous: Area, area: Area): void => {
+          this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.scroller);
         })
       }, (message: ChatMessage, index: number): string => this.rowKey(message, index))
-    }.maintainVisibleContentPosition(true).onScrollIndex((start: number, end: number): void => { this.first = start; this.end = end; this.onViewport(Array.from(this.visible), end >= this.messages.length - 1, start); })
+    }.onScrollIndex((start: number): void => { this.timelineScroll.visibleIndex(start); this.reportViewport(); })
+    .onDidScroll((): void => this.reportViewport())
     .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
-      if (user && this.onUserScroll() && this.end >= this.messages.length - 1) {
-        this.onViewport(Array.from(this.visible), true, this.first);
+      if (user) {
+        if (this.onUserScroll() && this.scroller.isAtEnd()) this.reportViewport();
+        this.timelineScroll.release();
       }
     })
     .parallelGesture(TapGesture().onAction((): void => this.onMessageTap()))

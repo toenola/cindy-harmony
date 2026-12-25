@@ -5,7 +5,7 @@
  * 颜色只映射语义角色、背景归 Cindy；发送操作由宿主控制，不能指定收件人或执行代码。
  * 宽度 ≤ 600vp 时 row / grid 退为单列（`mobileColumns` 可覆盖，`layout: aside` 保持并排）。
  */
-import { editRichTable, projectRichTable, projectRichSteps, richContentValues, richStructuredSend, RichStepContent, RichTableContent } from '../core/messages/richAnswerContent';
+import { editRichTable, projectRichTable, projectRichSteps, richContentValues, richContentLabel, richContentUnavailable, richStructuredSend, RichStepContent, RichTableContent } from '../core/messages/richAnswerContent';
 import { RichAnswerTable } from './RichAnswerTable';
 import { UI_SPACE_INLINE, UI_SPACE_TIGHT } from './UiKit';
 import { LengthMetrics } from '@kit.ArkUI';
@@ -30,6 +30,7 @@ import {
   richChart,
   richColorRole,
   richLabel,
+  richIsValue,
   richLinePlot,
   richMarkdown,
   richMediaMarkdown,
@@ -60,7 +61,7 @@ const TEXT_STYLE_KEYS: string[] = [
 /** 视图状态快照：每次变化整体替换引用，让依赖它的节点即时刷新而不重建输入控件。 */
 export class RichViewState {
   values: RichValues = new Map();
-  tableValues: Map<string, Object> = new Map();
+  structuredValues: Record<string, Object> | undefined = undefined;
   edited: Map<string, RichValue> = new Map();
   complete: boolean = false;
   calcUnavailable: string = '';
@@ -72,10 +73,26 @@ export class RichViewState {
   failedLabel: string = '';
   statuses: Map<string, RichSubmissionStatus> = new Map();
 
-  contentValues(): Record<string, Object> { return richContentValues(this.values, this.tableValues); }
+  contentValues(): Record<string, Object> {
+    if (this.structuredValues !== undefined) return this.structuredValues;
+    const out: Record<string, Object> = {};
+    this.values.forEach((value: RichValue | undefined, key: string): void => {
+      if (value !== undefined) out[key] = value;
+    });
+    return out;
+  }
+
+  label(node: RichNode): string {
+    return this.structuredValues !== undefined ? richContentLabel(node, this.structuredValues) : richLabel(node, this.values);
+  }
+
+  unavailable(node: RichNode): boolean {
+    return this.structuredValues !== undefined
+      ? richContentUnavailable(node, this.structuredValues) : richCalculationUnavailable(node, this.values);
+  }
 
   sendText(node: RichNode): string | undefined {
-    return this.tableValues.size ? richStructuredSend(node, this.contentValues()) : richSendText(node, this.values);
+    return this.structuredValues !== undefined ? richStructuredSend(node, this.structuredValues) : richSendText(node, this.values);
   }
 }
 
@@ -290,15 +307,25 @@ export struct RichAnswerView {
   private refreshValues(): void {
     const next = new RichViewState();
     next.edited = this.memory.get(this.stateKey);
-    next.values = richResolvedValues(this.richDoc, next.edited);
+    const tables: Map<string, Object> = new Map();
+    let hasTable = false;
     const edits = this.memory.get(this.stateKey + ':tables');
     this.richDoc.nodes.forEach((node: RichNode): void => {
       const bind = richString(node, 'bind');
-      if (node.kind !== 'table' || !bind) return;
+      if (node.kind !== 'table') return;
+      hasTable = true;
+      if (!bind) return;
       const edited = edits.get(bind);
-      if (typeof edited === 'string') next.tableValues.set(bind, JSON.parse(edited) as Object[]);
-      else next.tableValues.set(bind, Array.isArray(node.props['default']) ? node.props['default'] : new Array<Object>());
+      if (typeof edited === 'string') tables.set(bind, JSON.parse(edited) as Object[]);
     });
+    if (hasTable) {
+      const resolved = richContentValues(this.richDoc.nodes, next.edited, tables);
+      next.structuredValues = resolved;
+      Object.keys(resolved).forEach((key: string): void => {
+        const value = resolved[key];
+        if (richIsValue(value)) next.values.set(key, value as RichValue);
+      });
+    } else next.values = richResolvedValues(this.richDoc, next.edited);
     next.complete = this.complete;
     next.calcUnavailable = this.resourceText('v133_rich_calc_unavailable');
     next.incomplete = this.resourceText('v133_rich_incomplete');
@@ -522,7 +549,9 @@ struct RichNodeView {
   }
 
   private current(): RichValue | undefined {
-    return this.richState.values.get(this.bind());
+    if (this.richState.structuredValues === undefined) return this.richState.values.get(this.bind());
+    const value = this.richState.structuredValues[this.bind()];
+    return richIsValue(value) ? value as RichValue : undefined;
   }
 
   private label(): string {
@@ -775,7 +804,7 @@ struct RichNodeView {
 
   @Builder
   content() {
-    if (richCalculationUnavailable(this.node(), this.richState.values)) {
+    if (this.richState.unavailable(this.node())) {
       this.caption(() => this.richState.complete ? this.richState.calcUnavailable : '…')
     } else if (this.node().kind === 'table') {
       if (this.label()) this.styledText(() => this.label(), ROLE_TEXT)
@@ -787,7 +816,7 @@ struct RichNodeView {
       this.stepsContent()
     } else if (this.node().kind === 'badge') {
       Row() {
-        this.caption(() => richLabel(this.node(), this.richState.values))
+        this.caption(() => this.richState.label(this.node()))
       }.padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
         .borderRadius(UI_RADIUS_PILL).backgroundColor($r('app.color.bg_chip'))
         .margin({ bottom: UI_SPACE_TIGHT })
@@ -806,9 +835,9 @@ struct RichNodeView {
       if (this.node().kind === 'chart') this.styledText(() => this.label(), ROLE_TEXT)
       RichCanvasView({ nodeId: this.nodeId })
     } else if (this.node().kind === 'text') {
-      this.styledText(() => richLabel(this.node(), this.richState.values), ROLE_TEXT)
+      this.styledText(() => this.richState.label(this.node()), ROLE_TEXT)
     } else if (this.node().kind === 'heading') {
-      this.styledText(() => richLabel(this.node(), this.richState.values), ROLE_HEADING)
+      this.styledText(() => this.richState.label(this.node()), ROLE_HEADING)
     } else if (this.node().kind === 'icon') {
       Row({ space: 12 }) {
         SymbolGlyph(richIcon(richString(this.node(), 'name')))
@@ -850,7 +879,7 @@ struct RichNodeView {
     } else if (this.node().kind === 'stat') {
       Column({ space: 4 }) {
         this.caption(() => this.label())
-        this.styledText(() => richLabel(this.node(), this.richState.values), ROLE_STAT)
+        this.styledText(() => this.richState.label(this.node()), ROLE_STAT)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)

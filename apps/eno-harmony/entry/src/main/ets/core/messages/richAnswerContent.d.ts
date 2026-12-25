@@ -37,6 +37,9 @@ export function projectRichSteps(node: RichNode, values: Record<string, Object>)
 
 export function editRichTable(node: RichNode, values: Record<string, Object>, row: number, column: number, value: string): string;
 
-export function richContentValues(scalar: Map<string, string | number | boolean | undefined>,
+export function richContentValues(nodes: Map<string, RichNode>, scalar: Map<string, string | number | boolean>,
   tables: Map<string, Object>): Record<string, Object>;
 export function richStructuredSend(node: RichNode, values: Record<string, Object>): string | undefined;
+
+export function richContentLabel(node: RichNode, values: Record<string, Object>): string;
+export function richContentUnavailable(node: RichNode, values: Record<string, Object>): boolean;
