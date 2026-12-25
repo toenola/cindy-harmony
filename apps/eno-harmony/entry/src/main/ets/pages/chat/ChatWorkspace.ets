@@ -812,7 +812,7 @@ export struct ChatWorkspace {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
         ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
-          hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
+          hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; this.atLatest = false; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
           richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           onDiagram: (source: string): void => { this.diagramSource = source; },
           onRichSend: (message: ChatMessage, value: string, id: string): Promise<boolean> => this.sendRich(message, value, id),

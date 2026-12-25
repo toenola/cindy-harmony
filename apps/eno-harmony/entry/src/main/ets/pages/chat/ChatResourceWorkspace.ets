@@ -793,7 +793,10 @@ export struct ChatResourceWorkspace {
   private messageIds(): string[] { return this.listedMessages().map((row: ChatHostMessage): string => row.id); }
 
   private trackLatestMessage(): void {
-    if (this.timelineScroll.update(this.messageIds(), this.conversationScroller)) this.hasNewMessages = true;
+    if (this.timelineScroll.update(this.messageIds(), this.conversationScroller)) {
+      this.hasNewMessages = true;
+      this.atEnd = false;
+    }
   }
 
   private followOwnSend(store: ChatResourceStore): void {

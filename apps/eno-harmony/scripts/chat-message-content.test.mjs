@@ -512,3 +512,28 @@ test('table data and aggregate actions use the shared chart and action evaluator
   assert.deepEqual(richStructuredChart(total, values), [{ label: 'Total', value: 7 }]);
   assert.deepEqual(richStructuredAction({ kind: 'button', props: { set: { result: sum } } }, values), { result: 7 });
 });
+
+test('an append while bottom following is suspended shows the new messages button in both group views', () => {
+  const workspace = read('../pages/chat/ChatWorkspace');
+  const handler = workspace.match(/onNewMessages: (\(\): void => \{[^}]+\})/)[1];
+  const notifyCloud = Function(stripTypeScriptTypes('function notify() { (' + handler + ')(); }') + ' return notify;')();
+  const cloudTimeline = componentMethods('../components/chat/ChatTimeline', ['messagesChanged']);
+  const host = componentMethods('../pages/chat/ChatResourceWorkspace', ['trackLatestMessage']);
+  const scroller = { scrollToIndex() { assert.fail('The disclosure released bottom following'); } };
+  const messages = ['previous', 'incoming'];
+  const cloud = { atLatest: true, hasNewMessages: false };
+  Object.assign(cloudTimeline, { timelineScroll: timelineController(), scroller, messageIds: () => messages,
+    onNewMessages: () => notifyCloud.call(cloud) });
+  Object.assign(host, { atEnd: true, hasNewMessages: false, timelineScroll: timelineController(),
+    conversationScroller: scroller, messageIds: () => messages });
+  for (const timeline of [cloudTimeline.timelineScroll, host.timelineScroll]) {
+    timeline.reset(['previous']);
+    timeline.viewport(true);
+    timeline.release();
+    timeline.viewport(true);
+  }
+  cloudTimeline.messagesChanged();
+  host.trackLatestMessage();
+  assert.deepEqual([cloud.atLatest, cloud.hasNewMessages], [false, true], 'cloud shows its jump button and indicator');
+  assert.deepEqual([host.atEnd, host.hasNewMessages], [false, true], 'host shows its jump button and indicator');
+});
