@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "ここからトピックモード"
+    },
+    {
+      "name": "group169_standard",
+      "value": "ここから通常チャット"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s がトピックモードをオンにしました · 以降の投稿はトピックとして表示されます"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s が通常チャットに切り替えました"
+    },
+    {
+      "name": "group169_took",
+      "value": "所要時間 %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "作業履歴"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$d日%2$d時間%3$d分"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$d時間%2$d分"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$d分"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$d分%2$d秒"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$d秒"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "処理記録を読み込めませんでした"
+    },
+    {
+      "name": "group169_retry",
+      "value": "再試行"
+    },
+    {
+      "name": "group169_empty",
+      "value": "この返信には表示できる処理記録がありません"
+    }
+  ]
+}

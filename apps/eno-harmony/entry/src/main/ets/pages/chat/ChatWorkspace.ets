@@ -1,3 +1,4 @@
+import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
 import { AppServices } from '../../core/AppServices';
 import { ChatUploadOperation } from '../../core/chat/ChatUploadLifetime';
 import { DraftFileSource } from '../../components/common/ComposerDraftFilePreview';
@@ -108,6 +109,7 @@ export struct ChatWorkspace {
   @State private reactionId: string = '';
   @State private targetMessage: string = '';
   @State private selectionText: string = '';
+  @State private diagramSource: string = '';
   @State private gallery: string[] = [];
   @State private galleryIndex: number = 0;
   private thumbnails: ChatHostThumbnailQueue | null = null;
@@ -203,7 +205,7 @@ export struct ChatWorkspace {
       const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
       this.firstUnreadId = read && read.read_seq !== '0' ? page?.messages.find((message: ChatMessage): boolean =>
         !message.deleted && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
-      this.selectionText = ''; this.gallery = []; this.thumbnails?.reset(); this.showMentionNotice = true;
+      this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.thumbnails?.reset(); this.showMentionNotice = true;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
       if (!this.store?.me) { this.drafts.clear(); this.positions.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
     }
@@ -231,6 +233,7 @@ export struct ChatWorkspace {
   }
 
   private handlePaneBack(): boolean {
+    if (this.diagramSource) { this.diagramSource = ''; return true; }
     if (this.selectionText) { this.selectionText = ''; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.detailsId) { this.detailsId = ''; return true; }
@@ -512,6 +515,19 @@ export struct ChatWorkspace {
     const page = this.store?.page;
     return page ? chatDisplayName(page.snapshot, id, name) : name;
   }
+  private async sendRich(message: ChatMessage, value: string, operationId: string): Promise<boolean> {
+    const store = this.store, page = store?.page;
+    if (!store || !page || page.snapshot.room.archived || page.snapshot.room.dissolved_at || store.threadRoot()?.locked) return false;
+    const mentions = page.snapshot.room.kind !== 'direct' && message.author.kind === 'bot'
+      && page.snapshot.members.some((member: ChatMember): boolean => member.id === message.authorId && member.state === 'joined')
+      ? [message.authorId] : [];
+    const body: ChatSendBody = { operationId, content: [{ type: 'text', text: value }], mentions };
+    if (page.threadRootId) body.threadRootId = page.threadRootId;
+    this.atLatest = true;
+    try { await store.send(body); return true; }
+    catch (_error) { return false; }
+  }
+
   private async send(): Promise<void> {
     const store = this.store, page = store?.page;
     if (!store || !page || this.sending || this.picking || (!this.draft.trim() && !this.attachments.length)) return;
@@ -771,7 +787,17 @@ export struct ChatWorkspace {
           UiActionButton({ label: chatStrings(this.locale).older, compact: true,
             onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
         }
-        ChatTimeline({ scroller: this.conversationScroller, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id, foreground: this.foreground, thumbnailQueue: this.thumbnails,
+        ChatTimeline({ scroller: this.conversationScroller, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
+          threadId: this.store.page.threadRootId, richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
+          onDiagram: (source: string): void => { this.diagramSource = source; },
+          onRichSend: (message: ChatMessage, value: string, id: string): Promise<boolean> => this.sendRich(message, value, id),
+          processTarget: (message: ChatMessage): ChatOwnedTaskTarget | null => {
+            const store = this.store, snapshot = store?.page?.snapshot;
+            if (!store?.me || !snapshot) return null;
+            const block = message.content.find((item: ChatBlock): boolean => item.namespace === 'cindy.work-record');
+            return block ? ownedChatTask(message, block, snapshot, store.actors, store.me.actor.id, this.canControlDevice) : null;
+          },
+          foreground: this.foreground, thumbnailQueue: this.thumbnails,
           onGallery: (ids: string[], index: number): void => { this.galleryIndex = index; this.gallery = ids; }, firstUnreadId: this.firstUnreadId, scrollToLatestRevision: this.scrollToLatestRevision, members: this.store.page.snapshot.members, memberRevision: this.memberRevision,
           canReact: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           author: (m: ChatMessage): string => this.memberName(m.authorId, m.author.name), viewerId: this.store.me?.actor.id ?? '', messages: this.store.timelineMessages(), labels: chatStrings(this.locale), locale: this.locale,
@@ -895,6 +921,9 @@ export struct ChatWorkspace {
           })
       } else {
         this.workspaceContent()
+      }
+      if (this.diagramSource) {
+        MessageDiagramViewer({ source: this.diagramSource, onClose: (): void => { this.diagramSource = ''; } })
       }
       if (this.selectionText) {
         ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })

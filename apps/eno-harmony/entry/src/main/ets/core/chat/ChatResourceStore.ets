@@ -1,3 +1,4 @@
+import { ChatModeNotice } from './ChatCards';
 import { CHAT_JOIN_REQUEST_PAGE_LIMIT, ChatJoinRequestPage, HostedJoinAction, hostedJoinControlAvailable } from './ChatJoinControl';
 import { DlError } from '../device-link/DlProtocol';
 import { ThreadResponder } from './ChatTimelinePresentation';
@@ -11,7 +12,12 @@ import { SecureStore } from '../storage/SecureStore';
 import { chatError } from './ChatModels';
 import { ChatHostAttachment, chatHostAttachments } from './ChatHostMedia';
 
+export interface ChatHostQuote { messageId: string; authorName: string; excerpt: string }
+export interface ChatHostMention { all?: boolean; allBots?: boolean; botIds?: string[] }
 export interface ChatHostMessage {
+  quote?: ChatHostQuote;
+  mentions?: ChatHostMention;
+  chatModeChange?: ChatModeNotice;
   card?: HostCard;
   id: string; sequence: number; serverSequence?: string; authorName: string; authorBotId: string;
   locked?: boolean; canLock?: boolean; isSelf?: boolean; kind?: string; replyCount?: number;
@@ -61,6 +67,9 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
         .map((reply: Record<string, Object>): ThreadResponder => ({ id: String(reply['authorBotId'] ?? reply['id'] ?? ''), name: String(reply['authorName'] ?? '') })) : [],
       threadUnread: Number(unread?.['count'] ?? 0) > 0, id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
       isSelf: r['isSelf'] === true, kind: r['kind'] as string,
+      quote: r['deleted'] === true ? undefined : r['quote'] as ChatHostQuote | undefined,
+      mentions: r['mentions'] as ChatHostMention | undefined,
+      chatModeChange: r['deleted'] === true ? undefined : r['chatModeChange'] as ChatModeNotice | undefined,
       replyCount: typeof r['replyCount'] === 'number' ? r['replyCount'] as number : 0,
       card: r['deleted'] === true ? undefined : raw as HostCard,
       serverSequence: typeof r['serverSequence'] === 'string' ? r['serverSequence'] as string : undefined,

@@ -32,3 +32,20 @@ export function chatMentionSegments(text: string, message: Parameters<typeof cha
     return { text: segment.text, tone: botGroupMentionTone(segment.text, mentions, allLabels, allBotsLabels, member?.botId, selfMemberId) }
   })
 }
+
+import { readBotGroupProcessMessages, projectBotGroupProcess, type BotGroupProcessMessage, type BotGroupProcessRef } from '../../../../packages/maker-shared/src/botGroupProcess'
+
+export async function loadGroupProcess(
+  ref: BotGroupProcessRef, read: (clientId: string) => Promise<BotGroupProcessMessage[]>, cancelled: () => boolean,
+) {
+  const messages = await readBotGroupProcessMessages(ref, read, cancelled)
+  const process = projectBotGroupProcess(messages, false)
+  const entries = process.segments.flatMap(segment => segment.kind === 'content'
+    ? [{ id: segment.key, kind: 'text', value: segment.item.text ?? '' }]
+    : segment.items.flatMap(item => item.kind === 'thinking'
+      ? [{ id: item.key, kind: 'thinking', value: '' }]
+      : (item.toolCalls ?? []).map(tool => ({ id: tool.clientId, kind: 'tool', value: tool.toolName ?? '' }))))
+  return { entries, durationMs: process.durationMs ?? -1 }
+}
+
+export { parseBotGroupAttachmentLinkHref } from '../../../../packages/maker-shared/src/botGroupAttachmentLinks'

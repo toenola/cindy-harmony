@@ -1,3 +1,5 @@
+import { ChatMessageBody } from './ChatMessageBody';
+import { ChatProcessLine } from './ChatProcessLine';
 import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 import { DrawerGesture } from '../common/TaskDrawer';
 import { ChatThreadEntry } from './ChatThreadEntry';
@@ -9,12 +11,12 @@ import { ChatHostAttachment, ChatHostThumbnailQueue } from '../../core/chat/Chat
 import { attachmentPreviewKind } from '../../core/chat/groupCards';
 import { GROUP_IMAGE_TILE_NARROW, GROUP_IMAGE_TILE_WIDE, GROUP_IMAGE_TILE_SINGLE } from '../common/UiSurfaceTokens';
 import { chatContinuesAuthor, chatSameDay } from '../../core/chat/ChatTimelinePresentation';
-import { localDateLabel } from '../../core/HarmonyStrings';
+import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { TeammateAvatar } from '../TeammateAvatar';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { UI_FONT_CAPTION, UI_SPACE_SECTION, UI_RADIUS_CONTROL } from '../UiKit';
-import { GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP, GROUP_QUOTE_DARK_OPACITY, GROUP_QUOTE_LIGHT_OPACITY,
+import { GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP,
   GROUP_QUOTE_MAX_WIDTH, GROUP_QUOTE_STRIPE, GROUP_UNREAD_LINE_OPACITY } from '../common/UiSurfaceTokens';
 import { ChatReactionBar } from './ChatReactions';
 import { UiActionButton, UiIconButton } from '../common/UiActions';
@@ -24,9 +26,8 @@ import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { ChatMentionSegment, chatMentionSegments } from '../../core/chat/groupCards';
-import { CHAT_BROADCAST_DARK_OPACITY, SURFACE_SELECTED_OPACITY, UI_RADIUS_XS } from '../common/UiSurfaceTokens';
 import { brandOverlay, UiCardSurface } from '../common/UiSurfaceModifiers';
-import { chatCards, ChatCardView } from '../../core/chat/ChatCards';
+import { chatCards, chatModeNotice, chatProcess, ChatCardView, ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { ChatMessage, ChatMember, ChatBlock, ChatReaction, chatMessageText } from '../../core/chat/ChatModels';
 import { chatActionStrings } from '../../core/chat/ChatStrings';
 import { ChatStrings } from '../../core/chat/ChatStrings';
@@ -53,6 +54,11 @@ export struct ChatTimeline {
   @Prop quickReactions: string[] = [];
   @Prop threadReplies: ChatMessage[] = [];
   @Prop threadReads: ChatRead[] = [];
+  @Prop threadId: string = '';
+  @Prop richSendEnabled: boolean = false;
+  onDiagram: (source: string) => void = () => {};
+  onRichSend: (message: ChatMessage, text: string, id: string) => Promise<boolean> = async (): Promise<boolean> => false;
+  processTarget: (message: ChatMessage) => ChatOwnedTaskTarget | null = () => null;
   @Prop roomId: string = '';
   @Prop foreground: boolean = true;
   @State private wideTimeline: boolean = false;
@@ -226,16 +232,11 @@ export struct ChatTimeline {
 
   @Builder
   quoteCard(block: ChatBlock) {
-    Row({ space: UI_SPACE_INLINE }) {
-      Row().width(GROUP_QUOTE_STRIPE).height(UI_TOUCH_TARGET_MIN)
-        .backgroundColor(brandOverlay(this.mode === 0 ? GROUP_QUOTE_DARK_OPACITY : GROUP_QUOTE_LIGHT_OPACITY))
-      Column({ space: UI_SPACE_TIGHT }) {
-        Text(String(block.data?.['authorName'] ?? '')).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium).maxLines(1)
-        Text(String(block.data?.['excerpt'] ?? block.fallback ?? '')).fontSize(UI_FONT_CAPTION)
-          .fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start).padding({ right: UI_SPACE_INLINE })
-    }.width('100%').constraintSize({ maxWidth: GROUP_QUOTE_MAX_WIDTH }).borderRadius(UI_RADIUS_CONTROL)
-      .clip(true).backgroundColor($r('app.color.group_quote_fill'))
+    Text(String(block.data?.['authorName'] ?? '') + ': ' + String(block.data?.['excerpt'] ?? block.fallback ?? ''))
+      .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: UI_SPACE_INLINE })
+      .constraintSize({ maxWidth: GROUP_QUOTE_MAX_WIDTH })
+      .border({ width: { left: GROUP_QUOTE_STRIPE }, color: $r('app.color.border') })
       .onClick((): void => {
         const id = block.data?.['messageId'];
         if (typeof id === 'string') this.onLocateQuote(id);
@@ -244,18 +245,24 @@ export struct ChatTimeline {
 
   onLocateQuote: (id: string) => void = () => {};
 
-  private segments(message: ChatMessage): ChatMentionSegment[] {
-    if (message.deleted) return [{ text: this.labels.removed, tone: 'text' }];
-    const result: ChatMentionSegment[] = [];
-    message.content.forEach((block: ChatBlock, index: number) => {
-      if (block.namespace !== 'cindy.quote' && block.type !== 'media') {
-        if (index && result.length) result.push({ text: '\n', tone: 'text' });
-        const text = block.text ?? block.fallback ?? block.caption ?? '';
-        if (this.interactive) result.push(...chatMentionSegments(text, message, this.members, this.viewerId));
-        else result.push({ text, tone: 'text' });
-      }
-    });
-    return result;
+  private bodyText(message: ChatMessage): string {
+    return message.content.filter((block: ChatBlock): boolean =>
+      block.type !== 'media' && block.namespace !== 'cindy.quote' && block.namespace !== 'cindy.work-record')
+      .map((block: ChatBlock): string => block.text ?? block.fallback ?? block.caption ?? '').filter((text: string): boolean => !!text.trim()).join('\n');
+  }
+
+  private hasBubble(message: ChatMessage): boolean {
+    return message.deleted || !!this.bodyText(message) || chatCards(message).length > 0 ||
+      message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote' || (block.type === 'media' && !!block.mediaId));
+  }
+
+  private systemText(message: ChatMessage): string {
+    const change = chatModeNotice(message);
+    if (!change) return chatMessageText(message);
+    const context = this.getUIContext().getHostContext();
+    const key = change.chatMode === 'topic' ? 'group169_topic' : 'group169_standard';
+    const name = change.actorName || this.author(message).trim();
+    return name ? harmonyV12String(context, key + '_by', name) : harmonyV12String(context, key);
   }
 
   build() {
@@ -276,7 +283,7 @@ export struct ChatTimeline {
             }.width('100%')
           }
           if (message.origin === 'system' || message.author.kind === 'system') {
-            Text(chatMessageText(message)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
+            Text(this.systemText(message)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
               .width('100%').textAlign(TextAlign.Center)
           } else {
           Row({ space: GROUP_AUTHOR_GAP }) {
@@ -295,48 +302,54 @@ export struct ChatTimeline {
                   Text(this.time(message)).fontSize(UI_FONT_CAPTION)
                 }.height(GROUP_AVATAR_SIZE).alignItems(VerticalAlign.Center).foregroundColor($r('app.color.text_tertiary'))
               }
-              ChatSwipeReply({ replyEnabled: this.interactive && !message.deleted, onReply: (): void => this.onQuote(message) }) {
-              Column({ space: UI_SPACE_INLINE }) {
-                ForEach(message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.quote'),
-                  (block: ChatBlock) => { this.quoteCard(block) })
-            Text() {
-              ForEach(this.segments(message), (part: ChatMentionSegment) => {
-                if (part.tone === 'text') {
-                  Span(part.text)
-                } else if (part.tone === 'plain') {
-                  Span(part.text).fontColor($r('sys.color.font_emphasize'))
-                } else {
-                  Span(part.text).fontWeight(FontWeight.Medium)
-                    .fontColor(part.tone === 'self' ? $r('app.color.chat_cta_text') : $r('sys.color.font_emphasize'))
-                    .textBackgroundStyle({ color: part.tone === 'self' ? $r('app.color.chat_cta') :
-                      brandOverlay(this.mode === 0 ? CHAT_BROADCAST_DARK_OPACITY : SURFACE_SELECTED_OPACITY),
-                      radius: UI_RADIUS_XS })
+              if (this.processTarget(message) !== null) {
+                ChatProcessLine({ duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
+                  foreground: this.foreground, target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
+              }
+              if (this.hasBubble(message)) {
+                ChatSwipeReply({ replyEnabled: this.interactive && !message.deleted, onReply: (): void => this.onQuote(message) }) {
+                  Column({ space: UI_SPACE_INLINE }) {
+                    if (!message.deleted) {
+                      ForEach(message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.quote'),
+                        (block: ChatBlock) => { this.quoteCard(block) })
+                    }
+                    if (message.deleted) {
+                      Text(this.labels.removed).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
+                        .fontColor($r('app.color.text_primary'))
+                    } else if (this.bodyText(message)) {
+                      ChatMessageBody({ content: this.bodyText(message), rich: message.author.kind === 'bot',
+                        messageKey: JSON.stringify(['cloud-group', this.roomId, this.threadId, message.id]),
+                        bodyColor: this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'),
+                        canSend: this.richSendEnabled, onDiagram: this.onDiagram,
+                        onAttachmentLink: (id: string): void => {
+                          if (message.content.some((block: ChatBlock): boolean => block.type === 'media' && block.mediaId === id)) this.onMedia(id);
+                        },
+                        mentions: (value: string): ChatMentionSegment[] => this.interactive
+                          ? chatMentionSegments(value, message, this.members, this.viewerId) : [],
+                        onSend: (value: string, id: string): Promise<boolean> => this.onRichSend(message, value, id) })
+                    }
+                    if (!message.deleted) {
+                      ForEach(chatCards(message), (card: ChatCardView) => {
+                        Column({ space: UI_SPACE_TIGHT }) {
+                          Text(card.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).maxLines(3)
+                          if (card.summary) { Text(card.summary).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
+                        }.width('100%').padding(UI_SPACE_GROUP).attributeModifier(new UiCardSurface(false, true))
+                        .onClick((): void => this.onCard(message))
+                      }, (card: ChatCardView): string => card.key)
+                      if (this.imageBlocks(message).length) { this.imageStrip(message) }
+                      ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId && !this.isImage(block)), (block: ChatBlock) => {
+                        ChatHostAttachmentRow({ attachment: this.fileAttachment(block), foreground: this.foreground, locale: this.locale,
+                          onOpen: (_device: string, reference: string): void => this.onMedia(reference) })
+                      }, (block: ChatBlock): string => block.mediaId ?? '')
+                    }
+                  }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)
+                    .padding(UI_SPACE_GROUP)
+                    .backgroundColor(this.isOwn(message) ? this.colorsFor(message)?.background ?? $r('app.color.bg_chip') : $r('app.color.bg_card'))
+                    .border({ width: this.isOwn(message) ? 0 : 1, color: $r('app.color.border') })
+                    .borderRadius(UI_RADIUS_CONTENT)
+                    .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
+                    .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
                 }
-              })
-            }.fontSize(readingFont(UI_FONT_BODY, this.readingSize))
-              .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
-              .copyOption(CopyOptions.LocalDevice)
-              .textSelectable(TextSelectableMode.UNSELECTABLE)
-            if (!message.deleted) {
-              ForEach(chatCards(message), (card: ChatCardView) => {
-                Column({ space: UI_SPACE_TIGHT }) {
-                  Text(card.title).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).maxLines(3)
-                  if (card.summary) { Text(card.summary).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')) }
-                }.width('100%').padding(UI_SPACE_GROUP).attributeModifier(new UiCardSurface(false, true))
-                .onClick((): void => this.onCard(message))
-              }, (card: ChatCardView): string => card.key)
-              if (this.imageBlocks(message).length) { this.imageStrip(message) }
-              ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId && !this.isImage(block)), (block: ChatBlock) => {
-                ChatHostAttachmentRow({ attachment: this.fileAttachment(block), foreground: this.foreground, locale: this.locale,
-                  onOpen: (_device: string, reference: string): void => this.onMedia(reference) })
-              }, (block: ChatBlock): string => block.mediaId ?? '')
-            }
-              }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)
-                .padding(this.isOwn(message) ? UI_SPACE_GROUP : 0)
-                .backgroundColor(this.isOwn(message) ? this.colorsFor(message)?.background ?? $r('app.color.bg_chip') : Color.Transparent)
-                .borderRadius(UI_RADIUS_CONTENT)
-                .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
-                .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
               }
               if (message.replyCount && this.allowTopics && !message.deleted) {
                 ChatThreadEntry({ count: message.replyCount, avatars: this.threadAvatars(message.id), unread: this.threadUnread(message.id),

@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "Themenmodus beginnt hier"
+    },
+    {
+      "name": "group169_standard",
+      "value": "Standardchat wird hier fortgesetzt"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s hat den Themenmodus aktiviert · neue Nachrichten erscheinen als Themen"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s hat zum Standardchat gewechselt"
+    },
+    {
+      "name": "group169_took",
+      "value": "Dauer: %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "Aktivität"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$dd %2$dh %3$dm"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$dh %2$dm"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$dm"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$dm %2$ds"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$ds"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "Prozessdetails konnten nicht geladen werden"
+    },
+    {
+      "name": "group169_retry",
+      "value": "Erneut versuchen"
+    },
+    {
+      "name": "group169_empty",
+      "value": "Für diese Antwort sind keine Prozessdetails vorhanden"
+    }
+  ]
+}

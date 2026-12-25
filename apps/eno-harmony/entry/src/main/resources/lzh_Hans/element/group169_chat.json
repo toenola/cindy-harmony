@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "自此始用话题之式"
+    },
+    {
+      "name": "group169_standard",
+      "value": "自此复归常谈"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s 启话题之式 · 嗣后新言以话题陈列"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s 复归常谈"
+    },
+    {
+      "name": "group169_took",
+      "value": "历时 %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "理事录"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$d 日 %2$d 时 %3$d 分"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$d 时 %2$d 分"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$d 分"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$d 分 %2$d 秒"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$d 秒"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "未能读取处理记录"
+    },
+    {
+      "name": "group169_retry",
+      "value": "再试"
+    },
+    {
+      "name": "group169_empty",
+      "value": "此番无可示之处理记录"
+    }
+  ]
+}

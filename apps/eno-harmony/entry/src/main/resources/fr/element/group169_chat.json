@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "Le mode sujet commence ici"
+    },
+    {
+      "name": "group169_standard",
+      "value": "La discussion standard reprend ici"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s a activé le mode sujet · les nouveaux messages apparaissent comme sujets"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s est revenu à la discussion standard"
+    },
+    {
+      "name": "group169_took",
+      "value": "Durée : %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "Activité"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$d j %2$d h %3$d min"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$d h %2$d min"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$d min"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$d min %2$d s"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$d s"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "Impossible de charger les détails du traitement"
+    },
+    {
+      "name": "group169_retry",
+      "value": "Réessayer"
+    },
+    {
+      "name": "group169_empty",
+      "value": "Aucun détail du traitement à afficher pour cette réponse"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "Topic mode starts here"
+    },
+    {
+      "name": "group169_standard",
+      "value": "Standard chat resumes here"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s turned on topic mode · new messages appear as topics"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s switched to standard chat"
+    },
+    {
+      "name": "group169_took",
+      "value": "Took %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "Activity"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$dd %2$dh %3$dm"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$dh %2$dm"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$dm"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$dm %2$ds"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$ds"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "Could not load process details"
+    },
+    {
+      "name": "group169_retry",
+      "value": "Retry"
+    },
+    {
+      "name": "group169_empty",
+      "value": "No process details to show for this reply"
+    }
+  ]
+}
