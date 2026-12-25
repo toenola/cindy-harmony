@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "从这里开始使用话题模式"
+    },
+    {
+      "name": "group169_standard",
+      "value": "从这里恢复普通对话"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s 开启了话题模式 · 以下新消息以话题呈现"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s 切换回了普通对话"
+    },
+    {
+      "name": "group169_took",
+      "value": "用时 %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "处理记录"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$d 天 %2$d 小时 %3$d 分"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$d 小时 %2$d 分"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$d 分钟"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$d 分 %2$d 秒"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$d 秒"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "未能读取过程记录"
+    },
+    {
+      "name": "group169_retry",
+      "value": "重试"
+    },
+    {
+      "name": "group169_empty",
+      "value": "这条回复没有可显示的过程记录"
+    }
+  ]
+}

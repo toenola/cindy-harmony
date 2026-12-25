@@ -266,7 +266,7 @@ import {
 } from '../core/interactions/AskUserQuestions';
 import { DlError, DlInvokeOptions } from '../core/device-link/DlClient';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
-import { MermaidDiagramView } from '../components/MermaidDiagramView';
+import { MessageDiagramViewer } from '../components/MessageDiagramViewer';
 import { UsageLimitWaitState } from '../core/messages/UsageLimitWait';
 import { isRemoteBusyError, isRemoteBusyMessage } from '../core/device-link/RemoteInvokePresentation';
 import { GoalModeState } from '../core/goals/GoalModels';
@@ -396,8 +396,7 @@ import {
   RenderMediaPayload,
 } from '../core/messages/MessagePayload';
 import {
-  MdBlock, InlineToken, InlineTokenGroup, MdSelectableBlockGroup, MdSelectableTextBlock,
-  groupInlineTokens, groupMarkdownSelectableBlocks,
+  MdBlock, InlineToken,
   parseMarkdown, tokenizeInline,
 } from '../core/messages/MarkdownParser';
 import { RichValue, richAnswerText } from '../core/messages/RichAnswer';
@@ -405,9 +404,8 @@ import { ProcessMediaRef } from '../core/messages/ToolProcessMedia';
 import {
   MODEL_SPEED_ULTRAFAST, fastModeWireValue, sameFastSpeed, ultrafastRestorable,
 } from '../core/tasks/ModelSpeed';
-import { RichAnswerView } from '../components/RichAnswerView';
+import { MessageContent } from '../components/MessageContent';
 import { ThinkingTextToken, tokenizeThinkingText } from '../core/messages/ThinkingTextParser';
-import { buildMarkdownTableColumnWidths } from '../core/messages/MarkdownTableLayout';
 import {
   MessageSearchHit,
   MessageSearchPagingPresentation,
@@ -459,8 +457,6 @@ import {
 } from '../core/messages/SessionTailPresentation';
 import { TurnStatusBar } from '../components/TurnStatusBar';
 import { ImageViewer } from '../components/ImageViewer';
-import { SvgFenceBlock } from '../components/SvgFenceBlock';
-import { svgFenceLanguage } from '../core/messages/SvgFence';
 import {
   generationOutputLabel, generationRateLabel,
   generationStatusLabel,
@@ -1075,9 +1071,7 @@ export struct TaskPageContent {
   @State private composerEditorViewport: number = 0;
   @State private askBodyHeights: Map<string, number> = new Map();
   @State private askFooterHeights: Map<string, number> = new Map();
-  private tableColumnWidthCache: Map<MdBlock, number[]> = new Map();
   /** 完成态 Markdown 数组身份稳定；缓存连续文本组，避免页面状态刷新时重复线性分组。 */
-  private markdownSelectableGroupCache: Map<MdBlock[], MdSelectableBlockGroup[]> = new Map();
   private richMarkdownCache: Map<string, RichMarkdownCacheEntry> = new Map();
   private processImageRefs: Map<string, RemoteImageRef> = new Map();
   /** 生图交付重试：'' 空闲 / pending / failed。 */
@@ -2853,7 +2847,6 @@ export struct TaskPageContent {
         this.restoreWidthAnchor(width);
       }
       this.messageAreaWidth = width;
-      this.tableColumnWidthCache.clear();
     }
     const heightValue = newArea.height;
     const height = typeof heightValue === 'number' ? heightValue : 0;
@@ -9321,7 +9314,7 @@ export struct TaskPageContent {
       }
       if (!this.fullScreenInput) { this.composerImageViewer() }
       if (this.mermaidViewerSource.length > 0) {
-        this.mermaidViewer()
+        MessageDiagramViewer({ source: this.mermaidViewerSource, onClose: (): void => { this.mermaidViewerSource = ''; } })
       }
     }
     .width('100%')
@@ -17489,13 +17482,6 @@ export struct TaskPageContent {
 
   // ─── Markdown 渲染 ──────────────────────────────────────────────────────────
 
-  private hasImageToken(tokens: InlineToken[]): boolean {
-    for (let i = 0; i < tokens.length; i++) {
-      if (tokens[i].kind === 'image') return true;
-    }
-    return false;
-  }
-
   private markdownImageWidth(token: InlineToken): number {
     return Math.min(token.width > 0 ? token.width : 220, 260);
   }
@@ -17506,25 +17492,6 @@ export struct TaskPageContent {
       return Math.min(260, Math.max(1, Math.round(width * token.height / token.width)));
     }
     return token.height > 0 ? Math.min(token.height, 260) : Math.round(width * 0.75);
-  }
-
-  @Builder
-  mdInlineContent(
-    tokens: InlineToken[], fontSize: string,
-    heading: boolean, secondary: boolean, constrainToParent: boolean = true,
-  ) {
-    Column({ space: 4 }) {
-      ForEach(groupInlineTokens(tokens), (group: InlineTokenGroup) => {
-        if (group.image !== null) {
-          this.mdInlineImage(group.image)
-        } else {
-          this.inlineTokensText(
-            group.tokens, fontSize, heading, secondary, constrainToParent)
-        }
-      }, (group: InlineTokenGroup) => `${group.key}`)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -17564,31 +17531,38 @@ export struct TaskPageContent {
   }
 
   @Builder
+  renderMessageContent(blocks: MdBlock[], selectable: boolean, constrainToParent: boolean, parts: RenderRichPart[],
+    messageKey: string, stateKey: string, sendEnabled: boolean) {
+    MessageContent({
+      blocks: blocks, parts: parts, selectable: selectable, constrainToParent: constrainToParent,
+      messageKey: messageKey, stateKey: stateKey, sendEnabled: sendEnabled, sendRevision: this.paneActivationRevision,
+      parseRichMarkdown: (text: string, key: string): MdBlock[] => this.richAnswerMarkdownBlocks(text, key),
+      onSend: (text: string, clientId: string): Promise<boolean> => this.sendRichMessage(text, clientId),
+      readingSize: this.readingSize, menuId: this.workdirChipMenu,
+      inlineImage: (token: InlineToken): void => this.mdInlineImage(token),
+      onDiagram: (source: string): void => { this.mermaidViewerSource = source; },
+      onCopy: (text: string, notice: string): void => this.copyPlainText(text, notice),
+      prepareTokens: (tokens: InlineToken[]): InlineToken[] => this.sentInlineTokens(tokens),
+      isSessionLink: (url: string): boolean => parseSessionDeepLink(url) !== null,
+      sessionLabel: (token: InlineToken): string => this.sentInlineLinkLabel(token),
+      isLocalLink: (url: string): boolean => this.isLocalReference(url),
+      isBrowseableLink: (url: string): boolean => this.fileBrowserRelative(url) !== null,
+      fileActions: (url: string): void => this.workdirChipActions(url),
+      openFile: (token: InlineToken): void => { void this.openResultLink(token); },
+      openLink: (url: string): void => this.openUrl(url),
+      onMenu: (id: number): void => { this.workdirChipMenu = id; },
+    })
+  }
+
+  @Builder
   richAnswerBody(item: RenderMessageItem) {
-    Column({ space: 16 }) {
-      ForEach(item.richParts, (part: RenderRichPart) => {
-        if (part.kind === 'rich') {
-          RichAnswerView({
-            source: part.source,
-            complete: part.complete,
-            stateKey: this.richAnswerStateKey(item, part.key),
-            sendEnabled: this.canSendRichMessage() && item.message?.isStreaming !== true,
-            memory: AppServices.instance.richAnswerMemory,
-            submissions: AppServices.instance.richAnswerSubmissions,
-            onSend: (text: string, clientId: string): Promise<boolean> => this.sendRichMessage(text, clientId),
-            sendRevision: this.paneActivationRevision,
-            renderMarkdown: (text: string, key: string): void => {
-              this.richAnswerMarkdown(text, `${item.key}:${part.key}:${key}`)
-            },
-          })
-        } else if (part.mdBlocks.length > 0) {
-          this.mdBlocks(part.mdBlocks, part.complete, true)
-        }
-      }, (part: RenderRichPart) => part.kind === 'rich'
-        ? `${item.key}:rich:${part.key}` : `${item.key}:md:${part.key}:${part.source.length}`)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
+    this.renderMessageContent([], true, true, item.richParts, item.key, this.richAnswerStateKey(item),
+      this.canSendRichMessage() && item.message?.isStreaming !== true)
+  }
+
+  @Builder
+  mdBlocks(blocks: MdBlock[], selectable: boolean = true, constrainToParent: boolean = false) {
+    this.renderMessageContent(blocks, selectable, constrainToParent, [], '', '', false)
   }
 
   /** 组件内的 Markdown / 代码 / 公式 / 图片节点复用正文 Markdown 渲染与图片链路。 */
@@ -17602,10 +17576,10 @@ export struct TaskPageContent {
   }
 
   /** 对齐 Mobile：视图值按账号 / 设备 / 任务 / 消息 / 片段隔离，仅保存在本机。 */
-  private richAnswerStateKey(item: RenderMessageItem, partKey: number): string {
+  private richAnswerStateKey(item: RenderMessageItem, partKey?: number): string {
     const message = item.message;
     const messageKey = message !== undefined && message.clientId.length > 0 ? message.clientId : item.key;
-    return `${AppServices.instance.auth.cacheAccountId}:${this.deviceId}:${this.sessionId}:${messageKey}:${partKey}`;
+    return `${AppServices.instance.auth.cacheAccountId}:${this.deviceId}:${this.sessionId}:${messageKey}` + (partKey === undefined ? '' : ':' + partKey);
   }
 
   private richAnswerMarkdownBlocks(text: string, key: string): MdBlock[] {
@@ -17627,462 +17601,7 @@ export struct TaskPageContent {
     return blocks;
   }
 
-  @Builder
-  mdBlocks(
-    blocks: MdBlock[], selectable: boolean = true, constrainToParent: boolean = false,
-  ) {
-    Column({ space: UI_CHAT_PARAGRAPH_GAP }) {
-      ForEach(this.markdownSelectableGroups(blocks), (group: MdSelectableBlockGroup) => {
-        if (group.type === 'text_run') {
-          this.selectableMarkdownTextRun(group.textBlocks, selectable, constrainToParent)
-        } else if (group.block !== null) {
-          this.mdBlock(group.block, constrainToParent)
-        }
-      }, (group: MdSelectableBlockGroup) => group.key)
-    }
-    .width(constrainToParent ? '100%' : 'auto')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  private markdownSelectableGroups(blocks: MdBlock[]): MdSelectableBlockGroup[] {
-    const cached = this.markdownSelectableGroupCache.get(blocks);
-    if (cached !== undefined) return cached;
-    // 流式尾段会产生新数组身份；设置硬上限，防止长会话持续积累已失效投影。
-    if (this.markdownSelectableGroupCache.size >= 512) this.markdownSelectableGroupCache.clear();
-    const groups = groupMarkdownSelectableBlocks(blocks);
-    this.markdownSelectableGroupCache.set(blocks, groups);
-    return groups;
-  }
-
-  @Builder
-  selectableMarkdownTextRun(
-    blocks: MdSelectableTextBlock[], selectable: boolean, constrainToParent: boolean = false,
-  ) {
-    Text() {
-      ForEach(blocks, (block: MdSelectableTextBlock, index?: number) => {
-        this.selectableMarkdownTextBlock(block, index ?? 0,
-          (index ?? 0) > 0 && blocks[(index ?? 0) - 1]?.type === 'list_item')
-      }, (block: MdSelectableTextBlock) => block.key)
-    }
-    .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
-    .copyOption(selectable ? CopyOptions.LocalDevice : CopyOptions.None)
-    .fontWeight(FontWeight.Regular)
-    .fontColor($r('app.color.text_primary'))
-    .textAlign(TextAlign.Start)
-    // 统一把行内 Text 锁在父容器内容宽度内，长 URL / 无空格文本也允许断行。
-    .width(constrainToParent ? '100%' : 'auto')
-    .wordBreak(WordBreak.BREAK_WORD)
-    .lineBreakStrategy(LineBreakStrategy.HIGH_QUALITY)
-    .alignSelf(ItemAlign.Stretch)
-  }
-
-  @Builder
-  selectableMarkdownTextBlock(block: MdSelectableTextBlock, index: number, followsListItem: boolean) {
-    if (index > 0) {
-      Span('\n\n')
-        .fontSize(readingFont('4fp', this.readingSize))
-        .lineHeight(readingFont(followsListItem && block.type === 'list_item' ? '5fp' : '13fp', this.readingSize))
-    }
-    if (block.type === 'list_item') {
-      Span(block.checked >= 0
-        ? (block.checked === 1 ? '☑ ' : '☐ ')
-        : (block.ordered ? `${block.marker} ` : '• '))
-        .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-        .fontWeight(FontWeight.Regular)
-        .fontColor($r('app.color.text_secondary'))
-    }
-    this.selectableInlineTokenSpans(
-      block.inlineTokens,
-      block.type === 'heading' ? (block.level <= 1 ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE) : UI_FONT_CHAT_BODY,
-      block.type === 'heading',
-    )
-  }
-
-  @Builder
-  selectableInlineTokenSpans(
-    tokens: InlineToken[], fontSize: string, heading: boolean,
-  ) {
-    ForEach(this.sentInlineTokens(tokens), (t: InlineToken) => {
-      if (t.kind === 'code') {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontFamily('monospace').fontColor($r('app.color.code_text'))
-          .textBackgroundStyle({ color: $r('sys.color.comp_background_tertiary'), radius: 4 })
-      } else if (t.kind === 'strong') {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-      } else if (t.kind === 'emphasis') {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontStyle(FontStyle.Italic).fontColor($r('app.color.text_primary'))
-      } else if (t.kind === 'strikethrough') {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor($r('app.color.text_primary'))
-          .decoration({ type: TextDecorationType.LineThrough })
-      } else if (t.kind === 'math') {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontFamily('serif').fontStyle(FontStyle.Italic)
-          .fontColor($r('app.color.code_text'))
-      } else if (t.kind === 'link' && parseSessionDeepLink(this.normalizedSessionLink(t.url)) !== null) {
-        Span(this.sentInlineLinkLabel(t))
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor($r('app.color.text_primary'))
-          .textBackgroundStyle({ color: $r('app.color.bg_chip') })
-          .decoration({ type: TextDecorationType.Underline })
-          .onClick(() => this.openUrl(this.normalizedSessionLink(t.url)))
-      } else if (t.kind === 'link' && this.isLocalReference(t.url)) {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontFamily('monospace').fontColor($r('app.color.code_text'))
-          .textBackgroundStyle({ color: $r('app.color.bg_chip') })
-          .decoration({ type: TextDecorationType.Underline })
-          .onClick(() => void this.openResultLink(t))
-          .gesture(LongPressGesture().onAction((): void => {
-            if (t.resultSession !== undefined) { void this.openResultLink(t); return; }
-            if (this.fileBrowserRelative(t.url) !== null) this.workdirChipMenu = t.seq;
-          }))
-          .bindMenu(t.resultSession === undefined && this.workdirChipMenu >= 0 && this.workdirChipMenu === t.seq, this.workdirChipActions(t.url),
-            uiMenuOptions((): void => { if (this.workdirChipMenu === t.seq) this.workdirChipMenu = -1; }))
-      } else if (t.kind === 'link') {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor($r('app.color.text_primary'))
-          .decoration({ type: TextDecorationType.Underline })
-          .onClick(() => this.openUrl(t.url))
-      } else {
-        Span(t.value)
-          .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
-          .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-          .fontColor($r('app.color.text_primary'))
-      }
-    }, (t: InlineToken) => `${t.seq}`)
-  }
-
-  @Builder
-  mdBlock(b: MdBlock, constrainToParent: boolean = false) {
-    if (b.type === 'heading') {
-      this.mdInlineContent(
-        b.inlineTokens,
-        b.level <= 1 ? UI_FONT_TITLE_S : UI_FONT_LIST_TITLE,
-        true,
-        false,
-        constrainToParent,
-      )
-    } else if (b.type === 'paragraph') {
-      if (this.hasImageToken(b.inlineTokens)) {
-        this.mdInlineContent(b.inlineTokens, UI_FONT_CHAT_BODY, false, false, constrainToParent)
-      } else {
-        // MessageRender 已预解析行内 token；流式刷新时不在 ArkUI Builder 内重复分词。
-        this.inlineTokensText(b.inlineTokens, UI_FONT_CHAT_BODY, false, false, constrainToParent)
-      }
-    } else if (b.type === 'list') {
-      Column({ space: 5 }) {
-        ForEach(b.items, (it: string, idx?: number) => {
-          Row({ space: 6 }) {
-            this.markdownListMarker(b, idx ?? 0)
-            Column() {
-              if (this.hasImageToken(b.itemTokens[idx ?? 0] ?? [])) {
-                this.mdInlineContent(b.itemTokens[idx ?? 0] ?? [], UI_FONT_CHAT_BODY, false, false)
-              } else {
-                this.inlineTokensText(
-                  b.itemTokens[idx ?? 0] ?? [], UI_FONT_CHAT_BODY, false, false, true)
-              }
-            }
-            // 正文只能占项目符号之后的剩余宽度；内部 Text 的 100% 以此为基准，
-            // 避免“marker + spacing + 整行 100%”把文字推出用户消息气泡。
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
-          }
-          // 使用父容器拉伸而不是百分比宽度。ArkUI 在带 padding 的定宽气泡中会把
-          // Row 的 100% 按外层消息区重算，导致列表 marker 悬到气泡左边框之外。
-          .alignSelf(ItemAlign.Stretch)
-          .alignItems(VerticalAlign.Top)
-        }, (it: string, idx?: number) => `${b.seq}:${idx ?? 0}:${it}`)
-      }
-      .padding({ top: 2, bottom: 2 })
-    } else if (b.type === 'quote') {
-      if (this.hasImageToken(b.inlineTokens)) {
-        Row() {
-          this.mdInlineContent(b.inlineTokens, UI_FONT_SECONDARY, false, true)
-        }
-        .width('100%')
-        .padding({ left: 10 * readingMultiplier(this.readingSize) })
-        .border({ width: { left: 3 }, color: { left: $r('app.color.border') } })
-      } else {
-        Row() {
-          this.inlineTokensText(b.inlineTokens, UI_FONT_SECONDARY, false, true, true)
-        }
-          .padding({ left: 10 * readingMultiplier(this.readingSize) })
-          .border({ width: { left: 3 }, color: { left: $r('app.color.border') } })
-          .width('100%')
-      }
-    } else if (b.type === 'math') {
-      this.richSourceBlock('公式', b.code, 'math')
-    } else if (b.type === 'code' && b.lang.toLowerCase() === 'mermaid') {
-      this.mermaidBlock(b.code)
-    } else if (b.type === 'code' && svgFenceLanguage(b.lang)) {
-      SvgFenceBlock({
-        source: b.code,
-        closed: b.fenceClosed,
-        codeFontSize: readingFont(UI_FONT_SECONDARY, this.readingSize),
-        onCopy: (source: string): void => this.copyPlainText(source, this.v12String('v152_svg_copied')),
-      })
-    } else if (b.type === 'code'
-      && (b.lang.toLowerCase() === 'math'
-        || b.lang.toLowerCase() === 'latex' || b.lang.toLowerCase() === 'tex'
-        || b.lang.toLowerCase() === 'html' || b.lang.toLowerCase() === 'diff')) {
-      this.richSourceBlock(
-        b.lang.toLowerCase() === 'html' ? 'HTML 预览'
-          : (b.lang.toLowerCase() === 'diff' ? '变更内容' : '公式'),
-        b.code,
-        b.lang.toLowerCase(),
-      )
-    } else if (b.type === 'code') {
-      Column({ space: 4 }) {
-        Text(b.code)
-          .wordBreak(WordBreak.BREAK_ALL)
-          .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
-          .fontFamily('monospace')
-          .copyOption(CopyOptions.LocalDevice)
-          .fontColor($r('app.color.code_text'))
-          .padding(10)
-          .backgroundColor($r('app.color.bg_code'))
-          .border({ width: 1, color: $r('app.color.border') })
-          .borderRadius(UI_RADIUS_CONTAINER)
-          .width('100%')
-          .textAlign(TextAlign.Start)
-      }
-      .width('100%')
-      .padding({ top: 2, bottom: 2 })
-    } else if (b.type === 'table') {
-      this.tableBlock(b)
-    } else if (b.type === 'divider') {
-      Divider()
-        .color($r('app.color.border'))
-        .margin({ top: 6, bottom: 6 })
-    }
-  }
-
-  @Builder
-  markdownListMarker(b: MdBlock, index: number) {
-    if ((b.itemChecked[index] ?? -1) >= 0) {
-      Row() {
-        if ((b.itemChecked[index] ?? 0) === 1) {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(uiFontSize(11))
-            .fontColor([$r('app.color.accent')])
-        }
-      }
-      .width(17 * readingMultiplier(this.readingSize))
-      .height(17)
-      .justifyContent(FlexAlign.Center)
-      .border({ width: 1, color: (b.itemChecked[index] ?? 0) === 1
-        ? $r('app.color.accent') : $r('app.color.border') })
-      .borderRadius(4)
-      .margin({ top: 4 })
-    } else {
-      Text(b.itemOrdered[index] === true
-        ? (b.itemMarkers[index] ?? `${index + 1}.`) : '•')
-        .fontSize(readingFont(UI_FONT_CHAT_BODY, this.readingSize))
-        .fontColor($r('app.color.text_secondary'))
-    }
-  }
-
   /** 消息内的 Mermaid 预览（对齐 Mobile 内联预览高 220）；透明遮罩接住点按，列表滚动不被网页吞掉。 */
-  @Builder
-  mermaidBlock(source: string) {
-    Column({ space: 6 }) {
-      Row({ space: 6 }) {
-        SymbolGlyph($r('sys.symbol.doc_text'))
-          .fontSize(uiFontSize(13)).fontColor([$r('app.color.text_secondary')])
-        Text(this.v12String('v135_mermaid_title')).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
-      }.width('100%')
-      Stack() {
-        MermaidDiagramView({ source: source })
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(Color.Transparent)
-          .accessibilityText(this.v12String('v135_mermaid_open'))
-          .onClick(() => {
-            this.mermaidViewerSource = source;
-          })
-      }
-      .width('100%')
-      .height(220)
-      .backgroundColor($r('app.color.bg_chip'))
-      .borderRadius(UI_RADIUS_CONTROL)
-      .clip(true)
-    }
-    .width('100%').padding(10).backgroundColor($r('app.color.bg_card'))
-    .border({ width: 1, color: $r('app.color.border') }).borderRadius(UI_RADIUS_CONTAINER)
-  }
-
-  /** 全屏查看 Mermaid：可双指缩放，首屏不闪源码。 */
-  @Builder
-  mermaidViewer() {
-    Column() {
-      Row() {
-        Text(this.v12String('v135_mermaid_title'))
-          .fontSize(uiFontSize(15)).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Button() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(uiFontSize(16))
-            .fontColor([$r('app.color.text_primary')])
-        }
-        .type(ButtonType.Circle)
-        .width(44)
-        .height(44)
-        .backgroundColor(Color.Transparent)
-        .accessibilityText(this.v12String('v135_mermaid_close'))
-        .onClick(() => {
-          this.mermaidViewerSource = '';
-        })
-      }
-      .width('100%')
-      .padding({ left: 16, right: 4 })
-      MermaidDiagramView({ source: this.mermaidViewerSource, zoomable: true, deferSource: true })
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor($r('app.color.bg_page'))
-    .transition(uiOverlayTransition())
-  }
-
-  @Builder
-  richSourceBlock(title: string, source: string, kind: string) {
-    Column({ space: 6 }) {
-      Row({ space: 6 }) {
-        SymbolGlyph($r('sys.symbol.doc_text'))
-          .fontSize(uiFontSize(13)).fontColor([$r('app.color.text_secondary')])
-        Text(title).fontSize(UI_FONT_CAPTION).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Text(kind === 'html' ? '静态安全模式' : '源码')
-          .fontSize(uiFontSize(10)).fontColor($r('app.color.text_tertiary'))
-      }.width('100%')
-      Text(source)
-        .fontSize(UI_FONT_SECONDARY)
-        .fontFamily(kind === 'math' || kind === 'latex' || kind === 'tex' ? 'serif' : 'monospace')
-        .copyOption(CopyOptions.LocalDevice)
-        .fontColor($r('app.color.code_text'))
-        .maxLines(24).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%').padding(10).backgroundColor($r('app.color.bg_code'))
-        .borderRadius(UI_RADIUS_CONTROL)
-    }
-    .width('100%').padding(10).backgroundColor($r('app.color.bg_card'))
-    .border({ width: 1, color: $r('app.color.border') }).borderRadius(UI_RADIUS_CONTAINER)
-  }
-
-  private tableHeaderTokens(b: MdBlock, index: number): InlineToken[] {
-    return b.headerTokens[index] ?? [];
-  }
-
-  private tableRowCellTokens(b: MdBlock, rowIndex: number, cellIndex: number): InlineToken[] {
-    const row = b.rowTokens[rowIndex];
-    return row === undefined ? [] : (row[cellIndex] ?? []);
-  }
-
-  private tableColumnWidths(b: MdBlock): number[] {
-    const cached = this.tableColumnWidthCache.get(b);
-    if (cached !== undefined) return cached;
-    const compact = this.messageAreaWidth > 0 && this.messageAreaWidth <= 360;
-    const available = this.messageAreaWidth > 0
-      ? Math.max(280, this.messageAreaWidth - (compact ? 48 : 64)) : 0;
-    const widths = buildMarkdownTableColumnWidths(
-      b.headerTokens, b.rowTokens, compact ? 96 : 112, 220, available);
-    this.tableColumnWidthCache.set(b, widths);
-    return widths;
-  }
-
-  private tableColumnIndexes(b: MdBlock): number[] {
-    const count = this.tableColumnWidths(b).length;
-    const out: number[] = [];
-    for (let i = 0; i < count; i++) out.push(i);
-    return out;
-  }
-
-  private tableContentWidth(b: MdBlock): number {
-    const widths = this.tableColumnWidths(b);
-    let total = 0;
-    for (let i = 0; i < widths.length; i++) total += widths[i];
-    return total;
-  }
-
-  @Builder
-  tableBlock(b: MdBlock) {
-    Scroll() {
-      Column() {
-        Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Stretch }) {
-          ForEach(this.tableColumnIndexes(b), (hIndex: number) => {
-            Row() {
-              if (this.hasImageToken(this.tableHeaderTokens(b, hIndex))) {
-                this.mdInlineContent(this.tableHeaderTokens(b, hIndex), UI_FONT_BODY, false, false)
-              } else {
-                this.inlineTokensText(
-                  this.tableHeaderTokens(b, hIndex), UI_FONT_BODY, false, false, true)
-              }
-            }
-            .width(this.tableColumnWidths(b)[hIndex])
-            .alignItems(VerticalAlign.Top)
-            .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-            .backgroundColor($r('app.color.bg_chip'))
-            .border({
-              width: { left: hIndex === 0 ? 1 : 0, top: 1, right: 1, bottom: 1 },
-              color: $r('app.color.border'),
-            })
-          }, (hIndex: number) => `${b.seq}-h-${hIndex}`)
-        }
-        .width(this.tableContentWidth(b))
-
-        ForEach(b.rows, (row: string[], rowIndex?: number) => {
-          Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Stretch }) {
-            ForEach(this.tableColumnIndexes(b), (cellIndex: number) => {
-              Row() {
-                if (this.hasImageToken(this.tableRowCellTokens(b, rowIndex ?? 0, cellIndex))) {
-                  this.mdInlineContent(
-                    this.tableRowCellTokens(b, rowIndex ?? 0, cellIndex), UI_FONT_BODY, false, false)
-                } else {
-                  this.inlineTokensText(
-                    this.tableRowCellTokens(b, rowIndex ?? 0, cellIndex),
-                    UI_FONT_BODY, false, false, true)
-                }
-              }
-              .width(this.tableColumnWidths(b)[cellIndex])
-              // 同行高度由最长内容决定；短单元格必须拉伸到整行，边框不能停在行中间。
-              .alignItems(VerticalAlign.Top)
-              .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-              .border({
-                width: { left: cellIndex === 0 ? 1 : 0, right: 1, bottom: 1 },
-                color: $r('app.color.border'),
-              })
-            }, (cellIndex: number) => `${b.seq}-${rowIndex ?? 0}-${cellIndex}`)
-          }
-          .width(this.tableContentWidth(b))
-        }, (row: string[], rowIndex?: number) => `${b.seq}-r-${rowIndex ?? 0}`)
-      }
-      .width(this.tableContentWidth(b))
-    }
-    .width('100%')
-    .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
-    .scrollable(ScrollDirection.Horizontal)
-    .align(Alignment.TopStart)
-    // 表格可以宽于视口，但内容和边线都跟随单元格滚动并裁在表格视口内。
-    .clipContent(ContentClipMode.CONTENT_ONLY)
-  }
-
   @Builder
   thinkingTextSpans(tokens: ThinkingTextToken[]) {
     ForEach(tokens, (token: ThinkingTextToken) => {
@@ -18097,77 +17616,6 @@ export struct TaskPageContent {
         Span(token.value)
       }
     }, (token: ThinkingTextToken) => `${token.seq}`)
-  }
-
-  @Builder
-  inlineTokensText(
-    tokens: InlineToken[], fontSize: string,
-    heading: boolean, secondary: boolean, constrainToParent: boolean = false,
-  ) {
-    Text() {
-      ForEach(this.sentInlineTokens(tokens), (t: InlineToken) => {
-        if (t.kind === 'code') {
-          Span(t.value)
-            .fontFamily('monospace')
-            .fontColor($r('app.color.code_text'))
-            .textBackgroundStyle({ color: $r('sys.color.comp_background_tertiary'), radius: 4 })
-        } else if (t.kind === 'strong') {
-          Span(t.value)
-            .fontWeight(FontWeight.Bold)
-        } else if (t.kind === 'emphasis') {
-          Span(t.value)
-            .fontStyle(FontStyle.Italic)
-        } else if (t.kind === 'strikethrough') {
-          Span(t.value)
-            .decoration({ type: TextDecorationType.LineThrough })
-        } else if (t.kind === 'math') {
-          Span(t.value)
-            .fontFamily('serif')
-            .fontStyle(FontStyle.Italic)
-            .fontColor($r('app.color.code_text'))
-        } else if (t.kind === 'link' && parseSessionDeepLink(this.normalizedSessionLink(t.url)) !== null) {
-          Span(this.sentInlineLinkLabel(t))
-            .fontColor($r('app.color.text_primary'))
-            .textBackgroundStyle({ color: $r('app.color.bg_chip') })
-            .decoration({ type: TextDecorationType.Underline })
-            .onClick(() => this.openUrl(this.normalizedSessionLink(t.url)))
-        } else if (t.kind === 'link' && this.isLocalReference(t.url)) {
-          // Desktop 将文件路径、代码文件名等本地引用显示为中性的 code chip，
-          // 只有真正的外部链接使用 accent；这样不会把 .ets / HAP 误染成蓝色。
-          Span(t.value)
-            .fontFamily('monospace')
-            .fontColor($r('app.color.code_text'))
-            .textBackgroundStyle({ color: $r('app.color.bg_chip') })
-            .decoration({ type: TextDecorationType.Underline })
-            .onClick(() => void this.openResultLink(t))
-          .gesture(LongPressGesture().onAction((): void => {
-            if (t.resultSession !== undefined) { void this.openResultLink(t); return; }
-            if (this.fileBrowserRelative(t.url) !== null) this.workdirChipMenu = t.seq;
-          }))
-          .bindMenu(t.resultSession === undefined && this.workdirChipMenu >= 0 && this.workdirChipMenu === t.seq, this.workdirChipActions(t.url),
-            uiMenuOptions((): void => { if (this.workdirChipMenu === t.seq) this.workdirChipMenu = -1; }))
-        } else if (t.kind === 'link') {
-          Span(t.value)
-            .fontColor($r('app.color.text_primary'))
-            .decoration({ type: TextDecorationType.Underline })
-            .onClick(() => this.openUrl(t.url))
-        } else {
-          Span(t.value)
-        }
-      }, (t: InlineToken) => `${t.seq}`)
-    }
-    .fontSize(readingFont(fontSize, this.readingSize))
-    .lineHeight(fontSize === UI_FONT_CHAT_BODY ? readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize) : 0)
-    .copyOption(CopyOptions.LocalDevice)
-    .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
-    .fontColor(secondary ? $r('app.color.text_secondary') : $r('app.color.text_primary'))
-    .textAlign(TextAlign.Start)
-    // 与列表行一致，避免 ArkUI 在定宽气泡内把正文按单行自然宽度测量：
-    // Text 在父内容区内拉伸后，长段落会按气泡宽度换行而不是在右边界被裁切。
-    .width(constrainToParent ? '100%' : 'auto')
-    .wordBreak(WordBreak.BREAK_WORD)
-    .lineBreakStrategy(LineBreakStrategy.HIGH_QUALITY)
-    .alignSelf(ItemAlign.Stretch)
   }
 
   // ─── 样式/工具 ──────────────────────────────────────────────────────────────

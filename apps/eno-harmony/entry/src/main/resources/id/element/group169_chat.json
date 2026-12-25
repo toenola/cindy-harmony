@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "Mode topik dimulai di sini"
+    },
+    {
+      "name": "group169_standard",
+      "value": "Obrolan standar dilanjutkan di sini"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s mengaktifkan mode topik · pesan baru tampil sebagai topik"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s beralih ke obrolan standar"
+    },
+    {
+      "name": "group169_took",
+      "value": "Memakan waktu %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "Aktivitas"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$d hari %2$d jam %3$d menit"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$d jam %2$d menit"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$d menit"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$d menit %2$d detik"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$d detik"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "Gagal memuat detail proses"
+    },
+    {
+      "name": "group169_retry",
+      "value": "Coba lagi"
+    },
+    {
+      "name": "group169_empty",
+      "value": "Balasan ini tidak punya catatan proses untuk ditampilkan"
+    }
+  ]
+}

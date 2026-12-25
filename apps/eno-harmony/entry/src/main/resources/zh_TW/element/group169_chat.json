@@ -1,0 +1,60 @@
+{
+  "string": [
+    {
+      "name": "group169_topic",
+      "value": "從這裡開始使用話題模式"
+    },
+    {
+      "name": "group169_standard",
+      "value": "從這裡恢復一般對話"
+    },
+    {
+      "name": "group169_topic_by",
+      "value": "%s 開啟了話題模式 · 以下新訊息以話題呈現"
+    },
+    {
+      "name": "group169_standard_by",
+      "value": "%s 切換回了一般對話"
+    },
+    {
+      "name": "group169_took",
+      "value": "用時 %s"
+    },
+    {
+      "name": "group169_worked",
+      "value": "處理紀錄"
+    },
+    {
+      "name": "group169_days",
+      "value": "%1$d 天 %2$d 小時 %3$d 分"
+    },
+    {
+      "name": "group169_hours",
+      "value": "%1$d 小時 %2$d 分"
+    },
+    {
+      "name": "group169_minutes",
+      "value": "%1$d 分鐘"
+    },
+    {
+      "name": "group169_minute_seconds",
+      "value": "%1$d 分 %2$d 秒"
+    },
+    {
+      "name": "group169_seconds",
+      "value": "%1$d 秒"
+    },
+    {
+      "name": "group169_unavailable",
+      "value": "未能讀取過程記錄"
+    },
+    {
+      "name": "group169_retry",
+      "value": "重試"
+    },
+    {
+      "name": "group169_empty",
+      "value": "本輪沒有可顯示的過程記錄"
+    }
+  ]
+}

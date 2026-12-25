@@ -1,3 +1,9 @@
+import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
+import { ChatMessageBody } from '../../components/chat/ChatMessageBody';
+import { ChatProcessLine } from '../../components/chat/ChatProcessLine';
+import { ChatMember } from '../../core/chat/ChatModels';
+import { ChatMentionSegment, chatMentionSegments } from '../../core/chat/groupCards';
+import { GROUP_QUOTE_STRIPE } from '../../components/common/UiSurfaceTokens';
 import { CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
 import { isWideSingleTaskPane } from '../TaskSplitLayout';
@@ -143,6 +149,51 @@ export struct ChatResourceWorkspace {
     } catch (error) { this.error = error instanceof Error ? error.message : 'CHAT_UNAVAILABLE'; }
   }
 
+  private async sendRich(message: ChatHostMessage, value: string, clientId: string): Promise<boolean> {
+    const store = this.store;
+    const data = store?.groupData();
+    if (!store || !data || data['archived'] || data['dissolvedAt'] || this.topicId) return false;
+    const members = data['members'] as Record<string, Object>[];
+    const mentions = message.authorKind === 'bot' && members.some((member: Record<string, Object>): boolean =>
+      member['botId'] === message.authorBotId && member['status'] === 'active') ? [message.authorBotId] : [];
+    this.atEnd = true;
+    try { await store.send(value, mentions, clientId); return true; }
+    catch (_error) { return false; }
+  }
+
+  private richMentions(text: string, message: ChatHostMessage): ChatMentionSegment[] {
+    const people = (this.store?.groupData()?.['members'] ?? []) as Record<string, Object>[];
+    const roster = people.map((row: Record<string, Object>): ChatMember => ({
+      id: String(row['botId'] ?? ''), kind: String(row['actorKind'] ?? 'bot'), name: String(row['name'] ?? ''),
+      ownerActorId: '', ownerName: String(row['ownerName'] ?? ''), state: String(row['status'] ?? ''), role: String(row['role'] ?? ''),
+    }));
+    const viewer = people.find((row: Record<string, Object>): boolean => row['isSelf'] === true);
+    const audience = message.mentions?.all ? (message.mentions.allBots ? 'everyone' : 'humans')
+      : message.mentions?.allBots ? 'bots' : '';
+    const input: Record<string, Object> = { 'mentionAudience': audience, 'mentions': message.mentions?.botIds ?? [] };
+    return chatMentionSegments(text, input, roster, String(viewer?.['botId'] ?? ''));
+  }
+
+  private processTarget(message: ChatHostMessage): ChatOwnedTaskTarget | null {
+    const store = this.store, process = message.card?.process;
+    if (!store || !process || process.groupId !== store.groupId || !process.sessionId || !process.clientId || !process.executionId) return null;
+    const members = store.groupData()?.['members'] as Record<string, Object>[];
+    const owned = members.some((member: Record<string, Object>): boolean =>
+      member['botId'] === message.authorBotId && member['isOwned'] === true);
+    const device = process.deviceId || store.adapter.deviceId;
+    if (!owned || device !== store.adapter.deviceId) return null;
+    return { deviceId: device, sessionId: process.sessionId, clientId: process.clientId, executionId: process.executionId, kind: 'process' };
+  }
+
+  private systemText(message: ChatHostMessage): string {
+    const change = message.chatModeChange;
+    if (!change || (change.chatMode !== 'standard' && change.chatMode !== 'topic')) return message.content;
+    const context = this.getUIContext().getHostContext();
+    const key = change.chatMode === 'topic' ? 'group169_topic' : 'group169_standard';
+    const name = change.actorName?.trim() || message.authorName.trim();
+    return name ? harmonyV12String(context, key + '_by', name) : harmonyV12String(context, key);
+  }
+
   private async send(): Promise<void> {
     const store = this.store; if (!store || this.sending || !this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return;
     this.sending = true; const sent: ChatDraftText = { text: this.draft, revision: this.draftRevision };
@@ -170,6 +221,7 @@ export struct ChatResourceWorkspace {
     finally { this.sending = false; }
   }
   @State private selectionText: string = '';
+  @State private diagramSource: string = '';
   @State private gallery: string[] = [];
   @State private galleryIndex: number = 0;
   @State private wideTimeline: boolean = false;
@@ -206,6 +258,11 @@ export struct ChatResourceWorkspace {
   @State private quoteId: string = '';
   @State private mentionOpen: boolean = false;
   private mentionIds: string[] = [];
+
+  private jumpToMessage(id: string): void {
+    const index = this.listedMessages().findIndex((row: ChatHostMessage): boolean => row.id === id);
+    if (index >= 0) this.conversationScroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+  }
 
   private listedMessages(): ChatHostMessage[] {
     const rows = this.store?.messages ?? [];
@@ -269,6 +326,7 @@ export struct ChatResourceWorkspace {
   }
 
   private handleBack(): boolean {
+    if (this.diagramSource) { this.diagramSource = ''; return true; }
     if (this.selectionText) { this.selectionText = ''; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
@@ -459,16 +517,42 @@ export struct ChatResourceWorkspace {
                     .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary'))
                 }
               }
-              if (message.deleted || message.content) {
-                ChatSwipeReply({ replyEnabled: !message.deleted && message.kind === 'message' && !this.topicId, onReply: (): void => { this.quoteId = message.id; } }) {
-                Text(message.deleted ? chatStrings(this.locale).removed : message.content).fontSize(UI_FONT_BODY)
-                  .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
-              .textSelectable(TextSelectableMode.UNSELECTABLE)
-                  .padding(message.isSelf ? UI_SPACE_GROUP : 0).borderRadius(UI_RADIUS_CONTENT)
-                  .backgroundColor(message.isSelf ? $r('app.color.bg_chip') : Color.Transparent)
-                  .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
-                  .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
+              if (this.processTarget(message) !== null) {
+                ChatProcessLine({ duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
+                  target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
+              if (message.deleted || message.content || message.quote) {
+                ChatSwipeReply({ replyEnabled: !message.deleted && message.kind === 'message' && !this.topicId, onReply: (): void => { this.quoteId = message.id; } }) {
+                  Column({ space: UI_SPACE_INLINE }) {
+                    if (!message.deleted && message.quote) {
+                      Text(message.quote.authorName + ': ' + message.quote.excerpt).fontSize(UI_FONT_CAPTION)
+                        .fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .padding({ left: UI_SPACE_INLINE }).border({ width: { left: GROUP_QUOTE_STRIPE }, color: $r('app.color.border') })
+                        .onClick((): void => this.jumpToMessage(message.quote?.messageId ?? ''))
+                    }
+                    if (message.deleted || message.authorKind === 'system') {
+                      Text(message.deleted ? chatStrings(this.locale).removed : this.systemText(message)).fontSize(UI_FONT_BODY)
+                        .fontColor($r('app.color.text_primary'))
+                    } else if (message.content) {
+                      ChatMessageBody({ content: message.content, rich: message.authorKind === 'bot',
+                        messageKey: JSON.stringify(['host-group', this.store?.adapter.deviceId, this.store?.groupId, this.topicId, message.id]),
+                        canSend: !this.topicId && !this.store?.groupData()?.['archived'] && !this.store?.groupData()?.['dissolvedAt'],
+                        onDiagram: (source: string): void => { this.diagramSource = source; },
+                        onAttachmentLink: (id: string): void => {
+                          const file = message.attachments.find((item: ChatHostAttachment): boolean => item.id === id);
+                          if (file) this.onHostMedia(this.store?.adapter.deviceId ?? '', file.reference, file.name, file.mimeType);
+                        },
+                        mentions: (value: string): ChatMentionSegment[] => this.richMentions(value, message),
+                        onSend: (value: string, id: string): Promise<boolean> => this.sendRich(message, value, id) })
+                    }
+                  }.alignItems(HorizontalAlign.Start).padding(message.authorKind === 'system' ? 0 : UI_SPACE_GROUP)
+                    .borderRadius(UI_RADIUS_CONTENT)
+                    .backgroundColor(message.isSelf ? $r('app.color.bg_chip') :
+                      message.authorKind === 'system' ? Color.Transparent : $r('app.color.bg_card'))
+                    .border({ width: message.isSelf || message.authorKind === 'system' ? 0 : 1, color: $r('app.color.border') })
+                    .bindContextMenu(this.messageMenu(message), ResponseType.LongPress, { preview: MenuPreviewMode.IMAGE })
+                    .bindContextMenu(this.messageMenu(message), ResponseType.RightClick)
+                }
               }
               if (message.card && this.store && (message.card.kind === 'plan' || message.card.task || message.card.liveTask ||
                 message.card.liveTasks?.length || message.card.process?.startedTasks?.length)) {
@@ -635,6 +719,9 @@ export struct ChatResourceWorkspace {
             this.pickerViewport = Number(area.height);
             this.paneWidth = Number(area.width);
           })
+    if (this.diagramSource) {
+      MessageDiagramViewer({ source: this.diagramSource, onClose: (): void => { this.diagramSource = ''; } })
+    }
     if (this.selectionText) {
       ChatSelectText({ text: this.selectionText, onClose: (): void => { this.selectionText = ''; } })
     }

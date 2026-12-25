@@ -521,7 +521,7 @@ function splitTableRow(line: string): string[] {
 }
 
 /** 把 markdown 文本解析为块列表。 */
-export function parseMarkdown(text: string): MdBlock[] {
+export function parseMarkdown(text: string, preserveParagraphBreaks: boolean = false): MdBlock[] {
   const blocks: MdBlock[] = [];
   const lines = text.split('\n');
 
@@ -533,6 +533,7 @@ export function parseMarkdown(text: string): MdBlock[] {
   };
 
   let i = 0;
+  let paragraphEnd = 0;
   while (i < lines.length) {
     const line = lines[i];
 
@@ -677,6 +678,7 @@ export function parseMarkdown(text: string): MdBlock[] {
     // 段落（连续非空行合并）
     const block = makeBlock();
     block.type = 'paragraph';
+    const paragraphStart = i;
     const paraLines: string[] = [line.trim()];
     i += 1;
     while (i < lines.length) {
@@ -694,9 +696,17 @@ export function parseMarkdown(text: string): MdBlock[] {
       paraLines.push(t);
       i += 1;
     }
-    block.text = paraLines.join(' ');
+    block.text = paraLines.join(preserveParagraphBreaks ? '\n' : ' ');
     block.inlineTokens = tokenizeInline(block.text);
-    blocks.push(block);
+    const previous = blocks[blocks.length - 1];
+    if (preserveParagraphBreaks && previous?.type === 'paragraph') {
+      const gap = '\n'.repeat(paragraphStart - paragraphEnd + 1);
+      previous.text += gap + block.text;
+      previous.inlineTokens.push(...tokenizeInline(gap), ...block.inlineTokens);
+    } else {
+      blocks.push(block);
+    }
+    paragraphEnd = i;
   }
 
   return blocks;

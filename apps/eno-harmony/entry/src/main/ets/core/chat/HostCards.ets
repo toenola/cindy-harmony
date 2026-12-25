@@ -5,7 +5,7 @@ export interface GroupMember { botId: string; name: string; actorKind?: string; 
 export interface LiveTask {
   taskId: string; deviceId?: string; title?: string; state?: string; requesterName?: string; summary?: string; openable?: boolean; prUrl?: string
 }
-interface Process { groupId: string; deviceId: string; startedTasks?: LiveTask[] }
+interface Process { groupId: string; deviceId: string; sessionId?: string; clientId?: string; executionId?: string; durationMs?: number; startedTasks?: LiveTask[] }
 interface PlanRef { id: string }
 export interface GroupData {
   openPlan?: PlanRef; plans?: GroupPlan[]; members?: GroupMember[]; archived?: boolean; dissolvedAt?: number
