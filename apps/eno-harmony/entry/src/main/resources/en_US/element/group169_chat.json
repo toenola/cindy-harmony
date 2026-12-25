@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "Topic mode starts here"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "Standard chat resumes here"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s turned on topic mode · new messages appear as topics"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s switched to standard chat"
     },
     {

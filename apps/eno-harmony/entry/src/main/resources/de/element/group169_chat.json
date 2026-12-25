@@ -1,19 +1,19 @@
 {
   "string": [
     {
-      "name": "group169_topic",
+      "name": "group169_mode_topic",
       "value": "Themenmodus beginnt hier"
     },
     {
-      "name": "group169_standard",
+      "name": "group169_mode_standard",
       "value": "Standardchat wird hier fortgesetzt"
     },
     {
-      "name": "group169_topic_by",
+      "name": "group169_mode_topic_by",
       "value": "%s hat den Themenmodus aktiviert · neue Nachrichten erscheinen als Themen"
     },
     {
-      "name": "group169_standard_by",
+      "name": "group169_mode_standard_by",
       "value": "%s hat zum Standardchat gewechselt"
     },
     {
