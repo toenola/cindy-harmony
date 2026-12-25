@@ -4,7 +4,7 @@ import { WallpaperLayer } from '../WallpaperLayer';
 import { SettingsHeader } from '../common/SettingsHeader';
 import { UiPanelHeading } from '../common/UiNavigation';
 import { UiListRow } from '../common/UiList';
-import { UiInlineError } from '../common/UiStatus';
+import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_ICON_SIZE_COMPACT, UI_ICON_SIZE_STANDARD, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiToast } from '../common/UiOverlay';
 import { ChatHomeAuthIdentity, captureChatHomeAccount } from '../../core/chat/ChatHomeAccount';
 import { ChatHostMediaResolver, ChatHostMediaOpen } from '../../core/chat/ChatHostMedia';
@@ -52,6 +52,11 @@ interface ChatHomeHeaderBinding {
   onBack: () => void;
   backEnabled: boolean;
   showCreate: boolean;
+}
+
+interface ChatHomeErrorBinding {
+  message: string;
+  onRetry: (() => void) | undefined;
 }
 
 @Component
@@ -470,6 +475,30 @@ export struct ChatHomePanel {
       if($$.showCreate){ChatIconButton({symbol:$r('sys.symbol.plus'),label:homeLabels(this.locale).create,enable:!!this.selectedDevice&&this.resourceInvoke!==null,onTap:():void=>{this.showCreate();}})}
     }.width('100%').padding({left:4,right:8}).alignItems(VerticalAlign.Center)
   }
+  @Builder
+  errorRow($$: ChatHomeErrorBinding) {
+    Column() {
+      Row({ space: UI_SPACE_INLINE }) {
+        SymbolGlyph($r('sys.symbol.exclamationmark_circle')).fontSize(UI_ICON_SIZE_STANDARD)
+          .fontColor([$r('app.color.danger')]).flexShrink(0).accessibilityLevel('no')
+        Text($$.message).fontSize(UI_FONT_BODY).fontColor($r('app.color.danger')).layoutWeight(1)
+        if ($$.onRetry) {
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: UI_SPACE_TIGHT }) {
+              Text(chatStrings(this.locale).retry).fontSize(UI_FONT_ACTION_SMALL).fontColor($r('app.color.text_secondary'))
+              SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(UI_ICON_SIZE_COMPACT)
+                .fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+            }
+          }.buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent).padding(0).flexShrink(0)
+          .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN })
+          .accessibilityText(chatStrings(this.locale).retry).onClick((): void => $$.onRetry?.())
+        }
+      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).alignItems(VerticalAlign.Center)
+      .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+      .backgroundColor($r('sys.color.comp_background_warning_secondary')).borderRadius(UI_RADIUS_CONTENT)
+    }.width('100%').flexShrink(0).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_INLINE })
+  }
+
   /** Cloud / computer switch; handed to ChatWorkspace so it shares one row with refresh and join. */
   @LocalBuilder
   cloudTabs(){
@@ -534,8 +563,8 @@ export struct ChatHomePanel {
         }.width('100%').alignItems(VerticalAlign.Center).padding({left:16,right:8})
       }
       if(this.error){
-        UiInlineError({ message: chatErrorText(this.locale,this.error), actionLabel: chatStrings(this.locale).retry,
-          onAction: this.directGroup() && (!this.ready || this.pendingHostGroup()) ? (): void => this.retryGroup() :
+        this.errorRow({ message: chatErrorText(this.locale,this.error),
+          onRetry: this.directGroup() && (!this.ready || this.pendingHostGroup()) ? (): void => this.retryGroup() :
             this.initialCreate > 0 && this.mode === 'cloud' && !this.reviewingCreate ? (): void => { void this.showCreate(); } : undefined })
       }
       if(!this.ready || this.pendingHostGroup() || this.createLoading){
@@ -550,7 +579,7 @@ export struct ChatHomePanel {
         ChatGroupCreatePanel({adapter:this.adapter,actors:this.cloudStore?.actors??[],companions:this.localCompanions,keyboardInset:this.conversationKeyboardInset,locale:this.locale,onCreated:(id:string,device:string):void=>{this.onGroupSelection(device, id);void this.openHost(id);},onReviewUnknown:():void=>this.reviewCreateResult()}).layoutWeight(1)
       }else if(this.mode==='host-list'){
         if(this.version>=0&&this.directory?.loading){LoadingProgress().width(32).height(32)}
-        if(this.version>=0&&this.directory?.error){UiInlineError({ message: chatErrorText(this.locale,this.directory.error) })}
+        if(this.version>=0&&this.directory?.error){this.errorRow({ message: chatErrorText(this.locale,this.directory.error), onRetry: undefined })}
         Refresh({ refreshing: this.pullRefreshing }) {
         List(){
           ForEach(this.hostRows(), (item: ResourceItem) => {
