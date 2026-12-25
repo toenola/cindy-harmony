@@ -76,6 +76,7 @@
       "name": "group169_select_copy",
       "value": "Salin"
     },
+    {"name": "group169_mentions_empty", "value": "Tidak ada sebutan yang belum dibaca"},
     {"name": "group169_timeline_empty_title", "value": "Belum ada pesan di grup ini"},
     {"name": "group169_timeline_empty_description", "value": "Katakan sesuatu untuk memulai, Rekan akan ikut menanggapi. @ satu Rekan agar hanya dia yang membalas."},
     {"name": "group169_table_add_row", "value": "Tambah baris"},

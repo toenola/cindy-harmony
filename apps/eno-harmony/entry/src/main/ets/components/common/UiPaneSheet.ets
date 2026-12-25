@@ -1,3 +1,4 @@
+import { DrawerGesture } from './TaskDrawer';
 import { FrameCallback, LengthMetrics, window } from '@kit.ArkUI';
 import { SheetBase } from './UiSurfaceModifiers';
 import { UI_GLASS_SCOPE } from './UiGlassScope';
@@ -421,6 +422,7 @@ export struct UiPaneSheet {
         this.paneExtent = extent;
       }
     })
+    .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
     .onDisAppear(() => this.onDismissed())
   }
 

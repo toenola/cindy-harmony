@@ -76,6 +76,7 @@
       "name": "group169_select_copy",
       "value": "录之"
     },
+    {"name": "group169_mentions_empty", "value": "无人 @ 君，耳根清净。"},
     {"name": "group169_timeline_empty_title", "value": "群议寂寂，尚待君开言"},
     {"name": "group169_timeline_empty_description", "value": "一言既出，众同伴应声而和。@ 某同伴，则唯彼作答。"},
     {"name": "group169_table_add_row", "value": "增一行"},

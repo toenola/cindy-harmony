@@ -527,6 +527,8 @@ export struct ChatResourceWorkspace {
       } else if (this.mentionError) {
         UiInlineError({ message: chatErrorText(this.locale, this.mentionError), actionLabel: chatStrings(this.locale).retry,
           onAction: (): void => { void this.openMentions(); } })
+      } else if (!this.mentionRows.length) {
+        UiEmptyState({ heading: $r('app.string.group169_mentions_empty') })
       } else {
         UiCard({ inset: 0 }) {
           ForEach(this.mentionRows, (row: Record<string, Object>) => {

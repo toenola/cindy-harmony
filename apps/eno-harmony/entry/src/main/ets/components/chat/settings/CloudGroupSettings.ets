@@ -1,3 +1,4 @@
+import { cloudMemberAvatar, groupAvatarEntry } from '../../../core/chat/ChatMemberAvatar';
 import { util } from '@kit.ArkTS';
 import { ChatActor, ChatAssistantComputer, ChatHttpError, ChatJoinDecision, ChatMember, ChatRead,
   chatDisplayName, chatManager } from '../../../core/chat/ChatModels';
@@ -6,14 +7,7 @@ import { ChatJoinRequestPage, cloudJoinPolicy } from '../../../core/chat/ChatJoi
 import { ChatStore } from '../../../core/chat/ChatStore';
 import { TeammateRosterEntry } from '../../../core/tasks/TeammateRoster';
 import { GroupInviteCandidate, GroupSettingsComputer, GroupSettingsData, GroupSettingsInput, GroupSettingsMember,
-  GroupSettingsSource, groupAvatarEntry } from './GroupSettingsModel';
-
-const ASSISTANT_AVATAR = 'cindy://avatar/preset/cindy';
-
-export function cloudMemberAvatar(member: ChatMember, name: string): TeammateRosterEntry {
-  return groupAvatarEntry(member.id, name,
-    member.assistant === true ? ASSISTANT_AVATAR : member.groupAvatar ?? member.avatar ?? '');
-}
+  GroupSettingsSource } from './GroupSettingsModel';
 
 export class CloudGroupSettings implements GroupSettingsSource {
   private readonly store: ChatStore;

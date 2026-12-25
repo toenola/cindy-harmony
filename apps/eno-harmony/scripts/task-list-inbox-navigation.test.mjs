@@ -75,11 +75,16 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
     (tokens + '\n' + common('TaskDrawer')).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
     ';return {drawerWidth,drawerSettlesOpen,DrawerGesture}')({Default:0},{Down:1, Up:2, Cancel:3},{GestureType:{PAN_GESTURE:'pan'}},{CONTINUE:'keep',REJECT:'yield'}, {get: () => right}, 'cindyDrawerRight')
   const down={type:1,touches:[{id:7}],changedTouches:[{id:7}]}
-  DrawerGesture.reserve(down)
-  assert.equal(DrawerGesture.accepts(160,820),false)
+  const pane = common('UiPaneSheet').split('  private pane()')[1];
+  const touchCallback = pane.match(/\.onTouch\((.*)\)\n    \.onDisAppear/)[1];
+  const touchPane = Function('DrawerGesture', 'return ' + stripTypeScriptTypes(touchCallback))(DrawerGesture);
   DrawerGesture.begin(down)
+  touchPane(down)
+  assert.equal(DrawerGesture.accepts(160,820),false)
+  touchPane({...down,type:2})
   assert.equal(DrawerGesture.accepts(160,820),true)
-  DrawerGesture.reserve(down)
+  DrawerGesture.begin(down)
+  touchPane(down)
   assert.equal(DrawerGesture.accepts(160,820),false)
   DrawerGesture.begin({...down,touches:[{id:12}],changedTouches:[{id:12}]})
   assert.equal(DrawerGesture.accepts(160,820),true)

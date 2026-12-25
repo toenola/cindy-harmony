@@ -76,6 +76,7 @@
       "name": "group169_select_copy",
       "value": "コピー"
     },
+    {"name": "group169_mentions_empty", "value": "未読のメンションはありません"},
     {"name": "group169_timeline_empty_title", "value": "このグループにはまだメッセージがありません"},
     {"name": "group169_timeline_empty_description", "value": "話しかけると仲間たちが会話を続けます。@ で仲間を指名すると、その仲間だけが返信します。"},
     {"name": "group169_table_add_row", "value": "行を追加"},

@@ -1,4 +1,5 @@
 import { TeammateRosterEntry } from '../tasks/TeammateRoster';
+import { cloudMemberAvatar } from './ChatMemberAvatar';
 import { markdownPlainText } from '../messages/MarkdownParser';
 import { chatDisplayName, ChatSnapshot, ChatBlock, ChatMessage, ChatMember, ChatRead, chatMessageText, compareChatSequence } from './ChatModels';
 import { botGroupListTaskTitle, isBotGroupListMessage, readBotGroupAssistantNotice, isBotGroupAssistantNoticeHidden } from './groupCards';
@@ -33,17 +34,12 @@ export function chatConversationSummary(snapshot: ChatSnapshot, self: string, at
     text = group && !body ? '' : `${name}: ${body}`.slice(0, 160);
   }
   const muted = main?.muted || snapshot.room.archived || !!snapshot.room.dissolved_at;
+  const members = snapshot.members.filter((member: ChatMember): boolean => member.state === 'joined')
+    .map((member: ChatMember): TeammateRosterEntry => cloudMemberAvatar(member, chatDisplayName(snapshot, member.id, member.name)));
   return { roomId: snapshot.room.id, text,
     unread: muted ? 0 : incoming.length, mentioned: !muted && incoming.some((m: ChatMessage): boolean => !!m.mentions?.includes(self)),
     timestamp: Math.max(Date.parse(snapshot.room.created_at) || 0, latest ? Date.parse(latest.createdAt) || 0 : 0),
-    members: snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined').slice(0, 5).map((member: ChatMember): TeammateRosterEntry => {
-      const row = new TeammateRosterEntry();
-      row.id = member.id;
-      row.name = chatDisplayName(snapshot, member.id, member.name);
-      row.avatarFallback = Array.from(row.name)[0] ?? '';
-      row.avatarValue = member.avatar ?? '';
-      row.avatarKind = row.avatarValue.startsWith('cindy://avatar/') ? 'asset' : row.avatarValue.startsWith('https://') ? 'image' : 'emoji';
-      return row;
-    }),
-    avatars: snapshot.members.filter((m: ChatMember): boolean => m.state === 'joined' && !!m.avatar).slice(0, 4).map((m: ChatMember): string => m.avatar ?? ''), head: snapshot.room.head ?? String(snapshot.room.revision) };
+    members: members.slice(0, 5),
+    avatars: members.filter((member: TeammateRosterEntry): boolean => !!member.avatarValue).slice(0, 4)
+      .map((member: TeammateRosterEntry): string => member.avatarValue), head: snapshot.room.head ?? String(snapshot.room.revision) };
 }

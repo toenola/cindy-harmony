@@ -488,6 +488,27 @@ test('rebuilding the main timeline after fullscreen input drops used topic ancho
   assert.equal(host.entryIndex(), -1);
 });
 
+test('cloud and hosted mention panels display the localized empty state only with no rows', () => {
+  const key = 'app.string.group169_mentions_empty';
+  const cases = [
+    ['ChatWorkspace', 'panelContent', { menu: 'mentions', version: 0, panelRows() { return this.rows; } }],
+    ['ChatResourceWorkspace', 'mentionsContent', { mentionsBusy: false, mentionError: '' }],
+  ];
+  for (const [page, builder, initial] of cases) {
+    const content = methods('../pages/chat/' + page, builder);
+    const branch = content.match(/else if (\([^\n]+\)) \{\n +(UiEmptyState\(\{ heading: \$r\('app.string.group169_mentions_empty'\) \}\))\n +}/);
+    assert.ok(branch, page);
+    const headings = [];
+    const render = Function('UiEmptyState', '$r', 'return function () { if ' + branch[1] + ' ' + branch[2] + '; }')(
+      ({ heading }) => headings.push(heading), value => value);
+    const state = { ...initial, rows: [], mentionRows: [] };
+    render.call(state);
+    state.rows = state.mentionRows = [{ id: 'mentioned' }];
+    render.call(state);
+    assert.deepEqual(headings, [key]);
+  }
+});
+
 test('bound table subtotals feed aggregate labels and both forms of send', async () => {
   const {
     richContentValues, richContentLabel, richContentUnavailable, richStructuredSend, editRichTable,

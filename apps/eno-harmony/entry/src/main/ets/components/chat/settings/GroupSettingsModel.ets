@@ -129,19 +129,6 @@ export interface GroupSettingsSource {
   decideJoinRequest(requestId: string, decision: ChatJoinDecision): Promise<void>;
 }
 
-export function groupAvatarEntry(id: string, name: string, avatar: string, deviceId: string = ''): TeammateRosterEntry {
-  const entry = new TeammateRosterEntry();
-  entry.id = id;
-  entry.deviceId = deviceId;
-  entry.name = name;
-  entry.avatarFallback = Array.from(name)[0] ?? '';
-  if (/^https:\/\//i.test(avatar)) entry.avatarKind = 'image';
-  else if (/^cindy:\/\/avatar\/preset\/(cindy|dash|lizi)$/.test(avatar)) entry.avatarKind = 'asset';
-  else if (avatar && avatar.length <= 16 && !/[a-zA-Z0-9/:\x00-\x1f]/.test(avatar)) entry.avatarKind = 'emoji';
-  if (entry.avatarKind) entry.avatarValue = avatar;
-  return entry;
-}
-
 export function groupMembership(members: GroupSettingsMember[], serverBacked: boolean): GroupMembership {
   const result = new GroupMembership();
   result.self = members.find((member: GroupSettingsMember): boolean => member.self);

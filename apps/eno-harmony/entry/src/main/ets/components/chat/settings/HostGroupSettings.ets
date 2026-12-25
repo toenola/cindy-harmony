@@ -1,3 +1,4 @@
+import { groupAvatarEntry } from '../../../core/chat/ChatMemberAvatar';
 import { ChatActor, ChatJoinDecision } from '../../../core/chat/ChatModels';
 import { ChatJoinRequestPage, hostedJoinControlAvailable, hostedJoinPolicy } from '../../../core/chat/ChatJoinControl';
 import { ChatResourceAction } from '../../../core/chat/ChatResourceAdapter';
@@ -5,7 +6,7 @@ import { ChatResourceStore } from '../../../core/chat/ChatResourceStore';
 import { readNum, readStr, recordOrEmpty } from '../../../core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../../../core/tasks/TeammateRoster';
 import { GroupInviteCandidate, GroupSettingsComputer, GroupSettingsData, GroupSettingsInput, GroupSettingsMember,
-  GroupSettingsSource, groupAvatarEntry } from './GroupSettingsModel';
+  GroupSettingsSource } from './GroupSettingsModel';
 
 const JOIN_FIELDS: string[] = ['joinScope', 'joinVerification', 'memberInvitePermission', 'botInvitePermission', 'disablePublicAddress'];
 

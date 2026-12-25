@@ -274,18 +274,19 @@ test('drawer groups and partners share a row with the host, preview and group at
     '', 'app.string.v165_group_no_messages', 'app.string.v165_group_preview_unavailable',
   ]);
   const makeSummary = Function('TeammateRosterEntry', 'chatDisplayName',
-    stripTypeScriptTypes(read('chat/ChatConversationSummary')) + ';return chatConversationSummary;');
+    stripTypeScriptTypes(read('chat/ChatMemberAvatar') + read('chat/ChatConversationSummary')) + ';return chatConversationSummary;');
   const summarize = makeSummary(class {}, (_snapshot, _id, name) => name);
   const snapshotWithAvatar = { room: cloudRoom, messages: [], members: [
-    { id: 'ada', name: 'Ada', state: 'joined', avatar: 'https://example.com/ada.png' },
-    { id: 'bob', name: 'Bob', state: 'joined', avatar: 'cindy://avatar/preset/cindy' },
+    { id: 'ada', name: 'Ada', state: 'joined', avatar: 'https://example.com/ada.png', groupAvatar: 'https://example.com/group-ada.png' },
+    { id: 'cindy', name: 'Cindy', state: 'joined', assistant: true },
+    { id: 'bob', name: 'Bob', state: 'joined', avatar: 'cindy://avatar/preset/dash' },
   ] };
   const [updated] = runtime.homeGroups([], [cloudRoom], [summarize(snapshotWithAvatar, 'me', () => '')], '');
   deck.visibleGroupMap.set(updated.key(), updated);
   deck.drawerCompanionEntry(updated.key());
   assert.equal(rows.at(-1).group?.key(), cloud.key());
   assert.deepEqual(rows.at(-1).group.members.map(member => [member.avatarKind, member.avatarValue]), [
-    ['image', 'https://example.com/ada.png'], ['asset', 'cindy://avatar/preset/cindy'],
+    ['image', 'https://example.com/group-ada.png'], ['asset', 'cindy://avatar/preset/cindy'], ['asset', 'cindy://avatar/preset/dash'],
   ]);
   deck.visibleTeammateByKey.set('partner', { ...teammate, avatarValue: 'https://example.com/replaced.png' });
   deck.teammateAvatarOnline = () => false;

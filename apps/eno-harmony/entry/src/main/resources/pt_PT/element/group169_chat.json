@@ -76,6 +76,7 @@
       "name": "group169_select_copy",
       "value": "Copiar"
     },
+    {"name": "group169_mentions_empty", "value": "Sem menções por ler"},
     {"name": "group169_timeline_empty_title", "value": "Ainda não há mensagens neste grupo"},
     {"name": "group169_timeline_empty_description", "value": "Diga algo para começar e os seus amigos participarão. Mencione um amigo com @ para que só ele responda."},
     {"name": "group169_table_add_row", "value": "Adicionar linha"},

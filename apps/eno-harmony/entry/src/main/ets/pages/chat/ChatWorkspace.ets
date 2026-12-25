@@ -8,7 +8,7 @@ import { UI_CONVERSATION_SEGMENT_MAX_WIDTH } from '../../components/common/UiSur
 import { ConversationHeaderSurface, ConversationHeaderButton } from '../../components/ConversationNavigation';
 import { ConversationContextSheet, conversationContextSheetOptions } from '../../components/ConversationContextSheet';
 import { ConversationScaffold } from '../../components/ConversationScaffold';
-import { cloudMemberAvatar } from '../../components/chat/settings/CloudGroupSettings';
+import { cloudMemberAvatar } from '../../core/chat/ChatMemberAvatar';
 import { ChatSelectText } from '../../components/chat/ChatSelectText';
 import { ChatRecentReactions, GROUP_REACTION_EMOJIS, quickGroupReactions } from '../../core/chat/ChatRecentReactions';
 import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
@@ -411,6 +411,8 @@ export struct ChatWorkspace {
       }
       if (this.version >= 0 && this.menu === 'topics' && this.topicsLoaded && !this.panelRows().length) {
         UiEmptyState({ heading: this.topicsEmptyText() })
+      } else if (this.version >= 0 && this.menu === 'mentions' && !this.panelRows().length) {
+        UiEmptyState({ heading: $r('app.string.group169_mentions_empty') })
       }
       if (this.version >= 0 && this.panelRows().length) {
         UiCard({ inset: 0 }) {

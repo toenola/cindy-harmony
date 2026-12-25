@@ -76,6 +76,7 @@
       "name": "group169_select_copy",
       "value": "复制"
     },
+    {"name": "group169_mentions_empty", "value": "没有未读的 @ 消息"},
     {"name": "group169_timeline_empty_title", "value": "群里还没有消息"},
     {"name": "group169_timeline_empty_description", "value": "说一句话开始，伙伴们会接着聊。@ 某位伙伴就只让它回答。"},
     {"name": "group169_table_add_row", "value": "添加一行"},

@@ -310,6 +310,7 @@ function hostedSettings(group, actions) {
   const settings = Function('host', '$r', stripTypeScriptTypes(readers.join('\n') + '\n' + join) + `
     class TeammateRosterEntry {}
     const hostedJoinPolicy = () => undefined;
+    ${strip(read('core/chat/ChatMemberAvatar.ets'))}
     ${strip(read('components/chat/settings/GroupSettingsModel.ets'))}
     ${strip(read('components/chat/settings/HostGroupSettings.ets'))}
     return new HostGroupSettings(host, 'mac', () => true, () => [], () => []);`)(host, key => key);
