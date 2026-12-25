@@ -163,16 +163,15 @@ test('a hidden notification before the dissolve response preserves success and t
     assert.equal(await instance.manage('dissolve', {}, 'dissolve-' + nextRoom), result);
     const view = Object.assign(new Panel(), {
       alive: true, settingsOpen: true, settingsGroupId: roomId, settingsDeviceId: '', mode: 'cloud',
-      cloudStore: instance, directGroup: () => false,
+      cloudStore: instance,
     });
     let closes = 0;
-    instance.closePage = () => { closes++; instance.page = null; };
+    view.closeGroup = () => { closes++; instance.page = null; };
     view.groupExited();
     assert.equal(view.settingsOpen, false);
     assert.equal(closes, nextRoom ? 0 : 1);
     assert.equal(instance.page?.snapshot.room.id, nextRoom);
     view.alive = false;
-    view.directGroup = () => true;
     view.closeGroup = () => assert.fail('An unmounted panel closed the active conversation');
     instance.page = null;
     view.groupExited();

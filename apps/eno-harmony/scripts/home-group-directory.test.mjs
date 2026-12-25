@@ -347,7 +347,7 @@ test('drawer group detail keeps the list hidden during loading and closes back t
     selectGroupDetail() {},
   });
   const panelForRequest = () => Object.assign(makePanel(), {
-    alive: true, foreground: true, ready: true, mode: 'cloud', cloudStore: store,
+    alive: true, foreground: true, ready: true, mode: 'cloud', reviewingCreate: false, cloudStore: store,
     initialCloudRoomId: drawer.chatDetailRequest.cloudRoomId,
     initialGroupId: drawer.chatDetailRequest.groupId,
     selectedDevice: drawer.chatDetailRequest.deviceId,
@@ -405,6 +405,86 @@ test('drawer group detail keeps the list hidden during loading and closes back t
   failedCloud.retryGroup();
   assert.deepEqual(calls.at(-1), ['cloud', group.id]);
   assert.equal(listVisible.call({ conversationOnly: failedCloud.directGroup(), store }), false);
+});
+
+test('canceling group creation or an invitation returns to the existing drawer without showing the legacy list', () => {
+  const source = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
+  const body = (text, name) => text.match(new RegExp('  private ' + name + '\\([\\s\\S]*?\\n  }'))[0];
+  const panel = source('components/chat/ChatHomePanel');
+  const home = source('pages/TaskListPage');
+  const drawer = Function('HomeModuleRequest', stripTypeScriptTypes('class Home {' +
+    ['openGroupCreate', 'openGroupInvitation', 'openDrawerChats', 'cancelDeferredHostedGroupRestore'].map(name => body(home, name)).join('\n') +
+    home.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0] + '}') + ';return new Home()')(class {});
+  Object.assign(drawer, { drawerOpen: true, groupCreateToken: 0, chatDetailVisit: 0, moduleDevice: () => 'pc',
+    setDrawer(open) { this.drawerOpen = open; }, listPaneShown() { return this.drawerOpen; },
+    updateKeyboardAvoidance() {}, selectGroupDetail() {} });
+  const make = Function(stripTypeScriptTypes('class Panel {' +
+    ['closeCreate', 'closeInvitation', 'closeGroup', 'groupBack', 'syncCloudVisibility', 'pendingHostGroup']
+      .map(name => body(panel, name)).join('\n') + '}') + ';return new Panel()');
+  const createHeader = panel.slice(panel.indexOf("else if(this.mode==='create'){this.headerBar("));
+  const backAction = createHeader.match(/onBack: (.*),/)[1];
+  const cancelCreate = Function(stripTypeScriptTypes('function cancel() { (' + backAction + ')(); }') + ';return cancel')();
+  for (const mode of ['create', 'invite']) {
+    if (mode === 'create') drawer.openGroupCreate('pc');
+    else drawer.openGroupInvitation('https://example.test/invite');
+    const panel = Object.assign(make(), { mode, alive: true, foreground: true, reviewingCreate: false, onClose: drawer.closeChatDetail,
+      cloudStore: { page: null }, onCloudVisibility: (_visible, listVisible) => assert.equal(listVisible, false),
+      services: { invitation: { phase: 'joining' } } });
+    panel.syncCloudVisibility();
+    assert.equal(drawer.drawerOpen, false);
+    if (mode === 'create') cancelCreate.call(panel);
+    else {
+      assert.equal(panel.groupBack(), true);
+      assert.ok(drawer.chatDetailRequest, 'an invitation stays open while joining');
+      panel.services.invitation.phase = 'preview';
+      assert.equal(panel.groupBack(), true);
+    }
+    assert.equal(drawer.drawerOpen, true);
+    assert.equal(drawer.chatDetailRequest, null);
+  }
+});
+
+test('a group opened from the legacy list handles settings, mentions and topics before leaving the room', async () => {
+  const source = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
+  const body = (text, name, prefix = 'private ') => text.match(new RegExp('  ' + prefix + name + '\\([\\s\\S]*?\\n  }'))[0];
+  const panel = source('components/chat/ChatHomePanel');
+  const chat = source('pages/chat/ChatWorkspace');
+  const panelMethods = ['openCloudSettings', 'openSettings', 'groupBack'].map(name => body(panel, name)).join('\n') +
+    panel.match(/^  private cloudBack[^\n]+$/m)[0] + panel.match(/^  private inCloudConversation[^\n]+$/m)[0];
+  const make = Function('CloudGroupSettings', stripTypeScriptTypes('class Panel {' +
+    body(panel, 'aboutToAppear', '') + panelMethods + '}') + ';return new Panel()');
+  const workspace = Function(stripTypeScriptTypes('class Chat {' +
+    ['openHeaderSettings', 'handlePaneBack', 'closeMenu'].map(name => body(chat, name)).join('\n') + '}') + ';return new Chat()')();
+  const store = { page: { snapshot: { room: { kind: 'group', id: 'team' } }, threadRootId: '' },
+    closePage() { this.page = null; }, async open() { this.page.threadRootId = ''; }, onChanged() {} };
+  let back;
+  const view = Object.assign(make(class { constructor(store) { this.store = store; } }), {
+    cloudStore: store, version: 0, mode: 'cloud', reviewingCreate: true, directGroup: () => false, reconcile() {},
+    registerBack(handler) { back = handler; }, getUIContext: () => ({ getFocusController: () => ({ clearFocus() {} }) }),
+    settingsClose() { this.settingsOpen = false; },
+  });
+  Object.assign(workspace, { store, gallery: [], publicImages: [], onSettings: () => view.openCloudSettings(),
+    run(action) { return action(); } });
+  view.cloudPaneBack = () => workspace.handlePaneBack();
+  view.aboutToAppear();
+  workspace.openHeaderSettings();
+  assert.ok(view.settingsOpen);
+  assert.equal(view.settingsSource.store, store);
+  assert.equal(typeof back, 'function');
+  assert.equal(back(), true);
+  assert.equal(view.settingsOpen, false);
+  workspace.menu = 'mentions';
+  assert.equal(back(), true);
+  assert.equal(workspace.menu, '');
+  assert.ok(store.page);
+  store.page.threadRootId = 'topic';
+  assert.equal(back(), true);
+  await Promise.resolve();
+  assert.equal(store.page.threadRootId, '');
+  assert.ok(store.page);
+  assert.equal(back(), true);
+  assert.equal(store.page, null);
+  assert.equal(back(), false);
 });
 
 test('releasing an old invitation or conversation cannot close the active cloud page', () => {
