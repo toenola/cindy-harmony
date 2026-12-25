@@ -91,7 +91,7 @@ export struct ConversationScaffold {
           this.measuredAccessories()
           Column() { this.composer() }.layoutWeight(1).width('100%')
         } else {
-          this.beforeMessages()
+          Column() { this.beforeMessages() }.width('100%').backgroundColor(this.surface).zIndex(1)
           this.messageArea()
           this.afterMessages()
           if (this.dockVisible) {

@@ -1,4 +1,5 @@
 import { MermaidDiagramView } from './MermaidDiagramView';
+import { DrawerGesture } from './common/TaskDrawer';
 import { uiFontSize, uiOverlayTransition } from './UiKit';
 
 @Component
@@ -34,6 +35,7 @@ export struct MessageDiagramViewer {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
+    .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
     .transition(uiOverlayTransition())
   }
 }

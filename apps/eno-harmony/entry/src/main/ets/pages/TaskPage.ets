@@ -2099,7 +2099,10 @@ export struct TaskPageContent {
         else this.closePaneSheet();
         return true;
       }
-      return this.dismissActiveComposerPicker();
+      if (this.dismissActiveComposerPicker()) return true;
+      if (!this.searchOpen || this.fullScreenInput) return false;
+      this.closeSearch();
+      return true;
     });
     this.pageLifecycleGeneration += 1;
     this.unsubs.push(AppServices.instance.modelRouting.onChanged((): void => {
@@ -8154,6 +8157,7 @@ export struct TaskPageContent {
     const hits = this.searchHits();
     this.searchActiveSourceKey = hits.length > 0 ? hits[0].sourceKey : '';
     this.focusedSearchItemKey = '';
+    if (hits.length > 0) this.focusSearchHit(hits[0]);
   }
 
   private focusSearchHit(hit: MessageSearchHit): void {
@@ -8304,6 +8308,10 @@ export struct TaskPageContent {
     const file = relative ?? workdirName(path);
     if (!AppServices.instance.canReadWorkdir(device, base)) return;
     this.onFolder?.(device, base, directory ? file : workdirParent(file), directory ? '' : file);
+  }
+
+  private searchInputId(): string {
+    return this.composerInputId + '-search';
   }
 
   private openSearch(): void {
@@ -9292,6 +9300,7 @@ export struct TaskPageContent {
       .height('100%')
       .position({ x: 0, y: 0 })
       .zIndex(100)
+      .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
       .transition(uiOverlayTransition())
     }
 
@@ -11099,6 +11108,10 @@ export struct TaskPageContent {
           .layoutWeight(1)
           .backgroundColor($r('app.color.bg_card'))
           .borderRadius(UI_RADIUS_PILL)
+          .id(this.searchInputId())
+          .onAppear((): void => {
+            setTimeout((): void => { focusControl.requestFocus(this.searchInputId()); }, 0);
+          })
           .onChange((value: string) => this.updateSearchQuery(value))
         if (this.searchQuery.trim().length > 0) {
           Text(this.searchHits().length === 0
