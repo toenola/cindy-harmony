@@ -1661,8 +1661,10 @@ struct TaskListPage {
       const request = new HomeModuleRequest(); request.kind = invitation.kind; request.invitation = invitation.invitation;
       request.deviceId = invitation.group?.deviceId ?? this.moduleDevice();
       request.groupId = invitation.group?.groupId ?? '';
-      if (request.kind === 'chat') this.openDrawerChats(request);
-      else { this.newSessionDraftOpen = false; this.setDrawer(false); this.openHomeModule(request); }
+      if (request.kind === 'chat') {
+        this.openDrawerChats(request);
+        if (request.groupId) this.selectGroupDetail(request.deviceId, request.groupId);
+      } else { this.newSessionDraftOpen = false; this.setDrawer(false); this.openHomeModule(request); }
       return;
     }
     this.tryOpenUsageCard();
@@ -3589,11 +3591,15 @@ struct TaskListPage {
   private openDrawerChats(request: HomeModuleRequest): void {
     this.cancelDeferredHostedGroupRestore();
     const current = this.chatDetailRequest;
-    if (current && this.selectedGroupKey && (request.createToken > 0 || (request.invitation && !request.groupId && !request.cloudRoomId))) {
-      const app = AppServices.instance;
-      const group = app.taskListPreferences.read().lastGroupViewed.get(app.auth.cacheAccountId);
-      if (group && this.selectedGroupKey === JSON.stringify(['group', group[0], group[1]])) {
-        request.returnGroup = { deviceId: group[0], groupId: group[1], restoreDrawer: current.restoreDrawer };
+    if (current && (request.createToken > 0 || (request.invitation && !request.groupId && !request.cloudRoomId))) {
+      if (!this.selectedGroupKey) {
+        request.returnGroup = current.returnGroup;
+      } else {
+        const app = AppServices.instance;
+        const group = app.taskListPreferences.read().lastGroupViewed.get(app.auth.cacheAccountId);
+        if (group && this.selectedGroupKey === JSON.stringify(['group', group[0], group[1]])) {
+          request.returnGroup = { deviceId: group[0], groupId: group[1], restoreDrawer: current.restoreDrawer };
+        }
       }
     }
     request.restoreDrawer = this.listPaneShown();
