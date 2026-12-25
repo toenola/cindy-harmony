@@ -26,7 +26,7 @@ export class HostGroupSettings implements GroupSettingsSource {
   }
 
   private allows(id: string): boolean {
-    return this.host.resource?.actions?.some((action: ChatResourceAction): boolean => action.id === id && action.disabled !== true) ?? false;
+    return this.host.resource?.actions?.some((action: ChatResourceAction): boolean => action.id === id && action.disabled === true) !== true;
   }
 
   private rows(group: Record<string, Object>, key: string): Record<string, Object>[] {
@@ -49,16 +49,22 @@ export class HostGroupSettings implements GroupSettingsSource {
     data.serverBacked = group['serverBacked'] === true;
     data.archived = group['archived'] === true;
     data.dissolved = !!group['dissolvedAt'];
-    data.online = this.online();
-    data.members = this.rows(group, 'members').map((member: Record<string, Object>): GroupSettingsMember =>
-      this.member(member, data.serverBacked));
+    data.online = this.online() && this.host.error !== 'SOURCE_OFFLINE';
+    if (typeof group['revision'] === 'number') data.revision = group['revision'] as number;
+    const speaking = this.rows(recordOrEmpty(group['round']), 'speakers')
+      .map((speaker: Record<string, Object>): string => readStr(speaker, 'botId'));
+    const members = this.rows(group, 'members');
+    data.members = members.map((member: Record<string, Object>): GroupSettingsMember =>
+      this.member(member, data.serverBacked, speaking));
+    const joined = data.serverBacked && members.some((member: Record<string, Object>): boolean =>
+      member['isSelf'] === true && !!readStr(member, 'actorId'));
     const mine = data.members.filter((member: GroupSettingsMember): boolean => member.self || member.own);
     const hostDecides = group['supportsSettingsManagement'] !== true;
     data.owner = data.serverBacked && !data.dissolved && mine.some((member: GroupSettingsMember): boolean => member.role === 'owner');
     data.manager = !data.dissolved && (hostDecides || data.owner ||
       mine.some((member: GroupSettingsMember): boolean => member.role === 'admin'));
     data.writable = data.manager && data.online && !data.archived && this.allows('update');
-    data.canInviteBots = data.writable && this.allows('add-member') && group['canInviteBots'] !== false;
+    data.canInviteBots = joined && data.writable && this.allows('add-member') && group['canInviteBots'] !== false;
     data.notificationMode = readStr(group, 'notificationMode') || 'all';
     data.notificationInherited = group['notificationModeInherited'] === true;
     data.computers = this.rows(group, 'assistantComputers').map((row: Record<string, Object>): GroupSettingsComputer => {
@@ -85,10 +91,10 @@ export class HostGroupSettings implements GroupSettingsSource {
     data.joinPolicy = hostedJoinPolicy(group);
     const support = data.support;
     const active = data.online && !data.archived && !data.dissolved;
-    support.rename = this.allows('update');
-    support.inviteBots = data.serverBacked && data.writable && this.allows('add-member');
-    support.notifications = group['supportsNotificationSettings'] === true && !!group['notificationMode'] && this.allows('notifications');
-    support.computers = Array.isArray(group['assistantComputers']) && this.allows('assistantDevice');
+    support.rename = true;
+    support.inviteBots = joined && data.writable && this.allows('add-member');
+    support.notifications = joined && group['supportsNotificationSettings'] === true && !!group['notificationMode'] && this.allows('notifications');
+    support.computers = joined && Array.isArray(group['assistantComputers']) && this.allows('assistantDevice');
     support.ownBots = group['supportsOwnBotRemoval'] === true;
     support.removeMember = group['supportsMemberRemoval'] === true && this.allows('remove-member');
     support.removeOwnBot = active && support.ownBots && this.allows('remove-member');
@@ -99,16 +105,19 @@ export class HostGroupSettings implements GroupSettingsSource {
     support.memberInvites = group['supportsMemberInvites'] === true && group['supportsJoinControl'] !== true;
     support.memberMentionAll = group['supportsMemberMentionAll'] === true;
     support.replyInThread = group['supportsBotReplyInThread'] === true;
-    support.assistant = group['supportsGroupAssistant'] === true && group['supportsAssistantManagement'] === true && this.allows('set-assistant');
+    support.assistant = group['supportsGroupAssistant'] === true && typeof group['assistantEnabled'] === 'boolean';
+    data.assistantWritable = data.writable && group['supportsAssistantManagement'] === true && data.revision !== undefined &&
+      this.allows('set-assistant');
     support.mentionAllBots = group['supportsMentionAudiences'] === true;
     support.speakingMode = !data.singleSpeaker;
-    support.archive = data.serverBacked && this.allows('delete');
-    support.leave = this.allows('leave');
-    support.dissolve = this.allows('dissolve');
+    support.archive = !hostDecides && this.allows('delete') &&
+      data.members.some((member: GroupSettingsMember): boolean => member.own && member.role === 'owner');
+    support.leave = joined && group['supportsGroupLeave'] === true && this.allows('leave');
+    support.dissolve = group['supportsDissolve'] === true && this.allows('dissolve');
     return data;
   }
 
-  private member(member: Record<string, Object>, serverBacked: boolean): GroupSettingsMember {
+  private member(member: Record<string, Object>, serverBacked: boolean, speaking: string[]): GroupSettingsMember {
     const row = new GroupSettingsMember();
     const botId = readStr(member, 'botId');
     row.id = readStr(member, 'actorId') || botId;
@@ -120,6 +129,7 @@ export class HostGroupSettings implements GroupSettingsSource {
     row.bot = !serverBacked || member['actorKind'] === 'bot';
     row.assistant = member['assistant'] === true;
     row.external = member['external'] === true;
+    row.answering = speaking.includes(botId);
     row.paused = readStr(member, 'status') === 'paused';
     row.role = readStr(member, 'role');
     row.access = readStr(member, 'guestAccess') || 'chat';
@@ -150,7 +160,7 @@ export class HostGroupSettings implements GroupSettingsSource {
       if (action === 'add-member') request['botId'] = request['actorId'];
     }
     if (['update', 'set-assistant', 'delete', 'add-member', 'remove-member', 'dissolve'].includes(action) &&
-      group?.['supportsSettingsManagement'] === true) request['expectedRevision'] = group['revision'];
+      group?.['supportsSettingsManagement'] === true && request['expectedRevision'] === undefined) request['expectedRevision'] = group['revision'];
     await this.host.perform(action, request);
   }
 

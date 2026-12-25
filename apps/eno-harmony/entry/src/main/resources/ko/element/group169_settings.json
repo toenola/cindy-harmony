@@ -393,6 +393,14 @@
       "value": "그룹에서 내보내기"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "이 그룹에서 진행 중인 요청이 중지됩니다. 별도로 시작한 작업은 계속 실행됩니다."
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "중지 후 내보내기"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "이 그룹에만 적용됩니다. 동반자는 계정에 유지됩니다."
     },

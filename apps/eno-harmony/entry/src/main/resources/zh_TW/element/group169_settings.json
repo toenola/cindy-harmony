@@ -393,6 +393,14 @@
       "value": "移出群聊"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "移出會停止它在本群的執行中請求。已獨立開啟的任務繼續執行。"
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "停止並移出"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "移出僅影響這個群，夥伴仍保留在你的帳號中。"
     },

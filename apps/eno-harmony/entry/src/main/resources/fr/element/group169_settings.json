@@ -393,6 +393,14 @@
       "value": "Retirer du groupe"
     },
     {
+      "name": "group169_remove_active_note",
+      "value": "Ses demandes en cours dans ce groupe seront arrêtées. Les tâches lancées indépendamment continueront."
+    },
+    {
+      "name": "group169_stop_remove",
+      "value": "Arrêter et retirer"
+    },
+    {
       "name": "group169_remove_own_scope",
       "value": "Cela ne concerne que ce groupe. Votre partenaire reste dans votre compte."
     },

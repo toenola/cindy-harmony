@@ -35,6 +35,7 @@ export class CloudGroupSettings implements GroupSettingsSource {
     const data = new GroupSettingsData();
     data.id = room.id;
     data.name = room.name;
+    data.revision = room.revision;
     data.picture = /^https:\/\//i.test(room.avatar ?? '') ? room.avatar ?? '' : '';
     data.topic = room.topic ?? '';
     data.description = room.description ?? '';
@@ -94,6 +95,7 @@ export class CloudGroupSettings implements GroupSettingsSource {
     support.memberInvites = store.capability('groupMemberInvites') && !support.joinControl;
     support.memberMentionAll = store.capability('groupMemberMentionAll');
     support.replyInThread = store.capability('groupBotReplyInThread');
+    data.assistantWritable = data.writable;
     support.assistant = store.capability('groupAssistant');
     support.mentionAllBots = store.capability('groupMentionAudiences');
     support.speakingMode = !data.singleSpeaker;
