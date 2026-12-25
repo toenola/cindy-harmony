@@ -487,6 +487,103 @@ test('a group opened from the legacy list handles settings, mentions and topics 
   assert.equal(back(), false);
 });
 
+test('group presentation and the create form survive a transient link change', () => {
+  const source = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
+  const panel = source('components/chat/ChatHomePanel');
+  const homeModule = source('components/HomeModulePanel');
+  const services = source('core/AppServices');
+  const getters = ['catalogOwnerScope', 'moduleScope'].map(name =>
+    services.match(new RegExp('  get ' + name + '\\([\\s\\S]+?\\n  }'))[0]).join('\n');
+  const route = { generation: 1, cacheScope: account => account };
+  const app = Function('RelayRoute', stripTypeScriptTypes('class Services {' + getters + '}') + ';return new Services()')({ instance: route });
+  Object.assign(app, { auth: { sessionEpoch: 1, isLoggedIn: true, cacheAccountId: 'me' }, linkGeneration: 1 });
+  const scope = homeModule.match(/(\w+): (AppServices\.instance\.\w+), selectedDevice: this\.request\.deviceId/);
+  const scopeValue = Function('AppServices', 'return ' + scope[2]).bind(null, { instance: app });
+  const methods = ['sourceChanged', 'push'].map(name => panel.match(new RegExp('  private ' + name + '\\([\\s\\S]*?\\n  }'))[0]).join('\n');
+  const online = panel.match(/this\.subscribeStatus\?\.\(((?:[\s\S]*?)\n    })\)/)[1];
+  const make = Function('ChatResourceAdapter', 'ChatHostDirectory', stripTypeScriptTypes('class Panel {' + methods +
+    'statusCallback() { return ' + online + '; }}') + ';return new Panel()');
+
+  for (const mode of ['host', 'create']) {
+    const directory = { dispose: () => { disposed++; } };
+    let disposed = 0;
+    const adapter = { dispose() {} };
+    const pending = [{ clientId: 'sent', state: 'sending' }];
+    const host = { pending, groupId: 'group', disconnects: 0, refreshes: 0,
+      disconnect() { this.disconnects++; }, refresh() { this.refreshes++; } };
+    const view = Object.assign(make(class {}, class { onChanged() {} }), {
+      alive: true, ready: true, selectedDevice: 'pc', activeHostDevice: 'pc', mode, foreground: true, directory, adapter,
+      settingsOpen: mode === 'host', host: mode === 'host' ? host : null,
+      current: () => true, resourceInvoke() {}, scopedInvoke() {}, syncCloudVisibility() {}, receiveInitialCreate() {},
+      releaseHost() { this.host = null; this.settingsOpen = false; },
+    });
+    view[scope[1]] = scopeValue();
+    view.hostSource = JSON.stringify([view[scope[1]], 'pc']);
+    view.statusCallback()('offline');
+    view.push('pc', 'link-closed', 'transport');
+    const oldModuleScope = app.moduleScope;
+    app.linkGeneration++;
+    assert.notEqual(app.moduleScope, oldModuleScope);
+    view[scope[1]] = scopeValue();
+    view.sourceChanged();
+    view.statusCallback()('online');
+    assert.equal(view.mode, mode);
+    assert.equal(view.directory, directory);
+    assert.equal(view.adapter, adapter);
+    assert.equal(disposed, 0);
+    if (mode === 'host') {
+      assert.equal(view.settingsOpen, true);
+      assert.equal(view.host, host);
+      assert.equal(view.host.pending, pending);
+      assert.equal(host.refreshes, 1);
+    }
+    view.selectedDevice = 'other-pc';
+    view.sourceChanged();
+    assert.equal(view.mode, 'cloud');
+    assert.equal(view.host, null);
+    assert.equal(disposed, 1);
+  }
+});
+
+test('creating a group displays loading until the capability probe settles and can retry an error', async () => {
+  const panel = readFileSync(new URL('../entry/src/main/ets/components/chat/ChatHomePanel.ets', import.meta.url), 'utf8');
+  const method = panel.match(/  private async showCreate\([\s\S]*?\n  }/)[0];
+  const make = Function(stripTypeScriptTypes('class Panel {' + method + '}') + ';return new Panel()');
+  const probe = Promise.withResolvers();
+  const view = Object.assign(make(), { alive: true, selectedDevice: 'pc', mode: 'cloud', directory: { probe: () => probe.promise },
+    syncCloudVisibility() {} });
+  const first = view.showCreate();
+  assert.equal(view.createLoading, true);
+  assert.equal(view.mode, 'cloud');
+  probe.reject(new Error('SOURCE_OFFLINE'));
+  await first;
+  assert.equal(view.createLoading, false);
+  assert.equal(view.error, 'SOURCE_OFFLINE');
+  view.directory.probe = async () => true;
+  await view.showCreate();
+  assert.equal(view.error, '');
+  assert.equal(view.createLoading, false);
+  assert.equal(view.mode, 'create');
+});
+
+test('a departing group cannot clear the new group’s registered back handler', () => {
+  const page = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8');
+  const start = page.indexOf('registerBack:', page.indexOf('ForEach(this.chatDetailRequest ?'));
+  const callback = page.slice(start + 'registerBack:'.length, page.indexOf(',\n          onClose:', start));
+  const register = Function(stripTypeScriptTypes('function register(request) { return ' + callback + '; }') + '\nreturn register;')();
+  const old = { presentationId: 1 }, active = { presentationId: 2 };
+  const pageState = { chatDetailRequest: old };
+  const backOld = register.call(pageState, old);
+  backOld(() => false);
+  pageState.chatDetailRequest = active;
+  const backActive = register.call(pageState, active);
+  backActive(() => true);
+  backOld(undefined);
+  assert.equal(pageState.chatDetailBack?.(), true);
+  backActive(undefined);
+  assert.equal(pageState.chatDetailBack, undefined);
+});
+
 test('releasing an old invitation or conversation cannot close the active cloud page', () => {
   const source = readFileSync(new URL('../entry/src/main/ets/core/CloudChatRuntime.ets', import.meta.url), 'utf8');
   const methods = source.slice(source.indexOf('  claimNavigation()'), source.indexOf('  setVisible('));

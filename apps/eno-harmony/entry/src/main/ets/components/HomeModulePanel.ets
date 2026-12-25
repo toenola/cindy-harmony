@@ -330,7 +330,7 @@ export struct HomeModulePanel {
     } else if (this.request.kind === 'chat' && this.chatReady) {
       ChatHomePanel({ conversationKeyboardInset: this.conversationKeyboardInset, conversationBottomInset: this.conversationBottomInset, cloudStore: this.cloud, cloudApi: AppServices.instance.cloudChat.api,
         auth: AppServices.instance.auth, secureStore: AppServices.instance.privateClientStorage,
-        scopeKey: AppServices.instance.moduleScope, selectedDevice: this.request.deviceId,
+        ownerScope: AppServices.instance.catalogOwnerScope, selectedDevice: this.request.deviceId,
         current: (): boolean => this.alive && AppServices.instance.cloudChat.ownsNavigation(this.chatNavigation)
           && this.cloud === AppServices.instance.cloudChat.store && AppServices.instance.auth.isLoggedIn,
         resourceInvoke: (device: string, channel: string, args: Object[]): Promise<Object | undefined> =>

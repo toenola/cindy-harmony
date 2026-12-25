@@ -3877,7 +3877,11 @@ struct TaskListPage {
       ForEach(this.chatDetailRequest ? [this.chatDetailRequest] : [], (request: HomeModuleRequest) => {
         HomeModulePanel({ request: request, conversationDetail: true, conversationKeyboardInset: this.detailKeyboardInset(),
           conversationBottomInset: this.detailComposerBottomInset(), localCompanions: this.scopedTeammates(),
-          registerBack: (handler: (() => boolean) | undefined): void => { this.chatDetailBack = handler; },
+          registerBack: (handler: (() => boolean) | undefined): void => {
+            if (handler || !this.chatDetailRequest || this.chatDetailRequest.presentationId === request.presentationId) {
+              this.chatDetailBack = handler;
+            }
+          },
           onClose: this.closeChatDetail, passiveGroupRestore: this.groupRestorePending(request),
           onRestoredInteraction: (): void => this.confirmGroupRestore(request.presentationId),
           onUnavailableRestore: (): void => this.unavailableGroupRestore(request.presentationId),

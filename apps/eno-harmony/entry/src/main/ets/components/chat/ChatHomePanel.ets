@@ -78,7 +78,7 @@ export struct ChatHomePanel {
   onGroupSelection: (device: string, group: string) => void = (): void => {};
   /** 首页「+ → 新建群聊」选定电脑后的一次性入口；每次点击递增，0 表示没有。 */
   @Prop @Watch('receiveInitialCreate') initialCreate:number=0;
-  @Prop @Watch('reconcile') scopeKey:string='';
+  @Prop @Watch('reconcile') ownerScope:string='';
   @Prop @Watch('reconcile') foreground:boolean=true;
   @Prop @Watch('sourceChanged') selectedDevice:string='';
   @Prop locale:string='zh-CN';
@@ -102,6 +102,7 @@ export struct ChatHomePanel {
   @State private mode:string='cloud';
   @State private reviewingCreate: boolean = false;
   @State private ready:boolean=false;
+  @State private createLoading: boolean = false;
   @State private version:number=0;
   @State private error:string='';
   @State private settingsOpen: boolean = false;
@@ -231,8 +232,9 @@ export struct ChatHomePanel {
   }
   private sourceChanged():void{
     if(!this.alive||!this.ready)return;
-    const source=JSON.stringify([this.scopeKey,this.selectedDevice]);if(source===this.hostSource)return;this.hostSource=source;
+    const source=JSON.stringify([this.ownerScope,this.selectedDevice]);if(source===this.hostSource)return;this.hostSource=source;
     this.offDirectory?.();this.directory?.dispose();this.adapter?.dispose();this.releaseHost();this.directory=null;this.adapter=null;
+    this.createLoading = false;
     if(this.mode.startsWith('host')||this.mode==='create')this.mode='cloud';
     if(this.selectedDevice&&this.resourceInvoke){
       const adapter=new ChatResourceAdapter(this.scopedInvoke(),this.selectedDevice,this.locale);this.adapter=adapter;
@@ -244,7 +246,7 @@ export struct ChatHomePanel {
   private receiveInitialCreate():void{
     const token=this.initialCreate;
     if(token<=0||!this.alive||!this.ready||!this.foreground||!this.current()||!this.selectedDevice||this.mode==='invite')return;
-    if(this.hostSource!==JSON.stringify([this.scopeKey,this.selectedDevice]))return;
+    if(this.hostSource!==JSON.stringify([this.ownerScope,this.selectedDevice]))return;
     const key=JSON.stringify([this.prepared,this.selectedDevice,token]);if(key===this.createSeen)return;
     this.createSeen=key;this.showCreate();
   }
@@ -253,7 +255,25 @@ export struct ChatHomePanel {
     if(old){this.settingsOpen=false;const drain=old.shutdown();this.closeTail=this.closeTail.catch(():void=>{}).then(():Promise<void>=>drain).then(():void=>{remove?.();},():void=>{remove?.();});}
   }
   private async showHostList():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}this.mode='host-list';this.syncCloudVisibility();this.releaseHost();await this.directory?.refresh();}
-  private async showCreate():Promise<void>{if(!this.selectedDevice){this.onSelectDevice?.();return;}if(!this.directory){this.hostSource='';this.sourceChanged();}try{if(!await this.directory?.probe())throw new Error('UNSUPPORTED_OPERATION');this.mode='create';this.error='';this.syncCloudVisibility();}catch(e){this.error=e instanceof Error?e.message:'CHAT_UNAVAILABLE';}}
+  private async showCreate(): Promise<void> {
+    if (!this.selectedDevice) { this.onSelectDevice?.(); return; }
+    if (this.createLoading) return;
+    if (!this.directory) { this.hostSource = ''; this.sourceChanged(); }
+    const directory = this.directory;
+    this.createLoading = true;
+    this.error = '';
+    try {
+      const supported = await directory?.probe();
+      if (!this.alive || directory !== this.directory) return;
+      if (!supported) throw new Error('UNSUPPORTED_OPERATION');
+      this.mode = 'create';
+      this.syncCloudVisibility();
+    } catch (error) {
+      if (this.alive && directory === this.directory) this.error = error instanceof Error ? error.message : 'CHAT_UNAVAILABLE';
+    } finally {
+      if (this.alive && directory === this.directory) this.createLoading = false;
+    }
+  }
 
   private directGroup(): boolean {
     return !!(this.initialGroupId || this.initialCloudRoomId);
@@ -374,9 +394,12 @@ export struct ChatHomePanel {
   private push(device:string,channel:string,payload:Object|undefined):void{
     if(!this.alive||!this.current()||device!==(this.host ? this.activeHostDevice : this.selectedDevice))return;
     if (channel === 'link-closed') {
-      if (this.host && payload !== 'revoked') { this.host.disconnect(); return; }
+      if (payload !== 'revoked') {
+        this.host?.disconnect();
+        return;
+      }
       if (this.host || this.mode === 'host-list') this.hostOpenFailed('SOURCE_OFFLINE');
-      this.directory?.dispose(); this.directory = null; this.hostSource = '';
+      this.directory?.dispose(); this.directory = null; this.hostSource = ''; this.createLoading = false;
       return;
     }
     if (channel === 'link-opened' && this.foreground && this.mode === 'host' && this.host?.error === 'SOURCE_OFFLINE') {
@@ -498,7 +521,7 @@ export struct ChatHomePanel {
           title: this.title || chatStrings(this.locale).groups,
           onBack: (): void => this.closeGroup(),
           backEnabled: true,
-          showCreate: this.reviewingCreate || (this.initialCreate > 0 && !!this.error),
+          showCreate: this.reviewingCreate,
         })}
       }
       if(this.mode==='host-list'){
@@ -509,9 +532,10 @@ export struct ChatHomePanel {
       }
       if(this.error){
         UiInlineError({ message: chatErrorText(this.locale,this.error), actionLabel: chatStrings(this.locale).retry,
-          onAction: this.directGroup() && (!this.ready || this.pendingHostGroup()) ? (): void => this.retryGroup() : undefined })
+          onAction: this.directGroup() && (!this.ready || this.pendingHostGroup()) ? (): void => this.retryGroup() :
+            this.initialCreate > 0 && this.mode === 'cloud' && !this.reviewingCreate ? (): void => { void this.showCreate(); } : undefined })
       }
-      if(!this.ready || this.pendingHostGroup()){
+      if(!this.ready || this.pendingHostGroup() || this.createLoading){
         if(!this.error){LoadingProgress().width(32).height(32)}
       }
       else if(this.mode==='invite'){
