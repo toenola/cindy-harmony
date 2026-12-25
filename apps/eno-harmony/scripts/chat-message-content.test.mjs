@@ -641,6 +641,64 @@ test('hosted group controls react to the first resource after opening an existin
   }
 });
 
+test('hosted group pending rows appear after send failure and disappear during retry', async () => {
+  const storeSource = ['chat/ChatSendActivity', 'chat/ChatResourceStore'].map(read).join('\n')
+    .replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const { Store, activity } = Function('chatError', stripTypeScriptTypes(storeSource) +
+    '\nreturn { Store: ChatResourceStore, activity: chatSendActivity };')(error => error.message);
+  const attempts = Array.from({ length: 2 }, () => ({ started: Promise.withResolvers(), reply: Promise.withResolvers() }));
+  const requests = [];
+  const store = new Store('me', 'group', {
+    deviceId: 'pc',
+    get: async () => ({ blocks: [{ primitive: 'bot-group-chat', data: { messages: [] } }] }),
+    act(_resource, action, input) {
+      const attempt = attempts[requests.length];
+      requests.push([action, input.clientId, input.text]);
+      attempt.started.resolve();
+      return attempt.reply.promise;
+    },
+  }, { write: async () => {} });
+  await store.refresh();
+
+  const dock = methods('../pages/chat/ChatResourceWorkspace', 'conversationDockAccessories');
+  const start = dock.indexOf('ForEach(');
+  const rowSource = dock.slice(start, dock.indexOf('\n      if (', start));
+  const renderPending = Function('UiActionButton', 'chatStrings',
+    'return ' + stripTypeScriptTypes(rowSource
+      .replace('ForEach(', 'Array.from(')
+      .replace(/Row\([^\n]*\) \{[\s\S]*?(?=UiActionButton)/, 'return ')
+      .replace(/\n        \}\.width[^\n]*\n      \}, [^\n]+/, '\n      })')));
+  const view = { store, version: 0, locale: 'en' };
+  let rows = [];
+  store.onChanged(() => {
+    view.version++;
+    rows = renderPending.call(view, button => button, () => ({ retry: 'Retry' }));
+  });
+
+  const sending = store.send('Hello', [], 'message');
+  await attempts[0].started.promise;
+  assert.equal(store.pending[0].state, 'sending');
+  assert.deepEqual(rows, []);
+  attempts[0].reply.reject(new Error('SEND_FAILED'));
+  await sending;
+  assert.equal(store.pending[0].state, 'unknown');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, 'Retry');
+  assert.notEqual(rows[0].actionEnabled, false);
+
+  const retryFinished = Promise.withResolvers();
+  const stop = activity.onIdle(retryFinished.resolve);
+  rows[0].onAction();
+  await attempts[1].started.promise;
+  assert.deepEqual(rows, []);
+  attempts[1].reply.resolve();
+  await retryFinished.promise;
+  stop();
+  assert.deepEqual(rows, []);
+  assert.deepEqual(store.pending, []);
+  assert.deepEqual(requests, [['send', 'message', 'Hello'], ['send', 'message', 'Hello']]);
+});
+
 test('the built-in Cindy portrait appears on group messages and thread replies', () => {
   const presentation = read('chat/ChatTimelinePresentation').replace(/^export /gm, '');
   const avatars = read('chat/ChatMemberAvatar').replace(/^import .*$/gm, '').replace(/^export /gm, '');

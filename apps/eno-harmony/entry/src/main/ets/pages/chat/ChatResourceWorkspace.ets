@@ -726,11 +726,13 @@ export struct ChatResourceWorkspace {
           }
         }.padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
       }
-      ForEach(this.version >= 0 ? this.store?.pending ?? [] : [], (pending: ChatHostPending) => {
+      ForEach(this.version >= 0 ?
+        this.store?.pending.filter((pending: ChatHostPending): boolean => pending.state !== 'sending') ?? [] : [],
+        (pending: ChatHostPending) => {
         Row({ space: UI_SPACE_INLINE }) {
           Text(pending.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, pending.state))
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-          UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: pending.state !== 'sending',
+          UiActionButton({ label: chatStrings(this.locale).retry, compact: true,
             onAction: (): void => { this.store?.retry(pending.clientId); } })
         }.width('100%').padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
       }, (pending: ChatHostPending): string => pending.clientId + ':' + pending.state)
