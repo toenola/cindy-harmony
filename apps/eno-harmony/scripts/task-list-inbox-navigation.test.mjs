@@ -847,3 +847,21 @@ test('folding or rotating only limits the shown width and keeps the remembered o
   assert.equal(page.listPaneWidth(), 410)
   assert.equal(page.drawerPreferredWidth, 410)
 })
+
+test('the collapsed in-progress summary names only project tasks and prefers the project alias', () => {
+  const start = source.indexOf('  private workingProjects(')
+  const method = source.slice(start, source.indexOf('\n  }', start) + 4)
+  const sessionProjectDirectory = session => session.projectDir || session.workingDir
+  const aliases = { '/code/alpha': 'Launch' }
+  const Home = Function('AppServices', 'sessionProjectDirectory', 'taskProjectName', stripTypeScriptTypes('class Home {' + method + '}') + ';return Home')(
+    { instance: { taskProjectAliases: { resolve: (_device, [session]) => aliases[sessionProjectDirectory(session)] ?? '' } } },
+    sessionProjectDirectory, path => path.split('/').at(-1))
+  const row = (workspaceKind, workingDir, projectDir = '', extra = {}) =>
+    ({ deviceId: 'pc', session: { workspaceKind, workingDir, projectDir, ...extra } })
+  const summary = (...rows) => new Home().workingProjects({ rows })
+  const chat = row('dialogue', '/chats/01f13309-8f6b-43c1-9d1e-000000000000')
+  assert.equal(summary(chat, row('project', '')), '')
+  assert.equal(summary(chat, row('project', '/code/beta'), row('project', '/worktrees/x', '/code/beta')), 'beta')
+  assert.equal(summary(row('project', '/code/alpha'), row('project', '/code/beta', '', { source: 'scheduler' })), 'Launch · beta')
+  assert.equal(summary(...['a', 'b', 'c', 'd'].map(name => row('project', '/code/' + name))), 'a · b · c…')
+})

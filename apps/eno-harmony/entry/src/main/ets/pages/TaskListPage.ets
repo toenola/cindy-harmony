@@ -5923,9 +5923,11 @@ struct TaskListPage {
   private workingProjects(section: InboxSection): string {
     const names = new Set<string>();
     for (const entry of section.rows) {
-      const directory = sessionProjectDirectory(entry.session);
-      const name = taskProjectName(directory);
-      if (!directory || !name || names.has(name)) continue;
+      const session = entry.session;
+      if (session.workspaceKind === 'dialogue' || !session.workingDir) continue;
+      const name = AppServices.instance.taskProjectAliases.resolve(entry.deviceId, [session])
+        || taskProjectName(sessionProjectDirectory(session));
+      if (names.has(name)) continue;
       if (names.size === 3) return Array.from(names).join(' · ') + '…';
       names.add(name);
     }

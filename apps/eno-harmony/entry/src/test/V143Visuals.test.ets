@@ -9,7 +9,7 @@ import { PickerPillPresentation, pickerComputerSources, pickerSourceKey } from '
 import { modelQuotaBarLayout, modelQuotaLevel } from '../main/ets/core/model-routing/ModelQuotaBarLayout';
 import { MODEL_SOURCE_ALL, MODEL_SOURCE_FAVORITES, MODEL_SOURCE_SMART, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource,
   filterPluginsBySource, modelSourceTiles, pluginSourceKey, sourceShowsRoutes } from '../main/ets/core/model-routing/ModelSourceRail';
-import { PluginEngine } from '../main/ets/core/plugin-engines/PluginEngines';
+import { PluginEngine, normalizePluginEngines, remotePluginRows } from '../main/ets/core/plugin-engines/PluginEngines';
 import { OrcaWorkerModelChoice } from '../main/ets/core/tasks/OrcaWorkerCreation';
 import { ORCA_PERMISSION_DEFAULT, orcaWorkerCatalogDefault, orcaWorkerChoiceFromOption, orcaWorkerErrorString,
   orcaWorkerHostModelOptions, orcaWorkerOptionAvailable, orcaWorkerOptionForChoice, orcaWorkerPermissionKeys, orcaWorkerRoleStarterTask,
@@ -123,6 +123,18 @@ export default function v143VisualsTests(): void {
       expect(tiles[3].remote).assertTrue();
       expect(tiles[3].startsComputer).assertTrue();
       expect(tiles[4].startsComputer).assertFalse();
+    });
+
+    it('shows Google Gemini with its built-in mark and other plugins with their own icon', 0, () => {
+      const engines = normalizePluginEngines(JSON.parse('[{"name":"Google Gemini","providerId":"acp-plugin:agy:agy",'
+        + '"harnessBrand":"antigravity","iconDataUrl":"data:image/svg+xml;charset=utf-8,%3Csvg%3E"},'
+        + '{"name":"Other","providerId":"acp-plugin:other:one","iconDataUrl":"data:image/png;base64,AA=="}]') as Object);
+      const tiles = modelSourceTiles([], remotePluginRows(engines, 'pc-2', 'Studio'), 'host', 'Mac', false, false, labels());
+      expect(tiles[1].mark).assertEqual('gemini');
+      expect(tiles[1].iconUrl).assertEqual('');
+      expect(tiles[1].remote).assertTrue();
+      expect(tiles[2].mark).assertEqual('');
+      expect(tiles[2].iconUrl).assertEqual('data:image/png;base64,AA==');
     });
 
     it('filters model groups and plugin engines by the selected source', 0, () => {
