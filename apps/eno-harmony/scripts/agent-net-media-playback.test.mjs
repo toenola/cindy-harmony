@@ -101,9 +101,11 @@ test('every preview plays through the shared player', () => {
 
 function toolMedia(resolve) {
   const opened = [], toasts = [];
-  const { Page } = Function('uiToast', stripTypeScriptTypes(ets('core/files/InlineFile') + '\nclass Page {'
-    + ['beginFilePreview', 'openToolMedia'].map(name => method(read('pages/TaskPage'), name)).join('\n') + '}') + '\nreturn { Page };')(
-    (_, text) => toasts.push(text));
+  const taskPage = read('pages/TaskPage');
+  const { Page } = Function('uiToast', 'getContext', stripTypeScriptTypes([ets('core/files/InlineFile'), ets('core/files/FileReference'),
+    taskPage.match(/^function fileTitleOf\([\s\S]*?\n\}/m)[0]].join('\n') + '\nclass Page {'
+    + ['beginFilePreview', 'openToolMedia', 'sharePreviewFile', 'closeFilePreview'].map(name => method(taskPage, name)).join('\n') + '}',
+  { mode: 'transform' }) + '\nreturn { Page };')((_, text) => toasts.push(text), () => ({}));
   const page = Object.assign(new Page(), { filePreviewGeneration: 0, filePreviewOpen: false, pageLifecycleGeneration: 1,
     isCurrentPageLifecycle: () => true, releaseFilePreviewPages() {}, getUIContext: () => ({}), v12String: key => key,
     resolveDownloadableUrl: resolve, openUrl: url => opened.push(url) });
@@ -119,10 +121,41 @@ test('tool media read over Agent-Net opens in the preview, not in the browser', 
     [true, 'ready', 'clip', inline('media'), clip.url]);
 });
 
-test('tool media with a relay address keeps opening as before', async () => {
-  const t = toolMedia(async () => 'https://files/clip.mp4');
+test('tool media with a relay address plays in the preview, is shared from a fresh address, and stops on close', async () => {
+  const resolved = [], shared = [];
+  const t = toolMedia(async raw => { resolved.push(raw); return 'https://files/signed-' + resolved.length; });
+  Object.assign(t.page, { absoluteRemoteFilePath: () => '', filePreviewIsPdf: () => false,
+    remoteFileService: { shareUrl: async (_, url, title) => { shared.push([url, title]); } } });
   await t.page.openToolMedia(clip);
-  assert.deepEqual([t.opened, t.page.filePreviewOpen], [['https://files/clip.mp4'], false]);
+  assert.deepEqual(t.opened, []);
+  assert.deepEqual([t.page.filePreviewOpen, t.page.filePreviewStatus, t.page.filePreviewTitle, t.page.filePreviewMediaUrl],
+    [true, 'ready', 'clip', 'https://files/signed-1']);
+  await t.page.sharePreviewFile();
+  assert.deepEqual([resolved, shared], [[clip.url, clip.url], [['https://files/signed-2', 'clip']]]);
+  t.page.closeFilePreview();
+  assert.deepEqual([t.page.filePreviewOpen, t.page.filePreviewMediaUrl], [false, '']);
+});
+
+test('untitled tool media is named after its file so a shared copy keeps the extension', async () => {
+  const t = toolMedia(async () => 'https://files/signed');
+  await t.page.openToolMedia({ kind: 'video', title: '', url: 'cindy-media://blobs/abc.mp4', mimeType: '' });
+  assert.equal(t.page.filePreviewTitle, 'abc.mp4');
+});
+
+test('sharing a relay file is not cut off at the 5 MB default of the system request', async () => {
+  const size = 6 * 1024 * 1024;
+  const http = { RequestMethod: { GET: 'GET' }, HttpDataType: { ARRAY_BUFFER: 2 }, createHttp: () => ({ destroy() {},
+    request(_, options, done) {
+      if (size > (options.maxLimit ?? 5 * 1024 * 1024)) done({ message: 'too large' });
+      else done(undefined, { responseCode: 200, result: new ArrayBuffer(size) });
+    } }) };
+  const network = read('network/HarmonyHttp');
+  const start = network.indexOf('  downloadBytes(');
+  const limit = read('core/files/WorkdirDownload').match(/const WORKDIR_DOWNLOAD_MAX_BYTES = .*;/)[0];
+  const share = read('core/files/RemoteFileService').match(/^async function shareBytes\([\s\S]*?\n\}/m)[0];
+  const { shareBytes } = Function('http', stripTypeScriptTypes([limit, 'class HarmonyHttp {' + network.slice(start, network.indexOf('\n  }\n', start) + 5) + '}',
+    share].join('\n')) + '\nreturn { shareBytes };')(http);
+  assert.equal((await shareBytes('https://files/clip.mp4')).byteLength, size);
 });
 
 test('media over the Agent-Net limit is explained in tool results, group chats and drafts', async () => {

@@ -9,6 +9,7 @@ import { zlib } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { decodeInlineFile, exceedsAgentNetFileLimit } from './InlineFile';
+import { WORKDIR_DOWNLOAD_MAX_BYTES } from './WorkdirDownload';
 import { DeliveredFile, distinctShareNames, FILE_SHARE_BATCH_LIMIT } from '../messages/DeliveredFiles';
 
 function safeFileName(value: string): string {
@@ -38,7 +39,7 @@ export function shareFailureKind(message: string): string {
 }
 
 async function shareBytes(url: string): Promise<ArrayBuffer> {
-  if (/^https?:\/\//i.test(url)) return new HarmonyHttp().downloadBytes(url);
+  if (/^https?:\/\//i.test(url)) return new HarmonyHttp().downloadBytes(url, undefined, WORKDIR_DOWNLOAD_MAX_BYTES);
   const inline = decodeInlineFile(url);
   if (inline === null) throw new Error('INVALID_MEDIA_RESPONSE');
   return inline;
