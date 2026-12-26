@@ -4,6 +4,7 @@ import { loadTextAttachmentPreview, readTextAttachmentPreview, TextAttachmentPre
 import { TEXT_PREVIEW_BINARY } from '../core/files/TextPreviewFile';
 import { TextPreviewPages } from '../core/files/TextPreviewPages';
 import { PagedTextDocument } from '../components/common/PagedTextDocument';
+import { ManualKeyboardAvoidance } from '../components/common/ManualKeyboardAvoidance';
 import { DraftFileSource } from '../components/common/ComposerDraftFilePreview';
 import { FileMediaPlayer } from '../components/common/FileMediaPlayer';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
@@ -219,6 +220,7 @@ import { ModelRoutingPanel } from '../components/model-routing/ModelRoutingPanel
 import { modelRoutingLabels } from '../components/ModelRoutingCopy';
 import { HarmonyHttp } from '../network/HarmonyHttp';
 import { isTextFileReference, splitFileReferenceLocation } from '../core/files/FileReference';
+import { exceedsAgentNetFileLimit } from '../core/files/InlineFile';
 import { RemoteFileService, generatedFileTarget, shareDeliveredFiles, shareFailureKind } from '../core/files/RemoteFileService';
 import { DeliveredFilesCard } from '../components/task/DeliveredFilesCard';
 import { DeliveredFile } from '../core/messages/DeliveredFiles';
@@ -3531,8 +3533,9 @@ export struct TaskPageContent {
     return this.modelAgentTab.length === 0 || this.modelAgentTab === this.currentAgentTab();
   }
 
-  private modelCapabilitiesOn(agent: string, device: string | null): Promise<Object | undefined> {
+  private modelCapabilitiesOn(agent: string, location: string | null): Promise<Object | undefined> {
     const app = AppServices.instance;
+    const device = location?.startsWith('share:') ? null : location;
     const key = JSON.stringify([app.auth.sessionEpoch, RelayRoute.instance.generation, device || this.deviceId, agent]);
     const cached = this.modelCapabilityReads.get(key);
     if (cached !== undefined) return cached;
@@ -6259,7 +6262,8 @@ export struct TaskPageContent {
       const task = item as RenderAgentTaskItem;
       const status = this.agentTaskStatus(task);
       const progress = task.update !== null ? task.update.workflowProgress.length : 0;
-      return `${item.key}:agent:${status}:${progress}`;
+      const card = `${item.key}:agent:${status}:${progress}`;
+      return task.tool === null ? `${card}:${this.renderTailToken(items.slice(0, -1))}` : card;
     }
     if (item.type === 'subagent_group') {
       const group = item as RenderSubagentGroupItem;
@@ -15595,7 +15599,9 @@ export struct TaskPageContent {
     } catch (e) {
       if (generation !== this.filePreviewGeneration
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      this.filePreviewError = e instanceof Error && e.message !== TEXT_PREVIEW_BINARY ? e.message : '文件暂时无法读取';
+      this.filePreviewError = e instanceof Error && exceedsAgentNetFileLimit(e.message)
+        ? this.v12String('v170_agent_net_file_limit')
+        : e instanceof Error && e.message !== TEXT_PREVIEW_BINARY ? e.message : '文件暂时无法读取';
       this.filePreviewStatus = 'error';
     }
   }
@@ -15670,7 +15676,8 @@ export struct TaskPageContent {
       if (current()) {
         const kind = shareFailureKind(e instanceof Error ? e.message : '');
         this.fileShareError = kind === 'denied' ? $r('app.string.generated_file_denied') :
-          kind === 'missing' ? $r('app.string.generated_file_missing') : $r('app.string.generated_file_failed');
+          kind === 'missing' ? $r('app.string.generated_file_missing') :
+            kind === 'limit' ? $r('app.string.v170_agent_net_file_limit') : $r('app.string.generated_file_failed');
       }
     } finally {
       if (this.isCurrentPageLifecycle(lifecycleGeneration)) this.fileShareBusy = false;
@@ -15679,7 +15686,7 @@ export struct TaskPageContent {
 
   private async openToolMedia(payload: RenderMediaPayload): Promise<void> {
     const lifecycleGeneration = this.pageLifecycleGeneration;
-    const url = await this.resolveDownloadableUrl(payload.url, payload.mimeType, true);
+    const url = await this.resolveDownloadableUrl(payload.url, payload.mimeType, true).catch((): string => '');
     if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
     if (url.length === 0) {
       uiToast(this.getUIContext(), '媒体暂时不可用，请稍后重试');
@@ -15702,7 +15709,7 @@ export struct TaskPageContent {
       try {
         return await this.resolveOssUrl(parsed.ossKey);
       } catch (e) {
-        if (sharing && e instanceof Error) throw e;
+        if (e instanceof Error && (sharing || exceedsAgentNetFileLimit(e.message))) throw e;
         return '';
       }
     }
@@ -15717,7 +15724,7 @@ export struct TaskPageContent {
       }
       return '';
     } catch (e) {
-      if (sharing && e instanceof Error) throw e;
+      if (e instanceof Error && (sharing || exceedsAgentNetFileLimit(e.message))) throw e;
       return '';
     }
   }
@@ -20019,6 +20026,7 @@ struct TaskPage {
   private splitHandoffToken: string = '';
   private splitHandoffTimer: number = -1;
   private pageActive: boolean = false;
+  private keyboardAvoidance: ManualKeyboardAvoidance = new ManualKeyboardAvoidance();
   private keyboardWindow: window.Window | null = null;
   private keyboardHeightListening: boolean = false;
   private avoidAreaListening: boolean = false;
@@ -20045,7 +20053,7 @@ struct TaskPage {
     this.splitNavigationPending = false;
     this.keyboardHeight = 0;
     // 单页详情显式缩小内容可用高度；不能依赖 HdsNavigation 内层对全局 OFFSET 的响应。
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
+    this.keyboardAvoidance.hold(this.getUIContext());
     void this.observeKeyboardHeight();
   }
 
@@ -20053,7 +20061,7 @@ struct TaskPage {
     this.pageActive = false;
     this.stopKeyboardHeightObservation();
     this.keyboardHeight = 0;
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
+    this.keyboardAvoidance.release(this.getUIContext());
   }
 
   private async observeKeyboardHeight(): Promise<void> {

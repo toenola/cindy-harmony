@@ -3,6 +3,7 @@ import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { http } from '@kit.NetworkKit';
 import { readFileBytes } from './ImagePreprocess';
+import { decodeInlineFile } from '../files/InlineFile';
 
 export function composerImageSource(uri: string): string {
   return uri.startsWith('/') ? fileUri.getUriFromPath(uri) : uri;
@@ -26,8 +27,9 @@ export function discardComposerImage(path: string): void {
 export async function annotationSource(uri: string): Promise<image.PixelMap> {
   let bytes: ArrayBuffer;
   const limit = 30 * 1024 * 1024;
-  if (uri.startsWith('data:')) {
-    bytes = new util.Base64Helper().decodeSync(uri.substring(uri.indexOf(',') + 1)).buffer as ArrayBuffer;
+  const inline = decodeInlineFile(uri);
+  if (inline !== null) {
+    bytes = inline;
   } else if (/^https?:\/\//.test(uri)) {
     const request = http.createHttp();
     try {

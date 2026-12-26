@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
+import { decodeInlineFile } from './InlineFile';
 import { WorkdirDownloadState } from './WorkdirDownloadState';
 import { TransferCache, WORKDIR_DOWNLOAD_CACHE_PREFIX } from './TransferCache';
 
@@ -59,10 +60,9 @@ export class WorkdirDownload {
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     this.file = fileIo.openSync(this.path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
     try {
-      const inline = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(url);
+      const inline = decodeInlineFile(url);
       if (inline !== null) {
-        const bytes = new util.Base64Helper().decodeSync(inline[1]);
-        this.append(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        this.append(inline);
         progress(this.written, this.written);
       } else {
         await this.receiveStream(url, current, progress);

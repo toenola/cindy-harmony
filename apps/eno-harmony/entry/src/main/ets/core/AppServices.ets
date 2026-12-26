@@ -64,6 +64,7 @@ import { PluginDisplayCache } from './management/PluginDisplayCache';
 import { PluginWorkspace, PluginWorkspacePorts } from './management/PluginWorkspace';
 import { AppConfig } from '../AppConfig';
 import { HarmonyWsAdapter } from '../network/HarmonyWsAdapter';
+import { decodeInlineFile } from './files/InlineFile';
 import { HarmonyHttp, HttpResponseData } from '../network/HarmonyHttp';
 import { AuthStore } from './auth/AuthStore';
 import { DlClient, DlClientOptions, DlEvents, DlInvokeOptions, DlOpenLinkOptions } from './device-link/DlClient';
@@ -835,7 +836,7 @@ export class AppServices {
       if (!current()) return '';
       // Fetch the same image GET that ArkUI previously issued so only image bytes, not the presign, are saved.
       stage = 'avatar_download_failed';
-      const bytes = await this.http.downloadBytes(source, 15000);
+      const bytes = decodeInlineFile(source) ?? await this.http.downloadBytes(source, 15000);
       if (!current()) return '';
       return 'data:' + media.mimeType + ';base64,' + new util.Base64Helper().encodeToStringSync(new Uint8Array(bytes));
     } catch (_error) {

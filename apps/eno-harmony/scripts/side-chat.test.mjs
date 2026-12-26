@@ -759,12 +759,14 @@ test('folded details and panels avoid the keyboard until returning to list searc
  const methods=['paneLayout','handleSplitLayoutChange','toggleListPane','listPaneShown','setDrawer','manualKeyboardAvoidance',
   'updateKeyboardAvoidance','detailKeyboardInset','splitKeyboardInset','newSessionKeyboardInset','drawerKeyboardInset'].map(listMethod).join('\n');
  const Page=Function('uiAnimateState','KeyboardAvoidMode','residentTaskPaneKey',stripTypeScriptTypes(strip('components/common/SplitHandleInteraction.ets')+
-  strip('pages/TaskSplitLayout.ets')+'class Page{'+methods+'}')+';return Page;')((_,apply)=>apply(),{NONE:'none',OFFSET:'offset'},()=>1);
+  strip('pages/TaskSplitLayout.ets')+strip('components/common/ManualKeyboardAvoidance.ets')+
+  'class Page{'+methods+'}Page.Avoidance=ManualKeyboardAvoidance;')+';return Page;')((_,apply)=>apply(),{NONE:'none',OFFSET:'offset'},()=>1);
  let mode;
  const page=Object.assign(new Page(),{viewportWidth:390,viewportOriginX:0,windowMetrics:{safeHeight:750},
   foregroundLeftInset:()=>0,foregroundRightInset:()=>0,wideLayout:true,selectedTaskKey:()=>'task',
   moduleRequest:null,expandedAuxByPane:new Map(),ensureWideSelection(){},drawerProgress:0,
   getUIContext:()=>({setKeyboardAvoidMode:value=>{mode=value}}),observeKeyboardHeight:()=>{},
+  keyboardAvoidance:new Page.Avoidance(),
   isListSearchInputActive:()=>page.listSearchFocused,foregroundKeyboardInset:()=>page.keyboardHeight});
  page.handleSplitLayoutChange(true);
  page.keyboardHeight=310;

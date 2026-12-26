@@ -2279,6 +2279,7 @@
     {"name": "v170_text_pages_previous_match", "value": "Previous match"},
     {"name": "v170_text_pages_next_match", "value": "Next match"},
     {"name": "v170_text_pages_close_find", "value": "Close find"},
+    {"name": "v170_agent_net_file_limit", "value": "Files up to 30 MB can be read over an Agent-Net connection."},
     {"name": "v170_plugin_view_loading", "value": "Loading…"},
     {"name": "g2_rename_topic", "value": "Rename topic"},
     {"name": "g2_rename_topic_hint", "value": "Only updates the topic display name. Messages, replies, and history stay intact."},

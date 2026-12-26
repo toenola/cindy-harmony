@@ -18,7 +18,6 @@ import { workdirPreferences } from '../../core/files/WorkdirPreferences';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { WorkdirHtmlSnapshot, buildWorkdirHtmlSnapshot } from '../../core/files/WorkdirHtmlSnapshot';
 import { WorkdirHtmlReader } from './WorkdirHtmlReader';
-import { util } from '@kit.ArkTS';
 import { WorkdirDrawio } from './WorkdirDrawio';
 import { presignGet, deleteUpload } from '../../core/attachments/AttachmentUpload';
 import { WorkdirPdf } from './WorkdirPdf';
@@ -26,6 +25,7 @@ import { common } from '@kit.AbilityKit';
 import { WorkdirPreviewMedia, workdirPreviewKind } from '../../core/files/WorkdirPreview';
 import { RelayRoute } from '../../core/device-link/RelayRoute';
 import { WorkdirSystemDownload, DownloadReceipt } from '../../core/files/WorkdirSystemDownload';
+import { decodeInlineFile, exceedsAgentNetFileLimit } from '../../core/files/InlineFile';
 import { WorkdirDownload, WORKDIR_DOWNLOAD_MAX_BYTES } from '../../core/files/WorkdirDownload';
 import { workdirDownloadPercent } from '../../core/files/WorkdirDownloadState';
 import { MermaidDiagramView } from '../../components/MermaidDiagramView';
@@ -510,6 +510,7 @@ export struct WorkdirBrowser {
     const message = String(error);
     if (message.includes('CHANNEL_NOT_ALLOWED')) return '电脑版本不支持文件浏览，请更新电脑端';
     if (message.includes('PERMISSION') || message.includes('REMOTE_DISABLED')) return '没有访问此工作目录的权限';
+    if (exceedsAgentNetFileLimit(message)) return harmonyV12String(getContext(this), 'v170_agent_net_file_limit');
     return '未能读取远程文件，请重新同步';
   }
 
@@ -569,10 +570,7 @@ export struct WorkdirBrowser {
         async (path: string): Promise<ArrayBuffer> => {
           const url = await this.previewMedia().url(path, 0, current, 1024 * 1024);
           if (!current()) throw new Error('OWNER_CHANGED');
-          const inline = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(url);
-          if (inline === null) return await new HarmonyHttp().downloadBytes(url);
-          const bytes = new util.Base64Helper().decodeSync(inline[1]);
-          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          return decodeInlineFile(url) ?? await new HarmonyHttp().downloadBytes(url);
         }, current).then((snapshot: WorkdirHtmlSnapshot): void => {
           if (current()) this.htmlSnapshot = snapshot;
         }).catch((error: Error): void => { if (current()) this.body = this.failure(error); });
@@ -583,10 +581,7 @@ export struct WorkdirBrowser {
         async (path: string, budget: number): Promise<ArrayBuffer> => {
           const url = await this.previewMedia().url(path, 0, current, budget);
           if (!current()) throw new Error('OWNER_CHANGED');
-          const inline = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(url);
-          if (inline === null) return await new HarmonyHttp().downloadBytes(url);
-          const bytes = new util.Base64Helper().decodeSync(inline[1]);
-          return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          return decodeInlineFile(url) ?? await new HarmonyHttp().downloadBytes(url);
         }, current).then((lease: WorkdirModelLease): void => {
           if (current()) this.modelLease = lease;
           else lease.dispose();
@@ -682,10 +677,7 @@ export struct WorkdirBrowser {
     const current = (): boolean => seq === this.previewSeq && this.current();
     try {
       const url = await this.previewMedia().url(row.path, row.modified, current, 16 * 1024 * 1024);
-      const inline = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(url);
-      const decoded = inline === null ? null : new util.Base64Helper().decodeSync(inline[1]);
-      const bytes = decoded === null ? await new HarmonyHttp().downloadBytes(url) :
-        decoded.buffer.slice(decoded.byteOffset, decoded.byteOffset + decoded.byteLength);
+      const bytes = decodeInlineFile(url) ?? await new HarmonyHttp().downloadBytes(url);
       if (!current() || bytes.byteLength > 16 * 1024 * 1024) throw new Error('IMAGE_LIMIT');
       const source = image.createImageSource(bytes);
       try {
@@ -828,6 +820,8 @@ export struct WorkdirBrowser {
         if (!current()) this.downloadError = $r('app.string.workdir_download_interrupted');
         else if (error instanceof Error && error.message === 'DOWNLOAD_LIMIT') {
           this.downloadError = $r('app.string.workdir_download_limit');
+        } else if (error instanceof Error && exceedsAgentNetFileLimit(error.message)) {
+          this.downloadError = $r('app.string.v170_agent_net_file_limit');
         } else {
           this.downloadError = this.downloadPhase === 'saving'
             ? $r('app.string.workdir_download_save_failed') : $r('app.string.workdir_download_failed');

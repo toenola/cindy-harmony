@@ -8,6 +8,7 @@ import { systemShare } from '@kit.ShareKit';
 import { zlib } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
+import { decodeInlineFile, exceedsAgentNetFileLimit } from './InlineFile';
 import { DeliveredFile, distinctShareNames, FILE_SHARE_BATCH_LIMIT } from '../messages/DeliveredFiles';
 
 function safeFileName(value: string): string {
@@ -31,18 +32,16 @@ export function generatedFileTarget(raw: string): string {
 
 export function shareFailureKind(message: string): string {
   if (/PERMISSION_DENIED|ACCESS_REVOKED|EACCES|EPERM|敏感目录|已阻止远程取件|不在允许/.test(message)) return 'denied';
+  if (exceedsAgentNetFileLimit(message)) return 'limit';
   if (/MEDIA_SOURCE_MISSING|ENOENT|文件不存在/.test(message)) return 'missing';
   return 'failed';
 }
 
 async function shareBytes(url: string): Promise<ArrayBuffer> {
   if (/^https?:\/\//i.test(url)) return new HarmonyHttp().downloadBytes(url);
-  const comma = url.indexOf(',');
-  if (comma < 0 || !/^data:[a-z0-9.+_-]+\/[a-z0-9.+_-]+;base64$/i.test(url.slice(0, comma))) {
-    throw new Error('INVALID_MEDIA_RESPONSE');
-  }
-  const bytes = new util.Base64Helper().decodeSync(url.slice(comma + 1));
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const inline = decodeInlineFile(url);
+  if (inline === null) throw new Error('INVALID_MEDIA_RESPONSE');
+  return inline;
 }
 
 const DELIVERY_CACHE_PREFIX = 'cindy-delivery-';

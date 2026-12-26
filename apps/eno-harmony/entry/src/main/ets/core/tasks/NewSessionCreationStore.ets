@@ -397,7 +397,7 @@ export class NewSessionCreationStore {
   }
 
   private creationReady(task: NewSessionCreationTask): boolean {
-    const executionDevice = task.session.agentDeviceId;
+    const executionDevice = task.session.agentKind === 'acp' ? task.session.agentDeviceId : '';
     return this.targetReady(task.deviceId)
       && (task.params.intent === null || !executionDevice || executionDevice === task.deviceId || this.targetReady(executionDevice));
   }

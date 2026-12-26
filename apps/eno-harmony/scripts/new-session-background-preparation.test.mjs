@@ -590,3 +590,128 @@ test('standalone new session back dismisses the picker before leaving and drawer
   editor.button()();
   assert.deepEqual(events,['back','list']);
 });
+
+function pageMethod(name){
+ const page=source('pages/NewSessionPage.ets'),start=page.search(new RegExp('^  private (async )?'+name+'\\(','m'));
+ assert.notEqual(start,-1,name);
+ return page.slice(start,page.indexOf('\n  }',start)+4);
+}
+function remoteCreationPage(t,localCatalog){
+ const Cache=Function('WorkspacePreferenceStorage',code('core/tasks/ModelDisplayNameCache.ets')+';return ModelDisplayNameCache;')(class{});
+ const names=new Cache({get:async()=>'[]',set:async()=>{}});
+ const Preparation=Function('DlInvokeOptions','ProviderListOptions','unwrapInvokeResult','hasProviderCatalog','parseModelVisibilityOverrides','parseProviderModelOptions','NewSessionModelUnavailable',
+  code('core/tasks/NewSessionRuntimePreparation.ets')+';return NewSessionRuntimePreparation;')(class{},class{},row=>row,()=>true,()=>undefined,rows=>rows,class extends Error{});
+ t.app.client={getStatus:()=> 'online',invoke:async device=>{t.events.push(['catalog',device]);return localCatalog;}};
+ t.app.pluginEngines={};t.app.modelDisplayNames=names;
+ t.app.newSessionPreferences={rememberDevice(){}};t.app.newSessionWorktreeLedgerKey=()=> 'scope';
+ Object.assign(t.queue,{createDocumentClientId:()=> 'first',hasPersistedDocument:()=>true,
+  creationRecord:()=>t.events.some(e=>e[0]==='enqueue')?{firstAccepted:true}:{item:{clientId:'first'}}});
+ t.store.createAndEnqueue=async()=>undefined;
+ t.Attachments.prototype.copyForCreation=async function(){return this;};
+ const globals={OrcaWorkerEntry:class{},NewSessionCreationIntent:class{},CreationAttachmentFiles:class{},bindDurableCreation(){},
+  NewSessionAttachments:t.Attachments,NewSessionCreationParams:t.Store.NewSessionCreationParams,NewSessionRuntimePreparation:Preparation,
+  RemoteSession:Session,ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},
+  harmonyV12String:(_,key)=>key,serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),deriveOptimisticSessionTitle:text=>text,
+  NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
+ const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+['send','createOptions','buildOptimisticSession','applyPendingEditRuntime','currentModelLabel'].map(pageMethod).join('\n')+'}')+';return Page;')(...Object.values(globals));
+ const open=()=>Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'eno-home',
+  agentDeviceId:'',selectedAgentKind:'claude-code',model:'',providerId:'',effort:'',permissionMode:'auto',workingDir:'',fastMode:false,fastModeTier:'',
+  composerImages:[],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],runtimeLoadGeneration:1,
+  workspaceKind:'dialogue',remoteAgentCatalogList:[],selectedRouteId:'',selectedRouteDevice:'',routingSnapshot:{catalog:null},
+  voiceRun:{clearRecovery(){}},runtimeCatalogScope:'scope',newSessionDocument:{text:'hello'},incomingDelivery:null,
+  incomingDraftMatchesTarget:()=>true,canCreateOnDevice:()=>true,currentRuntimeScope:()=> 'scope',hasPluginTarget:()=>false,
+  selectedPickerPlugin:()=>undefined,runtimeRequestIsCurrent:()=>true,hostModelNeedsReselection:()=>false,selectedDraftRoute:()=>undefined,
+  findModelOption:()=>undefined,editDraftAgentKind:kind=>kind,getUIContext:()=>({getHostContext:()=>({})}),cancelNewSessionDraftCheckpoint(){},onSessionStarted(){}});
+ return {names,open};
+}
+const remoteHaiku={id:'claude-haiku-5-5',label:'Haiku 5.5',providerId:'anthropic',agentDeviceId:'eno-work'};
+async function sendRemoteModel(t,option=remoteHaiku){
+ const pages=remoteCreationPage(t,[{id:'local-model',providerId:'local'}]);
+ await pages.names.setAccountScope('account');
+ pages.names.record('eno-home','claude-code',[option]);
+ const page=Object.assign(pages.open(),{agentDeviceId:option.agentDeviceId,model:option.id,providerId:option.providerId,findModelOption:()=>option});
+ await page.send();await t.done();
+ return pages;
+}
+test('an ordinary model from another computer is created there without consulting the local model list',async()=>{
+ const t=setup();
+ await sendRemoteModel(t);
+ assert.equal(t.store.getTask('session')?.error??'','');
+ const create=t.events.filter(e=>e[0]==='create');
+ assert.equal(create.length,1);
+ assert.equal(create[0][1][0].agentDeviceId,'eno-work');
+ assert.equal(create[0][1][0].deferRuntimeStart,undefined);
+ assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+});
+test('returning a failed remote-model task to the editor keeps its computer and model name',async()=>{
+ const t=setup();
+ t.store.linkOpener=async()=>{throw Error('offline');};
+ const pages=await sendRemoteModel(t);
+ assert.equal(t.store.getTask('session').status,'create-failed');
+ assert.equal(await t.store.returnToEdit('session'),'edit');
+ const editor=pages.open();
+ editor.pendingEditDraft=t.store.consumeEditDraft();
+ editor.applyPendingEditRuntime('eno-home','claude-code',true);
+ assert.equal(editor.agentDeviceId,'eno-work');
+ assert.equal(editor.currentModelLabel(),'Haiku 5.5');
+});
+for(const [name,agentDeviceId] of [['a model shared by someone else','share:one'],['a model on a computer this phone cannot reach','eno-work']]){
+ test(name+' starts creation as soon as the task computer is ready',async()=>{
+  const t=setup();
+  t.store.targetReady=device=>device==='eno-home';
+  await sendRemoteModel(t,{...remoteHaiku,agentDeviceId});
+  assert.equal(t.store.getTask('session'),null);
+  const create=t.events.filter(e=>e[0]==='create');
+  assert.equal(create.length,1);
+  assert.equal(create[0][1][0].agentDeviceId,agentDeviceId);
+  assert.deepEqual(t.events.filter(e=>e[0]==='catalog'),[['catalog','eno-home']]);
+  assert.equal(t.events.filter(e=>e[0]==='enqueue').length,1);
+ });
+}
+test('an unavailable execution computer reported by the task computer fails the creation instead of waiting',async()=>{
+ const t=setup(),invoke=t.store.invoke;
+ t.store.targetReady=device=>device==='eno-home';
+ t.store.invoke=async(task,channel,args)=>{
+  if(channel==='create')throw Error('DEVICE_OFFLINE');
+  return invoke(task,channel,args);
+ };
+ await sendRemoteModel(t);
+ assert.equal(t.store.getTask('session').status,'create-failed');
+ assert.match(t.store.getTask('session').error,/DEVICE_OFFLINE/);
+});
+test('a plugin engine on another computer still waits for that computer',async()=>{
+ const t=setup(),p=t.params(),online=new Set(['pc']);
+ t.store.targetReady=device=>online.has(device);
+ t.store.createAndEnqueue=async()=>undefined;
+ t.queue.creationRecord=()=>t.events.some(e=>e[0]==='enqueue')?{firstAccepted:true}:{item:{clientId:'first'}};
+ p.intent={};
+ Object.assign(p.session,{agentKind:'acp',agentDeviceId:'eno-work'});
+ t.store.start(p);
+ assert.equal(t.store.getTask('session').status,'waiting-connection');
+ assert.deepEqual(t.events.filter(e=>e[0]==='create'),[]);
+ online.add('eno-work');
+ t.store.onCreationTargetReady('eno-work');
+ await new Promise(resolve=>setImmediate(resolve));
+ await t.done();
+ assert.equal(t.events.filter(e=>e[0]==='create').length,1);
+});
+test('a returned draft with a shared model becomes selectable again without opening the picker',async()=>{
+ const t=remoteModelPage();
+ t.shareReply({shares:[receivedShare()]});
+ Object.assign(t.view,{composerModelPopupOpen:false,agentDeviceId:'share:one'});
+ await t.view.refreshRemoteAgentCatalogs();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(t.view.visibleModelOptions().map(row=>row.agentDeviceId),['share:one']);
+ assert.deepEqual(t.calls.map(([device,channel])=>[device,channel]),[['home','maker:provider-share:received-catalogs']]);
+ assert.deepEqual(t.refreshed,[]);
+});
+test('capabilities of a shared model are read from the task computer',async()=>{
+ const page=source('pages/TaskPage.ets'),start=page.indexOf('  private modelCapabilitiesOn(');
+ const Page=Function('AppServices','RelayRoute',stripTypeScriptTypes('class Page {'+page.slice(start,page.indexOf('\n  }',start)+4)+'}')+';return Page;')(
+  {instance:{auth:{sessionEpoch:1}}},{instance:{generation:1}});
+ const asked=[],view=Object.assign(new Page(),{deviceId:'eno-home',modelCapabilityReads:new Map(),
+  invokeContextRpc:async(_channel,_args,device)=>{asked.push(device??'eno-home');return {};}});
+ await view.modelCapabilitiesOn('codex','share:one');
+ await view.modelCapabilitiesOn('codex','eno-work');
+ assert.deepEqual(asked,['eno-home','eno-work']);
+});

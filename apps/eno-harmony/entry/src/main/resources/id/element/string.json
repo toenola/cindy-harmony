@@ -7771,6 +7771,7 @@
     {"name": "v170_text_pages_previous_match", "value": "Kecocokan sebelumnya"},
     {"name": "v170_text_pages_next_match", "value": "Kecocokan berikutnya"},
     {"name": "v170_text_pages_close_find", "value": "Tutup pencarian"},
+    {"name": "v170_agent_net_file_limit", "value": "Melalui koneksi Agent-Net, file yang dapat dibaca maksimal 30 MB."},
     {"name": "v170_plugin_view_loading", "value": "Memuat…"},
     {"name": "g2_rename_topic", "value": "Ganti nama topik"},
     {"name": "g2_rename_topic_hint", "value": "Hanya memperbarui nama tampilan topik. Pesan, balasan, dan riwayat tetap utuh."},
