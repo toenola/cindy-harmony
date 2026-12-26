@@ -4,7 +4,8 @@
 
 import { DlClient, DlInvokeOptions } from '../device-link/DlClient';
 import { readStr } from '../tasks/TaskModels';
-import { unwrapInvokeResult } from '../tasks/TaskStore';
+import { liveActivityKey, unwrapInvokeResult } from '../tasks/TaskStore';
+import { goalStartId, trackSessionStart } from '../tasks/homeActions';
 import { GoalModeState, parseGoalModeState } from './GoalModels';
 
 export class GoalStartOptions {
@@ -102,7 +103,8 @@ export class GoalStore {
       limitValues.noProgressLimit = limits.noProgressLimit > 0 ? limits.noProgressLimit : null;
       args['limits'] = limitValues;
     }
-    await this.invoke(deviceId, 'maker:goal:set', [args]);
+    await trackSessionStart(liveActivityKey(deviceId, sessionId), goalStartId(sessionId),
+      (): Promise<Object | undefined> => this.invoke(deviceId, 'maker:goal:set', [args]), (): boolean => false);
     if (stateGeneration !== this.stateGeneration) return;
     await this.refresh(deviceId, sessionId);
   }

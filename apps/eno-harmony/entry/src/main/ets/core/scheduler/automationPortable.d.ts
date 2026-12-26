@@ -11,6 +11,7 @@ export interface FormState {
 export interface FormRequest extends FormState {
   cadenceTouched: boolean
   invalidClockMessage: string
+  initialSchedule?: Object
 }
 export interface Validation {
   ok: boolean
@@ -42,3 +43,8 @@ export function isTimedAutoRun(schedule: Object): boolean
 export function inboxAutomationFacts(schedules: Object[], compactRuns: Object[]): Map<string, InboxAutomationFacts>
 export function applyScheduleDesktopNotificationCapability(payload: Record<string, Object>, support?: boolean): Record<string, Object>
 export const SCHEDULE_STATUS_RANK: Record<string, number>
+export interface IntervalDuration {
+  unit: string
+  count: number
+}
+export function intervalDuration(intervalMs: number): IntervalDuration

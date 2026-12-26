@@ -2450,6 +2450,26 @@
       "value": "Intervall"
     },
     {
+      "name": "v142_automation_every",
+      "value": "Alle {duration}"
+    },
+    {
+      "name": "v142_automation_every_days",
+      "value": "{n} T."
+    },
+    {
+      "name": "v142_automation_every_hours",
+      "value": "{n} Std."
+    },
+    {
+      "name": "v142_automation_every_minutes",
+      "value": "{n} Min."
+    },
+    {
+      "name": "v142_automation_every_seconds",
+      "value": "{n} Sek."
+    },
+    {
       "name": "v142_automation_engine",
       "value": "Engine und Modell"
     },

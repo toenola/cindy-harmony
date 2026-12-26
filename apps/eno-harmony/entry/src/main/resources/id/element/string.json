@@ -2450,6 +2450,26 @@
       "value": "Interval"
     },
     {
+      "name": "v142_automation_every",
+      "value": "Setiap {duration}"
+    },
+    {
+      "name": "v142_automation_every_days",
+      "value": "{n}h"
+    },
+    {
+      "name": "v142_automation_every_hours",
+      "value": "{n}j"
+    },
+    {
+      "name": "v142_automation_every_minutes",
+      "value": "{n}m"
+    },
+    {
+      "name": "v142_automation_every_seconds",
+      "value": "{n} dtk"
+    },
+    {
       "name": "v142_automation_engine",
       "value": "Mesin dan model"
     },

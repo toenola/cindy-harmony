@@ -2,7 +2,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
 import { AutomationFormPanel } from './AutomationFormPanel';
 import { AutomationWriteStore } from '../core/scheduler/AutomationWriteStore';
-import { createInitialAutomationFormState, isHydratedScheduleFresh, showsExpiredScheduleRetention } from '../core/scheduler/automationPortable';
+import { createInitialAutomationFormState, intervalDuration, isHydratedScheduleFresh, showsExpiredScheduleRetention } from '../core/scheduler/automationPortable';
 import { AppServices } from '../core/AppServices';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { readStr, recordOrEmpty, safeErrorMessage } from '../core/tasks/TaskModels';
@@ -346,13 +346,17 @@ export struct AutomationsPanel {
     return options;
   }
   private date(value: number): string { return value > 0 ? localDateLabel(value, true) : this.copy('not_scheduled'); }
+  private intervalText(intervalMs: number): string {
+    const duration = intervalDuration(intervalMs);
+    return this.copy('every').replace('{duration}', this.copy('every_' + duration.unit).replace('{n}', String(duration.count)));
+  }
   private timing(): string {
     const schedule = this.view().detail;
     if (schedule === null) return '';
     const cadence = createInitialAutomationFormState(schedule.raw).cadence;
     const timing = schedule.manual ? this.copy(schedule.webhook ? 'webhook' : 'manual')
-      : schedule.intervalMs > 0 ? this.copy('interval') + ` ${schedule.intervalMs / 1000} s`
       : !schedule.recurring ? this.copy('once')
+      : schedule.intervalMs > 0 ? this.intervalText(schedule.intervalMs)
       : schedule.cronExpr && (cadence.preset === 'daily' || cadence.preset === 'weekdays')
         ? this.copy(cadence.preset) + ' ' + cadence.clock : this.copy(schedule.cronExpr ? 'custom' : 'recurring');
     return schedule.timezone ? timing + ' · ' + schedule.timezone : timing;

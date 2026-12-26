@@ -3,6 +3,8 @@ import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, taskVisibleInTaskList } from './TaskListPresentation';
 
 import { AutoRunTask, InboxAutomationFacts, autoRunHoldUntil } from '../core/scheduler/automationPortable';
+import { getSessionInboxActivityAt, InboxActivityTimes, InboxOwner, InboxTaskSignals, InboxTaskState, isTeammateOwnInboxTask,
+  taskInboxSection } from '../core/tasks/homeActions';
 
 const IM_SOURCES: string[] = ['feishu', 'slack', 'telegram', 'x', 'discord', 'discord-hook', 'wechat',
   'dingtalk', 'wecom', 'imessage'];
@@ -112,6 +114,7 @@ export class InboxSignals {
   muted: boolean = false;
   policy: string = '';
   automation?: InboxAutomationFacts;
+  autoRunStartedAtMs?: number;
 }
 
 export function inboxAutoRunWakeAt(s: RemoteSession, signals: InboxSignals): number {
@@ -122,24 +125,37 @@ export function inboxAutoRunWakeAt(s: RemoteSession, signals: InboxSignals): num
 
 export function inboxGroup(s: RemoteSession, signals: InboxSignals, now: number): string {
   if (!taskVisibleInTaskList(s, true, signals.visibleWorker)) return '';
-  if (s.status === 'archived') return 'archived';
-  if (snoozeUntil(s) > now) return 'snoozed';
-  if (signals.status === 'waiting' || signals.status === 'error') return 'pending';
-  if (signals.status === 'running') return 'working';
-  if (s.source === 'bot' && ['routine', 'channel', 'group'].includes(s.companionRole)) return '';
-  if (s.source === 'scheduler' && /[\\/]owners[\\/][^\\/]+[\\/]bots[\\/][^\\/]+[\\/]workspace[\\/]*$/.test(sessionProjectDirectory(s))) return '';
-  if (signals.policy === 'silent' || (signals.muted && signals.policy !== 'notify')) return '';
-  if (inboxAutoRunWakeAt(s, signals) > now) return 'working';
-  if (signals.status === 'done') return 'pending';
-  const handled = Date.parse(s.inboxHandledAt ?? '');
-  const shown = Date.parse(s.lastActivityAt || s.userSendAt);
-  const processed = s.inboxHandledAt === undefined || (Number.isFinite(handled) && (!Number.isFinite(shown) || handled >= shown));
-  if (signals.following) return processed ? 'working' : 'pending';
-  return s.pinnedAt && processed ? '' : 'pending';
+  const task: InboxTaskState = {
+    pinnedAt: s.pinnedAt || null, status: s.status, snoozedUntil: s.snoozedUntil || null, snoozedAt: s.snoozedAt || null,
+    createdAt: s.createdAt || null, userSendAt: s.userSendAt || null, lastActivityAt: s.lastActivityAt || null,
+    inboxHandledAt: s.inboxHandledAt, imInboxBound: s.imInboxBound, worktreePath: s.worktreePath, orcaRole: s.orcaRole,
+    lastTurnInboxPolicy: s.lastTurnInboxPolicy,
+  };
+  const owner: InboxOwner = {
+    source: s.source, companion: { role: s.companionRole }, projectDir: s.projectDir || null, workingDir: s.workingDir,
+  };
+  const facts: InboxTaskSignals = {
+    waiting: signals.status === 'waiting' || signals.status === 'error',
+    running: signals.status === 'running',
+    unread: signals.status === 'done',
+    following: signals.following,
+    teammate: isTeammateOwnInboxTask(owner),
+    projectMuted: signals.muted,
+    turnInboxPolicy: signals.policy || undefined,
+    autoRunStartedAtMs: signals.autoRunStartedAtMs,
+    autoRuns: signals.automation?.failed ? undefined : signals.automation?.autoRuns,
+  };
+  const section = taskInboxSection(task, facts, now);
+  return section === 'inbox' ? 'pending' : section ?? '';
 }
 
 export function inboxActivity(s: RemoteSession): string {
-  return s.status === 'archived' && s.archivedAt ? s.archivedAt : taskActivityAt(s);
+  if (s.status === 'archived') return s.archivedAt || taskActivityAt(s);
+  const times: InboxActivityTimes = {
+    userSendAt: s.userSendAt || null, createdAt: s.createdAt || null, updatedAt: s.updatedAt,
+  };
+  if (!s.lastActivityAtMissing) times.lastActivityAt = s.lastActivityAt || null;
+  return getSessionInboxActivityAt(times);
 }
 
 export function inboxSections(entries: TaskListEntry[], now: number, signals: (entry: TaskListEntry) => InboxSignals): InboxSection[] {

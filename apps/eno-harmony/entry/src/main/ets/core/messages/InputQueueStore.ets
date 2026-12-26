@@ -20,7 +20,8 @@ import { fastModeWireValue } from '../tasks/ModelSpeed';
 import { DlClient, DlError, DlInvokeOptions, isSafeUnsentDlError } from '../device-link/DlClient';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { RemoteMessage, RemoteSession, readBool, readObj, readStr, recordOrEmpty, safeErrorMessage } from '../tasks/TaskModels';
-import { unwrapInvokeResult } from '../tasks/TaskStore';
+import { liveActivityKey, unwrapInvokeResult } from '../tasks/TaskStore';
+import { cancelSessionStart, isInputHeldByHost, trackSessionStart } from '../tasks/homeActions';
 import { buildPersistedUserContent } from './MessageStore';
 import { extractMobileSessionReferences, prepareMobileQueuedSessionReferences,
   prepareMobileQueuedSessionReferencesForSteer, SessionDeviceLookup } from './portable/sessionReferences';
@@ -129,6 +130,7 @@ export class PendingInputDeleteIntent {
 export class InputProjectionState {
   unsentInputs: UnsentInput[] = [];
   sessionId: string = '';
+  heldByHost: boolean = false;
   pendingQueue: QueuedInputItem[] = [];
   steeringQueueClientIds: string[] = [];
   withdrawnQueueClientIds: string[] = [];
@@ -425,6 +427,7 @@ export function parseInputProjection(
     return state;
   }
   const raw = value as Record<string, Object>;
+  state.heldByHost = isInputHeldByHost(raw);
   const boundary = raw['clearBoundaryMs'];
   if (boundary === null || (typeof boundary === 'number' && Number.isFinite(boundary) && boundary >= 0)) {
     state.clearBoundaryMs = boundary === null ? null : Math.floor(boundary as number);
@@ -1366,6 +1369,7 @@ export class InputQueueStore {
     deviceId: string = '',
   ): void {
     const ownerDeviceId = deviceId || this.sessionDevices.get(sessionId) || '';
+    if (next.heldByHost) cancelSessionStart(liveActivityKey(ownerDeviceId, sessionId));
     if (!this.allowsUnsent(ownerDeviceId)) next.unsentInputs = [];
     const retained = new Set<string>(next.withdrawnQueueClientIds);
     for (const id of next.withdrawnQueueClientIds) this.clearSettlingClock(id);
@@ -3580,6 +3584,7 @@ export class InputQueueStore {
   ): void {
     if (!this.sessionDeviceMatches(sessionId, deviceId)
       && (!allowUnavailable || this.sessionDevices.get(sessionId) !== deviceId)) return;
+    cancelSessionStart(liveActivityKey(deviceId, sessionId), clientId);
     let recovered = fallback;
     const settling = this.settlingBySession.get(sessionId);
     if (settling !== undefined) {
@@ -3844,8 +3849,13 @@ export class InputQueueStore {
         references.push(delivery);
       }
     }
+    const startKey = liveActivityKey(deviceId, sessionId);
+    if (channel === 'maker:input:stop') cancelSessionStart(startKey);
+    if (channel === 'maker:input:remove' && typeof args[1] === 'string') cancelSessionStart(startKey, args[1] as string);
     try {
-      return await this.invokeOnce(deviceId, channel, args, preSend);
+      const send = (): Promise<Object | undefined> => this.invokeOnce(deviceId, channel, args, preSend);
+      const starts = channel === 'maker:input:enqueue' && !readBool(args[1] as Record<string, Object>, 'held', false);
+      return await (starts ? trackSessionStart(startKey, ids[0], send, isInputHeldByHost) : send());
     } finally {
       for (const delivery of references) delivery.activeReferences -= 1;
       this.pruneConfirmedInputDeliveries(sessionId);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
-import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js'
+import * as homeActions from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const source = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8')
 const handlers = ['switchHomeMode', 'listPaneShown', 'setDrawer', 'onBackPress', 'activeListEntries', 'flatGroup',
@@ -114,8 +114,8 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
 const code = ['ModelSpeed', 'ErrorAttention', 'TaskModels', 'TaskStore'].map(name =>
     readFileSync(new URL('../entry/src/main/ets/core/tasks/' + name + '.ets', import.meta.url), 'utf8')
       .replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')).join('\n')
-const Tasks = Function('DlChannels', 'DlInvokeOptions', 'normalizeTaskTags', stripTypeScriptTypes(code) + ';return TaskStore')(
-  {SESSION_ACTIVITY:'activity', SESSIONS_LIST:'list'}, class {}, normalizeTaskTags)
+const Tasks = Function('DlChannels', 'DlInvokeOptions', ...Object.keys(homeActions), stripTypeScriptTypes(code) + ';return TaskStore')(
+  {SESSION_ACTIVITY:'activity', SESSIONS_LIST:'list'}, class {}, ...Object.values(homeActions))
 
 test('refreshing the recent page keeps the selected older search hit and its message until selection changes', async () => {
   const methods = ['openTaskSearchResult','entryForKey','ensureWideSelection','setSelectedTask','selectedTaskKey','helloVisible'].map(name => {

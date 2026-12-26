@@ -19,8 +19,9 @@ import { DlChannels, sessionTopic } from '../device-link/DlProtocol';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { InputQueueStore, QueuedInputItem, parseQueuedInputItem } from '../messages/InputQueueStore';
 import { MessageStore } from '../messages/MessageStore';
-import { RemoteSession, parseSession, readStr, safeErrorMessage } from './TaskModels';
-import { SessionMetaPatch, TaskStore, unwrapInvokeResult } from './TaskStore';
+import { RemoteSession, parseSession, readStr, recordOrEmpty, safeErrorMessage } from './TaskModels';
+import { liveActivityKey, SessionMetaPatch, TaskStore, unwrapInvokeResult } from './TaskStore';
+import { beginSessionStart, cancelSessionStart, isInputHeldByHost, trackSessionStart } from './homeActions';
 
 const CREATE_ATTEMPTS = 3;
 const CREATE_RETRY_BASE_DELAY_MS = 800;
@@ -679,6 +680,7 @@ export class NewSessionCreationStore {
   dismiss(sessionId: string, removeSyntheticSession: boolean, discardFirst: boolean = true): void {
     const task = this.tasks.get(sessionId);
     if (task === undefined) return;
+    this.cancelStart(task);
     task.params.cancelRuntime?.();
     this.tasks.delete(sessionId);
     this.releaseTemporaryTopic(task);
@@ -957,6 +959,7 @@ export class NewSessionCreationStore {
         && (task.params.intent !== null || (!sessionClaimed && task.params.prepareWorktree === undefined))
         && !this.creationReady(task)
         && isTransientNewSessionError(error)) {
+        this.cancelStart(task);
         task.status = 'waiting-connection';
         this.notify();
         return;
@@ -966,6 +969,7 @@ export class NewSessionCreationStore {
         await this.failEnqueue(task, message);
         return;
       }
+      this.cancelStart(task);
       task.status = 'create-failed';
       task.worktreeUnavailableReason = error instanceof WorktreeTargetUnavailable ? error.reason : undefined;
       task.failureKind = error instanceof WorktreeTargetUnavailable ? 'worktree'
@@ -1032,7 +1036,13 @@ export class NewSessionCreationStore {
     const authority = this.inputQueue.captureAuthorityEpoch(task.sessionId);
     let response: Record<string, Object>;
     try {
-      response = await this.invoke(task, DlChannels.CREATE_AND_ENQUEUE, [request]) as Record<string, Object>;
+      response = await trackSessionStart(liveActivityKey(task.deviceId, task.sessionId), task.firstMessageClientId,
+        (): Promise<Object | undefined> => this.invoke(task, DlChannels.CREATE_AND_ENQUEUE, [request]),
+        (result: Object | undefined): boolean => {
+          const reply = recordOrEmpty(result);
+          const status = readStr(reply, 'status');
+          return status === 'archived' || status === 'deleted' || isInputHeldByHost(reply['projection']);
+        }) as Record<string, Object>;
     } catch (error) {
       const message = safeErrorMessage(error);
       if (/CHANNEL_NOT_ALLOWED|UNKNOWN_CHANNEL|no local IPC handler/.test(message)) {
@@ -1051,9 +1061,14 @@ export class NewSessionCreationStore {
     return response;
   }
 
+  private cancelStart(task: NewSessionCreationTask): void {
+    cancelSessionStart(liveActivityKey(task.deviceId, task.sessionId), task.firstMessageClientId);
+  }
+
   private async createSessionIdempotent(
     task: NewSessionCreationTask,
   ): Promise<Record<string, Object>> {
+    beginSessionStart(liveActivityKey(task.deviceId, task.sessionId), task.firstMessageClientId);
     let lastError: Error = new Error('新任务创建失败');
     for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
       if (attempt > 0) {
@@ -1179,6 +1194,7 @@ export class NewSessionCreationStore {
 
   private async failEnqueue(task: NewSessionCreationTask, message: string): Promise<void> {
     if (!this.isCurrent(task)) return;
+    this.cancelStart(task);
     this.foldDeferredIntoTask(task);
     task.status = 'enqueue-failed';
     task.failureKind = 'enqueue';

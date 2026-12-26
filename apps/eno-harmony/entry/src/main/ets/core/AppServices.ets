@@ -499,6 +499,8 @@ export class AppServices {
       this.flushTaskReads(deviceId);
     };
     this.tasks.attach(this.client);
+    this.tasks.isRuntimeRunning = (sessionId: string, deviceId: string): boolean =>
+      this.messages.isSessionRunning(sessionId, deviceId);
     this.tasks.captureActiveSnapshot = (device: string) => this.messages.captureDeviceActiveSnapshot(device);
     this.taskSearch.attach(this.client, this.tasks, (deviceId: string) => this.openLink(deviceId));
     this.taskProjectOrder.attach(
@@ -2376,6 +2378,7 @@ export class AppServices {
       }
       case 'maker:status-changed':
         this.messages.handleMakerStatusChanged(payload, deviceId);
+        this.settleRunningStart(deviceId, readStr(recordOrEmpty(payload), 'sessionId'));
         if (payload !== undefined && typeof payload === 'object' && !Array.isArray(payload)) {
           const statusPayload = payload as Record<string, Object>;
           if (readStr(statusPayload, 'status') === 'closed') {
@@ -2408,6 +2411,10 @@ export class AppServices {
     }
   }
 
+  private settleRunningStart(deviceId: string, sessionId: string): void {
+    if (this.messages.isSessionRunning(sessionId, deviceId)) this.tasks.noteSessionRunning(deviceId, sessionId);
+  }
+
   /** 单条与微批展开后的事件共用唯一处理路径，保证状态/终态顺序完全一致。 */
   private dispatchMakerEventPayload(payload: Object | undefined, deviceId: string = ''): void {
     if (payload === undefined || payload === null || typeof payload !== 'object'
@@ -2417,6 +2424,7 @@ export class AppServices {
     if (sessionId.length === 0) return;
     const currentTurn = this.messages.handleMakerEvent(
       sessionId, record['event'], readStr(record, 'persistId'), deviceId);
+    this.settleRunningStart(deviceId, sessionId);
     if (currentTurn && isTerminalMakerInputEvent(record['event'])) {
       if (readStr(recordOrEmpty(record['event']), 'turnScope') !== 'background') {
         this.tasks.noteSessionTurnEnded(deviceId, sessionId);

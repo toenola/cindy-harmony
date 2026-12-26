@@ -254,9 +254,11 @@ export class RemoteSession {
   snoozedUntil: string = '';
   archivedAt: string = '';
   imChannel: string = '';
+  imInboxBound: boolean = false;
   pinnedAt: string = '';
   userSendAt: string = '';
   lastActivityAt: string = '';
+  lastActivityAtMissing: boolean = false;
   lastTurnInboxPolicy: string = '';
   createdAt: string = '';
   updatedAt: string = '';
@@ -383,9 +385,11 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   s.snoozedUntil = readStr(raw, 'snoozedUntil');
   s.archivedAt = readStr(raw, 'archivedAt');
   s.imChannel = readStr(raw, 'imChannel');
+  s.imInboxBound = raw['imInboxBound'] === true;
   s.pinnedAt = readStr(raw, 'pinnedAt');
   s.userSendAt = readStr(raw, 'userSendAt');
   s.lastActivityAt = readStr(raw, 'lastActivityAt');
+  s.lastActivityAtMissing = raw['lastActivityAt'] === undefined;
   s.lastTurnInboxPolicy = readStr(raw, 'lastTurnInboxPolicy');
   s.createdAt = readStr(raw, 'createdAt');
   s.updatedAt = readStr(raw, 'updatedAt');

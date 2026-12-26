@@ -1,6 +1,6 @@
 export { applyScheduleDesktopNotificationCapability, createInitialAutomationFormState, buildValidatedAutomationWriteInput, isHydratedScheduleFresh, isAutomationFormDirty, ALL_INTERVAL_OPTION_MINUTES } from '../../../mobile/src/scheduler/automationsModel'
 export { collectGeneratedSessionIds } from '../../../../packages/maker-shared/src/scheduleDelete'
-import { activeScheduleFailures, normalizeScheduleList, normalizeScheduleRuns, toMillis } from '../../../../packages/maker-shared/src/scheduleModel'
+import { activeScheduleFailures, normalizeScheduleList, normalizeScheduleRuns, summarizeSchedule, toMillis } from '../../../../packages/maker-shared/src/scheduleModel'
 import { isTimedAutoRun } from '../../../../packages/maker-shared/src/liveTaskPriority'
 
 export { autoRunHoldUntil, isTimedAutoRun } from '../../../../packages/maker-shared/src/liveTaskPriority'
@@ -29,3 +29,18 @@ export function inboxAutomationFacts(schedules: unknown[], compactRuns: Record<s
 }
 
 export { activeScheduleFailures, isUnreadScheduleRun, SCHEDULE_STATUS_RANK, showsExpiredScheduleRetention } from '../../../../packages/maker-shared/src/scheduleModel'
+
+export function intervalDuration(intervalMs: number): { unit: string; count: number } {
+  const prefix = 'devices.automations.presentation.duration.';
+  const duration = { unit: '', count: 0 };
+  summarizeSchedule({ id: '', name: '', status: 'paused', intervalMs }, [], 0, {
+    translate: (key, fallback, values) => {
+      if (key.startsWith(prefix)) {
+        duration.unit = key.slice(prefix.length);
+        duration.count = Number(values?.count);
+      }
+      return fallback;
+    },
+  });
+  return duration;
+}

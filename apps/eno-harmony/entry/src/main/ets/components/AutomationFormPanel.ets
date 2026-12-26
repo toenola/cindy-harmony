@@ -121,7 +121,7 @@ export struct AutomationFormPanel {
   private async save(): Promise<void> {
     if (this.saving) return;
     const input: FormRequest = { draft: this.form.draft, cadence: this.form.cadence,
-      cadenceTouched: this.touched, invalidClockMessage: this.copy('clock_error') };
+      cadenceTouched: this.touched, invalidClockMessage: this.copy('clock_error'), initialSchedule: this.original?.raw };
     const result = buildValidatedAutomationWriteInput(input);
     if (!result.ok) { this.errorText = result.message; return; }
     this.saving = true; this.errorText = '';

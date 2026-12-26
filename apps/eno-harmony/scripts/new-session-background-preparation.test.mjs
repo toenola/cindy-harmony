@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
+import { beginSessionStart, cancelSessionStart, isInputHeldByHost, trackSessionStart } from '../entry/src/main/ets/core/tasks/homeActions.js';
 const root=new URL('../entry/src/main/ets/',import.meta.url);
 const source=path=>readFileSync(new URL(path,root),'utf8');
 const code=path=>stripTypeScriptTypes(source(path).replace(/^import[\s\S]*?;\n/gm,'').replace(/^export /gm,''));
@@ -16,9 +17,9 @@ function setup(){
  const retry={candidate:async()=>({name:'photo'}),uploads:0};
  const Attachments=Function('BackgroundUpload','RemoteImageRef','RemoteSerializedAttachment','AppServices','buildImageCandidate','uploadImage',code('core/attachments/NewSessionAttachments.ets')+';return NewSessionAttachments;')({cancel(){}},Ref,FileRef,{instance:app},(...args)=>retry.candidate(...args),async()=>{retry.uploads++;return {url:'oss://retry'};});
  const readStr=(r,k)=>typeof r[k]==='string'?r[k]:'';
- const Store=Function('WorktreeTargetUnavailable','NewSessionAttachmentAccess','RemoteSession','parseSession','DlError','DlChannels','readStr','safeErrorMessage','sessionTopic','setTimeout','clearTimeout',
+ const Store=Function('WorktreeTargetUnavailable','NewSessionAttachmentAccess','RemoteSession','parseSession','DlError','DlChannels','readStr','safeErrorMessage','sessionTopic','setTimeout','clearTimeout','beginSessionStart','cancelSessionStart','isInputHeldByHost','trackSessionStart','liveActivityKey','recordOrEmpty',
   code('core/tasks/NewSessionCreationStore.ets')+';return {NewSessionCreationStore,NewSessionCreationParams};')(
-  class extends Error{},class {token=()=>app.auth.getAccessToken();rememberImage=()=>{}},Session,row=>Object.assign(new Session(),row),class extends Error {},{MAKER_CREATE_SESSION:'create',SESSIONS_GET:'get'},readStr,e=>String(e.message??e),id=>id,()=>0,()=>{});
+  class extends Error{},class {token=()=>app.auth.getAccessToken();rememberImage=()=>{}},Session,row=>Object.assign(new Session(),row),class extends Error {},{MAKER_CREATE_SESSION:'create',SESSIONS_GET:'get'},readStr,e=>String(e.message??e),id=>id,()=>0,()=>{},beginSessionStart,cancelSessionStart,isInputHeldByHost,trackSessionStart,(device,id)=>device+'\0'+id,value=>value??{});
  const store=new Store.NewSessionCreationStore();
  const queue={updateCreation(){},releaseFinishedCreation(){},creationRecord:()=>undefined,seedOptimisticText:(device,session,text,images,id,replace,files)=>{
    projections.set(id,{text,images,files});events.push(['preview',id,images[0]?.url]);

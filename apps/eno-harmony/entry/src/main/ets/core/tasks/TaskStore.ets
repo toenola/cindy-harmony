@@ -23,6 +23,8 @@ import {
   readStr, readObj, readNum, recordOrEmpty, remoteControlDecision, resolveRemoteControlDecision,
 } from './TaskModels';
 import { CachedTaskListDevice } from './TaskListSnapshotStore';
+import { createSessionStartingTracker, parseAutoRunStartedAt, SessionStartingSink, SessionStartingTracker,
+  setSessionStartingSink, StartingBaseline } from './homeActions';
 
 export class SessionMetaPatch {
   title: string | undefined = undefined;
@@ -38,6 +40,7 @@ export class SessionLiveActivity {
   compactDetail: string = '';
   completionToken: string = '';
   interactionKind: string = '';
+  autoRunStartedAtMs?: number;
 }
 
 interface IncomingTurn { epoch: number; token: string }
@@ -158,6 +161,48 @@ export class TaskStore {
   }
 
   private liveActivityBySession: Map<string, SessionLiveActivity> = new Map();
+  private readonly startingSessions: SessionStartingTracker =
+    createSessionStartingTracker((_key: string): void => this.notify(false));
+  private readonly startingBeforeOffline: Set<string> = new Set();
+  isRuntimeRunning: (sessionId: string, deviceId: string) => boolean = (): boolean => false;
+
+  isSessionStarting(sessionId: string, deviceId: string): boolean {
+    return this.startingSessions.has(liveActivityKey(deviceId, sessionId));
+  }
+
+  wasStartingBeforeOffline(sessionId: string, deviceId: string): boolean {
+    return this.startingBeforeOffline.has(liveActivityKey(deviceId, sessionId));
+  }
+
+  noteSessionRunning(deviceId: string, sessionId: string): void {
+    const key = liveActivityKey(deviceId, sessionId);
+    const settled = this.startingSessions.settle(key);
+    if (this.startingBeforeOffline.delete(key) || settled) this.notify(false);
+  }
+
+  private markSessionStarting(key: string, clientId: string): void {
+    const separator = key.indexOf('\u0000');
+    const deviceId = key.slice(0, separator);
+    const sessionId = key.slice(separator + 1);
+    const live = this.liveActivityBySession.get(key);
+    if (live?.phase === 'running' || live?.phase === 'needs-interaction' || this.isRuntimeRunning(sessionId, deviceId)) return;
+    const baseline: StartingBaseline = {
+      completionToken: live?.completionToken || this.incomingEpochs.get(key)?.token,
+      userSendAtMs: Date.parse(this.findSessionById(sessionId, deviceId)?.userSendAt ?? '') || 0,
+    };
+    if (this.startingSessions.mark(key, clientId, baseline)) this.notify(false);
+  }
+
+  private clearDeviceStarting(deviceId: string, offline: boolean): void {
+    const ids = this.getSessions(deviceId).map((session: RemoteSession): string => session.id);
+    this.botSessionDetails.get(deviceId)?.forEach((_session: RemoteSession, id: string): void => { ids.push(id); });
+    for (const id of ids) {
+      const key = liveActivityKey(deviceId, id);
+      const cleared = this.startingSessions.clear(key);
+      if (!offline) this.startingBeforeOffline.delete(key);
+      else if (cleared) this.startingBeforeOffline.add(key);
+    }
+  }
   /** 同一任务的元数据写使用字段级代次；旧响应/旧失败不能覆盖新操作。 */
   private metaWriteGenerations: Map<string, number> = new Map();
   private pendingTitles: Map<string, Map<string, string>> = new Map();
@@ -286,6 +331,13 @@ export class TaskStore {
 
   attach(client: DlClient): void {
     this.client = client;
+    const sink: SessionStartingSink = {
+      mark: (key: string, clientId: string): void => this.markSessionStarting(key, clientId),
+      clear: (key: string, clientId?: string): void => {
+        if (this.startingSessions.clear(key, clientId)) this.notify(false);
+      },
+    };
+    setSessionStartingSink(sink);
   }
 
   /** 设置本机 deviceId（AppServices 在 hello-ack 时调用）。 */
@@ -433,6 +485,7 @@ export class TaskStore {
     this.devices.set(snap.deviceId, snap);
     this.connectionDeviceEvidence.add(snap.deviceId);
     if (!snap.online || !snap.remoteControlEnabled) this.setOrcaWorkerActivityHost(snap.deviceId, false);
+    if (!snap.online) this.clearDeviceStarting(snap.deviceId, true);
     if (decision === false) this.invalidateSessions(snap.deviceId);
     this.notify();
     return decision;
@@ -448,6 +501,7 @@ export class TaskStore {
   // ─── 会话 ───────────────────────────────────────────────────────────────────
 
   private invalidateSessions(deviceId: string): void {
+    this.clearDeviceStarting(deviceId, false);
     const revision = (this.sessionLoadRevisions.get(deviceId) ?? 0) + 1;
     this.sessionLoadRevisions.set(deviceId, revision);
     this.sessionLoadOperations.delete(deviceId);
@@ -545,6 +599,8 @@ export class TaskStore {
     this.pendingActivityByDevice.clear();
     this.heldUnread.clear();
     this.liveActivityBySession.clear();
+    this.startingSessions.reset();
+    this.startingBeforeOffline.clear();
     this.incomingEpochs.clear();
     this.orcaWorkerActivityHosts.clear();
     this.orcaTeamActivity.clear();
@@ -837,6 +893,7 @@ export class TaskStore {
         running.set(sessionId, current);
         if (events.has(sessionId)) continue;
         const key = liveActivityKey(deviceId, sessionId);
+        if (current && this.startingSessions.settle(key)) changed = true;
         const previous = this.liveActivityBySession.get(key);
         const phase = readStr(row, 'activityPhase');
         const token = readStr(row, 'activityCompletionToken') || readStr(row, 'completionToken');
@@ -861,9 +918,15 @@ export class TaskStore {
           this.liveActivityBySession.set(key, activity);
           changed = true;
         } else if (current || phase === 'running') {
-          if (previous?.phase === 'running') continue;
+          const autoRunStartedAtMs = phase === 'running' ? parseAutoRunStartedAt(row['activityAutoRunStartedAtMs']) : undefined;
+          if (previous?.phase === 'running' && (phase !== 'running' || previous.autoRunStartedAtMs === autoRunStartedAtMs)) continue;
           const activity = new SessionLiveActivity();
           activity.phase = 'running';
+          activity.autoRunStartedAtMs = autoRunStartedAtMs;
+          if (previous?.phase === 'running') {
+            activity.compactDetail = previous.compactDetail;
+            activity.completionToken = previous.completionToken;
+          }
           this.liveActivityBySession.set(key, activity);
           changed = true;
         } else if (previous?.phase === 'running' || (complete && previous?.phase === 'needs-interaction')
@@ -880,6 +943,9 @@ export class TaskStore {
           this.liveActivityBySession.delete(key);
           changed = true;
         }
+      });
+      this.startingBeforeOffline.forEach((key: string): void => {
+        if (key.startsWith(prefix) && this.startingBeforeOffline.delete(key)) changed = true;
       });
       publish(running, complete);
       if (changed) this.notify(false);
@@ -1118,6 +1184,8 @@ export class TaskStore {
   private clearLiveActivity(deviceId: string, sessionId: string): void {
     this.liveActivityBySession.delete(liveActivityKey(deviceId, sessionId));
     this.incomingEpochs.delete(liveActivityKey(deviceId, sessionId));
+    this.startingSessions.clear(liveActivityKey(deviceId, sessionId));
+    this.startingBeforeOffline.delete(liveActivityKey(deviceId, sessionId));
   }
 
   setPendingLocalCreation(deviceId: string, sessionId: string, pending: boolean): void {
@@ -1181,7 +1249,10 @@ export class TaskStore {
     if (sessionId.length === 0) return;
     const patch = readObj(p, 'patch');
     const status = readStr(patch, 'status');
-    if (status === 'archived') this.onSessionUnavailable?.(deviceId, sessionId);
+    if (status === 'archived') {
+      this.onSessionUnavailable?.(deviceId, sessionId);
+      this.startingSessions.clear(liveActivityKey(deviceId, sessionId));
+    }
     if (status === 'deleted') {
       this.removeSession(deviceId, sessionId);
       return;
@@ -1205,6 +1276,9 @@ export class TaskStore {
       if (pendingTitle !== undefined) next.title = pendingTitle;
       list[index] = next;
       this.reconcileErrorTurn(deviceId, next);
+      if (next.lastTurnEndedAt > previous.lastTurnEndedAt) {
+        this.startingSessions.settleTurnEnd(liveActivityKey(deviceId, sessionId), Date.parse(next.userSendAt), next.lastTurnEndedAt);
+      }
       if (next.updatedAt !== previous.updatedAt) list.sort(sortSessionsByUpdatedAt);
     }
     if (index >= 0 || detail !== undefined) {
@@ -1234,6 +1308,12 @@ export class TaskStore {
     }
     this.noteIncoming(activityKey, phase, readStr(p, 'completionToken'), previous, attention);
     const policy = phase === 'completed' ? readStr(p, 'turnInboxPolicy') : '';
+    const autoRunStartedAtMs = phase === 'running' ? parseAutoRunStartedAt(p['autoRunStartedAtMs']) : undefined;
+    let startingChanged = this.startingBeforeOffline.delete(activityKey);
+    if (phase === 'running' || phase === 'needs-interaction') {
+      if (this.startingSessions.settle(activityKey)) startingChanged = true;
+    } else if ((phase === 'error' || attention)
+      && this.startingSessions.settleResult(activityKey, readStr(p, 'completionToken'))) startingChanged = true;
     let activityChanged = false;
     if (((phase === 'completed' || phase === 'error') && !attention && !policy) || phase === 'idle'
       || (!phase && p['isRunning'] === false)) {
@@ -1241,7 +1321,7 @@ export class TaskStore {
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
       && (phase === 'error' || previous === undefined || previous.phase !== phase || previous.attention !== attention
         || previous.turnInboxPolicy !== policy || previous.compactDetail !== detail || previous.interactionKind !== interactionKind
-        || previous.completionToken !== readStr(p, 'completionToken'))) {
+        || previous.completionToken !== readStr(p, 'completionToken') || previous.autoRunStartedAtMs !== autoRunStartedAtMs)) {
       const activity = new SessionLiveActivity();
       activity.phase = phase;
       activity.attention = attention;
@@ -1249,6 +1329,7 @@ export class TaskStore {
       activity.compactDetail = detail;
       activity.completionToken = readStr(p, 'completionToken');
       activity.interactionKind = interactionKind;
+      activity.autoRunStartedAtMs = autoRunStartedAtMs;
       if (phase === 'error') {
         activity.errorAttention = errorDeadline(readNum(p, 'lastActivityAtMs', 0),
           this.findSessionById(sessionId, deviceId)?.activeTurnStartedAt ?? 0, previous?.errorAttention);
@@ -1264,7 +1345,7 @@ export class TaskStore {
     }
     const previewChanged = detail.length > 0 && session.preview !== detail;
     if (previewChanged) session.preview = detail;
-    if (activityChanged || previewChanged) this.notify(previewChanged);
+    if (activityChanged || startingChanged || previewChanged) this.notify(previewChanged);
   }
 
   private rememberActivity(deviceId: string, sessionId: string, detail: string): void {
@@ -1352,6 +1433,7 @@ export class TaskStore {
     if (s.snoozedUntil) out['snoozedUntil'] = s.snoozedUntil;
     if (s.archivedAt) out['archivedAt'] = s.archivedAt;
     if (s.imChannel) out['imChannel'] = s.imChannel;
+    if (s.imInboxBound) out['imInboxBound'] = true;
     if (s.inboxHandledAt !== undefined) out['inboxHandledAt'] = s.inboxHandledAt;
     if (s.pluginInstanceId) {
       const plugin: Record<string, Object> = {};
@@ -1374,7 +1456,7 @@ export class TaskStore {
     out['parentSessionId'] = s.parentSessionId;
     out['pinnedAt'] = s.pinnedAt;
     out['userSendAt'] = s.userSendAt;
-    out['lastActivityAt'] = s.lastActivityAt;
+    if (!s.lastActivityAtMissing) out['lastActivityAt'] = s.lastActivityAt;
     out['lastTurnInboxPolicy'] = s.lastTurnInboxPolicy;
     out['createdAt'] = s.createdAt;
     out['updatedAt'] = s.updatedAt;
@@ -1419,7 +1501,7 @@ function liveActivityKeyPrefix(deviceId: string): string {
   return `${deviceId}\u0000`;
 }
 
-function liveActivityKey(deviceId: string, sessionId: string): string {
+export function liveActivityKey(deviceId: string, sessionId: string): string {
   return `${liveActivityKeyPrefix(deviceId)}${sessionId}`;
 }
 

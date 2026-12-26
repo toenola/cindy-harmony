@@ -38,6 +38,7 @@ function sessionRecord(session: RemoteSession): Record<string, Object | null> {
   if (session.snoozedUntil) out['snoozedUntil'] = session.snoozedUntil;
   if (session.archivedAt) out['archivedAt'] = session.archivedAt;
   if (session.imChannel) out['imChannel'] = session.imChannel;
+  if (session.imInboxBound) out['imInboxBound'] = true;
   if (session.inboxHandledAt !== undefined) out['inboxHandledAt'] = session.inboxHandledAt;
   if (session.pluginInstanceId) {
     const plugin: Record<string, Object> = {};
@@ -85,7 +86,8 @@ function sessionRecord(session: RemoteSession): Record<string, Object | null> {
   }
   if (session.pinnedAt.length > 0) out['pinnedAt'] = session.pinnedAt;
   if (session.userSendAt.length > 0) out['userSendAt'] = session.userSendAt;
-  if (session.lastActivityAt.length > 0) out['lastActivityAt'] = session.lastActivityAt;
+  if (!session.lastActivityAtMissing) out['lastActivityAt'] = session.lastActivityAt || null;
+  if (session.lastTurnInboxPolicy) out['lastTurnInboxPolicy'] = session.lastTurnInboxPolicy;
   out['createdAt'] = session.createdAt;
   if (session.updatedAt.length > 0) out['updatedAt'] = session.updatedAt;
   if (session.preview.length > 0) out['preview'] = truncated(session.preview);

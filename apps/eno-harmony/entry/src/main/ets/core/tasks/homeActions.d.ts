@@ -1,3 +1,5 @@
+import { AutoRunTiming } from '../scheduler/automationPortable'
+
 export interface TaskTag {
   id: string
   name: string
@@ -66,3 +68,70 @@ export function isTaskBusyArchiveBlockedError(error: Error): boolean
 export function isExplicitRemoteNotFoundError(error: Error): boolean
 export function isWorktreeChannelNotAllowedError(error: Error): boolean
 export function projectAliasComparisonKey(value: string, platform: string): string | null
+export interface InboxTaskState {
+  pinnedAt: string | null
+  status: string
+  snoozedUntil: string | null
+  snoozedAt: string | null
+  createdAt: string | null
+  userSendAt: string | null
+  lastActivityAt: string | null
+  inboxHandledAt?: string
+  imInboxBound: boolean
+  worktreePath: string
+  orcaRole: string
+  lastTurnInboxPolicy: string
+}
+export interface InboxTaskSignals {
+  waiting: boolean
+  running: boolean
+  unread: boolean
+  following: boolean
+  teammate: boolean
+  projectMuted: boolean
+  turnInboxPolicy?: string
+  autoRunStartedAtMs?: number
+  autoRuns?: AutoRunTiming[]
+}
+export function taskInboxSection(task: InboxTaskState, signals: InboxTaskSignals, nowMs: number): string | null
+export interface InboxCompanion { role: string }
+export interface InboxOwner {
+  source: string
+  companion: InboxCompanion
+  projectDir: string | null
+  workingDir: string
+}
+export function isTeammateOwnInboxTask(session: InboxOwner): boolean
+export function parseAutoRunStartedAt(value: Object | undefined): number | undefined
+export interface InboxActivityTimes {
+  lastActivityAt?: string | null
+  userSendAt: string | null
+  createdAt: string | null
+  updatedAt: string
+}
+export function getSessionInboxActivityAt(session: InboxActivityTimes): string
+export interface StartingBaseline {
+  completionToken?: string
+  userSendAtMs: number
+}
+export interface SessionStartingTracker {
+  mark(sessionId: string, clientId: string, baseline: StartingBaseline): boolean
+  clear(sessionId: string, clientId?: string): boolean
+  settle(sessionId: string): boolean
+  settleResult(sessionId: string, completionToken: string | undefined): boolean
+  settleTurnEnd(sessionId: string, userSendAtMs: number, turnEndedAtMs: number): boolean
+  has(sessionId: string): boolean
+  reset(): void
+}
+export interface SessionStartingSink {
+  mark: (sessionId: string, clientId: string) => void
+  clear: (sessionId: string, clientId?: string) => void
+}
+export function createSessionStartingTracker(onExpire: (sessionId: string) => void): SessionStartingTracker
+export function setSessionStartingSink(next: SessionStartingSink): void
+export function beginSessionStart(sessionId: string, clientId: string): void
+export function cancelSessionStart(sessionId: string, clientId?: string): void
+export function trackSessionStart(sessionId: string, clientId: string, send: () => Promise<Object | undefined>,
+  isHeld: (result: Object | undefined) => boolean): Promise<Object | undefined>
+export function goalStartId(sessionId: string): string
+export function isInputHeldByHost(projection: Object | undefined): boolean

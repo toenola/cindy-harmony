@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
-import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js'
+import * as homeActions from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const root = new URL('../entry/src/main/ets/', import.meta.url)
 const read = name => readFileSync(new URL(name + '.ets', root), 'utf8')
@@ -42,7 +42,7 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
   methods(clientPath, ['handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
   'class PresenceApp {\n' + methods(appPath, ['onLocalNetworkChanged', 'buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
   {
-    normalizeTaskTags,
+    ...homeActions,
     hilog: { info() {}, warn() {} },
     DOMAIN: 0,
     TAG: '',
@@ -109,6 +109,8 @@ function setup(inputQueue) {
   const title = deviceId => tasks.findSessionById(deviceId + '-session', deviceId)?.title
   return { app, tasks, client, page, presence, directory, status, seed, title, revoked }
 }
+
+test.afterEach(() => homeActions.setSessionStartingSink({ mark() {}, clear() {} }))
 
 test('offline presence preserves the open task and leaves the second computer available', async () => {
   const { app, tasks, client, page, presence, status, seed, title, revoked } = setup()

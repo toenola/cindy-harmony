@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
-import { normalizeTaskTags } from '../entry/src/main/ets/core/tasks/homeActions.js'
+import * as homeActions from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const baseline = process.env.TIMELINE_PERF_BASELINE
 const root = new URL('../entry/src/main/ets/', import.meta.url)
@@ -31,7 +31,7 @@ const store = read('core/messages/MessageStore.ets')
 // preview belongs in the writer. Runtime and usage patches still reach details, but need no list sort.
 test('task pushes avoid duplicate notifications, snapshot work and unchanged-key sorts', () => {
   const { TaskStore, parseSession } = evaluate(clean(read('core/tasks/ModelSpeed.ets')) + '\n' + clean(read('core/tasks/TaskModels.ets')) + '\n' + clean(task),
-    '{TaskStore, parseSession}', { normalizeTaskTags, DlChannels: { SESSION_ACTIVITY: 'activity', SESSIONS_PATCHED: 'patch' } })
+    '{TaskStore, parseSession}', { ...homeActions, DlChannels: { SESSION_ACTIVITY: 'activity', SESSIONS_PATCHED: 'patch' } })
   const tasks = new TaskStore()
   const rows = Array.from({ length: 500 }, (_, i) => parseSession({ id: 'task-' + i, updatedAt: String(999 - i) }))
   tasks.sessionsByDevice.set('host', rows)

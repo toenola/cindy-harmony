@@ -4179,10 +4179,11 @@ struct TaskListPage {
   private teammateStatus(row: TeammateRosterEntry): TaskRightStatusKind {
     let base: TaskRightStatusKind = 'time';
     if (this.teammateAvatarOnline(row)) {
-      const activity = AppServices.instance.tasks.getLiveActivity(row.session.id, row.deviceId);
+      const starting = AppServices.instance.tasks.isSessionStarting(row.session.id, row.deviceId);
+      const activity = starting ? null : AppServices.instance.tasks.getLiveActivity(row.session.id, row.deviceId);
       base = resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
         AppServices.instance.interactions.getPending(row.session.id, row.deviceId).length,
-        activity?.phase === 'running' || row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
+        starting || activity?.phase === 'running' || row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
     }
     return aggregatePartnerTaskStatus(base, (this.partnerTaskGroups.get(homeTeammateKey(row)) ?? [])
       .map((entry: TaskListEntry): TaskRightStatusKind => this.partnerTaskStatusKind(entry)));
@@ -4566,7 +4567,7 @@ struct TaskListPage {
   taskSearchResultRow(result: TaskSearchResult) {
     Row({ space: 10 }) {
       this.agentMark(result.session, result.deviceId,
-        AppServices.instance.messages.isSessionRunning(result.session.id, result.deviceId))
+        AppServices.instance.tasks.isSessionStarting(result.session.id, result.deviceId) || AppServices.instance.messages.isSessionRunning(result.session.id, result.deviceId))
       Column({ space: 4 }) {
         Row({ space: 10 }) {
           Text(taskDisplayTitle(result.session))
@@ -5040,22 +5041,24 @@ struct TaskListPage {
 
   private partnerTaskStatusKind(entry: TaskListEntry): TaskRightStatusKind {
     const app = AppServices.instance;
-    const activity = app.tasks.getLiveActivity(entry.session.id, entry.deviceId);
+    const starting = app.tasks.isSessionStarting(entry.session.id, entry.deviceId);
+    const activity = starting ? null : app.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     const online = this.teammateAvatarOnlineForDevice(entry.deviceId);
     const status = resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
       app.interactions.getPending(entry.session.id, entry.deviceId).length,
-      online && (activity?.phase === 'running' || entry.running || app.messages.isSessionRunning(entry.session.id, entry.deviceId)));
+      online && (starting || activity?.phase === 'running' || entry.running || app.messages.isSessionRunning(entry.session.id, entry.deviceId)));
     return status === 'time' && activity?.phase === 'completed' ? 'done' : status;
   }
 
   private taskRightStatusKind(entry: TaskListEntry, includeOrca: boolean = true): TaskRightStatusKind {
-    const activity = AppServices.instance.tasks.getLiveActivity(entry.session.id, entry.deviceId);
+    const starting = AppServices.instance.tasks.isSessionStarting(entry.session.id, entry.deviceId);
+    const activity = starting ? null : AppServices.instance.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     return resolveTaskRightStatus(
       activity?.phase ?? '',
       activity?.attention === true && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now())),
       (includeOrca ? this.orcaQuestions().pendingCounts.get(entry.key) : undefined)
         ?? AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
-      entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
+      starting || entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
     );
   }
 
@@ -5574,10 +5577,14 @@ struct TaskListPage {
     facts.status = this.taskRightStatusKind(row);
     if (facts.status === 'error' && !app.interactions.getPending(row.session.id, row.deviceId).length &&
       (row.running || app.messages.isSessionRunning(row.session.id, row.deviceId))) facts.status = 'running';
+    if (app.tasks.wasStartingBeforeOffline(row.session.id, row.deviceId) && facts.status !== 'waiting') facts.status = 'running';
     const canonical = row.session.canonicalDeviceId + ':' + row.session.id;
     facts.following = this.follows.has(row.key) || this.follows.has(canonical);
     facts.muted = app.taskProjectAliases.notificationsMuted(row.deviceId, row.session);
-    facts.policy = app.tasks.getLiveActivity(row.session.id, row.deviceId)?.turnInboxPolicy || row.session.lastTurnInboxPolicy;
+    const live = app.tasks.isSessionStarting(row.session.id, row.deviceId)
+      ? null : app.tasks.getLiveActivity(row.session.id, row.deviceId);
+    facts.policy = live?.turnInboxPolicy || row.session.lastTurnInboxPolicy;
+    if (live?.phase === 'running') facts.autoRunStartedAtMs = live.autoRunStartedAtMs;
     facts.automation = this.inboxAutomation.get(row.key) ?? this.inboxAutomation.get(canonical);
     return facts;
   }

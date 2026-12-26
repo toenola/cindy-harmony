@@ -2450,6 +2450,26 @@
       "value": "간격"
     },
     {
+      "name": "v142_automation_every",
+      "value": "{duration}마다"
+    },
+    {
+      "name": "v142_automation_every_days",
+      "value": "{n}일"
+    },
+    {
+      "name": "v142_automation_every_hours",
+      "value": "{n}시간"
+    },
+    {
+      "name": "v142_automation_every_minutes",
+      "value": "{n}분"
+    },
+    {
+      "name": "v142_automation_every_seconds",
+      "value": "{n}초"
+    },
+    {
       "name": "v142_automation_engine",
       "value": "엔진 및 모델"
     },
