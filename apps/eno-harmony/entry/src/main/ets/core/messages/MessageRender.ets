@@ -16,9 +16,10 @@ import { OrcaDispatchCall, OrcaDispatchTask, collectOrcaDispatchTasks, dispatchC
  * 供消息动作（复制/Fork/Rewind）与媒体识别使用。
  */
 
+import { historyWorkSummary } from './HistoryWorkPresentation';
 import { ToolPresentationHints, toolPresentationHints } from './ToolPresentationHints';
 import {
-  RemoteMessage, readStr, readObj, readAny,
+  RemoteMessage, readBool, readStr, readObj, readAny,
 } from '../tasks/TaskModels';
 import { parseMarkdown, MdBlock } from './MarkdownParser';
 import { RichPart, hasRichAnswer, richAnswerMediaSources, splitRichAnswer } from './RichAnswer';
@@ -438,6 +439,7 @@ export class RenderThinkingItem extends RenderItem {
   redacted: boolean = false;
   /** 落库时间 ISO（work_group 时长计算用）。 */
   createdAt: string = '';
+  hostHasRunningTools: boolean = false;
 }
 
 export class ThinkingPresentation {
@@ -737,6 +739,7 @@ export class RenderWorkGroupItem extends RenderItem {
   startedAtMs: number = -1;
   /** 是否属于流式中的活动段（决定收起态是否显示活动预览）。 */
   isStreaming: boolean = false;
+  hasRunningTools: boolean = false;
 }
 
 // ─── 工具函数 ────────────────────────────────────────────────────────────────
@@ -2168,6 +2171,7 @@ function buildLinearRenderItems(
       item.durationMs = presentation.durationMs;
       item.redacted = presentation.redacted;
       item.createdAt = presentation.startedAt;
+      item.hostHasRunningTools = readBool(historyWorkSummary(m), 'hasRunningTools', false);
       const thinkingIdentity = m.id.length > 0 ? m.id : m.clientId;
       item.mdBlocks = thinkingIdentity.length > 0
         ? parseMessageMarkdown(`${m.sessionId}:${thinkingIdentity}:thinking`, item.body)
@@ -2309,7 +2313,7 @@ function buildLinearRenderItems(
       items.push(card);
     });
   }
-  scopeUnsettledToolsToActiveTail(items);
+  scopeUnsettledToolsToActiveTail(items, isSessionStreaming);
   return groupMessageWorkRuns(items, isSessionStreaming, keepHiddenDispatchBoundaries);
 }
 
@@ -2686,7 +2690,7 @@ function collectRenderedTaskKeys(items: RenderItem[], out: Set<string>): void {
  * 对齐 Mobile scopeUnsettledToolsToActiveTail：被中断的旧轮次可能永久缺少
  * tool_result，只有最后一条真实用户消息后的 active tail 可以保持运行态。
  */
-function scopeUnsettledToolsToActiveTail(items: RenderItem[]): void {
+function scopeUnsettledToolsToActiveTail(items: RenderItem[], isSessionStreaming: boolean): void {
   let lastUserIndex = -1;
   for (let i = items.length - 1; i >= 0; i--) {
     if (isWorkRunUserBoundary(items[i])) {
@@ -2703,7 +2707,8 @@ function scopeUnsettledToolsToActiveTail(items: RenderItem[]): void {
     if (messageItem.kind === 'assistant'
       && messageItem.body.trim().length > 0
       && messageItem.message !== undefined
-      && !messageItem.message.isStreaming) {
+      && !messageItem.message.isStreaming
+      && (!isSessionStreaming || messageItem.message.turnCompleted)) {
       settleBeforeIndex = i;
       break;
     }
@@ -2922,10 +2927,13 @@ function groupLegacyWorkRuns(items: RenderItem[], turnStartMs: number = 0): Rend
 /** 流式尾部保留 assistant 正文，动作按连续段折叠，避免生成过程中跳动整屏。 */
 function groupActiveWorkRuns(items: RenderItem[], turnStartMs: number = 0): RenderItem[] {
   let lastCompletedBoundaryIndex = -1;
-  for (let i = 0; i < items.length; i++) {
+  let streamingActivityIndex = -1;
+  for (let i = items.length - 1; i >= 0; i--) {
     if (isAssistantAnswerCandidate(items[i]) || isCompactBoundaryItem(items[i])) {
       lastCompletedBoundaryIndex = i;
+      break;
     }
+    if (streamingActivityIndex < 0 && isWorkActivityItem(items[i])) streamingActivityIndex = i;
   }
   for (let i = 0; i < items.length; i++) {
     if (items[i].type === 'todo') {
@@ -2939,8 +2947,8 @@ function groupActiveWorkRuns(items: RenderItem[], turnStartMs: number = 0): Rend
   let previousBoundaryMs = turnStartMs;
   const flushRun = (nextItem?: RenderItem): void => {
     if (run.length === 0) return;
-    out.push(createWorkGroup(run, nextItem, runLastIndex > lastCompletedBoundaryIndex,
-      previousBoundaryMs));
+    out.push(createWorkGroup(run, nextItem, runLastIndex === streamingActivityIndex,
+      previousBoundaryMs, true));
     run = [];
     runLastIndex = -1;
   };
@@ -2956,11 +2964,11 @@ function groupActiveWorkRuns(items: RenderItem[], turnStartMs: number = 0): Rend
     }
   }
   flushRun();
-  return foldFinishedWorkPhases(out, turnStartMs);
+  return foldFinishedWorkPhases(out, turnStartMs, true);
 }
 
 /** Fold a completed prefix, leaving the current phase and its narration as normal list rows. */
-function foldFinishedWorkPhases(items: RenderItem[], turnStartMs: number): RenderItem[] {
+function foldFinishedWorkPhases(items: RenderItem[], turnStartMs: number, activeTurn: boolean = false): RenderItem[] {
   let lastWork = -1;
   let terminalAnswerStart = items.length;
   for (let i = items.length - 1; i >= 0; i--) {
@@ -2994,7 +3002,7 @@ function foldFinishedWorkPhases(items: RenderItem[], turnStartMs: number): Rende
       else flat.push(child);
     }
     const group = createWorkGroup(flat, items[stop], false,
-      start === 0 ? turnStartMs : boundaryTimestamp(items[start - 1]));
+      start === 0 ? turnStartMs : boundaryTimestamp(items[start - 1]), activeTurn);
     group.key = 'work-summary-' + workChildKey(flat[0]);
     group.children = children;
     out.push(group, ...items.slice(stop, end));
@@ -3080,11 +3088,22 @@ function boundaryTimestamp(item?: RenderItem): number {
   return itemStartTimestamp(item);
 }
 
+function workChildrenHaveRunningTool(children: RenderItem[]): boolean {
+  return children.some((child: RenderItem): boolean => {
+    if (child.type === 'tool_group') {
+      return (child as RenderToolGroupItem).tools.some((tool: RenderToolItem): boolean => !tool.hasResult);
+    }
+    if (child.type === 'thinking') return (child as RenderThinkingItem).hostHasRunningTools;
+    return child.type === 'work_group' && workChildrenHaveRunningTool((child as RenderWorkGroupItem).children);
+  });
+}
+
 function createWorkGroup(
   children: RenderItem[],
   nextItem?: RenderItem,
   isStreaming: boolean = false,
   previousBoundaryMs: number = 0,
+  activeTurn: boolean = false,
 ): RenderWorkGroupItem {
   const group = new RenderWorkGroupItem();
   group.type = 'work_group';
@@ -3099,6 +3118,7 @@ function createWorkGroup(
   group.key = `work-${workChildKey(firstActivity)}`;
   group.children = children.slice();
   group.isStreaming = isStreaming;
+  group.hasRunningTools = activeTurn && !isStreaming && workChildrenHaveRunningTool(children);
   const anchor = itemStartTimestamp(firstActivity);
   // 段起点优先锚上一个边界（本轮用户消息 / 上一句正文），与桌面活表口径一致；
   // 边界缺失（窗口截断、历史空洞）或时序异常时退回段内首个动作时间。

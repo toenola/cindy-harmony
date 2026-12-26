@@ -7735,6 +7735,9 @@
     {"name": "v167_effort_xhigh", "value": "Très élevé"},
     {"name": "v167_effort_max", "value": "Maximal"},
     {"name": "v167_effort_ultra", "value": "Ultra"},
-    {"name": "v167_effort_persistent", "value": "Persistant"}
+    {"name": "v167_effort_persistent", "value": "Persistant"},
+    {"name": "v170_worktree_branches_loading", "value": "Chargement des branches…"},
+    {"name": "v170_worktree_branches_failed", "value": "Impossible de charger les branches"},
+    {"name": "v170_worktree_branches_empty", "value": "Aucune branche disponible. Touchez pour actualiser"}
   ]
 }

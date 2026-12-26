@@ -297,7 +297,9 @@ export class DlClient {
   supportsHistoryView(deviceId: string): boolean {
     const port = this.scopedPeers.get(deviceId);
     if (port !== undefined) return port.current() && port.supportsHistoryView();
-    return (this.peerCapabilities.get(deviceId) ?? []).indexOf('history-view-v1') >= 0;
+    const capabilities = this.peerCapabilities.get(deviceId);
+    return capabilities !== undefined && (capabilities.length === 0
+      || capabilities.includes('history-view-v1') || capabilities.includes('transport-ack-v2'));
   }
   private stopped = true;
   private backgroundAt: number = -1;
@@ -742,14 +744,14 @@ export class DlClient {
     const req = this.takePending(env.id);
     if (req === undefined) return;
     const capabilities = this.payloadObj(env)['capabilities'];
-    const supported: string[] = [];
+    this.invalidatePeer(env.src);
     if (Array.isArray(capabilities)) {
+      const supported: string[] = [];
       for (const value of capabilities as Object[]) {
         if (typeof value === 'string') supported.push(value);
       }
+      this.peerCapabilities.set(env.src, supported);
     }
-    this.invalidatePeer(env.src);
-    this.peerCapabilities.set(env.src, supported);
     this.clearTimer(req.timer);
     req.resolve(env);
   }

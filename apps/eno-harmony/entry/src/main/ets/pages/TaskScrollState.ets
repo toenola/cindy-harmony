@@ -323,7 +323,7 @@ export function messageListItemPresentationState(item: RenderItem): string {
       const state = messageListItemPresentationState(child);
       states.push(`${i}:${textRevision(child.key)}:${state.length}:${state}`);
     }
-    return `work:${work.isStreaming ? 'live' : 'done'}:${states.join(',')}`;
+    return `work:${work.isStreaming ? 'live' : work.hasRunningTools ? 'background' : 'done'}:${states.join(',')}`;
   }
   if (item.type === 'message') {
     // 提问卡从乐观作答到落库会换状态与作答时刻，节点必须随之重建。

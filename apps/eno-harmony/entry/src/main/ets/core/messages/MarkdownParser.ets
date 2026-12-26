@@ -131,6 +131,18 @@ function findDelimiterClose(value: string, contentStart: number, delimiter: stri
   return -1;
 }
 
+function findDestinationClose(value: string, contentStart: number): number {
+  let depth = 0;
+  for (let cursor = contentStart; cursor < value.length && value[cursor] !== '\n'; cursor++) {
+    if (value[cursor] === '(') depth += 1;
+    else if (value[cursor] === ')') {
+      if (depth === 0) return cursor;
+      depth -= 1;
+    }
+  }
+  return -1;
+}
+
 function isWordCharacter(value: string): boolean {
   return /^[A-Za-z0-9_]$/.test(value);
 }
@@ -165,7 +177,7 @@ export function tokenizeInline(text: string): InlineToken[] {
       if (labelEnd >= cursor + 2 && text[labelEnd + 1] === '(') {
         const start = labelEnd + 2;
         const angled = text[start] === '<';
-        const end = angled ? text.indexOf('>', start + 1) : text.indexOf(')', start);
+        const end = angled ? text.indexOf('>', start + 1) : findDestinationClose(text, start);
         if (end > start && (!angled || text[end + 1] === ')')) {
           const url = text.slice(start + (angled ? 1 : 0), end).trim();
           if (url.length > 0 && isSupportedImageSource(url)) {
@@ -299,7 +311,7 @@ export function tokenizeInline(text: string): InlineToken[] {
     if (ch === '[' && !(cursor > 0 && text[cursor - 1] === '!' && !isEscapedAt(text, cursor - 1))) {
       const linkEnd = text.indexOf(']', cursor + 1);
       if (linkEnd > cursor + 1 && text[linkEnd + 1] === '(') {
-        const parenEnd = text.indexOf(')', linkEnd + 2);
+        const parenEnd = findDestinationClose(text, linkEnd + 2);
         if (parenEnd > linkEnd + 2) {
           const label = text.slice(cursor + 1, linkEnd);
           const url = text.slice(linkEnd + 2, parenEnd).trim();

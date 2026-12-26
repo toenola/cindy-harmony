@@ -7735,6 +7735,9 @@
     {"name": "v167_effort_xhigh", "value": "甚深"},
     {"name": "v167_effort_max", "value": "至深"},
     {"name": "v167_effort_ultra", "value": "窮極"},
-    {"name": "v167_effort_persistent", "value": "恆久"}
+    {"name": "v167_effort_persistent", "value": "恆久"},
+    {"name": "v170_worktree_branches_loading", "value": "方讀分支…"},
+    {"name": "v170_worktree_branches_failed", "value": "分支未能讀取"},
+    {"name": "v170_worktree_branches_empty", "value": "暫無分支可擇，點之重整"}
   ]
 }

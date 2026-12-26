@@ -2,8 +2,9 @@ import { InteractionStore } from '../main/ets/core/interactions/InteractionStore
 import { RemoteReadRetries } from '../main/ets/core/messages/RemoteReadRetries';
 import { RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { describe, expect, it } from '@ohos/hypium';
-import { DlClient, DlClientOptions, DlInvokeOptions } from '../main/ets/core/device-link/DlClient';
-import { Envelope } from '../main/ets/core/device-link/DlProtocol';
+import { DlClient, DlClientOptions, DlInvokeOptions, DlOpenLinkOptions } from '../main/ets/core/device-link/DlClient';
+import { Envelope, EnvelopeKind } from '../main/ets/core/device-link/DlProtocol';
+import { LinkHarness, TestSocket } from './V132Link.test';
 import { HistoryViewAdapter, parseHistoryProjection } from '../main/ets/core/messages/HistoryViewAdapter';
 import {
   canApplyHistoryWorkPatch, hasHistoryWorkReference, historyDetailWindow, historyWorkReferenceIdentity,
@@ -238,6 +239,62 @@ class RecoveringHistoryClient extends LifecycleHistoryClient {
       return historySuccess(JSON.parse('[{"request":{"requestId":"next","kind":"permission"}}]') as Object);
     }
     return super.invoke(deviceId, options);
+  }
+}
+
+class HistoryHost {
+  capabilities: string[] | undefined = ['history-view-v1'];
+  appOpen: boolean = true;
+  viewAllowed: boolean = true;
+  pages: Object[] = [];
+  rows: RemoteMessage[] = [];
+  channels: string[] = [];
+  private socket: TestSocket;
+  private answered: number = 0;
+  constructor(socket: TestSocket) { this.socket = socket; }
+
+  async open(client: DlClient): Promise<void> {
+    await this.serve(client.openLink('device', new DlOpenLinkOptions()));
+  }
+
+  async serve<T>(work: Promise<T>): Promise<T> {
+    let settled = false;
+    const settle = (): void => { settled = true; };
+    void work.then(settle, settle);
+    while (!settled) {
+      this.answer();
+      await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 0); });
+    }
+    return work;
+  }
+
+  private answer(): void {
+    while (this.answered < this.socket.sent.length) {
+      const request = this.socket.sent[this.answered++];
+      if (request.kind === EnvelopeKind.LINK_OPEN) {
+        const accept: Record<string, Object> = {};
+        if (this.capabilities !== undefined) accept['capabilities'] = this.capabilities;
+        this.socket.receive(EnvelopeKind.LINK_ACCEPT, accept, request.id, 'device');
+      } else if (request.kind === EnvelopeKind.INVOKE) {
+        const channel = readStr(request.payload as Record<string, Object>, 'channel');
+        this.channels.push(channel);
+        this.socket.receive(EnvelopeKind.INVOKE_RESULT, this.reply(channel).payload as Object, request.id, 'device');
+      }
+    }
+  }
+
+  private reply(channel: string): Envelope {
+    if (!this.appOpen) {
+      const reply = historyUnavailable();
+      const error = (reply.payload as Record<string, Object>)['error'] as Record<string, Object>;
+      error['code'] = 'IPC_ERROR';
+      error['message'] = 'CINDY_UPSTREAM_DISCONNECTED';
+      return reply;
+    }
+    if (channel === 'local-db:messages:view') {
+      return this.viewAllowed ? historySuccess(this.pages.shift() as Object) : historyUnavailable();
+    }
+    return historySuccess(channel === 'local-db:messages:list' ? this.rows : false);
   }
 }
 
@@ -1281,6 +1338,57 @@ export default function v132HistoryTests(): void {
       await adapter.details(client, 'device', 'session', completeLegacy, () => true,
         (rows: RemoteMessage[]): void => { received += rows.length; });
       expect(received).assertEqual(2);
+    });
+    it('keeps_loaded_history_when_the_desktop_app_closes_and_returns_over_the_same_handshake', 0, async () => {
+      const harness = new LinkHarness();
+      const host = new HistoryHost(await harness.online());
+      const cache = new HistoryRecordingCache();
+      const store = new MessageStore(cache);
+      store.attach(harness.client);
+      await host.open(harness.client);
+      host.pages = [projectedRows(['100', '101'], '100'), projectedRows(['5', '6'], '5')];
+      await host.serve(store.openSession('device', 'session'));
+      await host.serve(store.loadOlder('device', 'session'));
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('5,6,100,101');
+
+      host.capabilities = [];
+      host.appOpen = false;
+      await host.open(harness.client);
+      await host.serve(store.resubscribeAndHeal('device', 'session'));
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('5,6,100,101');
+      expect(messageIds(cache.messages)).assertEqual('5,6,100,101');
+
+      host.appOpen = true;
+      host.channels = [];
+      host.pages = [projectedRows(['100', '101', '102'], '100')];
+      host.rows = [historyRow('raw')];
+      await host.serve(store.resubscribeAndHeal('device', 'session'));
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('5,6,100,101,102');
+      expect(messageIds(cache.messages)).assertEqual('5,6,100,101,102');
+      expect(host.channels.includes('local-db:messages:list')).assertFalse();
+      await host.serve(store.closeSession('session', 'device'));
+      harness.client.stop();
+    });
+    it('reads_raw_history_without_asking_hosts_that_predate_the_view_and_after_a_refusal', 0, async () => {
+      const read = async (capabilities: string[] | undefined): Promise<string> => {
+        const harness = new LinkHarness();
+        const host = new HistoryHost(await harness.online());
+        host.capabilities = capabilities;
+        host.viewAllowed = false;
+        host.rows = [historyRow('raw')];
+        const store = new MessageStore();
+        store.attach(harness.client);
+        await host.open(harness.client);
+        await host.serve(store.openSession('device', 'session'));
+        expect(messageIds(store.getMessages('session', 'device'))).assertEqual('raw');
+        harness.client.stop();
+        return host.channels.filter((channel: string): boolean => channel.startsWith('local-db:messages:'))
+          .map((channel: string): string => channel.slice('local-db:messages:'.length)).join(',');
+      };
+      expect(await read(undefined)).assertEqual('list');
+      expect(await read(['reliable-transport-v1'])).assertEqual('list');
+      expect(await read([])).assertEqual('view,list');
+      expect(await read(['transport-ack-v2'])).assertEqual('view,list');
     });
     it('falls_back_to_raw_history_for_unadvertised_and_rejected_views', 0, async () => {
       for (const advertised of [false, true]) {

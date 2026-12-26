@@ -4,7 +4,7 @@ import { unwrapInvokeResult } from '../tasks/TaskStore';
 import { recordOrEmpty } from '../tasks/TaskModels';
 import { CardAccount, projectUsageAccount } from './UsageAccounts';
 import { readUsageResetTimes, usageResetProviders } from './UsageResetTimes';
-import { UsageSnapshot, UsageSource, parseUsageSnapshot } from './UsageDashboard';
+import { UsageProviderBalance, UsageSnapshot, UsageSource, parseUsageSnapshot } from './UsageDashboard';
 import { UsageHistoryRow, readUsageHistoryRows } from './UsageHistory';
 
 export const USAGE_ALL_COMPUTERS_CONCURRENCY = 4;
@@ -52,11 +52,18 @@ export class UsageBalanceItem {
   disambiguateDevice: boolean = false;
 }
 
+export class UsageProviderBalanceItem {
+  deviceId: string = '';
+  deviceName: string = '';
+  balance: UsageProviderBalance = new UsageProviderBalance();
+}
+
 export class AllComputersUsageView {
   snapshotCount: number = 0;
   planSections: UsageComputerPlanSection[] = [];
   tokenDeviceId: string = '';
   balances: UsageBalanceItem[] = [];
+  providerBalances: UsageProviderBalanceItem[] = [];
   outdatedDevices: UsageComputer[] = [];
   waitingDevices: UsageComputer[] = [];
   latestUpdatedAtMs: number = 0;
@@ -288,6 +295,13 @@ export function buildAllComputersUsageView(computers: UsageComputer[],
   view.balances = combined.map((balance: UsageOrderedBalance): UsageBalanceItem => balance.item);
 
   for (const entry of entries) {
+    for (const balance of entry.snapshot.providerBalances) {
+      const item = new UsageProviderBalanceItem();
+      item.deviceId = entry.deviceId;
+      item.deviceName = entry.deviceName;
+      item.balance = balance;
+      view.providerBalances.push(item);
+    }
     if (entry.snapshot.updatedAtMs > 0) view.latestUpdatedAtMs = Math.max(view.latestUpdatedAtMs, entry.snapshot.updatedAtMs);
   }
   return view;

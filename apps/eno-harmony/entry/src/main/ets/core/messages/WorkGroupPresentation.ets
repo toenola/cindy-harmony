@@ -14,7 +14,8 @@ import {
   summarizeText,
 } from './MessageRender';
 import { ToolActionPresentation, projectToolUseActions } from './ToolUsePresentation';
-import { readStr } from '../tasks/TaskModels';
+import { HistoryWorkPresentation } from './HistoryWorkPresentation';
+import { readBool, readStr } from '../tasks/TaskModels';
 
 const WORK_PREVIEW_LIMIT = 3;
 
@@ -118,12 +119,26 @@ export function historyWorkPreviewLines(lines: Record<string, Object>[]): Record
   return pickWorkPreview(lines, WORK_PREVIEW_LIMIT, isRunningHistoryWorkLine);
 }
 
+export function runningHistoryWorkLines(works: HistoryWorkPresentation[]): Record<string, Object>[] {
+  const lines: Record<string, Object>[] = [];
+  for (const work of works) {
+    if (readBool(work.summary, 'hasRunningTools', false)) lines.push(...work.lines.filter(isRunningHistoryWorkLine));
+  }
+  return lines.slice(-WORK_PREVIEW_LIMIT);
+}
+
 export function workPreviewRows(item: RenderWorkGroupItem, limit: number = WORK_PREVIEW_LIMIT,
   waitingLabel: string = '等待'): WorkPreviewRow[] {
   const rawRows: WorkPreviewRow[] = [];
   appendWorkPreviewRows(item.children, rawRows, waitingLabel);
   return pickWorkPreview(dedupeWorkRowsFromTail(rawRows), limit,
     (row: WorkPreviewRow): boolean => item.isStreaming && isRunningWorkPreviewRow(row));
+}
+
+export function runningWorkPreviewRows(item: RenderWorkGroupItem, waitingLabel: string = '等待'): WorkPreviewRow[] {
+  const rows: WorkPreviewRow[] = [];
+  appendWorkPreviewRows(item.children, rows, waitingLabel);
+  return rows.filter(isRunningWorkPreviewRow).slice(-WORK_PREVIEW_LIMIT);
 }
 
 /** 活动预览已经覆盖全部步骤时，展开不会增加信息，不再展示无效入口。 */

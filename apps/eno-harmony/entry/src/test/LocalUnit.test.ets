@@ -1940,6 +1940,20 @@ export default function localUnitTest() {
       expect(blockedImageCount).assertEqual(0);
     });
 
+    it('keepsBalancedParenthesesInMarkdownLinkAndImageDestinations', 0, () => {
+      const tokens = tokenizeInline('见 [Python](https://en.wikipedia.org/wiki/Python_(programming_language)) 词条，'
+        + '另见 [Foo](https://example.com/a_(b)/c_(d)). ![图](https://example.com/shot_(1).png) [普通](https://example.com/a) (完)');
+      const targets: string[] = [];
+      for (const token of tokens) {
+        if (token.kind === 'link' || token.kind === 'image') targets.push(token.kind + '=' + token.value + '=' + token.url);
+      }
+      expect(targets.join('|')).assertEqual('link=Python=https://en.wikipedia.org/wiki/Python_(programming_language)'
+        + '|link=Foo=https://example.com/a_(b)/c_(d)|image=图=https://example.com/shot_(1).png|link=普通=https://example.com/a');
+      expect(tokens[2].value).assertEqual(' 词条，另见 ');
+      expect(tokens[4].value).assertEqual('. ');
+      expect(tokens[tokens.length - 1].value).assertEqual(' (完)');
+    });
+
     it('preservesMarkdownFormattingAroundImagesAndTaskLists', 0, () => {
       const tokens = tokenizeInline(
         '**bold** *em* ~~gone~~ $x^2$ ![chart](xdt-image://art/chart.png) `code`');

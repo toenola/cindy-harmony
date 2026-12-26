@@ -7735,6 +7735,9 @@
     {"name": "v167_effort_xhigh", "value": "Sangat tinggi"},
     {"name": "v167_effort_max", "value": "Maksimum"},
     {"name": "v167_effort_ultra", "value": "Ultra"},
-    {"name": "v167_effort_persistent", "value": "Persisten"}
+    {"name": "v167_effort_persistent", "value": "Persisten"},
+    {"name": "v170_worktree_branches_loading", "value": "Memuat branch…"},
+    {"name": "v170_worktree_branches_failed", "value": "Branch tidak bisa dimuat"},
+    {"name": "v170_worktree_branches_empty", "value": "Tidak ada branch yang tersedia. Ketuk untuk memuat ulang"}
   ]
 }

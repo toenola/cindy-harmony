@@ -57,7 +57,7 @@ import { pickerEngines } from '../core/plugin-engines/HostPluginPicker';
 import { PluginEngine, PluginEngineModel, acceptsPluginModel, pluginEngineKey, pluginChoiceKey, pluginCreateOptions, pluginPickerModels } from '../core/plugin-engines/PluginEngines';
 import { ComposerModelOption, pickerVisibleGroups, pickerFavorites, modelFavoriteMutation, recommendedPickerEffort, pickerRecommendedOption, pickerConfiguredOption } from '../core/ComposerCatalog';
 import { SparseProfile, sparseProfiles, NewSessionWorktreeInvoke, NewSessionWorktreeTarget, WorktreePreparation, WorktreeRecoveryLedger, cancelWorktreeReservation, parseWorktreeTarget,
-  NewSessionWorktreeBranches, displayWorktreeBranch, parseNewSessionWorktreeBranches, worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
+  NewSessionWorktreeBranches, displayWorktreeBranch, readNewSessionWorktreeBranches, worktreeReservation, verifyWorktreeReservation, } from '../core/tasks/NewSessionWorktree';
 import { restoreIncomingNewSessionDraft } from '../core/incoming-share/IncomingNewSessionDrafts';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { ModelSourceRail } from '../components/model-picker/ModelSourceRail';
@@ -307,6 +307,8 @@ export struct NewSessionPageContent {
   @State private worktreeTarget: NewSessionWorktreeTarget = new NewSessionWorktreeTarget();
   @State private worktreeLoading: boolean = false;
   @State private worktreeBranches: NewSessionWorktreeBranches = new NewSessionWorktreeBranches();
+  @State private worktreeBranchesLoading: boolean = false;
+  @State private worktreeBranchesFailed: boolean = false;
   @State @Watch('onGreetingCoverChanged') private worktreeBranchOpen: boolean = false;
   @State @Watch('onGreetingCoverChanged') private deviceMenuOpen: boolean = false;
   @State private worktreeBranchQuery: string = '';
@@ -316,6 +318,7 @@ export struct NewSessionPageContent {
   private sparseRepo: string = '';
   private worktreeGeneration: number = 0;
   private worktreeRequest: number = 0;
+  private worktreeBranchesRequest: number = 0;
   private worktreeKey: string = '';
   private worktreeOwner: string = '';
   private worktreeBranchCache: Map<string, NewSessionWorktreeBranches> = new Map();
@@ -1561,25 +1564,34 @@ export struct NewSessionPageContent {
 
   private async openWorktreeBranches(): Promise<void> {
     if (!this.worktreeTarget.supported || this.creating || this.worktreeLoading) return;
-    const key = this.worktreeKey;
-    const generation = this.worktreeGeneration;
-    const baseRepo = this.worktreeTarget.baseRepo;
-    const cacheKey = JSON.stringify([key, baseRepo]);
-    const current = (): boolean => this.pageActive && this.worktreeKey === key && this.worktreeGeneration === generation;
     this.worktreeBranchQuery = '';
     this.openLocalPicker('branch');
-    this.worktreeBranches = this.worktreeBranchCache.get(cacheKey) ?? new NewSessionWorktreeBranches();
-    if (this.worktreeBranchCache.has(cacheKey)) return;
+    await this.loadWorktreeBranches();
+  }
+
+  private async loadWorktreeBranches(force: boolean = false): Promise<void> {
+    const key = this.worktreeKey;
+    const request = ++this.worktreeBranchesRequest;
+    const baseRepo = this.worktreeTarget.baseRepo;
+    const cacheKey = JSON.stringify([key, baseRepo]);
+    const current = (): boolean => this.pageActive && this.worktreeKey === key && request === this.worktreeBranchesRequest;
+    if (force) this.worktreeBranchCache.delete(cacheKey);
+    const cached = this.worktreeBranchCache.get(cacheKey);
+    this.worktreeBranches = cached ?? new NewSessionWorktreeBranches();
+    this.worktreeBranchesFailed = false;
+    this.worktreeBranchesLoading = cached === undefined;
+    if (cached !== undefined) return;
     try {
       const invoke = AppServices.instance.newSessionWorktree(this.selectedDeviceId, current);
-      const branchesArgs: Record<string, Object> = {};
-      branchesArgs['baseRepo'] = baseRepo;
-      const raw = await invoke('worktree:list-branches', [branchesArgs]);
+      const branches = await readNewSessionWorktreeBranches(invoke, baseRepo);
       if (!current()) return;
-      this.worktreeBranches = parseNewSessionWorktreeBranches(raw);
+      this.worktreeBranches = branches;
       this.worktreeBranchCache.set(cacheKey, this.worktreeBranches);
+      this.worktreeBranchesLoading = false;
     } catch (_) {
-      if (current()) uiToast(this.getUIContext(), '暂时无法读取分支，请重试');
+      if (!current()) return;
+      this.worktreeBranchesLoading = false;
+      this.worktreeBranchesFailed = true;
     }
   }
 
@@ -4341,12 +4353,12 @@ export struct NewSessionPageContent {
   }
 
   @Builder
-  localPickerRow(label: ResourceStr, icon: Resource, selected: boolean, action: () => void) {
+  localPickerRow(label: ResourceStr, icon: Resource, selected: boolean, action: () => void, lines: number = 1) {
     Button() {
       Row({ space: 8 }) {
         SymbolGlyph(icon).width(24).fontSize(17).fontColor([$r('app.color.text_secondary')])
         Text(label).fontSize(UI_FONT_LIST_TITLE).fontColor($r('app.color.text_primary')).layoutWeight(1)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Start)
+          .maxLines(lines).textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.Start)
         if (selected) {
           SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([$r('app.color.accent')])
         }
@@ -4438,9 +4450,27 @@ export struct NewSessionPageContent {
             () => { void this.saveWorktreePreference('', false); })
           Text($r('app.string.v162_onDemandHint')).fontSize(uiFontSize(12)).fontColor($r('app.color.text_secondary')).padding(8)
         }
-        TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
-          .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
-          .onChange((query: string) => { this.worktreeBranchQuery = query; })
+        if (this.worktreeBranchesLoading) {
+          Row({ space: 8 }) {
+            LoadingProgress().width(16).height(16).color($r('app.color.text_secondary'))
+            Text($r('app.string.v170_worktree_branches_loading')).fontSize(uiFontSize(13))
+              .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 12, right: 12 })
+        } else if (this.worktreeBranchesFailed) {
+          Row({ space: 8 }) {
+            Text($r('app.string.v170_worktree_branches_failed')).fontSize(uiFontSize(13))
+              .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+            UiActionButton({ label: $r('app.string.v152_project_list_retry'),
+              onAction: (): void => { void this.loadWorktreeBranches(true); } })
+          }.width('100%').padding({ left: 12, right: 4 })
+        } else if (this.worktreeBranches.remote.length + this.worktreeBranches.local.length === 0) {
+          this.localPickerRow($r('app.string.v170_worktree_branches_empty'), $r('sys.symbol.arrow_clockwise'), false,
+            (): void => { void this.loadWorktreeBranches(true); }, 2)
+        } else {
+          TextInput({ placeholder: '搜索分支', text: this.worktreeBranchQuery }).height(44).width('100%')
+            .fontColor($r('app.color.text_primary')).attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
+            .onChange((query: string) => { this.worktreeBranchQuery = query; })
+        }
         if (this.worktreeBranches.remote.length > 0) {
           Text($r('app.string.v151_worktree_remote_branches')).fontSize(uiFontSize(13))
             .fontColor($r('app.color.text_secondary')).padding(8)

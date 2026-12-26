@@ -7735,6 +7735,9 @@
     {"name": "v167_effort_xhigh", "value": "超高"},
     {"name": "v167_effort_max", "value": "最高"},
     {"name": "v167_effort_ultra", "value": "究極"},
-    {"name": "v167_effort_persistent", "value": "持続"}
+    {"name": "v167_effort_persistent", "value": "持続"},
+    {"name": "v170_worktree_branches_loading", "value": "ブランチを読み込み中…"},
+    {"name": "v170_worktree_branches_failed", "value": "ブランチを読み込めません"},
+    {"name": "v170_worktree_branches_empty", "value": "選択できるブランチがありません。タップして更新"}
   ]
 }
