@@ -58,7 +58,7 @@ export interface ChatAuthor { kind: string; name: string }
 export interface ChatReaction { emoji: string; count: number; me: boolean }
 export interface ChatMessage {
   id: string; seq: string; authorId: string; author: ChatAuthor; createdAt: string;
-  locked?: boolean;
+  locked?: boolean; title?: string | null; entryMode?: string; entry_mode?: string;
   deleted: boolean; threadRootId: string | null; content: ChatBlock[]; replyCount?: number;
   reactions?: ChatReaction[]; revision?: number; origin?: string; mentions?: string[]; mentionAudience?: string;
 }

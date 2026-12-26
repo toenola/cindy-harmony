@@ -1,7 +1,8 @@
 import { ChatJoinRequestPage, chatBotInvitationActor, chatInvitationActor, chatJoinControlEnabled } from './ChatJoinControl';
 import { ChatMedia } from './ChatModels';
 import { chatSendActivity } from './ChatSendActivity';
-import { activeBotGroupSlowmodeSeconds, canLockBotGroupTopic, computeBotGroupSlowmodeCooldownMs } from './groupCards';
+import { activeBotGroupSlowmodeSeconds, canLockBotGroupTopic, canRenameChatTopic, chatTopicTitle, computeBotGroupSlowmodeCooldownMs,
+  isUnreadGroupMentionForSelf, normalizeBotGroupTopicTitle } from './groupCards';
 import { ChatRosterStorage, ChatCachedRoster } from './ChatRosterCache';
 import { ChatConversationSummary, ChatSummaryFailure, chatConversationSummary } from './ChatConversationSummary';
 import { ChatInviteShares, parseChatInviteReference } from './ChatInvitationStore';
@@ -200,6 +201,7 @@ export class ChatStore {
     this.applyClearBoundary(page);
     this.page = page;
     if (this.history) this.acceptSummary(page.snapshot);
+    this.syncUnreadMentions();
     if (!peer) return;
     void this.api.companionClearBoundary(peer.id).then((boundary: number): void => {
       if (!this.current(generation) || nav !== this.navigation || !this.page || boundary <= this.companionClearTime) return;
@@ -356,13 +358,13 @@ export class ChatStore {
           const next = await this.history.page(room, page.threadRootId, '', true);
           if (!this.current(g) || nav !== this.navigation) return;
           if (next.historyGeneration === page.historyGeneration) { const length = next.messages.length; next.messages = mergeChatMessages(page.messages, this.history.messages(room).filter((m: ChatMessage): boolean => (m.threadRootId ?? '') === page.threadRootId)); if (page.messages.length > length) next.before = page.before; }
-          this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.notify(); return;
+          this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.syncUnreadMentions(); this.notify(); return;
         }
         const snapshot = await this.api.snapshot(room);
         if (!this.current(g) || nav !== this.navigation) return;
         const messages = await this.api.messages(room, page.threadRootId);
         if (!this.current(g) || nav !== this.navigation) return;
-        this.fullRead(); page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.applyClearBoundary(page); this.error = ''; this.notify();
+        this.fullRead(); page.snapshot = snapshot; page.messages = mergeChatMessages(page.messages, messages); this.applyClearBoundary(page); this.error = ''; this.syncUnreadMentions(); this.notify();
       } catch (e) {
         if (!this.current(g) || nav !== this.navigation) return;
         this.noteRoomLoadFailure(room, e);
@@ -406,6 +408,13 @@ export class ChatStore {
     return canLockBotGroupTopic({ supportsTopicLock: this.capability('groupTopicLock'), chatMode: snapshot.room.chat_mode,
       viewerRole: self?.role, threadRootId: message.threadRootId, messageAuthorKind: message.author.kind,
       messageOrigin: message.origin, deleted: message.deleted, locked: message.locked });
+  }
+
+  canRename(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+    const id = this.me?.actor.id;
+    if (!snapshot || !id || snapshot.room.kind !== 'group' || snapshot.room.archived || snapshot.room.dissolved_at) return false;
+    const self = snapshot.members.find((m: ChatMember): boolean => m.id === id && m.state === 'joined');
+    return canRenameChatTopic(message, { supported: this.capability('groupTopicRename'), chatMode: snapshot.room.chat_mode, id, role: self?.role });
   }
 
   topicPost(): boolean { return this.page?.snapshot.room.chat_mode === 'topic' && !this.page.threadRootId; }
@@ -651,6 +660,16 @@ export class ChatStore {
       if (!self || !target || !this.canDeleteMessage(target, snapshot)) throw new Error('ROLE_REQUIRED');
       suffix = '/messages/' + id;
       method = 'DELETE';
+    } else if (type === 'renameTopic') {
+      const id = chatId(input['messageId'] as string);
+      const root = page.messages.find((m: ChatMessage): boolean => m.id === id) ?? this.threadRoot();
+      if (!root || root.id !== id || !this.canRename(root, snapshot)) throw new Error('TOPIC_RENAME_FORBIDDEN');
+      const title = normalizeBotGroupTopicTitle(input['title'] as string);
+      if (!title) throw new Error('TOPIC_TITLE_REQUIRED');
+      suffix = '/messages/' + id + '/title';
+      method = 'PATCH';
+      body['title'] = title;
+      if (root.authorId !== me.actor.id) actor = manager?.id;
     } else if (type === 'leave') {
       if (!self) throw new Error('ROLE_REQUIRED');
       suffix = '/members'; body['actorId'] = self.id; body['action'] = 'leave';
@@ -773,7 +792,7 @@ export class ChatStore {
       }
       this.notify();
     }
-    else if (type === 'lockTopic' || type === 'deleteMessage' || input['slowmodeSeconds'] !== undefined || input['topicPostSlowmodeSeconds'] !== undefined) {
+    else if (type === 'lockTopic' || type === 'renameTopic' || type === 'deleteMessage' || input['slowmodeSeconds'] !== undefined || input['topicPostSlowmodeSeconds'] !== undefined) {
       await this.refresh();
     } else await this.refresh().catch((): void => {});
     return result;
@@ -835,6 +854,10 @@ export class ChatStore {
       for (const message of history.messages(room)) this.noteLatestReply(message);
     }
     this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.notify();
+    const self = this.me?.actor.id ?? '';
+    if (batch.changes.some((delta: ChatDelta): boolean => !!delta.data?.message && isUnreadGroupMentionForSelf(delta.data.message, self))) {
+      this.syncUnreadMentions();
+    }
   }
   unreadTopics(): ChatMessage[] {
     const reads = this.page?.snapshot.reads ?? [];
@@ -865,7 +888,7 @@ export class ChatStore {
     const activity = this.topicActivity.get(root.id);
     if (activity) parts.push(activity + ' · ' + running);
     if (latest && !latest.deleted && chatMessageText(latest)) parts.push(author(latest) + ': ' + chatMessageText(latest).slice(0, 100));
-    parts.push(author(root) + ': ' + chatMessageText(root).slice(0, 100));
+    parts.push(author(root) + ': ' + (chatTopicTitle(root) || chatMessageText(root).slice(0, 100)));
     return parts.join(' · ');
   }
   private noteLatestReply(message: ChatMessage): void {
@@ -1047,6 +1070,19 @@ export class ChatStore {
     const media = await this.attachmentSource(room, id);
     if (!media.type.startsWith('image/')) throw new Error('ATTACHMENT_UNAVAILABLE');
     return media.url;
+  }
+
+  private syncUnreadMentions(): void {
+    const page = this.page;
+    if (!page || page.snapshot.room.kind !== 'group' || !this.capability('personalMask')) return;
+    const room = page.snapshot.room.id, g = this.generation, nav = this.navigation;
+    void this.coalesce(`mentions:${room}:${nav}`, async (): Promise<void> => {
+      const unread = await this.api.mentions(room, '', false, this.capability('personalMentionHistory'));
+      if (!this.current(g) || nav !== this.navigation) return;
+      this.unreadMentions = new Set(unread.messages.map((message: ChatMessage): string => message.id));
+      this.mentionMessages = mergeChatMessages(this.mentionMessages, unread.messages).reverse();
+      this.notify();
+    }).catch((): void => {});
   }
 
   unreadMentionCount(): number { return this.unreadMentions.size; }

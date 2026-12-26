@@ -29,7 +29,7 @@ import { BubbleColors } from '../../core/settings/display';
 import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { ChatMentionSegment, chatMentionSegments } from '../../core/chat/groupCards';
+import { ChatMentionSegment, chatMentionSegments, chatTopicTitle } from '../../core/chat/groupCards';
 import { brandOverlay, UiCardSurface } from '../common/UiSurfaceModifiers';
 import { chatBodyText, chatCards, chatModeNotice, chatProcess, ChatCardView, ChatOwnedTaskTarget } from '../../core/chat/ChatCards';
 import { ChatMessage, ChatMember, ChatBlock, ChatReaction, chatMessageText } from '../../core/chat/ChatModels';
@@ -125,6 +125,8 @@ export struct ChatTimeline {
   @Prop labels: ChatStrings = new ChatStrings();
   canLock: (message: ChatMessage) => boolean = (): boolean => false;
   toggleLock: (message: ChatMessage) => void = (): void => {};
+  canRename: (message: ChatMessage) => boolean = (): boolean => false;
+  onRename: (message: ChatMessage) => void = (): void => {};
   onTopic: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onMention: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onMedia: (id: string) => void = (_id: string): void => {};
@@ -210,6 +212,9 @@ export struct ChatTimeline {
       }
       MenuItem({ content: $r('app.string.g1_copy_message') }).onClick((): void => this.copy(chatMessageText(message)))
       MenuItem({ content: $r('app.string.g1_select_text') }).onClick((): void => { this.onSelectText(chatMessageText(message)); })
+      if (this.canRename(message)) {
+        MenuItem({ content: $r('app.string.g2_rename_topic') }).onClick((): void => this.onRename(message))
+      }
       if (this.canLock(message)) {
         MenuItem({ content: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
           .onClick((): void => this.toggleLock(message))
@@ -299,7 +304,7 @@ export struct ChatTimeline {
   }
 
   private hasBubble(message: ChatMessage): boolean {
-    return message.deleted || !!chatBodyText(message) ||
+    return message.deleted || !!chatBodyText(message) || !!chatTopicTitle(message) ||
       message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote' || (block.type === 'media' && !!block.mediaId));
   }
 
@@ -315,7 +320,7 @@ export struct ChatTimeline {
   private rowKey(message: ChatMessage, index: number): string {
     return JSON.stringify([message.id, message.seq, message.authorId, message.author, message.createdAt,
       message.locked, message.deleted, message.threadRootId, message.content, message.replyCount, message.origin,
-      message.mentions, message.mentionAudience, this.memberRevision, this.canLock(message), this.author(message),
+      message.mentions, message.mentionAudience, this.memberRevision, this.canLock(message), message.title, this.canRename(message), this.author(message),
       this.viewerId, this.canReact, this.preference, this.mode, this.locale,
       this.continued(message, index, false), this.firstUnreadId === message.id]);
   }
@@ -373,6 +378,10 @@ export struct ChatTimeline {
                     if (!message.deleted) {
                       ForEach(message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.quote'),
                         (block: ChatBlock) => { this.quoteCard(block) })
+                    }
+                    if (!message.deleted && chatTopicTitle(message)) {
+                      Text(chatTopicTitle(message)).fontSize(readingFont(UI_FONT_BODY, this.readingSize)).fontWeight(FontWeight.Bold)
+                        .fontColor(this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'))
                     }
                     if (message.deleted) {
                       Text(this.labels.removed).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
@@ -457,6 +466,7 @@ export struct ChatTimeline {
     .parallelGesture(TapGesture().onAction((): void => this.onMessageTap()))
     .onAreaChange((_old: Area, area: Area): void => {
       this.timelineWidth = Number(area.width);
+      this.timelineScroll.viewportHeight = Number(area.height);
       this.wideTimeline = this.timelineWidth >= 600;
     })
     .width('100%').height('100%').contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)

@@ -1454,7 +1454,7 @@ export class AppServices {
   async invokeOwnedModule(device: string, channel: string, args: Object[], timeoutMs?: number, current?: () => boolean): Promise<Object | undefined> {
     const allowed = ['git-context:pr-refs:list', 'git-context:pr-refs:manage', 'git-context:pr-status', 'git-context:mr-status',
       'local-db:orca-workflows:list-workers-by-lead', 'local-db:sessions:project-archive', 'local-db:recent-workdirs:remove',
-      'local-db:task-tags:execute', 'local-db:sessions:get', 'local-db:sessions:patch-meta',
+      'local-db:task-tags:execute', 'local-db:bots:dm-thread:list', 'local-db:sessions:get', 'local-db:sessions:patch-meta',
       'maker:session-background-tasks:list', 'maker:schedule:list-sidebar-index-runs', 'notification:clear-session-attention', 'notification:mark-session-unread', 'worktree:removal-preview',
       'sidebar-settings:get-project-aliases', 'sidebar-settings:set-project-info',
       'sidebar-settings:get-project-icon-image', 'sidebar-settings:get-project-auto-icon',

@@ -64,7 +64,7 @@ test('home projection resolves each device name once without dropping visible ta
     TaskListEntry: class {}, stableTaskKeys: keys => keys,
   })
   const noop = () => {}
-  const p = Object.assign(new Page(), { sortMode: 'default', offlineInbox: { project: (_, row) => row }, configureInbox: noop, syncPinOwner: noop, syncResidentAccount: noop, reconcileTeammateDevices: noop,
+  const p = Object.assign(new Page(), { syncEarlierTasks: noop, sortMode: 'default', offlineInbox: { project: (_, row) => row }, configureInbox: noop, syncPinOwner: noop, syncResidentAccount: noop, reconcileTeammateDevices: noop,
     resetDisplayOrder: noop, updateTeammateProjection: noop, prefetchPluginIcons: noop, projectGroupsFrom: () => [], projectOrderGroups: () => [],
     pruneResidentPanes: noop, reconcileTaskSearchProjectKeys: noop, collapseProjectGroupsOnce: noop,
     ensureWideSelection: noop, tryOpenPendingDeepLink: noop, taskSearchActive: () => false })

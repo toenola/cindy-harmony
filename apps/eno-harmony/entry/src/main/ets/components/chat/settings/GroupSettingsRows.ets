@@ -23,6 +23,7 @@ const TRAILING_GLYPHS: Record<string, Resource> = {
 @Component
 export struct GroupPersonRow {
   @Require @Prop label: ResourceStr = '';
+  @Prop hint?: ResourceStr;
   @Prop avatar: TeammateRosterEntry = new TeammateRosterEntry();
   @Prop online: boolean = true;
   @Prop detail?: ResourceStr;
@@ -36,7 +37,7 @@ export struct GroupPersonRow {
   onRowClick?: () => void;
 
   private spokenLabel(): string {
-    return [this.label, this.badge, this.tag, this.value, this.detail]
+    return [this.label, this.badge, this.tag, this.value, this.detail, this.hint]
       .map((entry: ResourceStr | undefined): string => uiAccessibleString(this.getUIContext(), entry))
       .filter((entry: string): boolean => entry.length > 0).join(' · ');
   }
@@ -61,6 +62,9 @@ export struct GroupPersonRow {
         if (this.detail !== undefined) {
           Text(this.detail).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
             .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        if (this.hint !== undefined) {
+          Text(this.hint).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).width('100%')
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (this.value !== undefined) {

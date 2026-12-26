@@ -421,6 +421,7 @@ test('passive group restore stays unread until there is a transcript interaction
     timelineScroll: { readIds: ids => Array.from(ids) },
     onRestoredInteraction: () => { reads.push('interaction'); },
     store: { markRead: (...args) => { reads.push(args); } },
+    updateMentionRead() {},
   });
   await workspace.readVisible();
   assert.deepEqual(reads, []);

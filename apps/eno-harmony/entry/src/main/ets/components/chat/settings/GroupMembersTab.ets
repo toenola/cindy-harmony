@@ -58,6 +58,20 @@ export struct GroupMembersTab {
     return this.data.serverBacked ? owner + ' · ' + uiAccessibleString(this.getUIContext(), groupAccessLabel(member)) : owner;
   }
 
+  private accessHint(member: GroupSettingsMember): string | undefined {
+    if (!this.data.serverBacked || !member.bot || member.assistant || member.paused) return undefined;
+    const context = getContext(this);
+    if (member.access === 'none') {
+      return member.own ? harmonyV12String(context, 'group169_access_none_hint', member.name)
+        : harmonyV12String(context, 'g2_access_member_none');
+    }
+    if (member.access === 'chat') {
+      return harmonyV12String(context, member.own ? 'g2_access_owned_chat' : 'g2_access_member_chat');
+    }
+    return member.own ? harmonyV12String(context, 'g2_access_owned_tools', member.name)
+      : harmonyV12String(context, 'g2_access_member_tools');
+  }
+
   private choose(member: GroupSettingsMember, action: (member: GroupSettingsMember) => void): void {
     this.menuMember = '';
     if (!this.busy) action(member);
@@ -89,13 +103,13 @@ export struct GroupMembersTab {
   @Builder
   private memberRow(member: GroupSettingsMember) {
     if (this.actionable(member)) {
-      GroupPersonRow({ label: member.name, detail: this.detail(member), avatar: member.avatar, online: this.data.online,
+      GroupPersonRow({ label: member.name, detail: this.detail(member), hint: this.accessHint(member), avatar: member.avatar, online: this.data.online,
         badge: member.external ? $r('app.string.group169_external') : undefined, tag: member.self ? $r('app.string.group169_you') : undefined,
         dimmed: member.paused, trailing: 'more', rowEnabled: !this.busy, onRowClick: (): void => { this.menuMember = member.id; } })
         .bindMenu(this.menuMember === member.id, this.memberMenu(member),
           uiMenuOptions((): void => { if (this.menuMember === member.id) this.menuMember = ''; }, Placement.BottomRight))
     } else {
-      GroupPersonRow({ label: member.name, detail: this.detail(member), avatar: member.avatar, online: this.data.online,
+      GroupPersonRow({ label: member.name, detail: this.detail(member), hint: this.accessHint(member), avatar: member.avatar, online: this.data.online,
         badge: member.external ? $r('app.string.group169_external') : undefined, tag: member.self ? $r('app.string.group169_you') : undefined,
         dimmed: member.paused })
     }

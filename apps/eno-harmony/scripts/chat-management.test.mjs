@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
+import { canRenameChatTopic, normalizeBotGroupTopicTitle } from '../entry/src/main/ets/core/chat/groupCards.js';
 
 const read = name => readFileSync(new URL('../entry/src/main/ets/core/chat/' + name + '.ets', import.meta.url), 'utf8');
 const store = read('ChatStore');
@@ -9,8 +10,10 @@ const models = read('ChatModels');
 const manage = store.slice(store.indexOf('  async manage('), store.indexOf('  async revokeInvite('));
 const listState = store.slice(store.indexOf('  private mergeListState('), store.indexOf('  async loadConversations('));
 const roomId = '00000000-0000-4000-8000-000000000010';
-const Store = Function(stripTypeScriptTypes(models.replace(/^import .*$/gm, '').replace(/^export /gm, '') +
-  '\nclass Store {' + manage + listState + "\ncapability(key) { return this.me.capabilities[key] === 1; }\n}") + '\nreturn Store;')();
+const canRename = store.slice(store.indexOf('  canRename('), store.indexOf('  topicPost()'));
+const threadRoot = store.match(/^  threadRoot\(\)[\s\S]*?\n  \}/m)[0];
+const Store = Function('canRenameChatTopic', 'normalizeBotGroupTopicTitle', stripTypeScriptTypes(models.replace(/^import .*$/gm, '').replace(/^export /gm, '') +
+  '\nclass Store {' + manage + canRename + threadRoot + listState + "\ncapability(key) { return this.me.capabilities[key] === 1; }\n}") + '\nreturn Store;')(canRenameChatTopic, normalizeBotGroupTopicTitle);
 
 function setup(capabilities = {}, role = 'owner') {
   const self = { id: 'me', kind: 'human', state: 'joined', role };
@@ -36,6 +39,28 @@ test('group updates keep the revision, manager and all supported settings includ
     await assert.rejects(unsupported.instance.manage('update', { [field]: change[field] }, 'op'), /UNSUPPORTED_OPERATION/);
     assert.deepEqual(unsupported.calls, []);
   }
+});
+
+test('topic rename follows desktop authority: own topics as the author, others only as a manager', async () => {
+  const id = '00000000-0000-4000-8000-000000000020';
+  const topic = extra => ({ id, authorId: 'me', author: { kind: 'human', name: 'Me' }, threadRootId: null, deleted: false,
+    entryMode: 'topic', content: [{ type: 'text', text: 'Plan' }], ...extra });
+  const other = { authorId: 'someone' };
+  const rename = async (message, role, capabilities = { groupTopicRename: 1 }, title = '  Launch   plan ') => {
+    const { instance, calls } = setup(capabilities, role);
+    instance.page.snapshot.room.chat_mode = 'topic';
+    instance.page.messages = [message];
+    await instance.manage('renameTopic', { messageId: id, title }, 'op');
+    return calls;
+  };
+  const call = actor => [[roomId, `/messages/${id}/title`, 'PATCH', { operationId: 'op', title: normalizeBotGroupTopicTitle('  Launch   plan ') }, actor]];
+  assert.deepEqual(await rename(topic(), 'member'), call(undefined));
+  assert.deepEqual(await rename(topic(other), 'admin'), call('me'));
+  await assert.rejects(rename(topic(other), 'member'), /TOPIC_RENAME_FORBIDDEN/);
+  await assert.rejects(rename(topic({ deleted: true }), 'owner'), /TOPIC_RENAME_FORBIDDEN/);
+  await assert.rejects(rename(topic({ threadRootId: 'root' }), 'owner'), /TOPIC_RENAME_FORBIDDEN/);
+  await assert.rejects(rename(topic(), 'owner', {}), /TOPIC_RENAME_FORBIDDEN/);
+  await assert.rejects(rename(topic(), 'owner', { groupTopicRename: 1 }, '   '), /TOPIC_TITLE_REQUIRED/);
 });
 
 test('assistant device uses the current user identity without a manager header', async () => {
@@ -117,16 +142,19 @@ test('hosted resource actions work without a listing and respect explicitly disa
     calls.push(request.actionId);
     return {};
   }, 'computer');
-  const workspace = read('../../pages/chat/ChatResourceWorkspace');
-  const mentionsMethod = workspace.slice(workspace.indexOf('  private canReadMentions('), workspace.indexOf('  private async openMentions('));
+  const store = read('ChatResourceStore');
+  const mentionsMethod = store.slice(store.indexOf('  canReadMentions('), store.indexOf('  refreshMentions('));
   const canReadMentions = Function(stripTypeScriptTypes('class Page {' + mentionsMethod + '}') +
     '\nreturn new Page().canReadMentions;')();
   const data = group.blocks[0].data;
-  const page = { store: { resource: group, groupData: () => data } };
+  const page = { resource: group, groupData: () => data };
   data.serverBacked = true;
   assert.equal(canReadMentions.call(page), false);
   data.supportsPersonalMask = true;
   assert.equal(canReadMentions.call(page), true);
+  data.conversationKind = 'direct';
+  assert.equal(canReadMentions.call(page), false);
+  data.conversationKind = 'group';
   await adapter.act(group, 'send', { text: 'Message' });
   await adapter.act(group, 'read', { messageId: 'message' });
   await adapter.readMentions(group);
@@ -205,8 +233,8 @@ test('leave and atomic transfer-and-leave succeed when a subscription refresh cl
 test('a hosted write conflict refreshes once, retaining chat history on transient read failure', async () => {
   const source = read('ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
   class DlError extends Error { constructor(code) { super(code); this.code = code; } }
-  const ChatResourceStore = Function('DlError', 'chatError', 'chatHostAttachments',
-    stripTypeScriptTypes(source) + '\nreturn ChatResourceStore;')(DlError, error => error.message, () => []);
+  const ChatResourceStore = Function('DlError', 'chatError', 'chatHostAttachments', 'normalizeBotGroupTopicTitle',
+    stripTypeScriptTypes(source) + '\nreturn ChatResourceStore;')(DlError, error => error.message, () => [], normalizeBotGroupTopicTitle);
   const conflict = new Error('REVISION_CONFLICT');
   const messages = ['one', 'two', 'three'].map((id, sequence) => ({
     id, kind: 'message', authorKind: 'user', content: id, sequence, createdAt: 1,
@@ -274,11 +302,19 @@ test('group settings close on external removal or dissolution and use the exit c
 
 test('host messages distinguish local authors without a flag from other users in connected groups', () => {
   const source = read('ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  const chatHostMessages = Function('chatHostAttachments', stripTypeScriptTypes(source) + '\nreturn chatHostMessages;')(() => []);
+  const chatHostMessages = Function('chatHostAttachments', 'normalizeBotGroupTopicTitle', stripTypeScriptTypes(source) + '\nreturn chatHostMessages;')(() => [], normalizeBotGroupTopicTitle);
   const messages = [
     { authorKind: 'user' }, { authorKind: 'user', isSelf: false },
     { authorKind: 'user', isSelf: true }, { authorKind: 'bot' },
   ].map((row, sequence) => ({ ...row, id: String(sequence), content: 'Hi', sequence, createdAt: 1, kind: 'message' }));
   const resource = { blocks: [{ primitive: 'bot-group-chat', data: { messages } }] };
   assert.deepEqual(chatHostMessages(resource).map(message => message.isSelf), [true, false, true, false]);
+  const data = { messages: [{ ...messages[0], canRenameTopic: true, title: ' Launch ' }], supportsTopicRename: true, supportsTopicRenameManagement: true };
+  const renamed = change => {
+    const [message] = chatHostMessages({ blocks: [{ primitive: 'bot-group-chat', data: { ...data, ...change } }] });
+    return [message.title, message.canRename];
+  };
+  assert.deepEqual(renamed({}), ['Launch', true]);
+  assert.deepEqual(renamed({ supportsTopicRenameManagement: false }), ['Launch', false]);
+  assert.deepEqual(renamed({ dissolvedAt: 1 }), ['Launch', false]);
 });

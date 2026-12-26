@@ -1,4 +1,5 @@
 import { isTaskListSession, orcaLeadKey } from './TaskOrcaVisibility';
+import { EARLIER_TASK_BATCHES_PER_TAP, EarlierTaskPages, readTaskPage, EarlierTasksState, TASK_PAGE_LIMIT, TaskPage, TaskPageCursor } from './EarlierTaskPages';
 import { ErrorAttention, errorDeadline, reconcileErrorDeadline } from './ErrorAttention';
 import { taskMissingFromActiveSnapshot } from './TaskReadState';
 import { TaskMutationOutcome, taskMutationError, taskMutationReceipt, mutationAccessLost, unwrapTaskMutation } from './TaskMutationOutcome';
@@ -58,6 +59,7 @@ export class TaskStore {
   onSessionUnavailable?: (deviceId: string, sessionId: string) => void;
   private botSessionDetails: Map<string, Map<string, RemoteSession>> = new Map();
   private sessionLoadRevisions: Map<string, number> = new Map();
+  private earlierPages: Map<string, EarlierTaskPages> = new Map();
   /** 同一设备的列表恢复 single-flight；代次仍负责拒绝清理后的旧结果。 */
   private sessionLoadOperations: Map<string, Promise<boolean>> = new Map();
   /** 同一设备的运行态补快照 single-flight；撤权/重连通过 sessionLoadRevisions 使旧结果失效。 */
@@ -485,7 +487,10 @@ export class TaskStore {
     this.devices.set(snap.deviceId, snap);
     this.connectionDeviceEvidence.add(snap.deviceId);
     if (!snap.online || !snap.remoteControlEnabled) this.setOrcaWorkerActivityHost(snap.deviceId, false);
-    if (!snap.online) this.clearDeviceStarting(snap.deviceId, true);
+    if (!snap.online) {
+      this.clearDeviceStarting(snap.deviceId, true);
+      this.earlierPages.delete(snap.deviceId);
+    }
     if (decision === false) this.invalidateSessions(snap.deviceId);
     this.notify();
     return decision;
@@ -519,6 +524,7 @@ export class TaskStore {
       this.liveActivityBySession.delete(ownedActivityKeys[i]);
     }
     this.loadedDevices.delete(deviceId);
+    this.earlierPages.delete(deviceId);
     this.sessionsByDevice.delete(deviceId);
     this.botSessionDetails.delete(deviceId);
     this.pendingTitles.delete(deviceId);
@@ -592,6 +598,7 @@ export class TaskStore {
     this.directoryRevision = 0;
     this.loadedDevices.clear();
     this.sessionsByDevice.clear();
+    this.earlierPages.clear();
     this.retainedDetailKey = '';
     this.botSessionDetails.clear();
     this.sessionLoadRevisions.clear();
@@ -697,7 +704,8 @@ export class TaskStore {
       opts.channel = DlChannels.SESSIONS_LIST;
       const includePinned: Record<string, Object> = {};
       includePinned['includePinned'] = true;
-      const limit = 200;
+      if (invokePhysicalPeerId(deviceId) === deviceId) includePinned['taskPage'] = true;
+      const limit = TASK_PAGE_LIMIT;
       opts.args = [limit, 'all', includePinned];
       const env = await client.invoke(deviceId, opts);
       if (owner !== this.accountOwner() || stateGeneration !== this.stateGeneration
@@ -709,15 +717,27 @@ export class TaskStore {
       const result = unwrapInvokeResult(env);
       // 空数组是权威的“当前没有任务”；其它形态代表旧端/异常响应，不能
       // 被 parseSessionList 当成空列表从而覆盖当前可用快照。
-      if (!Array.isArray(result)) return false;
-      const sessions = this.parseSessionList(result);
+      let page: TaskPage | undefined;
+      if (!Array.isArray(result)) {
+        if (includePinned['taskPage'] !== true) return false;
+        page = readTaskPage(result);
+      }
+      const sessions = this.parseSessionList(page?.rows ?? result);
       const previous = this.sessionsByDevice.get(deviceId) ?? [];
-      const cutoff = sessions[limit - 1]?.updatedAt;
+      const cutoff = page ? (page.next ? new Date(page.next.updatedAt).toISOString() : '') : sessions[limit - 1]?.updatedAt;
+      const loadedPages = this.earlierPages.get(deviceId);
+      const keepsEarlier = page?.next !== undefined && loadedPages !== undefined
+        && (loadedPages.expanded || loadedPages.state === 'loading') && loadedPages.connection === connection;
+      if (!keepsEarlier) {
+        if (page?.next) this.earlierPages.set(deviceId, new EarlierTaskPages(connection, page.next));
+        else this.earlierPages.delete(deviceId);
+      }
       const retainedById = new Map<string, RemoteSession>();
       for (let i = 0; i < previous.length; i++) {
         const row = previous[i];
-        const outsideWindow = cutoff && row.updatedAt && row.updatedAt < cutoff && !row.pinnedAt
-          && this.retainedDetailKey === deviceId + ':' + row.id;
+        const outsideWindow = cutoff && row.updatedAt && !row.pinnedAt
+          && ((keepsEarlier && row.updatedAt <= cutoff)
+            || (row.updatedAt < cutoff && this.retainedDetailKey === deviceId + ':' + row.id));
         if (row.pendingLocalCreation || outsideWindow || (row.source === 'side-chat' && !row.sideChatPromoted)) {
           retainedById.set(row.id, row);
         }
@@ -739,7 +759,7 @@ export class TaskStore {
       sessions.sort(sortSessionsByUpdatedAt);
       this.applyPendingActivity(deviceId, sessions);
       for (const session of sessions) this.reconcileErrorTurn(deviceId, session);
-      if (result.length < limit && this.retainedDetailKey) {
+      if ((page ? !page.next : (result as Object[]).length < limit) && this.retainedDetailKey) {
         const retained = previous.find((row: RemoteSession): boolean => deviceId + ':' + row.id === this.retainedDetailKey);
         if (retained && !sessions.some((row: RemoteSession): boolean => row.id === retained.id)) {
           this.onSessionUnavailable?.(deviceId, retained.id);
@@ -747,11 +767,7 @@ export class TaskStore {
       }
       this.loadedDevices.add(deviceId);
       this.sessionsByDevice.set(deviceId, sessions);
-      const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead' && isTaskListSession(session))
-        .map((session: RemoteSession): string => session.id);
-      const runningLeads = this.orcaTeamActivity.get(deviceId);
-      runningLeads?.forEach((id: string): void => { if (!leads.includes(id)) runningLeads.delete(id); });
-      this.onOrcaLeadSnapshot(deviceId, leads);
+      this.syncOrcaLeads(deviceId, sessions);
       this.pendingActivityByDevice.delete(deviceId);
       this.notify();
       void this.refreshActiveSessions(deviceId);
@@ -760,6 +776,74 @@ export class TaskStore {
       // 调用方根据 false 做有界退避；旧列表继续保留。
       return false;
     }
+  }
+
+  private syncOrcaLeads(deviceId: string, sessions: RemoteSession[]): void {
+    const leads = sessions.filter((session: RemoteSession): boolean => session.status === 'active' && session.orcaRole === 'lead' && isTaskListSession(session))
+      .map((session: RemoteSession): string => session.id);
+    const runningLeads = this.orcaTeamActivity.get(deviceId);
+    runningLeads?.forEach((id: string): void => { if (!leads.includes(id)) runningLeads.delete(id); });
+    this.onOrcaLeadSnapshot(deviceId, leads);
+  }
+
+  earlierSessionsState(deviceId: string): EarlierTasksState | undefined {
+    const pages = this.earlierPages.get(deviceId);
+    return pages?.before === undefined ? undefined : pages.state;
+  }
+
+  async loadEarlierSessions(deviceId: string, matches: (session: RemoteSession) => boolean): Promise<void> {
+    const client = this.client;
+    const pages = this.earlierPages.get(deviceId);
+    if (!client || pages?.before === undefined || pages.state === 'loading') return;
+    const owner = this.accountOwner();
+    const stateGeneration = this.stateGeneration;
+    const current = (): boolean => owner === this.accountOwner() && stateGeneration === this.stateGeneration
+      && this.earlierPages.get(deviceId) === pages
+      && client.connectionIdentity(deviceId) === pages.connection;
+    const found: RemoteSession[] = [];
+    let before: TaskPageCursor | undefined = pages.before;
+    pages.removed.clear();
+    pages.state = 'loading';
+    this.notify(false);
+    for (let batch = 0; batch < EARLIER_TASK_BATCHES_PER_TAP && before !== undefined; batch++) {
+      const options: Record<string, Object> = {};
+      options['taskPage'] = true;
+      options['before'] = before;
+      const opts = new DlInvokeOptions();
+      opts.channel = DlChannels.SESSIONS_LIST;
+      opts.args = [TASK_PAGE_LIMIT, 'active', options];
+      let page: TaskPage;
+      try {
+        page = readTaskPage(unwrapInvokeResult(await client.invoke(deviceId, opts)), before);
+      } catch (_) {
+        pages.state = current() ? 'retry' : 'idle';
+        this.notify(false);
+        return;
+      }
+      if (!current()) {
+        pages.state = 'idle';
+        this.notify(false);
+        return;
+      }
+      before = page.next;
+      const rows = this.parseSessionList(page.rows).filter((row: RemoteSession): boolean => row.source !== 'bot'
+        || (!!row.companionId && ['routine', 'channel', 'group'].includes(row.companionRole)));
+      found.push(...rows);
+      if (rows.some(matches)) break;
+    }
+    const list = this.getSessions(deviceId);
+    const known = new Set<string>(list.map((row: RemoteSession): string => row.id));
+    const added = found.filter((row: RemoteSession): boolean => !known.has(row.id) && !pages.removed.has(row.id));
+    pages.before = before;
+    pages.expanded = true;
+    pages.state = 'idle';
+    this.applyPendingActivity(deviceId, added);
+    for (const row of added) this.reconcileErrorTurn(deviceId, row);
+    const sessions = list.concat(added);
+    sessions.sort(sortSessionsByUpdatedAt);
+    this.sessionsByDevice.set(deviceId, sessions);
+    this.syncOrcaLeads(deviceId, sessions);
+    this.notify();
   }
 
   /** Same-account roster seeds presentation only, never overwrites verified detail. */
@@ -1172,6 +1256,7 @@ export class TaskStore {
 
   private removeSession(deviceId: string, sessionId: string): void {
     this.onSessionUnavailable?.(deviceId, sessionId);
+    this.earlierPages.get(deviceId)?.removed.add(sessionId);
     const removedDetail = this.botSessionDetails.get(deviceId)?.delete(sessionId) ?? false;
     const list = this.getSessions(deviceId);
     const filtered = list.filter((item: RemoteSession) => item.id !== sessionId);

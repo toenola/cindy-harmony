@@ -43,8 +43,14 @@ export class ChatResourceAdapter {
     return this.invokeDeclaredAction(resource, actionId, input);
   }
 
-  async readMentions(resource: ChatResource): Promise<Object | undefined> {
-    return this.invokeDeclaredAction(resource, 'mask-mentions', {});
+  async readMentions(resource: ChatResource, before: string = ''): Promise<Object | undefined> {
+    const input: Record<string, Object> = {};
+    if (before) input['before'] = before;
+    return this.invokeAction(resource.ref.id, 'mask-mentions', input);
+  }
+
+  async markMentionRead(resource: ChatResource, id: string): Promise<void> {
+    await this.invokeAction(resource.ref.id, 'mask-mentions', { 'readIds': [id], 'operationId': 'mention:' + id });
   }
 
   async joinControl(resource: ChatResource, action: HostedJoinAction, input: Record<string, Object>): Promise<Object | undefined> {

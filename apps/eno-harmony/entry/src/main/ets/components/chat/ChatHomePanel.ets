@@ -593,13 +593,13 @@ export struct ChatHomePanel {
         }
         .onRefreshing((): void => { void this.pullHostRefresh(); }).layoutWeight(1).width('100%')
       }else if(this.mode==='host'){
-        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,localCompanions:this.localCompanions,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,
+        ChatResourceWorkspace({ passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,localCompanions:this.localCompanions,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,covered:this.settingsOpen,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
           onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
           onBack:():void=>{if(!this.reviewingCreate)this.groupHeaderBack();else this.showHostList();},onSettings:():void=>this.openHostSettings()}).layoutWeight(1)
       }else if(this.mode==='cloud'){
-        ChatWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.cloudStore,locale:this.locale,foreground:this.foreground,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
+        ChatWorkspace({ keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.cloudStore,locale:this.locale,foreground:this.foreground,covered:this.settingsOpen,localCompanions:this.localCompanions,invitation:this.services?.invitation??null,attachmentPicker:this.picker,
           listLeading:this.cloudTabs, conversationOnly:!this.reviewingCreate,
           passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, onRetryOpen: (): void => this.retryGroup(),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.cloudPaneBack = handler; },

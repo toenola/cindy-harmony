@@ -225,7 +225,7 @@ test('group layouts fit inside the companion strip diameter',()=>{
 
 test('drawer groups and partners share a row with the host, preview and group attention in their proper slots', async () => {
   const page = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8');
-  const builders = ['drawerCompanionEntry', 'teammateRow', 'drawerGroupRow'].map(name =>
+  const builders = ['drawerCompanionEntry', 'teammateIdentityRow', 'drawerGroupRow'].map(name =>
     page.match(new RegExp('  ' + name + '\\([\\s\\S]*?\\n  }'))[0]);
   const rows = [];
   const deck = Function('DrawerCompanionRow', 'ResponseType', 'conversationPins', '$r', 'homeTeammateKey',
@@ -249,11 +249,12 @@ test('drawer groups and partners share a row with the host, preview and group at
     teammateAvatarOnline: () => true, teammateOfflineDeviceIds: () => [],
     teammateStatusLabel: () => '',
     pinnedTeammates: [],
-    teammateKey: () => 'partner',
+    teammateKey: () => 'partner', openThreadKeys: [], threadsAvailable: () => true,
     companionMenu() {},
     drawerGroupBadge: ({ row }) => [row.unread, row.mentioned],
     openDrawerGroup: row => opened.push(row.id),
   });
+  deck.teammateRow = binding => deck.teammateIdentityRow(binding);
   for (const key of ['partner', hosted.key(), cloud.key()]) deck.drawerCompanionEntry(key);
   assert.deepEqual(rows.map(({ title, deviceLabel, preview }) => [title, deviceLabel, preview]), [
     ['Ada', 'eno-work', 'I am available'],

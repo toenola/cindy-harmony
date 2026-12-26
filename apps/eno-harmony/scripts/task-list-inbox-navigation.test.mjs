@@ -111,11 +111,11 @@ test('drawer caps narrow widths, reserves both system edges and yields to horizo
   assert.deepEqual([[0.2,0],[0.7,0],[0.2,900],[0.7,-900]].map(args => drawerSettlesOpen(...args)), [false,true,true,false])
 })
 
-const code = ['ModelSpeed', 'ErrorAttention', 'TaskModels', 'TaskStore'].map(name =>
+const code = ['ModelSpeed', 'ErrorAttention', 'TaskModels', 'EarlierTaskPages', 'TaskStore'].map(name =>
     readFileSync(new URL('../entry/src/main/ets/core/tasks/' + name + '.ets', import.meta.url), 'utf8')
       .replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm, '').replace(/^export /gm, '')).join('\n')
-const Tasks = Function('DlChannels', 'DlInvokeOptions', ...Object.keys(homeActions), stripTypeScriptTypes(code) + ';return TaskStore')(
-  {SESSION_ACTIVITY:'activity', SESSIONS_LIST:'list'}, class {}, ...Object.values(homeActions))
+const Tasks = Function('DlChannels', 'DlInvokeOptions', 'invokePhysicalPeerId', ...Object.keys(homeActions), stripTypeScriptTypes(code) + ';return TaskStore')(
+  {SESSION_ACTIVITY:'activity', SESSIONS_LIST:'list'}, class {}, id => id, ...Object.values(homeActions))
 
 test('refreshing the recent page keeps the selected older search hit and its message until selection changes', async () => {
   const methods = ['openTaskSearchResult','entryForKey','ensureWideSelection','setSelectedTask','selectedTaskKey','helloVisible'].map(name => {
