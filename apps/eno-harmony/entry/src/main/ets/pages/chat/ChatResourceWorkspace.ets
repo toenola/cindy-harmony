@@ -90,6 +90,8 @@ export struct ChatResourceWorkspace {
   }
   @State @Watch('updateMentionRead') private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
+  @State private dockViewport: number = 0;
+  @State private editorMinimum: number = 0;
   @State private pickerViewport: number = 0;
   @State private paneWidth: number = 0;
 
@@ -838,14 +840,26 @@ export struct ChatResourceWorkspace {
             onAction: (): void => { this.quoteId = ''; } })
         }.width('100%').padding({ left: UI_SPACE_GROUP }).attributeModifier(new FloatingGlass())
       }
-      if (this.mentionOpen && !this.topicId) {
-        ChatMentionPicker({ topGap: this.quoteId ? UI_SPACE_INLINE : 0, options: this.mentionOptions(), query: chatMentionQuery(this.draft) ?? '',
-          onPick: (option: GroupMentionOption): void => this.mention(option) })
-      }
     }.width('100%')
       .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
       .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
       .alignSelf(ItemAlign.Center)
+  }
+
+  @Builder
+  mentionCandidates() {
+    Column() {
+      if (this.mentionOpen && !this.topicId) {
+        Column() {
+          ChatMentionPicker({ topGap: this.quoteId ? UI_SPACE_INLINE : 0,
+            availableHeight: this.dockViewport - this.editorMinimum,
+            options: this.mentionOptions(), query: chatMentionQuery(this.draft) ?? '',
+            onPick: (option: GroupMentionOption): void => this.mention(option) })
+        }.width('100%')
+          .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      }
+    }.width('100%').padding(this.fullScreenInput ? 0 : { left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }
 
   @Builder
@@ -859,6 +873,7 @@ export struct ChatResourceWorkspace {
           dictationSendAllowed: !this.remaining && !this.sending && this.imageQueue.allSettled() && this.fileQueue.allSettled(),
           sendCollapseRevision: this.inputGeneration,
           editorViewportHeight: this.paneHeight, pickerWindowHeight: this.pickerViewport,
+          onMinimumHeight: (height: number): void => { this.editorMinimum = height; },
           onOpenFullScreen: (): void => this.changeFullScreen(true),
           onExpand: (): void => { this.inputFocused = true; },
           maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
@@ -924,10 +939,12 @@ export struct ChatResourceWorkspace {
     Stack() {
     ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
       onEditorViewportHeight: (height: number): void => { this.paneHeight = height; },
+      onDockViewportHeight: (height: number): void => { this.dockViewport = height; },
       fullScreenInput: this.fullScreenInput, atLatest: this.atEnd, showJump: !this.atEnd, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
       header: (): void => this.conversationHeader(),
       messages: (): void => this.conversationMessages(),
       accessories: (): void => this.conversationDockAccessories(),
+      candidates: (): void => this.mentionCandidates(),
       composer: (): void => { if (!this.topicId) this.conversationEditor(); },
       onJump: (): void => this.timelineScroll.jumpLatest(this.conversationScroller),
     })

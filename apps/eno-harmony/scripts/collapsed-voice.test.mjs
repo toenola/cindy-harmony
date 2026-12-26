@@ -23,7 +23,7 @@ const sizing = load(clean(source('pages/TaskScrollState.ets').slice(
 const Composer = load('class Composer {' + methods(source('components/ConversationComposer.ets'), [
   'hasVoice', 'shownVoicePhase', 'shownVoicePreview', 'editorText', 'interruptVoiceForEdit', 'applyEditorChange',
   'collapsedLabel', 'activateMicrophone', 'startVoice', 'stopVoice', 'voiceRecording', 'voiceProcessing', 'submitInput',
-  'expanded', 'hasEditorAttachments', 'editorSpaceWithoutAttachments', 'attachmentLimit', 'editingBodyLimit',
+  'expanded', 'hasEditorAttachments', 'editorBottomInset', 'editorChrome', 'editorSpaceWithoutAttachments', 'attachmentLimit', 'editingBodyLimit',
   'beginEditorDrag', 'updateEditorDrag', 'endEditorDrag'
 ]) + '}', 'Composer', { VoicePhase, ...core, ...sizing, UI_SPACE_TIGHT: 4, UI_TOUCH_TARGET_MIN: 44 })
 

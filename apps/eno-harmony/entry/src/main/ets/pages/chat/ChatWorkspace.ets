@@ -73,6 +73,8 @@ export struct ChatWorkspace {
   @State private readingPosition: ChatReadingPosition | undefined = undefined;
   @State @Watch('updateMentionRead') private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
+  @State private dockViewport: number = 0;
+  @State private editorMinimum: number = 0;
   @State private pickerViewport: number = 0;
   @State private paneWidth: number = 0;
 
@@ -838,14 +840,30 @@ export struct ChatWorkspace {
             UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel, onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
           }.width('100%').attributeModifier(new FloatingGlass())
         }
-        if (this.menu === 'members') {
-          ChatMentionPicker({ topGap: this.quoteId ? UI_SPACE_INLINE : 0, options: this.mentionOptions(), query: chatMentionQuery(this.draft) ?? '',
-            onPick: (option: GroupMentionOption): void => this.pickMention(option) })
-        }
     }.width('100%')
       .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
       .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
       .alignSelf(ItemAlign.Center)
+  }
+
+  private roomPending(): ChatPending[] {
+    return this.store?.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id) ?? [];
+  }
+
+  @Builder
+  mentionCandidates() {
+    Column() {
+      if (this.version >= 0 && this.menu === 'members' && this.canShowEditor()) {
+        Column() {
+          ChatMentionPicker({ topGap: this.quoteId || (!this.fullScreenInput && this.roomPending().length) ? UI_SPACE_INLINE : 0,
+            availableHeight: this.dockViewport - this.editorMinimum,
+            options: this.mentionOptions(), query: chatMentionQuery(this.draft) ?? '',
+            onPick: (option: GroupMentionOption): void => this.pickMention(option) })
+        }.width('100%')
+          .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      }
+    }.width('100%').padding(this.fullScreenInput ? 0 : { left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }
 
   @Builder
@@ -858,6 +876,7 @@ export struct ChatWorkspace {
           dictationSendAllowed: !this.remaining && !this.sending && !this.picking,
           sendCollapseRevision: this.inputGeneration,
           editorViewportHeight: this.paneHeight, pickerWindowHeight: this.pickerViewport,
+          onMinimumHeight: (height: number): void => { this.editorMinimum = height; },
           onOpenFullScreen: (): void => this.changeFullScreen(true),
           onExpand: (): void => { this.inputFocused = true; },
           maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
@@ -1031,7 +1050,7 @@ export struct ChatWorkspace {
           }.width('100%').attributeModifier(new FloatingGlass())
         }
         this.conversationAccessories()
-        ForEach(this.store.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id), (p: ChatPending) => {
+        ForEach(this.roomPending(), (p: ChatPending) => {
           Row({ space: UI_SPACE_INLINE }) {
             Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
             if (!this.remaining && p.state !== 'sending') {
@@ -1049,10 +1068,12 @@ export struct ChatWorkspace {
       if (this.version >= 0 && this.store?.page) {
         ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
           onEditorViewportHeight: (height: number): void => { this.paneHeight = height; },
+          onDockViewportHeight: (height: number): void => { this.dockViewport = height; },
           fullScreenInput: this.fullScreenInput, atLatest: this.atLatest, showJump: !this.atLatest, hasNewMessages: this.hasNewMessages, jumpEnabled: this.foreground,
           header: (): void => this.conversationHeader(),
           messages: (): void => this.conversationMessages(),
           accessories: (): void => this.conversationDockAccessories(),
+          candidates: (): void => this.mentionCandidates(),
           composer: (): void => { if (this.canShowEditor()) this.conversationEditor(); },
           onJump: (): void => { this.targetMessage = ''; this.scrollToLatestRevision++; },
         })

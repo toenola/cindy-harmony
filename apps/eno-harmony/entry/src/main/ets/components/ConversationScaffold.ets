@@ -27,6 +27,8 @@ export struct ConversationScaffold {
   private bodyBottom: number = 0;
   private headerBottom: number = 0;
   private accessoriesExtent: number = 0;
+  private candidatesExtent: number = 0;
+  onDockViewportHeight: (height: number) => void = (): void => {};
   onEditorViewportHeight: (height: number) => void = () => {};
   onViewportHeight: (height: number) => void = (): void => {};
   onMessageAreaChange: (oldArea: Area, area: Area) => boolean | undefined = (): undefined => undefined;
@@ -41,6 +43,7 @@ export struct ConversationScaffold {
   @BuilderParam bottomContent: () => void = this.empty;
   @BuilderParam cover: () => void = this.empty;
   @BuilderParam accessories: () => void = this.empty;
+  @BuilderParam candidates: () => void = this.empty;
 
   @Builder
   private empty() {}
@@ -68,8 +71,10 @@ export struct ConversationScaffold {
   }
 
   private emitEditorViewport(): void {
-    this.onEditorViewportHeight(composerEditorViewport(this.bodyTop, this.bodyBottom,
+    this.onDockViewportHeight(composerEditorViewport(this.bodyTop, this.bodyBottom,
       this.headerBottom, this.accessoriesExtent));
+    this.onEditorViewportHeight(composerEditorViewport(this.bodyTop, this.bodyBottom,
+      this.headerBottom, this.accessoriesExtent + this.candidatesExtent));
   }
 
   @Builder
@@ -78,6 +83,12 @@ export struct ConversationScaffold {
       .width('100%')
       .onAreaChange((_old: Area, area: Area) => {
         this.accessoriesExtent = Number(area.height);
+        this.emitEditorViewport();
+      })
+    Column() { this.candidates() }
+      .width('100%')
+      .onAreaChange((_old: Area, area: Area) => {
+        this.candidatesExtent = Number(area.height);
         this.emitEditorViewport();
       })
   }
