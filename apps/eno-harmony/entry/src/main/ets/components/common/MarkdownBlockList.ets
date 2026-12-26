@@ -5,6 +5,7 @@ import { UI_FONT_BODY, UI_FONT_TITLE_S } from '../UiKit';
 export struct MarkdownBlockList {
   @Require @Prop blocks: MdBlock[];
   onLayout: () => void = (): void => {};
+  onSelect: () => void = (): void => {};
 
   private blockText(block: MdBlock): string {
     if (block.type === 'code') return block.code;
@@ -23,6 +24,7 @@ export struct MarkdownBlockList {
           .fontWeight(block.type === 'heading' ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily(block.type === 'code' ? 'monospace' : 'sans-serif')
           .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
+          .onTextSelectionChange((): void => this.onSelect())
       }, (block: MdBlock): string => String(block.seq))
     }.width('100%').onSizeChange(() => this.onLayout())
   }

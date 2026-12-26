@@ -14,9 +14,11 @@ const button = label => browser.match(new RegExp("if \\([^\\n]*\\{\\s*UiActionBu
 const models = read('core/tasks/TaskModels');
 const helper = name => models.slice(models.indexOf('function ' + name + '('), models.indexOf('\n}', models.indexOf('function ' + name + '(')) + 2);
 const code = [helper('recordOrEmpty'), helper('readStr'), helper('readNum'), read('core/files/WorkdirFiles').replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, ''),
-  'const UiActionButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'rows', 'sorted', 'go'].map(method).join('\n')
+  read('core/files/PreviewSwipe').replace(/^export /gm, ''),
+  'const UiActionButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'showsText', 'swipeText', 'rows', 'sorted', 'go'].map(method).join('\n')
     + '\nbar() {\n' + button('上一项') + button('下一项') + '}\n}'].join('\n');
-const { Browser, WorkdirEntry } = Function(stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry };')();
+const touch = { Down: 0, Up: 1, Move: 2, Cancel: 3 };
+const { Browser, WorkdirEntry, PreviewSwipe } = Function('TouchType', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry, PreviewSwipe };')(touch);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const file = (name, more = {}) => ({ name, relPath: 'docs/' + name, type: 'file', size: 1, mtimeMs: 1, ...more });
 
@@ -24,6 +26,7 @@ function phone(listing) {
   const requests = [];
   const page = Object.assign(new Browser(), {
     workdir: '/work', path: '', entries: [], matches: [], siblings: [], sort: 'name', searching: true, preview: null, previewSeq: 0,
+    previewKind: 'text', textSwipe: new PreviewSwipe(),
     searchSeq: 0, thumbVisible: new Map(), cache: new Map(), current: () => true, reload() {},
     readPreview(row) { this.preview = row; this.previewSeq++; },
     async call(request, current) {
@@ -89,4 +92,77 @@ test('the first and last file of an open folder disable the side that has nothin
   t.press('下一项');
   assert.deepEqual(t.bar(), [['上一项', true], ['下一项', false]]);
   assert.deepEqual(t.requests, []);
+});
+
+function folder(kind = 'text') {
+  const t = phone();
+  Object.assign(t.page, { searching: false, previewKind: kind, entries: ['a.md', 'b.md', 'c.md'].map(name => hit('docs/' + name)) });
+  t.page.open(t.page.entries[1]);
+  let now = 5e9;
+  const send = (type, x, y, wait = 0, id = 0, fingers = 1) => {
+    now += wait * 1e6;
+    t.page.swipeText({ type, timestamp: now, touches: Array(fingers).fill({ id }), changedTouches: [{ id, windowX: x, windowY: y }] });
+  };
+  return { ...t, send, shown: () => t.page.preview.path.slice(5),
+    drag(points) {
+      send(touch.Down, 300, 400);
+      for (const [x, y, wait] of points) send(touch.Move, 300 + x, 400 + y, wait);
+      const [x, y] = points.at(-1);
+      send(touch.Up, 300 + x, 400 + y, 8);
+    } };
+}
+
+test('a sideways swipe over text or Markdown opens the neighbouring file, slow or fast', () => {
+  for (const kind of ['text', 'markdown']) {
+    for (const [points, file] of [
+      [[[-40, 2, 60], [-120, 6, 120]], 'c.md'], [[[40, 2, 60], [120, 6, 120]], 'a.md'],
+      [[[-300, 0, 40]], 'c.md'], [[[-30, 0, 30]], 'c.md'], [[[-20, 0, 200], [-60, 4, 900]], 'c.md'],
+    ]) {
+      const t = folder(kind);
+      t.drag(points);
+      assert.equal(t.shown(), file, kind + ' ' + JSON.stringify(points));
+    }
+  }
+});
+
+test('reading, holding, a short nudge and a slanted drag stay on the file', () => {
+  for (const points of [
+    [[0, -60, 60], [-4, -300, 100]], [[-3, -10, 20], [-200, -20, 100]], [[0, 0, 600], [-200, 0, 200]],
+    [[-30, 0, 300]], [[-10, 0, 10]], [[-20, 4, 40], [-100, 70, 100]],
+  ]) {
+    const t = folder();
+    t.drag(points);
+    assert.equal(t.shown(), 'b.md', JSON.stringify(points));
+  }
+});
+
+test('selecting text, a second finger or a cancelled touch gives up paging until the next touch', () => {
+  for (const interrupt of [t => t.page.textSwipe.cancel(), t => t.send(touch.Down, 200, 400, 5, 1, 2), t => t.send(touch.Cancel, 280, 400, 5)]) {
+    const t = folder();
+    t.send(touch.Down, 300, 400);
+    t.send(touch.Move, 270, 400, 20);
+    interrupt(t);
+    t.send(touch.Move, 100, 400, 60);
+    t.send(touch.Up, 100, 400, 8);
+    assert.equal(t.shown(), 'b.md');
+    t.drag([[-120, 0, 100]]);
+    assert.equal(t.shown(), 'c.md');
+  }
+});
+
+test('a touch that starts on content scrolling sideways belongs to it, the next one can page', () => {
+  const t = folder();
+  t.page.textSwipe.yieldTouch({ type: touch.Down });
+  t.drag([[-200, 0, 100]]);
+  assert.equal(t.shown(), 'b.md');
+  t.drag([[-200, 0, 100]]);
+  assert.equal(t.shown(), 'c.md');
+});
+
+test('previews with their own gestures are not paged by the text swipe', () => {
+  for (const kind of ['image', 'pdf', 'html', 'model', 'mermaid', 'drawio', 'video', 'audio']) {
+    const t = folder(kind);
+    t.drag([[-200, 0, 100]]);
+    assert.equal(t.shown(), 'b.md', kind);
+  }
 });
