@@ -1,6 +1,7 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import { searchTextPages, locateTextPageLine, TextPageMatch, TextPageRow, textPageLineNumbers, textPageRows,
   TextPreviewPages } from '../../core/files/TextPreviewPages';
+import { PreviewSwipe } from '../../core/files/PreviewSwipe';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT } from '../UiKit';
@@ -45,6 +46,7 @@ class TextPageRowSource implements IDataSource {
 export struct PagedTextDocument {
   @Require pages: TextPreviewPages;
   sheetScroll?: PaneSheetScrollConnection;
+  swipe?: PreviewSwipe;
   initialLine: number = 0;
   markdown: boolean = false;
   onFailure: () => void = (): void => {};
@@ -271,6 +273,7 @@ export struct PagedTextDocument {
       UiIconButton({ label: this.string('v170_text_pages_close_find'), glyph: $r('sys.symbol.xmark'),
         onAction: (): void => this.closeFind() })
     }.width('100%')
+      .onTouch((event: TouchEvent): void => this.swipe?.yieldTouch(event))
   }
 
   @Builder
@@ -286,6 +289,7 @@ export struct PagedTextDocument {
             Text(row.text || ' ').layoutWeight(1)
               .maxLines(this.wrap ? MAX_WRAPPED_LINES : 1)
               .fontFamily('monospace').fontSize(UI_FONT_SECONDARY).copyOption(CopyOptions.LocalDevice)
+              .onTextSelectionChange((): void => this.swipe?.cancel())
               .fontColor(this.index === this.targetPage && index === this.targetRow
                 ? $r('app.color.accent') : $r('app.color.text_primary'))
           }
@@ -308,13 +312,15 @@ export struct PagedTextDocument {
       Stack() {
         if (this.rendered) {
           Scroll(this.document) {
-            MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); } })
+            MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); },
+              onSelect: (): void => this.swipe?.cancel() })
           }.width('100%').height('100%').align(Alignment.Top)
             .attributeModifier(paneSheetScroll(this.sheetScroll, this.document))
         } else {
           Scroll() { this.lines() }
             .scrollable(this.wrap ? ScrollDirection.None : ScrollDirection.Horizontal)
             .width('100%').height('100%').align(Alignment.TopStart)
+            .onTouch((event: TouchEvent): void => { if (!this.wrap) this.swipe?.yieldTouch(event); })
         }
         if (this.loading) {
           LoadingProgress().width(UI_SPACE_PAGE).height(UI_SPACE_PAGE).color($r('app.color.accent'))

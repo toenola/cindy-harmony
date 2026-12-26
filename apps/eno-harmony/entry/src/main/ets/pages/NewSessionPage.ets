@@ -4896,6 +4896,7 @@ export struct NewSessionPageContent {
             }
           }
           .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
           if (option.id === this.permissionMode) {
             SymbolGlyph($r('sys.symbol.checkmark'))
               .fontSize(uiFontSize(18))

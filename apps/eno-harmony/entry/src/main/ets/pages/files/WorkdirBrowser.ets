@@ -34,6 +34,7 @@ import { MarkdownBlockList } from '../../components/common/MarkdownBlockList';
 import { PagedTextDocument } from '../../components/common/PagedTextDocument';
 import { downloadTextPreviewFile, TEXT_PREVIEW_BINARY } from '../../core/files/TextPreviewFile';
 import { TextPreviewPages } from '../../core/files/TextPreviewPages';
+import { PreviewSwipe } from '../../core/files/PreviewSwipe';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../components/common/UiOverlay';
@@ -222,6 +223,7 @@ export struct WorkdirBrowser {
   private searchTimer: number = -1;
   @State private partialIndexSize: number = 0;
   private index: WorkdirFileIndex | null = null;
+  private readonly textSwipe: PreviewSwipe = new PreviewSwipe();
   private indexRun: Promise<WorkdirFileIndex> | null = null;
   private indexSeq: number = 0;
   private indexStale: boolean = false;
@@ -615,6 +617,15 @@ export struct WorkdirBrowser {
     if (next !== undefined && index >= 0) this.readPreview(next);
   }
 
+  private showsText(): boolean {
+    return this.previewKind === 'text' || this.previewKind === 'markdown';
+  }
+
+  private swipeText(event: TouchEvent): void {
+    const offset = this.textSwipe.track(event);
+    if (offset !== 0 && this.showsText()) this.pagePreview(offset);
+  }
+
   private readPreview(row: WorkdirEntry): void {
     if (!this.downloadPhase && !this.downloadReady && this.downloadEntry?.path !== row.path) this.downloadError = '';
     this.preview = row;
@@ -1005,7 +1016,7 @@ export struct WorkdirBrowser {
       Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
         .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif')
     } else if (this.textPages !== null) {
-      PagedTextDocument({ pages: this.textPages, sheetScroll: this.sheetScroll, initialLine: this.preview?.line ?? 0,
+      PagedTextDocument({ pages: this.textPages, sheetScroll: this.sheetScroll, swipe: this.textSwipe, initialLine: this.preview?.line ?? 0,
         markdown: this.previewKind === 'markdown', onFailure: (): void => {
           this.releaseTextPages();
           this.body = this.failure(new Error('PREVIEW_CHANGED'));
@@ -1016,6 +1027,7 @@ export struct WorkdirBrowser {
           ListItem() {
             Text((index + 1).toString() + '  ' + line).width('100%')
               .fontFamily('monospace').fontSize(UI_FONT_SECONDARY).copyOption(CopyOptions.LocalDevice)
+              .onTextSelectionChange((): void => this.textSwipe.cancel())
               .fontColor(index + 1 === this.preview?.line ? $r('app.color.accent') : $r('app.color.text_primary'))
           }
         }, (_line: string, index: number): string => String(index))
@@ -1025,10 +1037,12 @@ export struct WorkdirBrowser {
     } else {
       Scroll(this.sheetPreviewScroll) {
         if (this.blocks.length > 0) {
-          MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); } })
+          MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); },
+            onSelect: (): void => this.textSwipe.cancel() })
         } else {
           Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
             .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif').copyOption(CopyOptions.LocalDevice)
+            .onTextSelectionChange((): void => this.textSwipe.cancel())
             .onSizeChange(() => this.sheetScroll?.measure())
         }
       }.width('100%').height('100%')
@@ -1535,10 +1549,13 @@ export struct WorkdirBrowser {
         }).layoutWeight(1)
       } else if (this.preview !== null) {
         Column() { this.previewContent() }.width('100%').layoutWeight(1)
-          .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
+          .onTouch((event: TouchEvent): void => {
+            DrawerGesture.reserve(event);
+            this.swipeText(event);
+          })
           .gesture(SwipeGesture({ direction: SwipeDirection.Horizontal })
             .onAction((event: GestureEvent): void => {
-              if (this.previewKind !== 'model') this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
+              if (this.previewKind !== 'model' && !this.showsText()) this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
             }))
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
           if (this.siblings.length > 1) {
