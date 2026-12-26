@@ -2,6 +2,7 @@ import { readNum, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 
 const PREFIX = 'acp-plugin:';
 export const MAX_PLUGIN_ENGINES = 32;
+export const GEMINI_ENGINE_ICON = 'gemini';
 
 export class PluginEngineModel {
   id: string = 'default';
@@ -136,7 +137,9 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
     engine.reportsUsage = raw['reportsUsage'] === true;
     engine.harnessBrand = readStr(raw, 'harnessBrand');
     const icon = readStr(raw, 'iconDataUrl');
-    if (icon.startsWith('data:image/') && icon.length <= 64 * 1024 && icon.length <= remainingIconChars) {
+    if (engine.harnessBrand === 'antigravity') {
+      engine.iconDataUrl = GEMINI_ENGINE_ICON;
+    } else if (icon.startsWith('data:image/') && icon.length <= 64 * 1024 && icon.length <= remainingIconChars) {
       engine.iconDataUrl = icon;
       remainingIconChars -= icon.length;
     }

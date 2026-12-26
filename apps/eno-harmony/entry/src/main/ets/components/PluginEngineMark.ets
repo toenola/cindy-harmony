@@ -1,5 +1,6 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { drawing } from '@kit.ArkGraphics2D';
+import { GEMINI_ENGINE_ICON } from '../core/plugin-engines/PluginEngines';
 
 @Component
 export struct PluginEngineMark {
@@ -34,7 +35,7 @@ export struct PluginEngineMark {
 
   @Builder
   artwork() {
-    if (this.iconDataUrl && this.failedSource !== this.iconDataUrl) {
+    if (this.iconDataUrl && this.iconDataUrl !== GEMINI_ENGINE_ICON && this.failedSource !== this.iconDataUrl) {
       if (this.monochrome && !this.running) {
         Image(this.iconDataUrl).width(this.markSize).height(this.markSize).objectFit(ImageFit.Contain)
           .colorFilter(this.silhouette())
@@ -44,7 +45,8 @@ export struct PluginEngineMark {
           .onError((): void => this.imageDecodeFailed())
       }
     } else {
-      Image($r('app.media.plugin_engine_puzzle')).width(this.markSize).height(this.markSize)
+      Image(this.iconDataUrl === GEMINI_ENGINE_ICON ? $r('app.media.usage_provider_gemini')
+        : $r('app.media.plugin_engine_puzzle')).width(this.markSize).height(this.markSize)
         .objectFit(ImageFit.Contain).fillColor(this.running ? $r('app.color.chat_status_accent')
           : this.monochrome ? $r('app.color.text_tertiary') : $r('app.color.text_secondary'))
     }
