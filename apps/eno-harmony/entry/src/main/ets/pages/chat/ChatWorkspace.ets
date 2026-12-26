@@ -838,7 +838,7 @@ export struct ChatWorkspace {
             Text(`${chatActionStrings(this.locale).quote}: ${this.store?.page?.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`)
               .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel, onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
-          }.width('100%').attributeModifier(new FloatingGlass())
+          }.width('100%').padding({ left: UI_SPACE_GROUP }).attributeModifier(new FloatingGlass())
         }
     }.width('100%')
       .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
