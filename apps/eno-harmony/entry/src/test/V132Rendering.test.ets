@@ -16,7 +16,8 @@ import { CONTINUE_AFTER_APP_EXIT_PROMPT, CONTINUE_AFTER_ERROR_PROMPT, deriveSess
 import { deriveAutoResumePresentation, hasPendingModelRecovery } from '../main/ets/core/messages/AutoResumePresentation';
 import { parseInputProjection } from '../main/ets/core/messages/InputQueueStore';
 import { MessageStore } from '../main/ets/core/messages/MessageStore';
-import { currentWorkStep, historyWorkPreviewLines, isRunningHistoryWorkLine, WorkPreviewRow, workPreviewRows } from '../main/ets/core/messages/WorkGroupPresentation';
+import { currentWorkStep, historyWorkPreviewLines, isRunningHistoryWorkLine, runningHistoryWorkLines, runningWorkPreviewRows, WorkPreviewRow, workPreviewRows } from '../main/ets/core/messages/WorkGroupPresentation';
+import { projectHistoryWorkPresentation } from '../main/ets/core/messages/HistoryWorkPresentation';
 import { parseMessage, readStr, RemoteMessage } from '../main/ets/core/tasks/TaskModels';
 
 function renderingRecord(json: string): Record<string, Object> {
@@ -597,6 +598,66 @@ export default function v132RenderingTests() {
       expect(rootRenderingMessage(items, 'progress') === undefined).assertTrue();
       expect((rootRenderingMessage(items, 'steer') as RenderMessageItem).message === steer).assertTrue();
       expect((rootRenderingMessage(items, 'final') as RenderMessageItem).isTurnFinalAssistant).assertTrue();
+    });
+
+    it('only_the_latest_work_keeps_timing_when_steer_inputs_split_a_running_turn', 0, () => {
+      const first = renderingMessage('steer-1', 'user', 'Also check tests', 2);
+      first.agentMeta['delivery'] = 'steer';
+      const second = renderingMessage('steer-2', 'user', 'And docs', 4);
+      second.agentMeta['delivery'] = 'steer';
+      const third = renderingMessage('steer-3', 'user', 'And lint', 6);
+      third.agentMeta['delivery'] = 'steer';
+      const rows = [renderingMessage('user', 'user', 'Work'), renderingMessage('t1', 'thinking', 'Plan', 1), first,
+        renderingMessage('t2', 'thinking', 'Tests', 3), second, renderingMessage('t3', 'thinking', 'Docs', 5)];
+      const timing = (messages: RemoteMessage[], running: boolean): string => buildRenderItems(messages, running)
+        .filter((item: RenderItem): boolean => item.type === 'work_group')
+        .map((item: RenderItem): string => String((item as RenderWorkGroupItem).isStreaming)).join(',');
+      expect(timing(rows, true)).assertEqual('false,false,true');
+      expect(timing(rows.concat([third]), true)).assertEqual('false,false,true');
+      expect(timing(rows, false)).assertEqual('false,false,false');
+    });
+
+    it('finished_work_lists_tools_that_still_run_until_the_turn_ends', 0, () => {
+      const groups = (messages: RemoteMessage[], running: boolean): RenderWorkGroupItem[] => buildRenderItems(messages, running)
+        .filter((item: RenderItem): boolean => item.type === 'work_group')
+        .map((item: RenderItem): RenderWorkGroupItem => item as RenderWorkGroupItem);
+      const flags = (items: RenderWorkGroupItem[]): string => items
+        .map((item: RenderWorkGroupItem): string => item.isStreaming + '/' + item.hasRunningTools).join(',');
+      const steer = renderingMessage('steer', 'user', 'Also check tests', 4);
+      steer.agentMeta['delivery'] = 'steer';
+      const user = renderingMessage('user', 'user', 'Work');
+      const rows = [user, renderingTool('slow', 1, 'Slow'), renderingTool('quick', 2, 'Quick'),
+        renderingResult('quick-result', 'quick', 3), steer, renderingTool('next', 5, 'Next')];
+      const split = groups(rows, true);
+      expect(flags(split)).assertEqual('false/true,true/false');
+      expect(runningWorkPreviewRows(split[0]).map((row: WorkPreviewRow): string => row.tool?.toolUseId ?? '').join(','))
+        .assertEqual('slow');
+      expect(flags(groups(rows.concat([renderingResult('slow-result', 'slow', 6)]), true))).assertEqual('false/false,true/false');
+      expect(flags(groups(rows, false))).assertEqual('false/false,false/false');
+
+      const narrated = [user, renderingTool('slow', 1, 'Slow'), renderingMessage('first', 'assistant', 'Checking', 2),
+        renderingMessage('plan', 'thinking', 'Plan', 3), renderingMessage('second', 'assistant', 'Verifying', 4),
+        renderingTool('next', 5, 'Next')];
+      const folded = groups(narrated, true);
+      expect(flags(folded)).assertEqual('false/true,true/false');
+      expect(flags(folded[0].children.filter((item: RenderItem): boolean => item.type === 'work_group')
+        .map((item: RenderItem): RenderWorkGroupItem => item as RenderWorkGroupItem))).assertEqual('false/true,false/false');
+      expect(runningWorkPreviewRows(folded[0]).length).assertEqual(1);
+      expect(flags(groups(narrated, false))).assertEqual('false/false,false/false');
+    });
+
+    it('host_summaries_keep_running_tools_visible_before_details_load', 0, () => {
+      const summary = renderingRecord('{"key":"work-1","hasRunningTools":true,"lines":[{"kind":"tool","key":"done","status":"done"},{"kind":"tool","key":"slow","status":"running"}]}');
+      const hosted = renderingMessage('history-work:work-1', 'thinking', renderingRecord('{"text":"","durationMs":0}'), 1);
+      hosted.agentMeta['historyWork'] = summary;
+      const steer = renderingMessage('steer', 'user', 'Also check tests', 2);
+      steer.agentMeta['delivery'] = 'steer';
+      const rows = [renderingMessage('user', 'user', 'Work'), hosted, steer, renderingMessage('next', 'thinking', 'Next', 3)];
+      const flag = (running: boolean): boolean => (buildRenderItems(rows, running)[1] as RenderWorkGroupItem).hasRunningTools;
+      expect(flag(true)).assertTrue();
+      expect(flag(false)).assertFalse();
+      const lines = runningHistoryWorkLines([projectHistoryWorkPresentation(hosted, 'idle', false, [])]);
+      expect(lines.map((line: Record<string, Object>): string => line['key'] as string).join(',')).assertEqual('slow');
     });
 
     it('elapsed_clock_keeps_subhour_floor_and_adds_hour_day_minutes', 0, () => {

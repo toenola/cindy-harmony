@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { NewSessionWorktreeInvoke, WorktreeReservation, cancelWorktreeReservation,
-  displayWorktreeBranch, parseNewSessionWorktreeBranches, worktreeReservation, parseWorktreeTarget, requestWorktreePath, verifyWorktreeReservation, WorktreeTargetUnavailable, worktreeCreateOptions } from '../main/ets/core/tasks/NewSessionWorktree';
+  displayWorktreeBranch, parseNewSessionWorktreeBranches, readNewSessionWorktreeBranches, worktreeReservation, parseWorktreeTarget, requestWorktreePath, verifyWorktreeReservation, WorktreeTargetUnavailable, worktreeCreateOptions } from '../main/ets/core/tasks/NewSessionWorktree';
 
 export default function newSessionWorktreeTests(): void {
   describe('newSessionWorktree', (): void => {
@@ -26,6 +26,28 @@ export default function newSessionWorktreeTests(): void {
         return reply;
       };
       expect(await requestWorktreePath(invoke, record)).assertEqual('/worktrees/task');
+    });
+
+    it('reads branches once more after a temporary failure and never after a lasting one', 0, async (): Promise<void> => {
+      const read = async (failures: string[]): Promise<string> => {
+        let calls = 0;
+        const invoke: NewSessionWorktreeInvoke = async (channel, args): Promise<Object | undefined> => {
+          expect(channel).assertEqual('worktree:list-branches');
+          expect((args[0] as Record<string, Object>)['baseRepo'] as string).assertEqual('/repo');
+          const failure = failures[calls++];
+          if (failure !== undefined) throw new Error(failure);
+          return JSON.parse('{"branches":["main"]}') as Object;
+        };
+        try {
+          return (await readNewSessionWorktreeBranches(invoke, '/repo')).local.join(',') + ':' + calls;
+        } catch (error) {
+          return (error as Error).message + ':' + calls;
+        }
+      };
+      expect(await read([])).assertEqual('main:1');
+      expect(await read(['INVOKE_TIMEOUT'])).assertEqual('main:2');
+      expect(await read(['INVOKE_TIMEOUT', 'DEVICE_OFFLINE'])).assertEqual('DEVICE_OFFLINE:2');
+      expect(await read(['CHANNEL_NOT_ALLOWED'])).assertEqual('CHANNEL_NOT_ALLOWED:1');
     });
 
     // Unit: production wire projection, absent from ordinary creation tests.

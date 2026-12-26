@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { readNum, readObj, readStr, recordOrEmpty } from './TaskModels';
+import { isTransientRemoteError } from './homeActions';
 
 export type NewSessionWorktreeChannel = 'worktree:checkout' | 'worktree:restore-status' | 'worktree:restore-for-session' | 'worktree:detect-cwd' | 'worktree:list-branches' | 'worktree:list-sparse-profiles' | 'worktree:create'
   | 'worktree:discard-precreated' | 'worktree:cancel-precreated' | 'maker:get-new-maker-defaults'
@@ -47,6 +48,8 @@ export async function sparseProfiles(invoke: NewSessionWorktreeInvoke, baseRepo:
   return profiles;
 }
 
+const BRANCH_LIST_RETRY_DELAY_MS = 250;
+
 export class NewSessionWorktreeBranches {
   local: string[] = [];
   remote: string[] = [];
@@ -75,6 +78,18 @@ export function parseNewSessionWorktreeBranches(value: Object | undefined): NewS
   }
   result.remote = Array.from(remote);
   return result;
+}
+
+export async function readNewSessionWorktreeBranches(invoke: NewSessionWorktreeInvoke, baseRepo: string): Promise<NewSessionWorktreeBranches> {
+  const args: Record<string, Object> = {};
+  args['baseRepo'] = baseRepo;
+  try {
+    return parseNewSessionWorktreeBranches(await invoke('worktree:list-branches', [args]));
+  } catch (error) {
+    if (!isTransientRemoteError(error as Error)) throw error as Error;
+    await new Promise<void>((resolve: () => void) => { setTimeout(resolve, BRANCH_LIST_RETRY_DELAY_MS); });
+    return parseNewSessionWorktreeBranches(await invoke('worktree:list-branches', [args]));
+  }
 }
 
 export class NewSessionWorktreeTarget {

@@ -18,7 +18,7 @@ import { UsageSnapshot, usageCompact, usageResetLabel, usageCandidates } from '.
 import { UsageHistory, UsageHistoryDay, UsageHistoryRow, UsageHistoryShare, buildUsageHistory, usageHistoryAgents,
   usageHistoryDates, usageHistoryModels, usageHistoryPercent, usageHistoryTick } from '../core/usage/UsageHistory';
 import { UsagePeriod, usageAccountPeriods } from '../core/usage/UsageAccounts';
-import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerState, UsageHistoryRequest,
+import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerState, UsageHistoryRequest, UsageProviderBalanceItem,
   buildAllComputersUsageView, readAllComputersUsage, usageAccountRows, usageComputers } from '../core/usage/AllComputersUsage';
 import { UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION,
   UI_FONT_CAPTION_SMALL, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
@@ -240,6 +240,10 @@ export struct UsageDashboardPanel {
     return item.disambiguateDevice && item.deviceName ? `${title} · ${item.deviceName}` : title;
   }
 
+  private providerBalanceLabel(item: UsageProviderBalanceItem): string {
+    return item.deviceName ? `${item.balance.name} · ${item.deviceName}` : item.balance.name;
+  }
+
   private computerNames(rows: UsageComputer[]): string {
     return rows.map((row: UsageComputer): string => row.name || this.text('v134_unnamed_computer')).join(' · ');
   }
@@ -376,6 +380,22 @@ export struct UsageDashboardPanel {
                 .fontColor($r('app.color.text_secondary')).maxLines(1)
             }.width('100%').constraintSize({ minHeight: 28 })
           }, (item: UsageBalanceItem) => JSON.stringify([item.key, item.source.value, item.source.label, this.balanceLabel(item)]))
+        }.width('100%')
+      }
+      if (this.allView.providerBalances.length > 0) {
+        Column({ space: UI_SPACE_TIGHT }) {
+          ForEach(this.allView.providerBalances, (item: UsageProviderBalanceItem) => {
+            Column() {
+              Row({ space: UI_SPACE_INLINE }) {
+                Text(this.providerBalanceLabel(item)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                Text(item.balance.currency + ' ' + item.balance.totalBalance).fontSize(UI_FONT_SECONDARY)
+                  .fontColor($r('app.color.text_secondary')).maxLines(1)
+              }.width('100%').constraintSize({ minHeight: 28 })
+              Text(this.text('usage_updated') + ' ' + new Date(item.balance.fetchedAtMs).toLocaleString())
+                .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary')).width('100%')
+            }.width('100%')
+          }, (item: UsageProviderBalanceItem) => JSON.stringify([item.deviceId, item.deviceName, item.balance]))
         }.width('100%')
       }
       if (this.allView.latestUpdatedAtMs > 0) {

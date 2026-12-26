@@ -71,7 +71,15 @@ export class UsageDay {
   acpEstimate: number | null = null;
   acpMissingPrice: boolean = false;
 }
+export class UsageProviderBalance {
+  providerId: string = '';
+  name: string = '';
+  fetchedAtMs: number = 0;
+  currency: string = '';
+  totalBalance: string = '';
+}
 export class UsageSnapshot {
+  providerBalances: UsageProviderBalance[] = [];
   generatedAtMs: number = 0;
   updatedAtMs: number = 0;
   moneySymbol: string = '';
@@ -116,6 +124,20 @@ function parseUsageSources(values: Object | undefined): UsageSource[] {
   return sources;
 }
 
+function parseProviderBalances(values: Object | undefined): UsageProviderBalance[] {
+  if (!Array.isArray(values)) return [];
+  return (values as Object[]).map((value: Object): UsageProviderBalance => {
+    const raw = recordOrEmpty(value);
+    const row = new UsageProviderBalance();
+    row.providerId = readStr(raw, 'providerId');
+    row.name = readStr(raw, 'name');
+    row.fetchedAtMs = readNum(raw, 'fetchedAtMs', 0);
+    row.currency = readStr(raw, 'currency');
+    row.totalBalance = readStr(raw, 'totalBalance');
+    return row;
+  });
+}
+
 export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | null {
   const root = recordOrEmpty(value);
   const usage = readObj(root, 'usage');
@@ -129,6 +151,7 @@ export function parseUsageSnapshot(value: Object | undefined): UsageSnapshot | n
   out.scope = readStr(usage, 'scope');
   out.strings = readObj(root, 'strings');
   out.sources = parseUsageSources(root['sources']);
+  out.providerBalances = parseProviderBalances(root['providerBalances']);
   const daily = usage['daily'] as Object[];
   const dates = usage['days'] as Object[];
   const start = Math.max(0, daily.length - 30);

@@ -543,6 +543,8 @@ import {
   historyWorkPreviewLines,
   isRunningHistoryWorkLine,
   isRunningWorkPreviewRow,
+  runningHistoryWorkLines,
+  runningWorkPreviewRows,
   workExplorationSummary,
   workGroupHasHiddenRows,
   workPreviewRows,
@@ -13844,6 +13846,12 @@ export struct TaskPageContent {
         this.hostedWorkPreview(this.historyPreviewLines(item), item.key)
       } else if (item.isStreaming && !this.isIn(this.expandedWorkGroups, item.key)) {
         this.localWorkPreview(workPreviewRows(item, undefined, this.v12String('v143_tool_wait')), item.key)
+      } else if (item.hasRunningTools && !this.isIn(this.expandedWorkGroups, item.key)) {
+        if (runningWorkPreviewRows(item).length > 0) {
+          this.localWorkPreview(runningWorkPreviewRows(item, this.v12String('v143_tool_wait')), item.key)
+        } else if (runningHistoryWorkLines(this.historyPresentations(item)).length > 0) {
+          this.hostedWorkPreview(runningHistoryWorkLines(this.historyPresentations(item)), item.key)
+        }
       }
 
       if (this.isIn(this.expandedWorkGroups, item.key)) {

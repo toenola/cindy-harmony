@@ -2284,6 +2284,9 @@
     {"name": "v167_effort_xhigh", "value": "超高"},
     {"name": "v167_effort_max", "value": "最高"},
     {"name": "v167_effort_ultra", "value": "極致"},
-    {"name": "v167_effort_persistent", "value": "持久"}
+    {"name": "v167_effort_persistent", "value": "持久"},
+    {"name": "v170_worktree_branches_loading", "value": "正在讀取分支…"},
+    {"name": "v170_worktree_branches_failed", "value": "無法讀取分支"},
+    {"name": "v170_worktree_branches_empty", "value": "暫無可選分支，點按重新整理"}
   ]
 }

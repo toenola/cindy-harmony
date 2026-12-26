@@ -7755,6 +7755,9 @@
     {"name": "v167_effort_xhigh", "value": "Extra alto"},
     {"name": "v167_effort_max", "value": "Máximo"},
     {"name": "v167_effort_ultra", "value": "Ultra"},
-    {"name": "v167_effort_persistent", "value": "Persistente"}
+    {"name": "v167_effort_persistent", "value": "Persistente"},
+    {"name": "v170_worktree_branches_loading", "value": "Cargando ramas…"},
+    {"name": "v170_worktree_branches_failed", "value": "No se pudieron cargar ramas"},
+    {"name": "v170_worktree_branches_empty", "value": "No hay ramas disponibles. Toca para actualizar"}
   ]
 }

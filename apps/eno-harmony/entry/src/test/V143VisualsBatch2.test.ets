@@ -16,8 +16,8 @@ import { TaskStore } from '../main/ets/core/tasks/TaskStore';
 import { CachedTaskListDevice } from '../main/ets/core/tasks/TaskListSnapshotStore';
 import { deviceDirectoryCoverage, DeviceView, RemoteMessage, RemoteSession } from '../main/ets/core/tasks/TaskModels';
 import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerPlanSection,
-  UsageComputerState, usageComputers, buildAllComputersUsageView, usageAccountRows } from '../main/ets/core/usage/AllComputersUsage';
-import { UsageSnapshot, UsageSource } from '../main/ets/core/usage/UsageDashboard';
+  UsageComputerState, UsageProviderBalanceItem, usageComputers, buildAllComputersUsageView, usageAccountRows } from '../main/ets/core/usage/AllComputersUsage';
+import { UsageSnapshot, UsageSource, parseUsageSnapshot } from '../main/ets/core/usage/UsageDashboard';
 import { resolveTaskRowRightSlots, taskRightStatusLabelKey } from '../main/ets/pages/TaskListPresentation';
 
 function naturalSize(width: number, height: number): UserImageNaturalSize {
@@ -380,6 +380,22 @@ export default function v143VisualsBatch2Tests(): void {
         .assertEqual('cindy=$6,a:openrouter=$3,b:openrouter=$4');
       expect(view.balances[1].disambiguateDevice).assertTrue();
       expect(view.latestUpdatedAtMs).assertEqual(200);
+    });
+
+    it('listsProviderBalancesByComputerAndCurrencyAndStaysEmptyForOlderComputers', 0, () => {
+      const read = (balances: string): UsageSnapshot => parseUsageSnapshot(JSON.parse(
+        '{"version":1,"sources":[],"usage":{"days":[],"daily":[]}' + balances + '}') as Object) as UsageSnapshot;
+      const rows = ',"providerBalances":[{"providerId":"ds","name":"DeepSeek","currency":"USD","totalBalance":"0","fetchedAtMs":5},'
+        + '{"providerId":"ds","name":"DeepSeek","currency":"CNY","totalBalance":"8.20","fetchedAtMs":6}]';
+      const states = new Map<string, UsageComputerState>();
+      states.set('a', snapshotState(read(rows)));
+      states.set('b', snapshotState(read(rows)));
+      states.set('c', snapshotState(read('')));
+      const view = buildAllComputersUsageView([computer('a'), computer('b'), computer('c')], states);
+      expect(view.providerBalances.map((item: UsageProviderBalanceItem): string => [item.balance.name, item.deviceName,
+        item.balance.currency, item.balance.totalBalance, String(item.balance.fetchedAtMs)].join(' ')).join(','))
+        .assertEqual('DeepSeek Mac a USD 0 5,DeepSeek Mac a CNY 8.20 6,DeepSeek Mac b USD 0 5,DeepSeek Mac b CNY 8.20 6');
+      expect(view.balances.length).assertEqual(0);
     });
 
     it('mergesEveryComputerIntoOneAccountListAndNamesTheComputerOnlyForSameNames', 0, () => {
