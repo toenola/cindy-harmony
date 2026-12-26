@@ -3,6 +3,7 @@ import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { readExactFileBytes } from '../attachments/ReadExactFileBytes';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
+import { decodeInlineFile } from './InlineFile';
 import { downloadTextPreviewFile, openTextPreviewFile, storeTextPreviewFile } from './TextPreviewFile';
 import { TextPreviewPages } from './TextPreviewPages';
 
@@ -49,8 +50,9 @@ export function readTextAttachmentPreview(context: common.UIAbilityContext, text
 export async function loadTextAttachmentPreview(context: common.UIAbilityContext, url: string,
   current: () => boolean): Promise<TextAttachmentPreview> {
   const probeBytes = TEXT_ATTACHMENT_PREVIEW_BYTES + 1;
-  if (/^https?:\/\//i.test(url)) {
-    const bytes = await new HarmonyHttp().downloadPreviewPrefix(url, probeBytes);
+  const inline = decodeInlineFile(url);
+  if (inline !== null || /^https?:\/\//i.test(url)) {
+    const bytes = inline ?? await new HarmonyHttp().downloadPreviewPrefix(url, probeBytes);
     return withTextPages(decodeTextAttachmentPreview(new Uint8Array(bytes)),
       (): Promise<TextPreviewPages> => downloadTextPreviewFile(context, url, current));
   }

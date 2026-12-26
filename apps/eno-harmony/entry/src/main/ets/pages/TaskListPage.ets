@@ -1,4 +1,5 @@
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../components/common/UiWindowPaneSheet';
+import { ManualKeyboardAvoidance } from '../components/common/ManualKeyboardAvoidance';
 import {
   isSearchableTaskSession, isTaskListSession, OrcaQuestionProjection, OrcaQuestionRow, orcaLeadKey, projectOrcaQuestions,
 } from '../core/tasks/TaskOrcaVisibility';
@@ -548,6 +549,7 @@ struct TaskListPage {
   private displayOrderScope: string = '';
   private displayEntryKeys: string[] = [];
   private displayProjectKeys: string[] = [];
+  private keyboardAvoidance: ManualKeyboardAvoidance = new ManualKeyboardAvoidance();
   private keyboardWindow: window.Window | null = null;
   private keyboardHeightListening: boolean = false;
   private avoidAreaListening: boolean = false;
@@ -793,7 +795,7 @@ struct TaskListPage {
     this.sessionActionBusy = false;
     this.stopKeyboardHeightObservation();
     this.keyboardHeight = 0;
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
+    this.keyboardAvoidance.release(this.getUIContext());
     void AppServices.instance.taskListPreferences.flush();
     this.scopeMenuOpen = false;
     this.sortMenuOpen = false;
@@ -1292,7 +1294,7 @@ struct TaskListPage {
 
   private updateKeyboardAvoidance(): void {
     if (this.manualKeyboardAvoidance()) {
-      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
+      this.keyboardAvoidance.hold(this.getUIContext());
       void this.observeKeyboardHeight();
       return;
     }

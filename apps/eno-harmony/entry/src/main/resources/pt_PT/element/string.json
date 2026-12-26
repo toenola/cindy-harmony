@@ -7771,6 +7771,7 @@
     {"name": "v170_text_pages_previous_match", "value": "Ocorrência anterior"},
     {"name": "v170_text_pages_next_match", "value": "Ocorrência seguinte"},
     {"name": "v170_text_pages_close_find", "value": "Fechar pesquisa"},
+    {"name": "v170_agent_net_file_limit", "value": "Numa ligação Agent-Net, é possível ler ficheiros até 30 MB."},
     {"name": "v170_plugin_view_loading", "value": "A carregar…"},
     {"name": "g2_rename_topic", "value": "Mudar nome do tópico"},
     {"name": "g2_rename_topic_hint", "value": "Atualiza apenas o nome apresentado do tópico. Mensagens, respostas e histórico mantêm-se intactos."},

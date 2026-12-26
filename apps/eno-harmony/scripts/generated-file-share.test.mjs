@@ -6,11 +6,12 @@ import { test } from 'node:test'
 
 const source = readFileSync(new URL('../entry/src/main/ets/core/files/RemoteFileService.ets', import.meta.url), 'utf8')
 const fileProjection = readFileSync(new URL('../entry/src/main/ets/core/messages/DeliveredFiles.ets', import.meta.url), 'utf8')
+const inlineFile = readFileSync(new URL('../entry/src/main/ets/core/files/InlineFile.ets', import.meta.url), 'utf8')
 const clean = text => text.replace(/^import .*;$/gm, '').replaceAll('export ', '')
 const loadService = new Function(
   'fileIo', 'fileUri', 'util', 'HarmonyHttp', 'systemShare', 'uniformTypeDescriptor',
   'zlib', 'hilog',
-  stripTypeScriptTypes(clean(fileProjection) + '\n' + clean(source), { mode: 'transform' }) +
+  stripTypeScriptTypes(clean(fileProjection) + '\n' + clean(inlineFile) + '\n' + clean(source), { mode: 'transform' }) +
   '\nreturn { RemoteFileService, generatedFileTarget, shareFailureKind, shareDeliveredFiles }'
 )
 

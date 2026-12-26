@@ -2300,6 +2300,7 @@
     {"name": "v170_text_pages_previous_match", "value": "上一處相符"},
     {"name": "v170_text_pages_next_match", "value": "下一處相符"},
     {"name": "v170_text_pages_close_find", "value": "關閉尋找"},
+    {"name": "v170_agent_net_file_limit", "value": "透過 Agent-Net 連線時，最多支援讀取 30 MB 的檔案。"},
     {"name": "v170_plugin_view_loading", "value": "載入中…"},
     {"name": "g2_rename_topic", "value": "重新命名話題"},
     {"name": "g2_rename_topic_hint", "value": "僅更新話題顯示名稱，原訊息、回覆與歷史保持完整。"},

@@ -1,4 +1,5 @@
 import { UI_SHEET_NESTED_SCROLL } from '../components/common/UiOverlay';
+import { ManualKeyboardAvoidance } from '../components/common/ManualKeyboardAvoidance';
 import { conversationContextSheetOptions } from '../components/ConversationContextSheet';
 import { PaneSheetScrollConnection, paneSheetScroll } from '../components/common/PaneSheetScroll';
 import { isTaskListSession } from '../core/tasks/TaskOrcaVisibility';
@@ -2627,12 +2628,19 @@ export struct NewSessionPageContent {
   }
 
   private async refreshRemoteAgentCatalogs(retryStale: boolean = true): Promise<void> {
-    if (!this.runtimeDefaultsSettled || !this.runtimeCatalogReady || !this.remotePickerOpen()) return;
+    if (!this.runtimeDefaultsSettled || !this.runtimeCatalogReady) return;
     const app = AppServices.instance;
     const device = this.selectedDeviceId;
     if (!this.canCreateOnDevice(device) || app.client.getStatus() !== 'online') return;
     if (app.isSharedTaskPeer(device)) {
-      this.remoteDiscovery = 'ready';
+      if (this.remotePickerOpen()) this.remoteDiscovery = 'ready';
+      return;
+    }
+    if (!this.remotePickerOpen()) {
+      if (this.agentDeviceId.startsWith('share:')) {
+        void app.remoteAgentCatalogs.refreshReceived(device);
+        this.syncRemoteAgentCatalogs();
+      }
       return;
     }
     const scope = app.moduleScope;
@@ -3638,6 +3646,7 @@ export struct NewSessionPageContent {
     session.workingDir = this.workspaceKind === 'project' ? this.workingDir : '';
     session.model = this.model.trim();
     session.providerId = this.providerId.trim();
+    session.agentDeviceId = this.agentDeviceId;
     session.effort = this.effort.trim();
     session.permissionMode = !this.planModeNative && this.planModeEnabled ? 'plan' : this.permissionMode;
     session.planModeEnabled = this.planModeEnabled;
@@ -5440,6 +5449,7 @@ struct NewSessionPage {
   private runtimeCatalogReady: boolean = false;
   private runtimeCatalogScope: string = '';
   private workspaceRestoreGeneration: number = 0;
+  private keyboardAvoidance: ManualKeyboardAvoidance = new ManualKeyboardAvoidance();
   private keyboardWindow: window.Window | null = null;
   private keyboardHeightListening: boolean = false;
   private keyboardHeightListener: (height: number) => void = (height: number): void => {
@@ -5449,7 +5459,7 @@ struct NewSessionPage {
   aboutToAppear(): void {
     this.pageActive = true;
     this.keyboardHeight = 0;
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
+    this.keyboardAvoidance.hold(this.getUIContext());
     void this.observeKeyboardHeight();
   }
 
@@ -5457,7 +5467,7 @@ struct NewSessionPage {
     this.pageActive = false;
     this.stopKeyboardHeightObservation();
     this.keyboardHeight = 0;
-    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
+    this.keyboardAvoidance.release(this.getUIContext());
   }
 
   private async observeKeyboardHeight(): Promise<void> {

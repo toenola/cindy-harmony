@@ -2681,6 +2681,7 @@
     {"name": "v170_text_pages_previous_match", "value": "上一处匹配"},
     {"name": "v170_text_pages_next_match", "value": "下一处匹配"},
     {"name": "v170_text_pages_close_find", "value": "关闭查找"},
+    {"name": "v170_agent_net_file_limit", "value": "通过 Agent-Net 连接时，最多支持读取 30 MB 的文件。"},
     {"name": "v170_plugin_view_loading", "value": "加载中…"},
     {"name": "g2_rename_topic", "value": "重命名话题"},
     {"name": "g2_rename_topic_hint", "value": "仅更新话题显示名，原消息、回复与历史保持完整。"},

@@ -775,3 +775,23 @@ test('the live turn capsules fit the status frame and let all metrics wrap', () 
   assert.match(build, /Text\(sessionActivityMetrics[\s\S]*?\.wordBreak\(WordBreak.BREAK_WORD\)\s*\.constraintSize\(\{ maxWidth: '100%' \}\)/)
   assert.doesNotMatch(build, /\.layoutWeight\(/)
 })
+
+test('new work inserted above a running task card keeps the queued message clear of the activity bar',()=>{
+  const start=source.indexOf('  private renderTailToken(')
+  const token=Function(stripTypeScriptTypes('class Pane {'+source.slice(start,source.indexOf('\n  }',start)+4)+'}')+';return new Pane()')()
+  token.agentTaskStatus=()=>'running'
+  const text={type:'message',key:'text',body:'step',images:[],orcaDispatch:''}
+  const work=children=>({type:'work_group',key:'work',isStreaming:true,children})
+  const thinking=body=>({type:'thinking',key:'thinking',body})
+  const card={type:'agent_task',key:'task-update-run',tool:null,update:{workflowProgress:[]}}
+  const steps=[[text,card],[text,work([thinking('a')]),card],[text,work([thinking('ab')]),card],[text,work([thinking('ab')]),card]]
+  const {p,moves}=page(new RecentTaskReadingPositions(),steps[0])
+  Object.assign(p,{initialScrolled:true,sessionOpenResolved:true,followingLatest:true,queueBubbles:[{}]})
+  const follows=steps.slice(1).map((next,index)=>{
+    const before=moves.length
+    p.items=next
+    p.positionMessagesAfterRefresh(token.renderTailToken(steps[index])!==token.renderTailToken(next),steps[index])
+    return moves.length-before
+  })
+  assert.deepEqual(follows,[1,1,0])
+})
