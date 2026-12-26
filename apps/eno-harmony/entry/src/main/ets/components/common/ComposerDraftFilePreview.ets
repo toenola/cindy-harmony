@@ -9,6 +9,7 @@ import { attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidat
 import { AppServices } from '../../core/AppServices';
 import { RelayRoute } from '../../core/device-link/RelayRoute';
 import { isTextFileReference } from '../../core/files/FileReference';
+import { exceedsAgentNetFileLimit } from '../../core/files/InlineFile';
 import { WorkdirDownload } from '../../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../../core/chat/groupCards';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
@@ -31,6 +32,7 @@ export struct ComposerDraftFilePreview {
   resolve?: (file: ComposerFile) => Promise<DraftFileSource>;
   @State private loading: boolean = true;
   @State private failed: boolean = false;
+  @State private overLimit: boolean = false;
   @State private saving: boolean = false;
   @State private media: string = '';
   @State private text: string = '';
@@ -102,8 +104,11 @@ export struct ComposerDraftFilePreview {
           preview.pages?.release();
         }
       }
-    } catch (_) {
-      if (this.current()) this.failed = true;
+    } catch (error) {
+      if (this.current()) {
+        this.overLimit = error instanceof Error && exceedsAgentNetFileLimit(error.message);
+        this.failed = true;
+      }
     } finally {
       if (this.current()) this.loading = false;
     }
@@ -155,7 +160,7 @@ export struct ComposerDraftFilePreview {
       } else {
         Column({ space: UI_SPACE_GROUP }) {
           SymbolGlyph($r('sys.symbol.doc')).fontSize(UI_FONT_BODY).fontColor([$r('app.color.text_secondary')])
-          Text(this.failed ? $r('app.string.composer_attachment_read_failed') : $r('app.string.workdir_download_no_preview'))
+          Text(this.overLimit ? $r('app.string.v170_agent_net_file_limit') : this.failed ? $r('app.string.composer_attachment_read_failed') : $r('app.string.workdir_download_no_preview'))
             .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
           if (this.fileBytes > 0) {
             Text(attachmentSizeLabel(this.fileBytes)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))

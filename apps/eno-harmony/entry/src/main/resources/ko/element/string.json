@@ -7772,6 +7772,7 @@
     {"name": "v170_text_pages_next_match", "value": "다음 일치 항목"},
     {"name": "v170_text_pages_close_find", "value": "찾기 닫기"},
     {"name": "v170_agent_net_file_limit", "value": "Agent-Net 연결에서는 최대 30MB 파일까지 읽을 수 있습니다."},
+    {"name": "v170_media_playback_failed", "value": "이 미디어를 재생할 수 없습니다. 다시 시도하거나 원본 파일을 내보내세요."},
     {"name": "v170_plugin_view_loading", "value": "불러오는 중…"},
     {"name": "g2_rename_topic", "value": "주제 이름 변경"},
     {"name": "g2_rename_topic_hint", "value": "표시 이름만 변경됩니다. 원본 메시지, 답글 및 기록은 그대로 유지됩니다."},

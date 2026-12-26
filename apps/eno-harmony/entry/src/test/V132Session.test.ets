@@ -351,9 +351,9 @@ export default function v132SessionTests() {
     });
 
     it('labels_only_an_authoritative_pending_model_as_effective_on_next_send', 0, () => {
-      expect(pendingSessionModelLabel('Current', null, 'On next send')).assertEqual('Current');
+      expect(pendingSessionModelLabel('Current', null, 'On next send', '')).assertEqual('Current');
       const intent = parseSessionAgentSwitchIntent(wireRecord('{"targetAgentKind":"codex","model":"Next"}'));
-      expect(pendingSessionModelLabel('Current', intent, 'On next send')).assertEqual('On next send · Next');
+      expect(pendingSessionModelLabel('Current', intent, 'On next send', 'Next Model')).assertEqual('On next send · Next Model');
     });
   });
 }

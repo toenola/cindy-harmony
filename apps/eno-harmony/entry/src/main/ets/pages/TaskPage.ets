@@ -3328,9 +3328,10 @@ export struct TaskPageContent {
         (label: string): string => this.v12String('v142_share_picker_offline', label),
         this.v12String('v142_share_picker_unavailable')));
     }
-    const nameAgent = this.currentAgentTab();
-    AppServices.instance.modelDisplayNames.record(this.deviceId, nameAgent,
-      remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
+    const nameAgents = new Set<string>([this.currentAgentTab()]);
+    if (this.pendingAgentSwitchIntent !== null) nameAgents.add(modelAgentId(this.pendingAgentSwitchIntent.targetAgentKind));
+    nameAgents.forEach((agent: string): void => AppServices.instance.modelDisplayNames.record(this.deviceId, agent,
+      remoteAgentModelOptions(this.remoteAgentCatalogList, agent, undefined, null)));
     this.remoteAgentRevision += 1;
     this.onWorkerSheetCatalogChanged();
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
@@ -4016,6 +4017,28 @@ export struct TaskPageContent {
     const name = option !== null && (option.label !== option.id || !pending) ? option.label : '';
     return AppServices.instance.modelDisplayNames.display(device || this.deviceId, session.providerId || '',
       this.currentAgentTab(), this.effectiveModelId(session), name, pending);
+  }
+
+  private pendingModelLabel(): string {
+    const session = this.session();
+    const intent = this.pendingAgentSwitchIntent;
+    const profile = session?.runtimePending?.profile;
+    const model = intent?.model ?? pendingRuntimeModelName(session);
+    if (model.length === 0) return '';
+    const agent = modelAgentId(intent?.targetAgentKind || profile?.agentKind || this.currentAgentTab());
+    const providerId = (intent === null ? profile?.providerId : intent.providerId) ?? '';
+    const device = this.nextAgentDeviceId();
+    const hint: ModelSelectionHint = { model, providerId };
+    const remote = this.remoteAgentRevision >= 0
+      ? this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device) : undefined;
+    const pending = device ? (remote?.status ?? 'loading') === 'loading'
+      : !this.modelNameCatalogReady && !this.modelNameCatalogFailed;
+    const options = device ? remoteAgentModelOptions(remote === undefined ? [] : [remote], agent, hint, device)
+      : parseProviderModelOptions(this.pickerCatalogPayload, agent, this.modelVisibilityOverrides, hint, true);
+    const option = options.find((row: ComposerModelOption): boolean => row.id === model
+      && (providerId.length > 0 ? row.providerId === providerId : row.selectedRoute || row.providerId.length === 0));
+    const name = option !== undefined && (option.label !== option.id || !pending) ? option.label : '';
+    return AppServices.instance.modelDisplayNames.display(device || this.deviceId, providerId, agent, model, name, pending);
   }
 
   private currentModelEffortLabel(): string {
@@ -12338,7 +12361,7 @@ export struct TaskPageContent {
         pluginEngineIcon: this.composerPluginIcon(),
         stopEnabled: !this.remoteControlsUnavailable && !this.queueActionBlocked(),
         modelLabel: pendingSessionModelLabel(this.currentModelLabel(), this.pendingAgentSwitchIntent,
-          this.v12String('v139_model_pending_send')),
+          this.v12String('v139_model_pending_send'), this.pendingModelLabel()),
         effortLabel: this.pendingAgentSwitchIntent === null ? this.currentModelEffortLabel() : '',
         teamCount: this.teamPillCount(),
         onTeam: (): void => this.openTeam(full),
@@ -13000,7 +13023,7 @@ export struct TaskPageContent {
             Row({ space: 9 }) {
               SymbolGlyph($r('sys.symbol.clock'))
                 .fontSize(uiFontSize(15)).fontColor([$r('app.color.text_secondary')])
-              Text(this.pendingAgentSwitchIntent?.model ?? pendingRuntimeModelName(this.session()))
+              Text(this.pendingModelLabel())
                 .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary'))
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
               UiActionButton({ label: $r('app.string.v150_cancel_model_switch'),
@@ -15526,6 +15549,23 @@ export struct TaskPageContent {
     if (current()) await this.openGeneratedFile(raw, title);
   }
 
+  private beginFilePreview(title: string, path: string, mimeType: string, downloadableRaw: string): number {
+    const generation = ++this.filePreviewGeneration;
+    this.fileShareError = '';
+    this.filePreviewOpen = true;
+    this.filePreviewTitle = title;
+    this.filePreviewPath = path;
+    this.filePreviewDownloadRaw = downloadableRaw;
+    this.filePreviewMimeType = mimeType;
+    this.filePreviewText = '';
+    this.filePreviewTruncated = false;
+    this.releaseFilePreviewPages();
+    this.filePreviewImageUrl = '';
+    this.filePreviewMediaUrl = '';
+    this.filePreviewError = '';
+    return generation;
+  }
+
   private async openGeneratedFile(
     raw: string,
     title: string = '',
@@ -15537,21 +15577,9 @@ export struct TaskPageContent {
       const relative = this.fileBrowserRelative(raw);
       if (relative !== null) { this.showProjectActions(relative); return; }
     }
-    const generation = ++this.filePreviewGeneration;
+    const generation = this.beginFilePreview(title.length > 0 ? title : fileTitleOf(raw), raw, mimeType, downloadableRaw);
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
-    this.fileShareError = '';
-    this.filePreviewOpen = true;
-    this.filePreviewTitle = title.length > 0 ? title : fileTitleOf(raw);
-    this.filePreviewPath = raw;
-    this.filePreviewDownloadRaw = downloadableRaw;
-    this.filePreviewMimeType = mimeType;
-    this.filePreviewText = '';
-    this.filePreviewTruncated = false;
-    this.releaseFilePreviewPages();
-    this.filePreviewImageUrl = '';
-    this.filePreviewMediaUrl = '';
-    this.filePreviewError = '';
     const remotePath = this.absoluteRemoteFilePath(raw);
     const textPreviewable = isTextFileReference(remotePath)
       || isTextFileReference(raw) || isTextFileReference(this.filePreviewTitle);
@@ -15686,10 +15714,25 @@ export struct TaskPageContent {
 
   private async openToolMedia(payload: RenderMediaPayload): Promise<void> {
     const lifecycleGeneration = this.pageLifecycleGeneration;
-    const url = await this.resolveDownloadableUrl(payload.url, payload.mimeType, true).catch((): string => '');
+    const previewGeneration = this.filePreviewGeneration;
+    let url = '';
+    let overLimit = false;
+    try {
+      url = await this.resolveDownloadableUrl(payload.url, payload.mimeType, true);
+    } catch (error) {
+      overLimit = error instanceof Error && exceedsAgentNetFileLimit(error.message);
+    }
     if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
     if (url.length === 0) {
-      uiToast(this.getUIContext(), '媒体暂时不可用，请稍后重试');
+      uiToast(this.getUIContext(), overLimit ? this.v12String('v170_agent_net_file_limit') : '媒体暂时不可用，请稍后重试');
+      return;
+    }
+    if (url.startsWith('data:')) {
+      if (previewGeneration !== this.filePreviewGeneration) return;
+      this.beginFilePreview(payload.title.length > 0 ? payload.title : (payload.kind === 'video' ? '视频' : '音频'),
+        '', payload.mimeType, payload.url);
+      this.filePreviewMediaUrl = url;
+      this.filePreviewStatus = 'ready';
       return;
     }
     this.openUrl(url);

@@ -1,6 +1,7 @@
 import { PaneSheetScrollConnection, paneSheetScroll } from './common/PaneSheetScroll';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { FileMediaPlayer } from './common/FileMediaPlayer';
+import { exceedsAgentNetFileLimit } from '../core/files/InlineFile';
 import { WorkdirDownload } from '../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { AutomationsPanel } from './AutomationsPanel';
@@ -215,7 +216,10 @@ export struct HomeModulePanel {
       const kind = attachmentPreviewKind(name, mime);
       if (kind === 'file') await this.exportAttachment(source, name, current);
       else await this.openResolvedMedia(kind, source, mime, owner);
-    } catch (_error) { if (current()) this.error = this.copy('unavailable'); }
+    } catch (error) {
+      if (current()) this.error = error instanceof Error && exceedsAgentNetFileLimit(error.message)
+        ? harmonyV12String(this.getUIContext().getHostContext(), 'v170_agent_net_file_limit') : this.copy('unavailable');
+    }
   }
   private async openResolvedMedia(kind: string, url: string, mime: string, owner: string): Promise<void> {
     if (kind === 'image' || kind === 'video' || kind === 'audio') {

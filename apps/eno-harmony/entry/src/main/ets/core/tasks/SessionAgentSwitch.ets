@@ -104,8 +104,8 @@ export function usesSessionModelIntent(session: RemoteSession, switchSupported: 
 
 /** Show the authoritative target separately from the current label without mutating the active model. */
 export function pendingSessionModelLabel(active: string, intent: SessionAgentSwitchIntent | null,
-  pendingLabel: string): string {
-  return intent === null ? active : pendingLabel + ' · ' + intent.model;
+  pendingLabel: string, pendingName: string): string {
+  return intent === null ? active : pendingLabel + ' · ' + pendingName;
 }
 
 export enum SessionModelPickAction {
