@@ -40,8 +40,9 @@ import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../
 import { UI_FONT_CHART_LABEL, UI_FONT_LIST_TITLE, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_ICON_SIZE_STANDARD, UI_TOUCH_TARGET_MIN, UI_RADIUS_CONTENT, UI_ICON_CLICK_EFFECT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../components/UiKit';
 import { localDateLabel, harmonyV12String } from '../../core/HarmonyStrings';
 import { AppServices } from '../../core/AppServices';
+import { AppConfig } from '../../AppConfig';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
-import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
+import { WorkdirEntry, WorkdirFileIndex, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
 
 const THUMB_WIDTH = 76;
 const THUMB_HEIGHT = 96;
@@ -219,8 +220,9 @@ export struct WorkdirBrowser {
   private lastListedIgnored: boolean = false;
   private ignoredScope: string = '';
   private searchTimer: number = -1;
-  private index: string[] | null = null;
-  private indexRun: Promise<string[]> | null = null;
+  @State private partialIndexSize: number = 0;
+  private index: WorkdirFileIndex | null = null;
+  private indexRun: Promise<WorkdirFileIndex> | null = null;
   private indexSeq: number = 0;
   private indexStale: boolean = false;
   private cache: Map<string, WorkdirEntry[]> = new Map();
@@ -458,10 +460,10 @@ export struct WorkdirBrowser {
       if (this.indexStale) { this.indexStale = false; this.index = null; }
       if (this.index) { this.applyIndex(this.index, query); return; }
       this.searchPending = true;
-      void this.readIndex().then((files: string[]): void => {
+      void this.readIndex().then((index: WorkdirFileIndex): void => {
         if (!this.current()) return;
-        this.index = files;
-        if (current()) this.applyIndex(files, query);
+        this.index = index;
+        if (current()) this.applyIndex(index, query);
       }).catch((error: Error): void => {
         if (this.current() && current()) this.error = this.failure(error);
       }).finally((): void => {
@@ -500,13 +502,16 @@ export struct WorkdirBrowser {
     }, 450);
   }
 
-  private readIndex(): Promise<string[]> {
+  private readIndex(): Promise<WorkdirFileIndex> {
     if (this.indexRun) return this.indexRun;
     const request = new WorkdirRequest('listAllFiles', this.workdir);
     request.cap = 20000;
-    const run: Promise<string[]> = this.call(request, () => this.searching && !this.contents).then((value: Object | undefined): string[] => {
-      const files = recordOrEmpty(value)['files'];
-      return Array.isArray(files) ? (files as string[]) : [];
+    const run: Promise<WorkdirFileIndex> = this.call(request, () => this.searching && !this.contents).then((value: Object | undefined): WorkdirFileIndex => {
+      const result = recordOrEmpty(value);
+      const failure = readStr(result, 'error');
+      if (failure) throw new Error(failure);
+      const files = result['files'];
+      return new WorkdirFileIndex(Array.isArray(files) ? (files as string[]) : [], result['truncated'] === true);
     }).finally((): void => {
       if (this.indexRun === run) this.indexRun = null;
     });
@@ -518,17 +523,32 @@ export struct WorkdirBrowser {
     const seq = ++this.indexSeq;
     this.indexStale = false;
     try {
-      if (this.indexRun) await this.indexRun.catch((): string[] => []);
+      if (this.indexRun) await this.indexRun.catch((): void => {});
       if (seq !== this.indexSeq) return;
-      const files = await this.readIndex();
+      if (!this.index && this.searching && !this.contents) this.searchPending = true;
+      const index = await this.readIndex();
       if (seq !== this.indexSeq || !this.current()) return;
-      this.index = files;
-      if (this.searching && !this.contents) this.applyIndex(files, this.query.trim());
+      this.index = index;
+      if (this.searching && !this.contents) this.applyIndex(index, this.query.trim());
     } catch (error) {
       if (seq !== this.indexSeq || !this.current()) return;
       if (!this.searching || this.contents) this.index = null;
       else if (!this.index) this.error = this.failure(error as Error);
+    } finally {
+      if (seq === this.indexSeq && this.searching && !this.contents) this.searchPending = false;
     }
+  }
+
+  private nameSearchHint(): ResourceStr {
+    if (!this.query.trim()) return $r('app.string.v170_file_search_prompt');
+    if (this.searchPending) return $r('app.string.v170_file_search_indexing');
+    const found = this.matches.length > 0;
+    if (this.index === null) return '';
+    if (this.partialIndexSize > 0) {
+      const size = this.partialIndexSize.toLocaleString(AppConfig.locale);
+      return found ? $r('app.string.v170_file_search_partial', size) : $r('app.string.v170_file_search_partial_none', size);
+    }
+    return found ? '' : $r('app.string.v170_file_search_none');
   }
 
   private failure(error: Error): string {
@@ -539,10 +559,11 @@ export struct WorkdirBrowser {
     return '未能读取远程文件，请重新同步';
   }
 
-  private applyIndex(files: string[], query: string): void {
+  private applyIndex(index: WorkdirFileIndex, query: string): void {
+    this.partialIndexSize = index.truncated ? index.files.length : 0;
     if (!query) return;
     const key = query.toLowerCase();
-    this.matches = files.filter((path: string): boolean => path.toLowerCase().includes(key)).slice(0, 200)
+    this.matches = index.files.filter((path: string): boolean => path.toLowerCase().includes(key)).slice(0, 200)
       .map((path: string): WorkdirEntry => new WorkdirEntry(workdirName(path), path, false, 0, 0));
   }
 
@@ -1547,6 +1568,9 @@ export struct WorkdirBrowser {
         }
         if (this.searching && this.contents && this.searchSummary) {
           Text(this.searchSummary).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        }
+        if (this.searching && !this.contents && this.nameSearchHint() !== '') {
+          Text(this.nameSearchHint()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
         }
         if (this.error) {
           Text(this.error).fontColor($r('app.color.text_secondary')).onClick((): void => { void this.reload(); })
