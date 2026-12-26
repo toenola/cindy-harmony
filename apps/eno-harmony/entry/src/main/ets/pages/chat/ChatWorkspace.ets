@@ -15,6 +15,12 @@ import { ChatImageGallery } from '../../components/chat/ChatImageGallery';
 import { ChatConversationSummary } from '../../core/chat/ChatConversationSummary';
 import { ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
 import { chatMentionQuery, chatInsertMention } from '../../core/chat/ChatTimelinePresentation';
+import { ChatMentionDwell } from '../../core/chat/ChatMentionDwell';
+import { chatTopicTitle } from '../../core/chat/groupCards';
+import lazy { serverMentionOptions } from '../../core/chat/groupMentionPicker';
+import type { GroupMentionOption } from '../../core/chat/groupMentionPicker';
+import { ChatMentionPicker } from '../../components/chat/ChatMentionPicker';
+import { ChatTopicRenameSheet } from '../../components/chat/ChatTopicRenameSheet';
 import { FloatingGlass } from '../../components/common/UiSurfaceModifiers';
 import { CONVERSATION_HEADER_TITLE_MASK_HEIGHT, GROUP_HEADER_AVATAR_SIZE, GROUP_HEADER_NOTIFICATION_DOT, CHAT_SINGLE_PANE_MAX_WIDTH } from '../../components/common/UiSurfaceTokens';
 import { TaskCenteredHeader } from '../TaskCenteredHeader';
@@ -36,7 +42,7 @@ import { slowDuration } from '../../components/chat/ChatSlowmode';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { UiPanelHeading } from '../../components/common/UiNavigation';
 import { UiEmptyState, UiInlineError } from '../../components/common/UiStatus';
-import { uiToast, uiConfirm, uiConfirmCopy } from '../../components/common/UiOverlay';
+import { uiMenuOptions, uiToast, uiConfirm, uiConfirmCopy } from '../../components/common/UiOverlay';
 import { ChatInvitationStore } from '../../core/chat/ChatInvitationStore';
 import { ChatInvitePanel } from '../../components/chat/ChatInvitePanel';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
@@ -65,7 +71,7 @@ export struct ChatWorkspace {
   private topicReturnRoom: string = '';
   private topicReturnPosition?: ChatReadingPosition;
   @State private readingPosition: ChatReadingPosition | undefined = undefined;
-  @State private fullScreenInput: boolean = false;
+  @State @Watch('updateMentionRead') private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private pickerViewport: number = 0;
   @State private paneWidth: number = 0;
@@ -85,6 +91,7 @@ export struct ChatWorkspace {
   attachmentPicker: ChatAttachmentPickerPort | null = null;
   @Prop locale: string = 'zh-CN';
   @Prop conversationOnly: boolean = false;
+  @Prop @Watch('updateMentionRead') covered: boolean = false;
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
   registerPaneBack: (handler: (() => boolean) | undefined) => void = () => {};
   onBack: () => void = (): void => {};
@@ -110,14 +117,16 @@ export struct ChatWorkspace {
   @State private quoteId: string = '';
   @State private attachments: ChatBlock[] = [];
   @State @Watch('updateMentionRead') private menu: string = '';
-  @State private detailsId: string = '';
+  @State @Watch('updateMentionRead') private detailsId: string = '';
+  @State @Watch('updateMentionRead') private renameTarget: ChatMessage | null = null;
+  @State private topicMenuOpen: boolean = false;
   private initialEmoji: string = '';
   @State private reactionId: string = '';
   @State private targetMessage: string = '';
-  @State private selectionText: string = '';
-  @State private diagramSource: string = '';
-  @State private gallery: string[] = [];
-  @State private publicImages: string[] = [];
+  @State @Watch('updateMentionRead') private selectionText: string = '';
+  @State @Watch('updateMentionRead') private diagramSource: string = '';
+  @State @Watch('updateMentionRead') private gallery: string[] = [];
+  @State @Watch('updateMentionRead') private publicImages: string[] = [];
   private publicImageIndex: number = 0;
   @State private galleryIndex: number = 0;
   private thumbnails: ChatHostThumbnailQueue | null = null;
@@ -132,22 +141,25 @@ export struct ChatWorkspace {
   @State private stoppingTopic: boolean = false;
   private locatingMention: boolean = false;
   private visibleMessages: string[] = [];
-  private mentionTimer: number = -1;
-  private cancelMentionRead(): void {
-    if (this.mentionTimer !== -1) clearTimeout(this.mentionTimer);
-    this.mentionTimer = -1;
+  private mentionDwell: ChatMentionDwell = new ChatMentionDwell();
+
+  private timelineCovered(): boolean {
+    return this.covered || (!!this.menu && this.menu !== 'members') || this.fullScreenInput || this.attachmentMenu ||
+      !!this.detailsId || !!this.renameTarget || !!this.selectionText || !!this.diagramSource ||
+      this.gallery.length > 0 || this.publicImages.length > 0;
   }
+
   private updateMentionRead(): void {
-    const store = this.store, id = this.targetMessage;
-    if (this.passiveRestore && !this.interactedAfterRestore || !this.alive || !this.foreground || this.menu || !store?.mentionUnread(id) || !this.visibleMessages.includes(id)) {
-      this.cancelMentionRead();
+    const store = this.store;
+    if (!store || !this.alive || !this.foreground || this.locatingMention || this.timelineCovered() ||
+      (this.passiveRestore && !this.interactedAfterRestore)) {
+      this.mentionDwell.clear();
       return;
     }
-    if (this.mentionTimer !== -1) return;
-    this.mentionTimer = setTimeout((): void => {
-      this.mentionTimer = -1;
-      if (this.store === store && this.targetMessage === id) void this.run((): Promise<void> => store.markMentionRead(id));
-    }, 800);
+    const unread = store.unreadMentionCount() ? store.timelineMessages().filter((message: ChatMessage): boolean =>
+      !message.deleted && store.mentionUnread(message.id)).map((message: ChatMessage): string => message.id) : [];
+    this.mentionDwell.update(unread, (id: string): boolean => this.timelineScroll.readable(id, this.conversationScroller),
+      (id: string): void => { store.markMentionRead(id).catch((): void => {}); });
   }
   private draftKey: string = '';
   private attachmentPick?: ChatUploadOperation;
@@ -206,7 +218,7 @@ export struct ChatWorkspace {
       if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
       this.readGeneration++; this.reading = false;
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
-      this.cancelMentionRead(); this.visibleMessages = []; this.atLatest = true; this.hasNewMessages = false;
+      this.mentionDwell.clear(); this.visibleMessages = []; this.atLatest = true; this.hasNewMessages = false;
       const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
       this.firstUnreadId = read && read.read_seq !== '0' ? messages.find((message: ChatMessage): boolean =>
         !message.deleted && message.origin !== 'import' && message.authorId !== this.store?.me?.actor.id && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
@@ -220,10 +232,11 @@ export struct ChatWorkspace {
         this.topicReturnPosition && messages.some((message: ChatMessage): boolean => message.id === this.topicReturnPosition?.id)
         ? this.topicReturnPosition : undefined;
       if (page && !page.threadRootId) this.topicReturnPosition = undefined;
-      this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = '';
+      this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = ''; this.renameTarget = null;
       if (!this.store?.me) { this.drafts.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
     }
     this.syncCooldown();
+    this.updateMentionRead();
     this.version++;
   }
   aboutToAppear(): void {
@@ -240,7 +253,7 @@ export struct ChatWorkspace {
     this.off = store?.onChanged((): void => this.sync()) ?? null;
     this.sync();
   }
-  aboutToDisappear(): void { this.flushDictation?.(); this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.cancelMentionRead(); this.alive = false; this.off?.(); this.off = null; }
+  aboutToDisappear(): void { this.flushDictation?.(); this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.mentionDwell.clear(); this.alive = false; this.off?.(); this.off = null; }
   private closeMenu(): void {
     if (this.menu === 'topics') this.store?.closeTopics();
     this.menu = '';
@@ -251,6 +264,7 @@ export struct ChatWorkspace {
     if (this.selectionText) { this.selectionText = ''; return true; }
     if (this.publicImages.length) { this.publicImages = []; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
+    if (this.renameTarget) { this.renameTarget = null; return true; }
     if (this.detailsId) { this.detailsId = ''; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
     if (this.menu) { this.closeMenu(); return true; }
@@ -331,13 +345,35 @@ export struct ChatWorkspace {
     if (this.store?.page?.snapshot.room.kind === 'group') this.onSettings(this.store);
   }
 
+  private headerText(): string {
+    const root = this.version >= 0 ? this.store?.threadRoot() : undefined;
+    return (root && !root.deleted ? chatTopicTitle(root) : '') || (this.store?.page?.snapshot.room.name ?? '');
+  }
+
+  private renamableRoot(): ChatMessage | undefined {
+    const root = this.version >= 0 ? this.store?.threadRoot() : undefined;
+    return root && this.store?.canRename(root) ? root : undefined;
+  }
+
+  @Builder
+  topicMenu(root: ChatMessage) {
+    Menu() {
+      MenuItem({ content: $r('app.string.g2_rename_topic') }).onClick((): void => { this.renameTarget = root; })
+      if (this.store?.canLock(root)) {
+        MenuItem({ content: root.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
+          .onClick((): void => this.toggleLock(root))
+      }
+      MenuItem({ content: chatStrings(this.locale).settings }).onClick((): void => this.openHeaderSettings())
+    }
+  }
+
   @Builder
   headerTitle() {
     Row({ space: UI_SPACE_INLINE }) {
       if (this.store?.page?.snapshot.room.kind === 'group') {
         BotGroupDuoAvatar({ group: this.groupMark(), diameter: GROUP_HEADER_AVATAR_SIZE })
       }
-      Text(this.store?.page?.snapshot.room.name ?? '').fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+      Text(this.headerText()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .flexShrink(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
     }.onClick((): void => this.openHeaderSettings())
   }
@@ -363,8 +399,16 @@ export struct ChatWorkspace {
       }
       ConversationHeaderButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
         unread: this.store.unreadTopics().length > 0, onAction: (): void => this.openMenu('topics') })
-      ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings,
-        onAction: (): void => { if (this.store) this.onSettings(this.store); } })
+      if (this.renamableRoot()) {
+        Column() {
+          ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.copy('home_list_more'),
+            onAction: (): void => { this.topicMenuOpen = true; } })
+        }.bindMenu(this.topicMenuOpen, this.topicMenu(this.renamableRoot()!),
+          uiMenuOptions((): void => { this.topicMenuOpen = false; }, Placement.BottomRight))
+      } else {
+        ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings,
+          onAction: (): void => { if (this.store) this.onSettings(this.store); } })
+      }
     }
   }
 
@@ -377,7 +421,7 @@ export struct ChatWorkspace {
   @Builder
   centeredHeader() {
     TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
-      titleText: this.store?.page?.snapshot.room.name ?? '', statusText: this.headerStatusText(),
+      titleText: this.headerText(), statusText: this.headerStatusText(),
       onStatusPress: (): void => this.openHeaderSettings(),
       trailing: (): void => this.headerTrailing() }).width('100%').clip(false).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
   }
@@ -506,7 +550,7 @@ export struct ChatWorkspace {
     if (!store || this.locatingMention) return;
     this.locatingMention = true;
     try {
-      this.cancelMentionRead(); this.targetMessage = '';
+      this.mentionDwell.clear(); this.targetMessage = '';
       if (message.threadRootId) this.rememberMainPosition();
       this.panelLoaded = false;
       this.panelLoadRevision++;
@@ -515,9 +559,8 @@ export struct ChatWorkspace {
         this.readingPosition = undefined;
         this.targetMessage = target;
         this.menu = '';
-        this.updateMentionRead();
       }
-    } finally { this.locatingMention = false; }
+    } finally { this.locatingMention = false; this.updateMentionRead(); }
   }
   private async stopTopic(): Promise<void> {
     const store = this.store;
@@ -550,6 +593,10 @@ export struct ChatWorkspace {
     await this.run(async (): Promise<void> => {
       await store.manage('deleteMessage', { 'messageId': message.id }, util.generateRandomUUID());
     });
+  }
+
+  private async renameTopic(message: ChatMessage, title: string): Promise<void> {
+    await this.store?.manage('renameTopic', { 'messageId': message.id, 'title': title }, util.generateRandomUUID());
   }
 
   private toggleLock(message: ChatMessage): void {
@@ -648,7 +695,7 @@ export struct ChatWorkspace {
     }
   }
 
-  @State private attachmentMenu: boolean = false;
+  @State @Watch('updateMentionRead') private attachmentMenu: boolean = false;
   private imageUris: Map<string, string> = new Map();
   private fileSizes: Map<string, number> = new Map();
 
@@ -756,9 +803,34 @@ export struct ChatWorkspace {
     }.width('100%').height('100%').constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
   }
 
+  private mentionOptions(): GroupMentionOption[] {
+    const store = this.store, page = this.version >= 0 ? store?.page : undefined;
+    if (!store || !page) return [];
+    const room = page.snapshot.room, self = store.me?.actor.id ?? '';
+    const quote = this.quoteId ? page.messages.find((message: ChatMessage): boolean => message.id === this.quoteId) : undefined;
+    const allowAll = store.capability('groupMentionAudiences') && room.kind === 'group' &&
+      (room.allow_member_mention_all === true || !!chatManager(page.snapshot, self));
+    return serverMentionOptions(page.snapshot.members, self, store.timelineMessages(), store.threadRoot(), {
+      query: chatMentionQuery(this.draft) ?? '', all: allowAll ? chatActionStrings(this.locale).mentionAll.slice(1) : undefined,
+      direct: room.kind === 'direct', assistantEnabled: room.assistant !== false,
+      context: { mode: page.threadRootId ? 'thread' : 'group', quoteMessageId: this.quoteId || undefined,
+        quoteAuthorName: quote ? this.memberName(quote.authorId, quote.author.name) : undefined,
+        topicText: page.threadRootId ? undefined : room.name + ' ' + (room.topic ?? '') }
+    });
+  }
+
+  private pickMention(option: GroupMentionOption): void {
+    this.mentionRevision++;
+    this.draftRevision++;
+    if (!option.id) this.mentionAll = true;
+    else if (!this.mentions.includes(option.id)) this.mentions = this.mentions.concat([option.id]);
+    this.draft = chatInsertMention(this.draft, '@' + option.label);
+    this.menu = '';
+  }
+
   @Builder
   conversationAccessories() {
-    Column({ space: UI_SPACE_INLINE }) {
+    Column() {
         if (this.quoteId) {
           Row({ space: UI_SPACE_INLINE }) {
             Text(`${chatActionStrings(this.locale).quote}: ${this.store?.page?.messages.find((m: ChatMessage): boolean => m.id === this.quoteId)?.author.name ?? ''}`)
@@ -767,12 +839,8 @@ export struct ChatWorkspace {
           }.width('100%').attributeModifier(new FloatingGlass())
         }
         if (this.menu === 'members') {
-          Scroll() { Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach((this.store?.page?.snapshot.members ?? []).filter((m: ChatMember): boolean => m.state === 'joined' && this.memberName(m.id, m.name).toLocaleLowerCase().includes((chatMentionQuery(this.draft) ?? '').toLocaleLowerCase())), (m: ChatMember) => { UiActionButton({ label: `@${this.memberName(m.id, m.name)}`, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(m.id)) this.mentions = this.mentions.concat([m.id]); this.draft = chatInsertMention(this.draft, '@' + this.memberName(m.id, m.name)); this.menu = ''; } }) }, (m: ChatMember): string => m.id)
-            if (this.store?.capability('groupMentionAudiences') && this.store?.page?.snapshot.room.kind === 'group' && (this.store.page.snapshot.room.allow_member_mention_all || this.store.page && chatManager(this.store.page.snapshot, this.store.me?.actor.id ?? ''))) {
-              UiActionButton({ label: chatActionStrings(this.locale).mentionAll, compact: true, onAction: (): void => { this.mentionRevision++; this.draftRevision++; this.mentionAll = true; this.draft = chatInsertMention(this.draft, chatActionStrings(this.locale).mentionAll); this.menu = ''; } })
-            }
-          } }.constraintSize({ maxHeight: 160 }).attributeModifier(new FloatingGlass())
+          ChatMentionPicker({ topGap: this.quoteId ? UI_SPACE_INLINE : 0, options: this.mentionOptions(), query: chatMentionQuery(this.draft) ?? '',
+            onPick: (option: GroupMentionOption): void => this.pickMention(option) })
         }
     }.width('100%')
       .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
@@ -888,6 +956,8 @@ export struct ChatWorkspace {
           onAddReaction: (message: ChatMessage): void => { this.reactionId = message.id; },
           canDelete: (message: ChatMessage): boolean => this.store?.canDeleteMessage(message) === true,
           onDelete: (message: ChatMessage): void => { void this.deleteMessage(message); },
+          canRename: (message: ChatMessage): boolean => this.store?.canRename(message) === true,
+          onRename: (message: ChatMessage): void => { this.renameTarget = message; },
           canLock: (message: ChatMessage): boolean => this.store?.canLock(message) === true,
           toggleLock: (message: ChatMessage): void => this.toggleLock(message),
           onTopic: (message: ChatMessage): void => this.openTopic(message.threadRootId || message.id),
@@ -1015,6 +1085,11 @@ export struct ChatWorkspace {
             keyboardInset: this.keyboardInset, headerAction: (): void => this.panelHeaderAction(), content: (): void => this.panelContent(),
             onRequestClose: (): void => this.closeMenu() })
         }.width('100%').height('100%').padding({ bottom: this.keyboardInset })
+      }
+      if (this.renameTarget) {
+        ChatTopicRenameSheet({ initialTitle: chatTopicTitle(this.renameTarget), keyboardInset: this.keyboardInset,
+          save: (title: string): Promise<void> => this.renameTopic(this.renameTarget!, title),
+          onClose: (): void => { this.renameTarget = null; } })
       }
       if (this.version >= 0 && this.detailsId && this.store?.page) {
         ChatReactionSheet({

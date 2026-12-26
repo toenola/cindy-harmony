@@ -11,6 +11,12 @@ import { ChatMessageBody } from '../../components/chat/ChatMessageBody';
 import { ChatProcessLine } from '../../components/chat/ChatProcessLine';
 import { ChatMember } from '../../core/chat/ChatModels';
 import { ChatMentionSegment, chatMentionSegments } from '../../core/chat/groupCards';
+import lazy { hostMentionOptions } from '../../core/chat/groupMentionPicker';
+import type { GroupMentionOption } from '../../core/chat/groupMentionPicker';
+import { ChatMentionDwell } from '../../core/chat/ChatMentionDwell';
+import { ChatMentionPicker } from '../../components/chat/ChatMentionPicker';
+import { ChatTopicRenameSheet } from '../../components/chat/ChatTopicRenameSheet';
+import { uiMenuOptions } from '../../components/common/UiOverlay';
 import { GROUP_QUOTE_STRIPE } from '../../components/common/UiSurfaceTokens';
 import { CONVERSATION_HEADER_TITLE_MASK_HEIGHT, CONVERSATION_LIST_TOP_INSET } from '../../components/common/UiSurfaceTokens';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
@@ -82,7 +88,7 @@ export struct ChatResourceWorkspace {
     this.returnFromTopic = id;
     this.topicId = id;
   }
-  @State private fullScreenInput: boolean = false;
+  @State @Watch('updateMentionRead') private fullScreenInput: boolean = false;
   @State private paneHeight: number = 0;
   @State private pickerViewport: number = 0;
   @State private paneWidth: number = 0;
@@ -99,6 +105,7 @@ export struct ChatResourceWorkspace {
   onTask: (target: ChatOwnedTaskTarget) => void = () => {};
   @Prop locale: string = 'zh-CN';
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
+  @Prop @Watch('updateMentionRead') covered: boolean = false;
   resolveHostMedia: ChatHostMediaResolver = async (_device: string, _reference: string, _thumbnail: boolean): Promise<string> => '';
   onHostMedia: ChatHostMediaOpen = (_device: string, _reference: string, _name: string, _mime: string): void => {};
   registerPaneBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -125,17 +132,39 @@ export struct ChatResourceWorkspace {
     this.interactedAfterRestore = true;
     this.onRestoredInteraction();
     void this.readVisible();
+    this.updateMentionRead();
   }
 
   private async readVisible(): Promise<void> {
     if (this.passiveRestore && !this.interactedAfterRestore) return;
     try { await this.store?.markRead(this.timelineScroll.readIds(this.visibleIds, this.atEnd), this.atEnd, this.foreground); } catch (_) {} }
+  private mentionDwell: ChatMentionDwell = new ChatMentionDwell();
+
+  private timelineCovered(): boolean {
+    return this.covered || this.topicsOpen || this.mentionsOpen || this.fullScreenInput || this.attachmentMenu ||
+      !!this.renameTarget || !!this.selectionText || !!this.diagramSource || this.gallery.length > 0 || this.publicImages.length > 0;
+  }
+
+  private updateMentionRead(): void {
+    const store = this.store;
+    if (!store || !this.alive || !this.foreground || this.timelineCovered() ||
+      (this.passiveRestore && !this.interactedAfterRestore)) {
+      this.mentionDwell.clear();
+      return;
+    }
+    const mentioned = store.mentions.map((row: Record<string, Object>): string => readStr(row, 'messageId'));
+    const unread = mentioned.length ? this.listedMessages().filter((message: ChatHostMessage): boolean =>
+      message.kind === 'message' && !message.deleted && mentioned.includes(message.id))
+      .map((message: ChatHostMessage): string => message.id) : [];
+    this.mentionDwell.update(unread, (id: string): boolean => this.timelineScroll.readable(id, this.conversationScroller),
+      (id: string): void => { store.markMentionRead(id).catch((): void => {}); });
+  }
   private off: (() => void) | null = null;
   private alive: boolean = false;
   private media: ChatHostThumbnailQueue | null = null;
   @State private remaining: number = 0;
   private cooldownTimer: number = -1;
-  private foregroundChanged(): void { this.syncCooldown(); if (!this.foreground) this.media?.reset(); }
+  private foregroundChanged(): void { this.syncCooldown(); if (!this.foreground) this.media?.reset(); this.updateMentionRead(); }
   private syncCooldown(): void {
     clearTimeout(this.cooldownTimer);
     const until = this.store?.cooldownDeadline() ?? 0;
@@ -150,7 +179,7 @@ export struct ChatResourceWorkspace {
     const store = this.store;
     this.media = new ChatHostThumbnailQueue(this.resolveHostMedia, (): boolean => this.alive && this.foreground && this.store === store && (store?.isActive() ?? false));
     this.topicChanged();
-    this.off = this.store?.onChanged((): void => { this.version++; this.syncCooldown(); this.trackLatestMessage(); }) ?? null;
+    this.off = this.store?.onChanged((): void => { this.version++; this.syncCooldown(); this.trackLatestMessage(); this.updateMentionRead(); }) ?? null;
     this.syncCooldown();
     this.imageQueue.targetDevice = (): string => this.store?.adapter.deviceId ?? '';
     this.fileQueue.targetDevice = (): string => this.store?.adapter.deviceId ?? '';
@@ -161,13 +190,39 @@ export struct ChatResourceWorkspace {
     this.imageQueue.onChanged = (rows: ComposerImage[]): void => { this.images = rows; };
     this.fileQueue.onChanged = (rows: ComposerFile[]): void => { this.files = rows; };
   }
-  aboutToDisappear(): void { clearTimeout(this.quoteTimer); this.flushDictation?.(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
+  aboutToDisappear(): void { clearTimeout(this.quoteTimer); this.flushDictation?.(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.mentionDwell.clear(); this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
   private currentResource(): ChatResource | null {
     return this.version >= 0 ? this.store?.resource ?? null : null;
   }
 
   private attachmentsAllowed(): boolean { return this.currentResource()?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['supportsAttachments'] === true; }
   private title(): string { const value = this.currentResource()?.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data['name']; return typeof value === 'string' ? value : chatStrings(this.locale).groups; }
+  @State @Watch('updateMentionRead') private renameTarget: ChatHostMessage | null = null;
+  @State private topicMenuOpen: boolean = false;
+
+  private async renameTopic(message: ChatHostMessage, title: string): Promise<void> {
+    await this.store?.perform('renameTopic', { 'messageId': message.id, 'title': title });
+  }
+
+  private topicRoot(): ChatHostMessage | undefined {
+    return this.topicId && this.version >= 0
+      ? this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.topicId) : undefined;
+  }
+
+  private headerText(): string { return this.topicRoot()?.title || this.title(); }
+
+  @Builder
+  topicMenu(root: ChatHostMessage) {
+    Menu() {
+      MenuItem({ content: $r('app.string.g2_rename_topic') }).onClick((): void => { this.renameTarget = root; })
+      if (root.canLock) {
+        MenuItem({ content: root.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
+          .onClick((): void => { void this.toggleLock(root); })
+      }
+      MenuItem({ content: chatStrings(this.locale).settings }).onClick((): void => this.openHeaderSettings())
+    }
+  }
+
   private async toggleLock(message: ChatHostMessage): Promise<void> {
     try {
       await this.store?.perform('lockTopic', { 'messageId': message.id, 'locked': !message.locked });
@@ -249,37 +304,29 @@ export struct ChatResourceWorkspace {
     catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
     finally { this.sending = false; }
   }
-  @State private selectionText: string = '';
-  @State private diagramSource: string = '';
-  @State private gallery: string[] = [];
-  @State private publicImages: string[] = [];
+  @State @Watch('updateMentionRead') private selectionText: string = '';
+  @State @Watch('updateMentionRead') private diagramSource: string = '';
+  @State @Watch('updateMentionRead') private gallery: string[] = [];
+  @State @Watch('updateMentionRead') private publicImages: string[] = [];
   private publicImageIndex: number = 0;
   @State private galleryIndex: number = 0;
   @State private wideTimeline: boolean = false;
   @State private timelineWidth: number = 0;
   @State @Watch('topicChanged') private topicId: string = '';
-  @State private topicsOpen: boolean = false;
-  @State private mentionsOpen: boolean = false;
-  @State private mentionRows: Record<string, Object>[] = [];
+  @State @Watch('updateMentionRead') private topicsOpen: boolean = false;
+  @State @Watch('updateMentionRead') private mentionsOpen: boolean = false;
   @State private mentionsBusy: boolean = false;
   @State private mentionError: string = '';
 
-  private canReadMentions(): boolean {
-    const data = this.store?.groupData();
-    return data?.['serverBacked'] === true && data['supportsPersonalMask'] === true &&
-      this.store?.resource?.actions?.some(action => action.id === 'mask-mentions' && action.disabled === true) !== true;
-  }
-
   private async openMentions(): Promise<void> {
     if (this.mentionsBusy) return;
-    const store = this.store, resource = store?.resource;
-    if (!store || !resource) return;
+    const store = this.store;
+    if (!store?.resource) return;
     this.mentionsOpen = true;
     this.mentionsBusy = true;
     this.mentionError = '';
     try {
-      const page = recordOrEmpty(recordOrEmpty(await store.adapter.readMentions(resource))['result']);
-      this.mentionRows = (page['mentions'] as Record<string, Object>[]) ?? [];
+      await store.refreshMentions();
     } catch (error) {
       this.mentionError = error instanceof Error ? error.message : 'CHAT_UNAVAILABLE';
     } finally {
@@ -406,9 +453,25 @@ export struct ChatResourceWorkspace {
       previous.createdAt, message.createdAt);
   }
 
-  private mention(entry: TeammateRosterEntry): void {
-    if (!this.mentionIds.includes(entry.id)) this.mentionIds = this.mentionIds.concat([entry.id]);
-    this.draft = chatInsertMention(this.draft, '@' + entry.name);
+  private mentionOptions(): GroupMentionOption[] {
+    const data = this.version >= 0 ? this.store?.groupData() : undefined;
+    const members = data?.['members'] as Record<string, Object>[] | undefined;
+    if (!data || !members) return [];
+    const speakers = recordOrEmpty(data['round'])['speakers'] as Record<string, Object>[] | undefined;
+    return hostMentionOptions(members, {
+      query: chatMentionQuery(this.draft) ?? '', direct: data['conversationKind'] === 'direct',
+      assistantEnabled: data['assistantEnabled'] === true,
+      context: { mode: 'group', messages: this.store?.messages, quoteMessageId: this.quoteId || undefined,
+        quoteAuthorName: this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.quoteId)?.authorName,
+        activeSpeakerIds: (speakers ?? []).filter((speaker: Record<string, Object>): boolean => !speaker['threadRootId'])
+          .map((speaker: Record<string, Object>): string => readStr(speaker, 'botId')),
+        topicText: this.title() + ' ' + readStr(data, 'topic') }
+    });
+  }
+
+  private mention(option: GroupMentionOption): void {
+    if (!this.mentionIds.includes(option.id)) this.mentionIds = this.mentionIds.concat([option.id]);
+    this.draft = chatInsertMention(this.draft, '@' + option.label);
     this.draftRevision++;
     this.mentionOpen = false;
   }
@@ -416,6 +479,7 @@ export struct ChatResourceWorkspace {
   private handleBack(): boolean {
     if (this.diagramSource) { this.diagramSource = ''; return true; }
     if (this.selectionText) { this.selectionText = ''; return true; }
+    if (this.renameTarget) { this.renameTarget = null; return true; }
     if (this.publicImages.length) { this.publicImages = []; return true; }
     if (this.gallery.length) { this.gallery = []; return true; }
     if (this.attachmentMenu) { this.attachmentMenu = false; return true; }
@@ -447,7 +511,7 @@ export struct ChatResourceWorkspace {
   headerTitle() {
     Row({ space: UI_SPACE_INLINE }) {
       BotGroupDuoAvatar({ group: this.groupMark(), diameter: GROUP_HEADER_AVATAR_SIZE })
-      Text(this.title()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+      Text(this.headerText()).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .flexShrink(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
     }.onClick((): void => this.openHeaderSettings())
   }
@@ -464,15 +528,23 @@ export struct ChatResourceWorkspace {
 
   @Builder
   groupHeaderActions() {
-    if (this.version >= 0 && this.canReadMentions()) {
+    if (this.version >= 0 && this.store?.canReadMentions()) {
       ConversationHeaderButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).mentions,
-        unread: this.mentionRows.length > 0, onAction: (): void => { void this.openMentions(); } })
+        unread: this.version >= 0 && this.store!.mentions.length > 0, onAction: (): void => { void this.openMentions(); } })
     }
     ConversationHeaderButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
       unread: this.version >= 0 && this.topics().some((message: ChatHostMessage): boolean => message.threadUnread === true),
       onAction: (): void => { this.topicsOpen = true; } })
-    ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings,
-      actionEnabled: !!this.currentResource(), onAction: (): void => this.openHeaderSettings() })
+    if (this.topicRoot()?.canRename) {
+      Column() {
+        ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: harmonyV12String(getContext(this), 'home_list_more'),
+          onAction: (): void => { this.topicMenuOpen = true; } })
+      }.bindMenu(this.topicMenuOpen, this.topicMenu(this.topicRoot()!),
+        uiMenuOptions((): void => { this.topicMenuOpen = false; }, Placement.BottomRight))
+    } else {
+      ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: chatStrings(this.locale).settings,
+        actionEnabled: !!this.currentResource(), onAction: (): void => this.openHeaderSettings() })
+    }
   }
 
   @Builder
@@ -484,7 +556,7 @@ export struct ChatResourceWorkspace {
   @Builder
   centeredHeader() {
     TaskCenteredHeader({ leading: (): void => this.headerLeading(), title: (): void => this.headerTitle(),
-      titleText: this.title(), statusText: this.headerStatusText(),
+      titleText: this.headerText(), statusText: this.headerStatusText(),
       onStatusPress: (): void => this.openHeaderSettings(),
       trailing: (): void => this.headerTrailing() }).width('100%').clip(false).constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
   }
@@ -519,9 +591,9 @@ export struct ChatResourceWorkspace {
     if (this.version >= 0 && this.topics().length) {
       UiCard({ inset: 0 }) {
         ForEach(this.topics(), (message: ChatHostMessage) => {
-          UiListRow({ label: message.authorName, detail: message.content, showChevron: true,
+          UiListRow({ label: message.authorName, detail: message.title || message.content, showChevron: true,
             onRowClick: (): void => { this.topicsOpen = false; this.enterTopic(message.id); } })
-        }, (message: ChatHostMessage): string => message.id)
+        }, (message: ChatHostMessage): string => message.id + ':' + message.title)
       }
     } else {
       UiEmptyState({ heading: $r('app.string.group169_topics_empty_all') })
@@ -536,11 +608,11 @@ export struct ChatResourceWorkspace {
       } else if (this.mentionError) {
         UiInlineError({ message: chatErrorText(this.locale, this.mentionError), actionLabel: chatStrings(this.locale).retry,
           onAction: (): void => { void this.openMentions(); } })
-      } else if (!this.mentionRows.length) {
+      } else if (this.version >= 0 && !this.store?.mentions.length) {
         UiEmptyState({ heading: $r('app.string.group169_mentions_empty') })
       } else {
         UiCard({ inset: 0 }) {
-          ForEach(this.mentionRows, (row: Record<string, Object>) => {
+          ForEach(this.version >= 0 ? this.store?.mentions ?? [] : [], (row: Record<string, Object>) => {
             UiListRow({ label: readStr(row, 'authorName'), detail: readStr(row, 'text') })
           }, (row: Record<string, Object>): string => readStr(row, 'messageId'))
         }
@@ -558,6 +630,9 @@ export struct ChatResourceWorkspace {
           MenuItem({ content: chatActionStrings(this.locale).topics }).onClick((): void => { this.enterTopic(message.id); })
         }
       }
+      if (message.canRename) {
+        MenuItem({ content: $r('app.string.g2_rename_topic') }).onClick((): void => { this.renameTarget = message; })
+      }
       if (message.canLock && !message.deleted) {
         MenuItem({ content: message.locked ? $r('app.string.link162_unlockTopic') : $r('app.string.link162_lockTopic') })
           .onClick((): void => { void this.toggleLock(message); })
@@ -565,7 +640,7 @@ export struct ChatResourceWorkspace {
     }
   }
 
-  @State private attachmentMenu: boolean = false;
+  @State @Watch('updateMentionRead') private attachmentMenu: boolean = false;
 
   private openAttachmentMenu(): void {
     this.getUIContext().getFocusController().clearFocus();
@@ -624,7 +699,7 @@ export struct ChatResourceWorkspace {
                           },
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
-              if (message.deleted || hostChatBody(message.content, this.store?.resource, message.card) || message.quote) {
+              if (message.deleted || hostChatBody(message.content, this.store?.resource, message.card) || message.quote || message.title) {
                 ChatSwipeReply({ replyEnabled: !message.deleted && message.kind === 'message' && !this.topicId, onReply: (): void => { this.quoteId = message.id; } }) {
                   Column({ space: UI_SPACE_INLINE }) {
                     if (!message.deleted && message.quote) {
@@ -632,6 +707,9 @@ export struct ChatResourceWorkspace {
                         .fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                         .padding({ left: UI_SPACE_INLINE }).border({ width: { left: GROUP_QUOTE_STRIPE }, color: $r('app.color.border') })
                         .onClick((): void => this.jumpToMessage(message.quote?.messageId ?? ''))
+                    }
+                    if (message.title && message.authorKind !== 'system') {
+                      Text(message.title).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
                     }
                     if (message.deleted || message.authorKind === 'system') {
                       Text(message.deleted ? chatStrings(this.locale).removed : this.systemText(message)).fontSize(UI_FONT_BODY)
@@ -686,12 +764,13 @@ export struct ChatResourceWorkspace {
           .onAreaChange((previous: Area, area: Area): void => {
             this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.conversationScroller);
           })
-        }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.card, message.replyCount, message.responders, message.threadUnread]) +
+        }, (message: ChatHostMessage): string => message.id + JSON.stringify([message.locked, message.canLock, message.title, message.canRename, message.card, message.replyCount, message.responders, message.threadUnread]) +
           (message.card?.kind === 'plan' ? String(this.version) : ''))
       }.onScrollIndex((start: number, end: number): void => {
         this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.conversationScroller, this.restoredReadingPosition());
         this.reportViewport();
       }).onDidScroll((): void => this.reportViewport()).layoutWeight(1).width('100%')
+        .onAreaChange((_old: Area, area: Area): void => { this.timelineScroll.viewportHeight = Number(area.height); })
         .contentStartOffset(CONVERSATION_LIST_TOP_INSET).clip(false)
         .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
           if (source !== ScrollSource.DRAG && source !== ScrollSource.SCROLL_BAR && source !== ScrollSource.OTHER_USER_INPUT) return;
@@ -750,7 +829,7 @@ export struct ChatResourceWorkspace {
 
   @Builder
   conversationAccessories() {
-    Column({ space: UI_SPACE_INLINE }) {
+    Column() {
       if (this.quoteId && !this.topicId) {
         Row({ space: UI_SPACE_INLINE }) {
           Text(this.version >= 0 ? this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.quoteId)?.content ?? '' : '')
@@ -760,14 +839,8 @@ export struct ChatResourceWorkspace {
         }.width('100%').padding({ left: UI_SPACE_GROUP }).attributeModifier(new FloatingGlass())
       }
       if (this.mentionOpen && !this.topicId) {
-        Scroll() {
-          Column() {
-            ForEach(this.groupMark().members.filter((member: TeammateRosterEntry): boolean => !!member.id && !!member.name &&
-              member.name.toLocaleLowerCase().includes((chatMentionQuery(this.draft) ?? '').toLocaleLowerCase())), (member: TeammateRosterEntry) => {
-              UiListRow({ label: member.name, onRowClick: (): void => this.mention(member) })
-            }, (member: TeammateRosterEntry): string => member.id)
-          }.width('100%')
-        }.constraintSize({ maxHeight: 240 }).width('100%').attributeModifier(new FloatingGlass())
+        ChatMentionPicker({ topGap: this.quoteId ? UI_SPACE_INLINE : 0, options: this.mentionOptions(), query: chatMentionQuery(this.draft) ?? '',
+          onPick: (option: GroupMentionOption): void => this.mention(option) })
       }
     }.width('100%')
       .constraintSize({ maxWidth: CHAT_SINGLE_PANE_MAX_WIDTH })
@@ -820,6 +893,7 @@ export struct ChatResourceWorkspace {
     this.hasNewMessages = false;
     this.atEnd = false;
     this.visibleIds.clear();
+    this.mentionDwell.clear();
     this.timelineScroll.reset(this.messageIds());
   }
 
@@ -843,6 +917,7 @@ export struct ChatResourceWorkspace {
     this.timelineScroll.viewport(this.atEnd);
     if (this.atEnd) this.hasNewMessages = false;
     void this.readVisible();
+    this.updateMentionRead();
   }
 
   build() {
@@ -875,6 +950,11 @@ export struct ChatResourceWorkspace {
       ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
         load: (source: string): Promise<string> => this.resolveHostMedia(this.store?.adapter.deviceId ?? '', source, false),
         onClose: (): void => { this.gallery = []; } })
+    }
+    if (this.renameTarget) {
+      ChatTopicRenameSheet({ initialTitle: this.renameTarget.title ?? '', keyboardInset: this.keyboardInset,
+        save: (title: string): Promise<void> => this.renameTopic(this.renameTarget!, title),
+        onClose: (): void => { this.renameTarget = null; } })
     }
     if (this.mentionsOpen) {
       Column() {

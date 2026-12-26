@@ -2,7 +2,8 @@ import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { TeammateAvatar } from '../TeammateAvatar';
 import { BotGroupDuoAvatar } from './BotGroupDuoAvatar';
-import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTAINER, UI_SPACE_PAGE, UI_SPACE_TIGHT } from '../UiKit';
+import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTAINER, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { DRAWER_COMPANION_AVATAR, DRAWER_COMPANION_GAP, DRAWER_COMPANION_MIN_HEIGHT, DRAWER_COMPANION_PADDING_X,
   DRAWER_COMPANION_PADDING_Y, DRAWER_COMPANION_ROW_GAP } from '../common/UiSurfaceTokens';
 import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
@@ -25,8 +26,11 @@ export struct DrawerCompanionRow {
   @Prop avatarDimmed: boolean = false;
   @Prop avatarStatusColor?: ResourceColor;
   @Prop avatarStatusLabel: string = '';
+  @Prop expandable: boolean = false;
+  @Prop expanded: boolean = false;
   @BuilderParam badge: () => void = this.emptyBadge;
   onOpen: () => void = (): void => {};
+  onToggle: () => void = (): void => {};
 
   @Builder
   private emptyBadge() {}
@@ -63,8 +67,19 @@ export struct DrawerCompanionRow {
         this.detail({ label: this.deviceLabel ? this.preview : '' })
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       this.badge()
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_tertiary')])
+      if (this.expandable) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+            .fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
+        }.buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent)
+        .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).padding(0)
+        .accessibilityText(this.expanded ? $r('app.string.g2_show_less') : $r('app.string.g2_show_more'))
+        .accessibilityDescription(this.title)
+        .onClick((): void => this.onToggle())
+      } else {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_tertiary')])
+      }
     }
     .constraintSize({ minHeight: DRAWER_COMPANION_MIN_HEIGHT })
     .padding({ left: DRAWER_COMPANION_PADDING_X, right: DRAWER_COMPANION_PADDING_X,

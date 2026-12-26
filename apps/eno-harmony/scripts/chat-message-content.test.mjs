@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
-import { loadGroupProcess } from '../entry/src/main/ets/core/chat/groupCards.js';
+import { chatTopicTitle, loadGroupProcess, normalizeBotGroupTopicTitle } from '../entry/src/main/ets/core/chat/groupCards.js';
 
 const root = new URL('../entry/src/main/ets/core/', import.meta.url);
 const read = path => readFileSync(new URL(path + '.ets', root), 'utf8');
@@ -265,7 +265,7 @@ test('my group messages preserve Markdown punctuation and whitespace and still h
 test('a reaction update refreshes the badges without replacing the process row', () => {
   const timeline = componentMethods('../components/chat/ChatTimeline', ['rowKey', 'liveReactions']);
   const message = { id: 'm', authorId: 'bot', revision: 1, content: [{ type: 'text', text: 'hello' }] };
-  Object.assign(timeline, { messages: [message], canLock: () => false, author: () => 'Bot', continued: () => false });
+  Object.assign(timeline, { messages: [message], canLock: () => false, canRename: () => false, author: () => 'Bot', continued: () => false });
   const key = timeline.rowKey(message, 0);
   const updated = { ...message, revision: 2, reactions: [{ emoji: '👍', count: 1, me: true }] };
   timeline.messages = [updated];
@@ -443,7 +443,7 @@ test('selecting a mention from a topic lands on the target in the main timeline'
     },
   };
   Object.assign(view, { store, menu: 'mentions', alive: true, foreground: true,
-    cancelMentionRead() {}, updateMentionRead() {} });
+    mentionDwell: { clear() {} }, updateMentionRead() {} });
   await view.selectMention(mention);
   Object.assign(timeline, {
     messageIds: () => ['topic', 'previously-visible', 'mention'],
@@ -492,7 +492,7 @@ test('cloud and hosted mention panels display the localized empty state only wit
   const key = 'app.string.group169_mentions_empty';
   const cases = [
     ['ChatWorkspace', 'panelContent', { menu: 'mentions', version: 0, panelLoaded: true, panelRows() { return this.rows; } }],
-    ['ChatResourceWorkspace', 'mentionsContent', { mentionsBusy: false, mentionError: '' }],
+    ['ChatResourceWorkspace', 'mentionsContent', { version: 0, mentionsBusy: false, mentionError: '' }],
   ];
   for (const [page, builder, initial] of cases) {
     const content = methods('../pages/chat/' + page, builder);
@@ -501,9 +501,9 @@ test('cloud and hosted mention panels display the localized empty state only wit
     const headings = [];
     const render = Function('UiEmptyState', '$r', 'return function () { if ' + branch[1] + ' ' + branch[2] + '; }')(
       ({ heading }) => headings.push(heading), value => value);
-    const state = { ...initial, rows: [], mentionRows: [] };
+    const state = { ...initial, rows: [], store: { mentions: [] } };
     render.call(state);
-    state.rows = state.mentionRows = [{ id: 'mentioned' }];
+    state.rows = state.store.mentions = [{ id: 'mentioned' }];
     render.call(state);
     assert.deepEqual(headings, [key]);
   }
@@ -524,7 +524,7 @@ test('mention empty state waits for its own load and stays hidden during locatio
     locate: () => locate.promise,
   };
   Object.assign(view, { store, menu: '', panelLoadRevision: 0, version: 0, panelRows: () => [], alive: true,
-    cancelMentionRead() {}, updateMentionRead() {} });
+    mentionDwell: { clear() {} }, updateMentionRead() {} });
   const run = view.run.bind(view);
   let completed;
   view.run = action => (completed = run(action));
@@ -556,13 +556,14 @@ test('mention empty state waits for its own load and stays hidden during locatio
 test('hosted group controls react to the first resource after opening an existing or newly created group', async () => {
   const workspace = '../pages/chat/ChatResourceWorkspace';
   const code = read(workspace);
-  const header = methods(workspace, 'groupHeaderActions');
+  const header = methods(workspace, 'groupHeaderActions')
+    .replace(/if \(this\.topicRoot\(\)\?\.canRename\) \{[\s\S]*?\n    \} else \{/, '{');
   const editor = methods(workspace, 'conversationEditor').split('\n        .bindSheet')[0] + '\n  }';
   const attachments = code.match(/^  private attachmentsAllowed\(\).+$/m)[0];
   const resourceMethod = code.includes('private currentResource(') ? methods(workspace, 'currentResource') : '';
   const storeSource = read('chat/ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  const Store = Function('chatError', 'DlError', stripTypeScriptTypes(storeSource) + '\nreturn ChatResourceStore;')(
-    error => error.message, class extends Error {});
+  const Store = Function('chatError', 'DlError', 'normalizeBotGroupTopicTitle', stripTypeScriptTypes(storeSource) + '\nreturn ChatResourceStore;')(
+    error => error.message, class extends Error {}, normalizeBotGroupTopicTitle);
   const panelPath = '../components/chat/ChatHomePanel';
   const panelCode = read(panelPath);
   const created = panelCode.match(/onCreated:(\(id:string,device:string\):void=>\{[^\n]+?\}),onReviewUnknown/)[1];
@@ -622,7 +623,7 @@ test('hosted group controls react to the first resource after opening an existin
     });
     Object.assign(view, { store: panel.host, draft: '', images: [], files: [], imageQueue: { allSettled: () => true },
       fileQueue: { allSettled: () => true }, registerPaneBack() {}, topicChanged() {}, syncCooldown() {}, trackLatestMessage() {},
-      canReadMentions: () => false, topics: () => [] });
+      updateMentionRead() {}, topics: () => [] });
     view.aboutToAppear();
     view.groupHeaderActions();
     view.conversationEditor();
@@ -907,7 +908,7 @@ test('an append while bottom following is suspended shows the new messages butto
 test('message cards stand outside the bubble and every row fits its own column', () => {
   const plan = { type: 'card', namespace: 'cindy.plan', schemaRevision: 1, fallback: '1. Ada\n2. Lin', data: { planId: 'plan' } };
   const text = { type: 'text', text: 'Please start' };
-  const view = componentMethods('../components/chat/ChatTimeline', ['hasBubble'], { chatBodyText, chatCards });
+  const view = componentMethods('../components/chat/ChatTimeline', ['hasBubble'], { chatBodyText, chatCards, chatTopicTitle });
   assert.equal(view.hasBubble({ id: 'card', content: [plan] }), false);
   assert.equal(view.hasBubble({ id: 'both', content: [text, plan] }), true);
   assert.equal(view.hasBubble({ id: 'gone', deleted: true, content: [plan] }), true);

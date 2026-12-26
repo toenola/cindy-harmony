@@ -38,3 +38,12 @@ export interface GroupProcessSegment {
 export interface GroupProcessView { segments: GroupProcessSegment[]; durationMs: number }
 export function loadGroupProcess(ref: Object, read: (clientId: string) => Promise<Object[]>, cancelled: () => boolean): Promise<GroupProcessView>
 export function parseBotGroupAttachmentLinkHref(url: string): string | null
+export const GROUP_MENTION_READ_MS: number
+export function hasReadableGroupMention(visibleHeight: number, messageHeight: number, viewportHeight: number): boolean
+export const BOT_GROUP_TOPIC_TITLE_MAX_CHARS: number
+export function normalizeBotGroupTopicTitle(raw: string | null | undefined): string | null
+export function limitBotGroupTopicTitleEdit(value: string, previous?: string, unchangedSuffix?: string): string
+export interface GroupRenameViewer { supported: boolean; chatMode?: string; id: string; role?: string }
+export function canRenameChatTopic(message: Object, viewer: GroupRenameViewer): boolean
+export function chatTopicTitle(message: Object): string
+export function isUnreadGroupMentionForSelf(message: Object, selfId: string): boolean

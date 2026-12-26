@@ -3,13 +3,14 @@ import { CHAT_JOIN_REQUEST_PAGE_LIMIT, ChatJoinRequestPage, HostedJoinAction, ho
 import { DlError } from '../device-link/DlProtocol';
 import { ThreadResponder } from './ChatTimelinePresentation';
 import { chatSendActivity } from './ChatSendActivity';
-import { activeBotGroupSlowmodeSeconds, computeBotGroupSlowmodeCooldownMs } from './groupCards';
+import { activeBotGroupSlowmodeSeconds, computeBotGroupSlowmodeCooldownMs, normalizeBotGroupTopicTitle } from './groupCards';
 import { HostCard } from './HostCards';
 import { RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 import { parseAttachmentOssRef } from '../attachments/AttachmentOssRef';
-import { ChatResourceAdapter, ChatResource, ChatResourceBlock } from './ChatResourceAdapter';
+import { ChatResourceAdapter, ChatResource, ChatResourceAction, ChatResourceBlock } from './ChatResourceAdapter';
 import { SecureStore } from '../storage/SecureStore';
-import { chatError } from './ChatModels';
+import { chatError, compareChatSequence } from './ChatModels';
+import { readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { ChatHostAttachment, chatHostAttachments } from './ChatHostMedia';
 
 export interface ChatHostQuote { messageId: string; authorName: string; excerpt: string }
@@ -20,7 +21,7 @@ export interface ChatHostMessage {
   chatModeChange?: ChatModeNotice;
   card?: HostCard;
   id: string; sequence: number; serverSequence?: string; authorName: string; authorBotId: string;
-  locked?: boolean; canLock?: boolean; isSelf?: boolean; kind?: string; replyCount?: number;
+  locked?: boolean; canLock?: boolean; title?: string; canRename?: boolean; isSelf?: boolean; kind?: string; replyCount?: number;
   authorKind: string; content: string; deleted: boolean; createdAt: number; threadRootId: string;
   attachments: ChatHostAttachment[];
   responders?: ThreadResponder[]; threadUnread?: boolean; threadUnreadCount?: number;
@@ -75,6 +76,9 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
       serverSequence: typeof r['serverSequence'] === 'string' ? r['serverSequence'] as string : undefined,
       locked: r['locked'] === true, canLock: r['canLock'] === true && data?.['supportsTopicLock'] === true
         && data?.['supportsTopicLockManagement'] === true && !data?.['archived'] && !data?.['dissolvedAt'],
+      title: r['threadRootId'] || r['deleted'] === true ? '' : normalizeBotGroupTopicTitle(r['title'] as string) ?? '',
+      canRename: r['canRenameTopic'] === true && data?.['supportsTopicRename'] === true
+        && data?.['supportsTopicRenameManagement'] === true && !data?.['archived'] && !data?.['dissolvedAt'],
       authorName: typeof r['authorName'] === 'string' ? (r['authorName'] as string).slice(0, 512) : '',
       authorBotId: typeof r['authorBotId'] === 'string' ? r['authorBotId'] as string : '', authorKind: r['authorKind'] as string,
       content: (r['content'] as string).slice(0, 200000), deleted: r['deleted'] === true, createdAt: r['createdAt'] as number,
@@ -89,6 +93,10 @@ export class ChatResourceStore {
   error: string = '';
   resourceUnavailable: boolean = false;
   loading: boolean = false;
+  mentions: Record<string, Object>[] = [];
+  private readMentionIds: Set<string> = new Set();
+  private mentionTask: Promise<void> | null = null;
+  private mentionsChanged: boolean = false;
   private lastRead: string = '';
   private shutdownTask:Promise<void>|null=null;
   private disposed: boolean = false;
@@ -161,12 +169,14 @@ export class ChatResourceStore {
     try {
       const resource = await this.adapter.get(this.groupId); if (this.disposed || revision !== this.refreshRevision) return;
       const messages = chatHostMessages(resource); this.resource = resource; this.messages = messages; this.error = '';
+      if (this.canReadMentions()) void this.refreshMentions().catch((): void => {});
+      else this.mentions = [];
     } catch (e) {
       if (!this.disposed && revision === this.refreshRevision) {
         this.error = chatError(e);
         this.resourceUnavailable = e instanceof DlError ? e.code === 'NOT_FOUND' || e.code === 'FORBIDDEN'
           : this.error.startsWith('[NOT_FOUND] ') || this.error.startsWith('[FORBIDDEN] ');
-        if (this.resourceUnavailable) { this.resource = null; this.messages = []; }
+        if (this.resourceUnavailable) { this.resource = null; this.messages = []; this.mentions = []; }
       }
     }
     finally { if (!this.disposed && revision === this.refreshRevision) { this.loading = false; this.notify(); } }
@@ -241,6 +251,49 @@ export class ChatResourceStore {
       throw error as Error;
     }
     if (!this.disposed) await this.refresh();
+  }
+  canReadMentions(): boolean {
+    const data = this.groupData();
+    return data?.['serverBacked'] === true && data['conversationKind'] !== 'direct' && data['supportsPersonalMask'] === true &&
+      this.resource?.actions?.some((action: ChatResourceAction): boolean => action.id === 'mask-mentions' && action.disabled === true) !== true;
+  }
+  refreshMentions(): Promise<void> {
+    if (this.mentionTask) { this.mentionsChanged = true; return this.mentionTask; }
+    const task = this.loadMentions().finally((): void => {
+      this.mentionTask = null;
+      if (!this.mentionsChanged) return;
+      this.mentionsChanged = false;
+      void this.refreshMentions().catch((): void => {});
+    });
+    this.mentionTask = task;
+    return task;
+  }
+  private async loadMentions(): Promise<void> {
+    const resource = this.resource;
+    if (!resource || this.disposed) return;
+    const rows: Record<string, Object>[] = [];
+    let before = '';
+    do {
+      const page = recordOrEmpty(recordOrEmpty(await this.adapter.readMentions(resource, before))['result']);
+      if (this.disposed) return;
+      const mentions = page['mentions'] as Record<string, Object>[] | undefined;
+      if (!Array.isArray(mentions)) throw new Error('INVALID_CHAT_RESPONSE');
+      rows.push(...mentions);
+      const next = page['hasMore'] === true && mentions.length ? readStr(mentions[mentions.length - 1], 'sequence') : '';
+      if (before && next && compareChatSequence(next, before) >= 0) throw new Error('INVALID_CHAT_RESPONSE');
+      before = next;
+    } while (before);
+    this.mentions = rows.filter((row: Record<string, Object>): boolean => !this.readMentionIds.has(readStr(row, 'messageId')));
+    this.notify();
+  }
+  async markMentionRead(id: string): Promise<void> {
+    const resource = this.resource;
+    if (!resource || this.disposed) return;
+    await this.adapter.markMentionRead(resource, id);
+    if (this.disposed) return;
+    this.readMentionIds.add(id);
+    this.mentions = this.mentions.filter((row: Record<string, Object>): boolean => readStr(row, 'messageId') !== id);
+    this.notify();
   }
   async markRead(visible: string[], atEnd: boolean, foreground: boolean): Promise<void> {
     const resource = this.resource; if (!resource || !foreground || !atEnd || this.disposed) return;

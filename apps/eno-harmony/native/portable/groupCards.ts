@@ -67,3 +67,25 @@ export async function loadGroupProcess(
 }
 
 export { parseBotGroupAttachmentLinkHref } from '../../../../packages/maker-shared/src/botGroupAttachmentLinks'
+
+export { GROUP_MENTION_READ_MS, hasReadableGroupMention } from '../../../../packages/maker-shared/src/botGroupMentions'
+export { BOT_GROUP_TOPIC_TITLE_MAX_CHARS, normalizeBotGroupTopicTitle, limitBotGroupTopicTitleEdit } from '../../../../packages/maker-shared/src/botGroupChat'
+import { canRenameBotGroupTopic, normalizeBotGroupTopicTitle, readBotGroupThreadShareCard } from '../../../../packages/maker-shared/src/botGroupChat'
+type ShareMessage = Parameters<typeof readBotGroupThreadShareCard>[0]
+export function canRenameChatTopic(message: ShareMessage & {
+  authorId: string; author: { kind: string }; threadRootId: string | null; title?: string | null
+  origin?: string; deleted: boolean; entryMode?: 'standard' | 'topic'; entry_mode?: 'standard' | 'topic'
+  content: { type?: string; namespace?: string }[]
+}, viewer: { supported: boolean; chatMode?: 'standard' | 'topic'; id: string; role?: 'owner' | 'admin' | 'member' }) {
+  return canRenameBotGroupTopic({
+    supportsTopicRename: viewer.supported, chatMode: viewer.chatMode, viewerActorId: viewer.id, viewerRole: viewer.role,
+    threadRootId: message.threadRootId, messageAuthorId: message.authorId, messageOrigin: message.origin, deleted: message.deleted,
+    messageAuthorKind: message.author.kind as 'human', title: message.title, entryMode: message.entryMode ?? message.entry_mode,
+    isSpecialCard: message.content.some(block => block.type === 'card' && block.namespace === 'cindy.plan')
+      || Boolean(readBotGroupThreadShareCard(message)),
+  })
+}
+export function chatTopicTitle(message: { threadRootId: string | null; origin?: string; title?: string | null }) {
+  return message.threadRootId || message.origin === 'system' ? '' : normalizeBotGroupTopicTitle(message.title) ?? ''
+}
+export { isUnreadGroupMentionForSelf } from '../../../../packages/maker-shared/src/teammateStatus'

@@ -44,6 +44,10 @@ import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, tas
 import { DlInvokeOptions } from '../core/device-link/DlClient';
 import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
+import { CompanionThreadList } from '../components/companions/CompanionThreadList';
+import { CompanionThread } from '../core/tasks/CompanionThreads';
+import { EarlierTasksFooter } from '../components/task/EarlierTasksFooter';
+import { EarlierTasksState } from '../core/tasks/EarlierTaskPages';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
 import { UiActionButton, UiActionKind, UiIconButton } from '../components/common/UiActions';
 import { UiPanelHeading } from '../components/common/UiNavigation';
@@ -218,6 +222,11 @@ const LIST_HEADER_MASK_EXTRA_HEIGHT = 0;
 /** 项目组内联展示的任务数上限，超出后由「展开更多」就地展开。 */
 const PROJECT_INLINE_LIMIT = 3;
 
+interface EarlierTasksRow {
+  deviceId: string;
+  state: EarlierTasksState;
+}
+
 interface DrawerTeammateBinding { row: TeammateRosterEntry }
 interface DrawerGroupBinding { row: HomeGroupRow }
 
@@ -384,6 +393,9 @@ struct TaskListPage {
   @State selectedEntryKeys: string[] = [];
   // 置顶和单个项目组每次打开应用默认收起；手动展开状态只在本页面存活期间保留。
   @State private teammateCompact: boolean = false;
+  @State private openThreadKeys: string[] = [];
+  @State private threadRefresh: number = 0;
+  @State private earlierTasks: EarlierTasksRow[] = [];
   private teammatePreferenceOwner: string = '';
   private teammatePreferenceRevision: number = 0;
   private rosterEligible: Set<string> = new Set();
@@ -961,6 +973,7 @@ struct TaskListPage {
       if (entry !== undefined) stable.push(entry);
     }
     this.devices = devices;
+    this.syncEarlierTasks();
     this.entries = stable;
     this.syncPinOwner();
     this.configureInbox();
@@ -1123,6 +1136,11 @@ struct TaskListPage {
     }
     if (AppServices.instance.client.hasScopedPeer(this.selectedSessionDeviceId)) return;
     if (this.teammateSessionKeys.has(this.selectedTaskKey())) {
+      this.rememberSelectedTask();
+      return;
+    }
+    const topic = AppServices.instance.tasks.findSessionById(this.selectedSessionId, this.selectedSessionDeviceId);
+    if (topic?.companionRole === 'thread' && topic.status === 'active') {
       this.rememberSelectedTask();
       return;
     }
@@ -2209,6 +2227,27 @@ struct TaskListPage {
     return out;
   }
 
+  private syncEarlierTasks(): void {
+    const rows: EarlierTasksRow[] = [];
+    for (const device of this.devices) {
+      const state = AppServices.instance.tasks.earlierSessionsState(device.deviceId);
+      if (state !== undefined && this.deviceCanOpen(device)) rows.push({ deviceId: device.deviceId, state: state });
+    }
+    if (JSON.stringify(rows) !== JSON.stringify(this.earlierTasks)) this.earlierTasks = rows;
+  }
+
+  private earlierTaskRows(deviceId: string): EarlierTasksRow[] {
+    if (this.connectionStatus !== 'online' || this.networkUnavailable) return [];
+    return this.earlierTasks.filter((row: EarlierTasksRow): boolean => !deviceId || row.deviceId === deviceId);
+  }
+
+  private loadEarlierTasks(deviceId: string, project?: TaskProjectGroup): void {
+    const projectKey = project ? taskProjectOrderKey(deviceId, project.workingDir) : '';
+    void AppServices.instance.tasks.loadEarlierSessions(deviceId, (session: RemoteSession): boolean =>
+      taskVisibleInTaskList(session, false)
+        && (!projectKey || taskProjectOrderKey(deviceId, sessionProjectDirectory(session)) === projectKey));
+  }
+
   private entryVisibleInList(entry: TaskListEntry, includeArchived: boolean = false): boolean {
     return taskVisibleInTaskList(entry.session, includeArchived,
       this.orcaQuestions().visibleWorkers.has(entry.key));
@@ -2528,7 +2567,10 @@ struct TaskListPage {
   private async refreshTaskList(visible: boolean): Promise<boolean> {
     if (this.refreshing) return false;
     const lifecycleGeneration = this.pageLifecycleGeneration;
-    if (visible) this.refreshing = true;
+    if (visible) {
+      this.refreshing = true;
+      this.threadRefresh += 1;
+    }
     let deviceSnapshotLoaded = false;
     let eligibleCount = 0;
     let loadedCount = 0;
@@ -3875,6 +3917,34 @@ struct TaskListPage {
     }
   }
 
+  private threadsAvailable(row: TeammateRosterEntry): boolean {
+    return !row.cloudActorId && !!row.session.id && this.teammateAvatarOnline(row);
+  }
+
+  private toggleThreads(row: TeammateRosterEntry): void {
+    const key = this.teammateKey(row);
+    uiAnimateState(this.getUIContext(), (): void => {
+      this.openThreadKeys = this.openThreadKeys.includes(key)
+        ? this.openThreadKeys.filter((item: string): boolean => item !== key) : this.openThreadKeys.concat([key]);
+    });
+  }
+
+  private openCompanionThread(row: TeammateRosterEntry, session: RemoteSession, thread: CompanionThread): void {
+    if (this.bulkMode || !this.pageActive || AppServices.instance.taskAccountTransition.active) return;
+    const services = AppServices.instance;
+    if (!services.tasks.seedTeammateSession(row.deviceId, session)) {
+      uiToast(this.getUIContext(), this.v12String('v138_open_failed'));
+      return;
+    }
+    services.teammateRoster.enterTopic(row.deviceId, { botId: row.id, sessionId: thread.sessionId,
+      rootSessionId: thread.rootSessionId, rootClientId: thread.rootClientId });
+    const entry = new TaskListEntry();
+    entry.deviceId = row.deviceId;
+    entry.session = session;
+    entry.key = row.deviceId + ':' + session.id;
+    this.openSession(entry);
+  }
+
   @Builder
   drawerContent(category: TaskListCategory) {
     Column() {
@@ -4277,6 +4347,20 @@ struct TaskListPage {
 
   @Builder
   teammateRow($$: DrawerTeammateBinding) {
+    Column() {
+      this.teammateIdentityRow({ row: $$.row })
+      if (this.threadsAvailable($$.row) && this.openThreadKeys.includes(this.teammateKey($$.row))) {
+        CompanionThreadList({ deviceId: $$.row.deviceId, botId: $$.row.id, rootSessionId: $$.row.session.id, now: this.now,
+          refreshKey: [this.threadRefresh, $$.row.replyAt, $$.row.preview].join(':'),
+          onOpen: (session: RemoteSession, thread: CompanionThread): void => this.openCompanionThread($$.row, session, thread) })
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+          .transition(uiRevealTransition())
+      }
+    }.width('100%')
+  }
+
+  @Builder
+  teammateIdentityRow($$: DrawerTeammateBinding) {
     DrawerCompanionRow({ title: $$.row.name, deviceLabel: this.companionDeviceLabel($$.row.deviceId),
       preview: this.teammateRunning($$.row) ? $r('app.string.teammate_activity_running') : $$.row.preview,
       pinned: this.pinnedTeammates.includes(this.teammateKey($$.row)),
@@ -4287,6 +4371,8 @@ struct TaskListPage {
         this.partnerDone.includes(homeTeammateKey($$.row)) ? this.taskStatusTint('done') : undefined,
       avatarStatusLabel: this.teammateStatusLabel($$.row),
       onOpen: (): void => this.openTeammate($$.row),
+      expandable: this.threadsAvailable($$.row), expanded: this.openThreadKeys.includes(this.teammateKey($$.row)),
+      onToggle: (): void => this.toggleThreads($$.row),
     }).bindContextMenu(this.companionMenu($$.row), ResponseType.LongPress)
   }
 
@@ -4383,6 +4469,13 @@ struct TaskListPage {
         this.flatSection({ group: this.flatGroup('automations'), category: 'automations' })
         this.flatSection({ group: this.flatGroup('dialogues'), category: 'dialogues' })
         this.taskFolderRows({ category: category, projection: this.taskFolderProjection(category) })
+        ForEach(this.earlierTaskRows(this.selectedDeviceId), (row: EarlierTasksRow) => {
+          ListItem() {
+            EarlierTasksFooter({ state: row.state,
+              deviceName: this.selectedDeviceId ? '' : this.companionDeviceLabel(row.deviceId),
+              onLoad: (): void => this.loadEarlierTasks(row.deviceId) })
+          }
+        }, (row: EarlierTasksRow): string => `earlier:${row.deviceId}:${row.state}`)
       }
     }
     .width('100%')
@@ -4453,6 +4546,14 @@ struct TaskListPage {
               Column() { this.projectExpansionButton({ group: group, stateKey: this.taskFolderStateKey(group, $$.category) }) }
                 .width('100%').padding({ left: 6, right: 6 })
             }
+          }
+          if (group.entries.length <= PROJECT_INLINE_LIMIT || this.projectFullyExpanded(this.taskFolderStateKey(group, $$.category))) {
+            ForEach(this.earlierTaskRows(group.deviceId), (row: EarlierTasksRow) => {
+              ListItem() {
+                EarlierTasksFooter({ state: row.state, hinted: false,
+                  onLoad: (): void => this.loadEarlierTasks(row.deviceId, group) })
+              }
+            }, (row: EarlierTasksRow): string => `earlier:${group.key}:${row.deviceId}:${row.state}`)
           }
         }
         if (this.projectCollapsed(this.taskFolderStateKey(group, $$.category)) ||

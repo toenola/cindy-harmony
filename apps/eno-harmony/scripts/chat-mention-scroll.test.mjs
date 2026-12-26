@@ -22,7 +22,7 @@ test('group headers use the workspace locale when ArkUI invokes their builders o
     const rendered = [];
     const leading = function () { rendered.push(this.locale.startsWith('zh')); };
     const owner = { locale: 'zh-CN', headerLeading: leading, store: {page: {snapshot: {room: {name: 'Cindy'}}}},
-      title: () => 'Cindy', headerStatusText: () => '2 位成员', openHeaderSettings() { rendered.push(this.locale); },
+      headerText: () => 'Cindy', headerStatusText: () => '2 位成员', openHeaderSettings() { rendered.push(this.locale); },
       headerTitle() { rendered.push(this.locale); }, headerTrailing() { rendered.push(this.locale); } };
     render(child => {
       assert.equal(child.titleText, 'Cindy');
@@ -89,7 +89,7 @@ test('returning through the cloud workspace preserves the reading position witho
   let rows = [{ id: 'topic' }, { id: 'reading' }, { id: 'newest' }];
   const group = Object.assign(new Group(), { store, gallery: [], publicImages: [],
     timelineScroll: { readingPosition: () => position },
-    drafts: { read() {}, write() {} }, draftContent() {}, applyDraft() {}, cancelMentionRead() {}, syncCooldown() {},
+    drafts: { read() {}, write() {} }, draftContent() {}, applyDraft() {}, updateMentionRead() {}, mentionDwell: { clear() {} }, syncCooldown() {},
     run(action) { navigation = action(); },
   });
   group.sync();
@@ -127,7 +127,7 @@ test('a local link closing leaves the open cloud room alone and reports a host d
 });
 
 test('opening a direct chat stops history pagination at the companion clear time', async () => {
-  const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','loadOlder'].map(name => {
+  const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','loadOlder','syncUnreadMentions'].map(name => {
     const start = store.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'))
     assert.notEqual(start, -1)
     return store.slice(start, store.indexOf('\n  }', start) + 4)

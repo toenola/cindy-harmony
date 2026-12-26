@@ -1,4 +1,5 @@
 import { LengthMetrics } from '@kit.ArkUI';
+import { hasReadableGroupMention } from '../../core/chat/groupCards';
 import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 
 export interface ChatReadingPosition {
@@ -14,6 +15,7 @@ export class ChatTimelineScroll {
   private suspended: boolean = false;
   private ids: string[] = [];
   private tailHeight: number = 0;
+  viewportHeight: number = 0;
 
   reset(ids: string[] = []): void {
     this.first = -1;
@@ -65,6 +67,14 @@ export class ChatTimelineScroll {
     this.suspended = false;
     this.pinned = true;
     scroller.scrollEdge(Edge.Bottom);
+  }
+
+  readable(id: string, scroller: Scroller): boolean {
+    const index = this.ids.indexOf(id);
+    if (index < this.first || index > this.last || index < 0) return false;
+    const box = scroller.getItemRect(index);
+    const visible = Math.min(box.y + box.height, this.viewportHeight) - Math.max(box.y, 0);
+    return hasReadableGroupMention(visible, box.height, this.viewportHeight);
   }
 
   readIds(visible: Set<string>, atEnd: boolean): string[] {
