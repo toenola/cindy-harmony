@@ -183,7 +183,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 | --- | --- | --- | --- |
 | 1 | 4vp | `#08FFFFFF / #08000000` | 保留共享档位 |
 | 2 | 8vp | `#CCFFFFFF / #14FFFFFF` | 只用着色：`UiPaneSheet` 内的卡片、输入框和按钮 |
-| 3 | 12vp | `#2EFFFFFF / #1F000000` | 浮动输入框、`FloatingGlass`（推荐回复、跳到最新、新建会话的电脑和项目胶囊、文件浏览浮控）、浮动圆形图标按钮 |
+| 3 | 12vp | `#2EFFFFFF / #1F000000` | 浮动输入框、`FloatingGlass`（推荐回复、跳到最新、新建会话的电脑和项目胶囊、文件浏览浮控）、`FloatingGlassList`（群聊 @ 候选等多行浮动列表，圆角 20vp）、浮动圆形图标按钮 |
 | 4 | 16vp | `#3DF1F3F5 / #1F000000` | `StatusSurface('turn')` 运行状态胶囊、独立的 `StatusSurface('thinking')` 思考中胶囊；`UiPaneSheet`（另加提亮和自己的着色） |
 | 5 | 20vp | `#45FFFFFF / #452E3033` | 会话列表抽屉（另加提亮和自己的着色）；抽屉内控件只用着色 |
 

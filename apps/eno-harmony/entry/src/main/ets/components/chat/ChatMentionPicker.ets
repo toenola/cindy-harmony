@@ -1,5 +1,5 @@
 import { UiListRow } from '../common/UiList';
-import { FloatingGlass } from '../common/UiSurfaceModifiers';
+import { FloatingGlassList } from '../common/UiSurfaceModifiers';
 import { GROUP_MENTION_PICKER_HEIGHT } from '../common/UiSurfaceTokens';
 import { UI_SPACE_PAGE } from '../UiKit';
 import type { GroupMentionOption } from '../../core/chat/groupMentionPicker';
@@ -40,7 +40,7 @@ export struct ChatMentionPicker {
           }, (option: GroupMentionOption): string => JSON.stringify([option.id, option.label, option.hint, option.dividerBefore]))
         }.width('100%')
       }.constraintSize({ maxHeight: GROUP_MENTION_PICKER_HEIGHT }).width('100%').margin({ top: this.topGap })
-        .attributeModifier(new FloatingGlass())
+        .attributeModifier(new FloatingGlassList())
     }
   }
 }

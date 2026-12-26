@@ -131,6 +131,13 @@ export class FloatingGlass implements AttributeModifier<CommonAttribute> {
   }
 }
 
+export class FloatingGlassList implements AttributeModifier<CommonAttribute> {
+  applyNormalAttribute(target: CommonAttribute): void {
+    new FloatingGlass().applyNormalAttribute(target);
+    target.borderRadius(UI_RADIUS_CARD);
+  }
+}
+
 export class GlassCardStyle implements AttributeModifier<CommonAttribute> {
   private colorMode: number;
 

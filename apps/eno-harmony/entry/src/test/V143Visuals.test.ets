@@ -9,7 +9,7 @@ import { PickerPillPresentation, pickerComputerSources, pickerSourceKey } from '
 import { modelQuotaBarLayout, modelQuotaLevel } from '../main/ets/core/model-routing/ModelQuotaBarLayout';
 import { MODEL_SOURCE_ALL, MODEL_SOURCE_FAVORITES, MODEL_SOURCE_SMART, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource,
   filterPluginsBySource, modelSourceTiles, pluginSourceKey, sourceShowsRoutes } from '../main/ets/core/model-routing/ModelSourceRail';
-import { PluginEngine, normalizePluginEngines, remotePluginRows } from '../main/ets/core/plugin-engines/PluginEngines';
+import { GEMINI_ENGINE_ICON, PluginEngine, normalizePluginEngines, remotePluginRows } from '../main/ets/core/plugin-engines/PluginEngines';
 import { OrcaWorkerModelChoice } from '../main/ets/core/tasks/OrcaWorkerCreation';
 import { ORCA_PERMISSION_DEFAULT, orcaWorkerCatalogDefault, orcaWorkerChoiceFromOption, orcaWorkerErrorString,
   orcaWorkerHostModelOptions, orcaWorkerOptionAvailable, orcaWorkerOptionForChoice, orcaWorkerPermissionKeys, orcaWorkerRoleStarterTask,
@@ -133,6 +133,7 @@ export default function v143VisualsTests(): void {
       expect(tiles[1].mark).assertEqual('gemini');
       expect(tiles[1].iconUrl).assertEqual('');
       expect(tiles[1].remote).assertTrue();
+      expect(remotePluginRows(engines, 'pc-2', 'Studio')[0].iconDataUrl).assertEqual(GEMINI_ENGINE_ICON);
       expect(tiles[2].mark).assertEqual('');
       expect(tiles[2].iconUrl).assertEqual('data:image/png;base64,AA==');
     });

@@ -111,7 +111,7 @@ function materialRecipes(mode = 'base', levelTokens = levels) {
   }
   const recipes = Function('$r', 'Color', 'GradientDirection', 'ColorMetrics', 'vp2px',
     stripTypeScriptTypes([levelTokens, ...geometry, modifiers].join('\n').replace(/^export /gm, ''), { mode: 'transform' }) +
-    '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
+    '\nreturn { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, FloatingGlassList, GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint }')(
     key => key.split('.').pop(), { Transparent: 'transparent' }, { Bottom: 'bottom' }, colorMetrics, value => value * 3)
   return Object.assign(recipes, {
     usePalette: mode => { colors = palette(mode) },
@@ -119,7 +119,7 @@ function materialRecipes(mode = 'base', levelTokens = levels) {
   })
 }
 
-const { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass,
+const { GlassLevel, GlassMaterial, ComposerInputSurface, DrawerSurface, SheetBase, FloatingGlass, FloatingGlassList,
   GlassCardStyle, UiCardSurface, LocalControl, StatusSurface, glassTint } = materialRecipes()
 const glassLevels = [GlassLevel.UltraThin, GlassLevel.Thin, GlassLevel.Regular, GlassLevel.Thick, GlassLevel.UltraThick]
 
@@ -157,6 +157,14 @@ test('each independent surface applies its glass grade without a second tint or 
       assert.ok(!(key in props), modifier.constructor.name + ' · ' + key)
     }
   }
+})
+
+test('a multi-line floating list keeps the floating glass and swaps the capsule for card corners', () => {
+  const { borderRadius: capsule, ...glass } = attributes(new FloatingGlass())
+  const { borderRadius: corners, ...listGlass } = attributes(new FloatingGlassList())
+  assert.deepEqual(listGlass, glass)
+  assert.deepEqual(capsule, [999])
+  assert.deepEqual(corners, attributes(new GlassCardStyle(1)).borderRadius)
 })
 
 test('sheets use grade four, the drawer uses grade five and both lift the dimmed page behind them', () => {

@@ -2,6 +2,7 @@ import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { agentHarnessMark } from './BuiltinEngineMark';
 import { UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_LIST_CLICK_EFFECT,
   UI_SPACE_INLINE, UI_TOUCH_TARGET_MIN, uiScaledMaxWidth } from './UiKit';
+import { GEMINI_ENGINE_ICON } from '../core/plugin-engines/PluginEngines';
 import { ComposerPillChoice } from '../core/model-routing/ComposerPillChoices';
 import { RemoteSourceSignal, remoteSignalLeft, remoteSignalTop } from './model-picker/RemoteSourceSignal';
 import { markInkFilter } from './common/MarkInk';
@@ -72,7 +73,10 @@ export struct ModelPickerListRow {
 
   @Builder
   providerMark() {
-    if (this.providerIconUrl) {
+    if (this.providerIconUrl === GEMINI_ENGINE_ICON) {
+      Image($r('app.media.usage_provider_gemini')).width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT)
+        .objectFit(ImageFit.Contain).fillColor($r('app.color.text_secondary'))
+    } else if (this.providerIconUrl) {
       Image(this.providerIconUrl).width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).objectFit(ImageFit.Contain)
     } else if (this.providerKind === 'openai' || this.providerKind === 'claude') {
       Image(this.providerKind === 'openai' ? $r('app.media.usage_provider_openai')

@@ -10,6 +10,10 @@ import { DRAWER_COMPANION_AVATAR } from '../common/UiSurfaceTokens';
 
 type ThreadReadState = 'loading' | 'loaded' | 'failed' | 'unsupported' | 'hidden';
 
+interface CompanionThreadNote {
+  label: ResourceStr;
+}
+
 @Component
 struct CompanionThreadRow {
   @Require @Prop deviceId: string = '';
@@ -112,8 +116,8 @@ export struct CompanionThreadList {
   }
 
   @Builder
-  private note(label: ResourceStr) {
-    Text(label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+  private note($$: CompanionThreadNote) {
+    Text($$.label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
       .width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
       .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
   }
@@ -121,12 +125,12 @@ export struct CompanionThreadList {
   build() {
     Column() {
       if (this.state === 'unsupported') {
-        this.note($r('app.string.g2_topic_unavailable'))
+        this.note({ label: $r('app.string.g2_topic_unavailable') })
       } else if (this.state === 'failed') {
         UiListRow({ label: $r('app.string.g2_resource_failed'), value: $r('app.string.g2_resource_retry'),
           onRowClick: (): void => this.reload() })
       } else if (!this.threads.length) {
-        this.note(this.state === 'loaded' ? $r('app.string.g2_resource_empty') : $r('app.string.g2_resource_loading'))
+        this.note({ label: this.state === 'loaded' ? $r('app.string.g2_resource_empty') : $r('app.string.g2_resource_loading') })
       } else {
         ForEach(this.threads.slice(0, this.shown), (thread: CompanionThread) => {
           CompanionThreadRow({ deviceId: this.deviceId, thread: thread, refreshKey: this.refreshKey, now: this.now,
