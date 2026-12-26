@@ -41,8 +41,9 @@ export struct ModelSourceRail {
       SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(uiFontSize(18)).fontColor([this.tileInk(tile)])
     } else if (tile.iconUrl) {
       Image(tile.iconUrl).width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).objectFit(ImageFit.Contain)
-    } else if (tile.mark === 'openai' || tile.mark === 'claude') {
-      Image(tile.mark === 'openai' ? $r('app.media.usage_provider_openai') : $r('app.media.usage_provider_anthropic'))
+    } else if (tile.mark === 'openai' || tile.mark === 'claude' || tile.mark === 'gemini') {
+      Image(tile.mark === 'openai' ? $r('app.media.usage_provider_openai')
+        : tile.mark === 'claude' ? $r('app.media.usage_provider_anthropic') : $r('app.media.usage_provider_gemini'))
         .width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).objectFit(ImageFit.Contain)
         .fillColor(this.tileInk(tile))
     } else {

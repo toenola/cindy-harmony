@@ -60,7 +60,8 @@ function pluginTile(engine: PluginEngine, hostDeviceId: string, hostName: string
   tile.key = pluginSourceKey(engine, hostDeviceId);
   tile.kind = 'plugin';
   tile.label = engine.name;
-  tile.iconUrl = engine.iconDataUrl;
+  if (engine.harnessBrand === 'antigravity') tile.mark = 'gemini';
+  else tile.iconUrl = engine.iconDataUrl;
   tile.initials = engine.name.trim().slice(0, 1).toUpperCase();
   tile.deviceId = engine.deviceId || hostDeviceId;
   tile.deviceName = engine.deviceName || (engine.deviceId ? '' : hostName);

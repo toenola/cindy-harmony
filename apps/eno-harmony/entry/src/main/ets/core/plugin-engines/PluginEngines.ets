@@ -30,6 +30,7 @@ export class PluginEngine {
   remoteEnabled: boolean = false;
   name: string = '';
   iconDataUrl: string = '';
+  harnessBrand: string = '';
   availability: string = 'unknown';
   availabilityMessage: string = '';
   models: PluginEngineModel[] = [];
@@ -133,6 +134,7 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
       }
     }
     engine.reportsUsage = raw['reportsUsage'] === true;
+    engine.harnessBrand = readStr(raw, 'harnessBrand');
     const icon = readStr(raw, 'iconDataUrl');
     if (icon.startsWith('data:image/') && icon.length <= 64 * 1024 && icon.length <= remainingIconChars) {
       engine.iconDataUrl = icon;
@@ -279,6 +281,7 @@ export function remotePluginRows(remote: PluginEngine[], device: string, name: s
       row.hidden = engine.hidden;
       row.defaultModelAllowed = engine.defaultModelAllowed;
       row.iconDataUrl = engine.iconDataUrl;
+      row.harnessBrand = engine.harnessBrand;
       row.availability = engine.availability;
       row.models = engine.models;
       row.permissionModes = engine.permissionModes;
