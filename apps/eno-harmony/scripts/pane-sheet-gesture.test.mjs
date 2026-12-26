@@ -184,9 +184,10 @@ test('a downward fling still scrolls a list that is partway through its content 
 
 test('reading and showing a shorter file both preserve the chosen height', async () => {
   const workdirSource = readFileSync(new URL('../entry/src/main/ets/pages/files/WorkdirBrowser.ets', import.meta.url), 'utf8');
-  const readPreview = workdirSource.match(/  private readPreview\([\s\S]*?\n  }/)[0].replace('private ', '');
-  const Preview = Function('workdirPreviewKind', 'WorkdirRequest', 'recordOrEmpty', 'readStr',
-    'return ' + stripTypeScriptTypes('(class { ' + readPreview + ' })'))(() => 'text', class {}, value => value, (row, key) => row[key]);
+  const methods = ['readPreview', 'readTextPreview', 'releaseTextPages'].map(name =>
+    workdirSource.match(new RegExp('  private (?:async )?' + name + '\\([\\s\\S]*?\\n  }'))[0].replace('private ', '')).join('\n');
+  const Preview = Function('workdirPreviewKind', 'WorkdirRequest', 'recordOrEmpty', 'readStr', 'WORKDIR_DOWNLOAD_MAX_BYTES',
+    'return ' + stripTypeScriptTypes('(class { ' + methods + ' })'))(() => 'text', class {}, value => value ?? {}, (row, key) => row[key], Infinity);
   const browser = new Preview();
   let complete;
   browser.call = () => new Promise(resolve => { complete = resolve; });

@@ -1,6 +1,7 @@
 import { UiInlineError } from '../../components/common/UiStatus';
 import { PdfView, pdfService, pdfViewManager } from '@kit.PDFKit';
-import { HarmonyHttp } from '../../network/HarmonyHttp';
+import { common } from '@kit.AbilityKit';
+import { WorkdirDownload } from '../../core/files/WorkdirDownload';
 
 @Component
 export struct WorkdirPdf {
@@ -8,6 +9,7 @@ export struct WorkdirPdf {
   @State private hint: string = '正在读取 PDF…';
   private controller: pdfViewManager.PdfController = new pdfViewManager.PdfController();
   private live: boolean = false;
+  private download?: WorkdirDownload;
 
   aboutToAppear(): void {
     this.live = true;
@@ -21,21 +23,23 @@ export struct WorkdirPdf {
 
   private release(): void {
     try { this.controller.releaseDocument(); } catch (_error) {}
+    this.download?.state.cancel();
+    this.download = undefined;
   }
 
   private async load(): Promise<void> {
+    const download = new WorkdirDownload(this.getUIContext().getHostContext() as common.UIAbilityContext);
+    this.download = download;
     try {
-      const bytes = await new HarmonyHttp().downloadBytes(this.url);
+      await download.receive(this.url, (): boolean => this.live, (): void => {});
       if (!this.live) return;
-      if (bytes.byteLength > 32 * 1024 * 1024) {
-        this.hint = 'PDF 超过预览大小，可以导出或分享';
-        return;
-      }
-      const result = await this.controller.loadDocumentFromMemory(bytes);
+      const result = await this.controller.loadDocument(download.path);
       if (!this.live) { this.release(); return; }
       this.hint = result === pdfService.ParseResult.PARSE_SUCCESS ? '' : '无法预览此 PDF';
-    } catch (_error) {
-      if (this.live) this.hint = '无法预览此 PDF';
+    } catch (error) {
+      if (!this.live) return;
+      this.hint = error instanceof Error && error.message === 'DOWNLOAD_LIMIT'
+        ? 'PDF 超过预览大小，可以导出或分享' : '无法预览此 PDF';
     }
   }
 

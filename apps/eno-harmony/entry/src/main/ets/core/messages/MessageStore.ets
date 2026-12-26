@@ -190,6 +190,17 @@ class HistoryPage {
   reducedByPayloadTooLarge: boolean = false;
 }
 
+const QUESTION_NEAR_ROWS: number = 8;
+const QUESTION_LONG_TURN_RADIUS: number = 200;
+const QUESTION_LONG_TURN_HOPS: number = 5;
+const QUESTION_CONNECT_PAGE_LIMIT: number = 20;
+
+export type QuestionSectionExtension = 'extended' | 'connected' | 'stopped';
+
+function startsQuestionTurn(row: RemoteMessage): boolean {
+  return row.role === 'user' && readStr(row.agentMeta, 'delivery') !== 'steer' && !readStr(row.agentMeta, 'parentUuid');
+}
+
 /** The old window stays off-screen and on disk until a Host page proves a join. */
 class ProjectedHistoryGap {
   prior: RemoteMessage[] = [];
@@ -1251,7 +1262,7 @@ export class MessageStore {
     if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
     if (!current() || !this.sessionLeaseCurrent(sessionId, deviceId, expectedLease)) return null;
     const options: Record<string, Object> = {};
-    options['radius'] = Math.max(1, Math.min(100, Math.floor(radius)));
+    options['radius'] = Math.max(1, Math.min(200, Math.floor(radius)));
     const invoke = new DlInvokeOptions();
     invoke.channel = 'local-db:messages:around-client-id';
     invoke.args = [sessionId, clientId, options];
@@ -1295,7 +1306,7 @@ export class MessageStore {
     }
     const projected = this.currentQuestionProjection(deviceId, sessionId, lease);
     const current = (): boolean => isCurrent() && this.client === client && lease === this.historyReadLease(deviceId, sessionId);
-    const rows = await this.readAroundClientId(deviceId, sessionId, clientId, projected ? 8 : 60, current);
+    const rows = await this.readAroundClientId(deviceId, sessionId, clientId, projected ? 20 : 60, current);
     if (rows === null || !current()) return result;
     if (!projected && !this.currentQuestionProjection(deviceId, sessionId, lease)) {
       if (rows.length > 0) {
@@ -1313,8 +1324,11 @@ export class MessageStore {
     const historyRows = rows.filter((row: RemoteMessage): boolean => row.sessionId === sessionId);
     const index = historyRows.findIndex((row: RemoteMessage): boolean => row.clientId === clientId && visible(row));
     if (index < 0 || index === historyRows.length - 1) return result;
-    const successor = historyRows[Math.min(index + 8, historyRows.length - 1)].id;
     const projectionCurrent = (): boolean => current() && this.currentQuestionProjection(deviceId, sessionId, lease);
+    const following = historyRows.slice(index + 1);
+    const successor = (await this.nextQuestionTurnStart(deviceId, sessionId, following, projectionCurrent)
+      ?? following[Math.min(QUESTION_NEAR_ROWS, following.length) - 1]).id;
+    if (!projectionCurrent()) return result;
     const page = await this.historyViews.detachedPage(client, deviceId, sessionId, successor, projectionCurrent);
     if (page === null || !projectionCurrent()) return result;
     if (liveContainsTarget()) {
@@ -1337,6 +1351,64 @@ export class MessageStore {
     if (page === null || !current()) return false;
     section.prepend(page);
     return true;
+  }
+
+  private async nextQuestionTurnStart(deviceId: string, sessionId: string, following: RemoteMessage[],
+    current: () => boolean): Promise<RemoteMessage | undefined> {
+    const near = following.slice(0, QUESTION_NEAR_ROWS).filter(startsQuestionTurn);
+    let found = near.length > 0 ? near[near.length - 1] : following.slice(QUESTION_NEAR_ROWS).find(startsQuestionTurn);
+    let cursor: RemoteMessage | undefined = following[following.length - 1];
+    for (let hop = 0; found === undefined && cursor !== undefined && hop < QUESTION_LONG_TURN_HOPS && current(); hop++) {
+      const from: string = cursor.clientId;
+      let rows: RemoteMessage[] | null = null;
+      try {
+        rows = await this.readAroundClientId(deviceId, sessionId, from, QUESTION_LONG_TURN_RADIUS, current);
+      } catch (_error) { return undefined; }
+      const scanned = (rows ?? []).filter((row: RemoteMessage): boolean => row.sessionId === sessionId);
+      const index = scanned.findIndex((row: RemoteMessage): boolean => row.clientId === from);
+      const after = index < 0 ? [] : scanned.slice(index + 1);
+      found = after.find(startsQuestionTurn);
+      cursor = after[after.length - 1];
+    }
+    return found;
+  }
+
+  async extendQuestionSection(section: QuestionReadingSection, isCurrent: () => boolean): Promise<QuestionSectionExtension> {
+    const client = this.client;
+    const deviceId = section.deviceId;
+    const sessionId = section.sessionId;
+    const current = (): boolean => isCurrent() && this.client === client && this.isQuestionSectionCurrent(section);
+    const rows = section.sourceRows();
+    if (!client || rows.length === 0 || !current()) return 'stopped';
+    const last = rows[rows.length - 1];
+    if (this.hasMessageClientId(sessionId, last.clientId, deviceId)) return this.connectQuestionSection(section, rows[0], current);
+    const nearby = await this.readAroundClientId(deviceId, sessionId, last.clientId, 20, current);
+    if (nearby === null || !current()) return 'stopped';
+    const scanned = nearby.filter((row: RemoteMessage): boolean => row.sessionId === sessionId);
+    const index = scanned.findIndex((row: RemoteMessage): boolean => row.clientId === last.clientId);
+    if (index < 0) return 'stopped';
+    const following = scanned.slice(index + 1);
+    const successor = await this.nextQuestionTurnStart(deviceId, sessionId, following.slice(1), current) ?? following[0];
+    if (!current()) return 'stopped';
+    if (successor !== undefined) {
+      const page = await this.historyViews.detachedPage(client, deviceId, sessionId, successor.id, current);
+      if (page === null || !current()) return 'stopped';
+      if (section.appendFollowing(page)) return 'extended';
+    }
+    return this.connectQuestionSection(section, rows[0], current);
+  }
+
+  private async connectQuestionSection(section: QuestionReadingSection, first: RemoteMessage,
+    current: () => boolean): Promise<QuestionSectionExtension> {
+    const deviceId = section.deviceId;
+    const sessionId = section.sessionId;
+    for (let pages = 0; !this.hasMessageClientId(sessionId, first.clientId, deviceId); pages++) {
+      const cursor = this.historyViews.cursor(deviceId, sessionId);
+      if (!this.hasMore(sessionId, deviceId) || pages >= QUESTION_CONNECT_PAGE_LIMIT) return 'stopped';
+      await this.loadOlder(deviceId, sessionId);
+      if (!current() || this.historyViews.cursor(deviceId, sessionId) === cursor) return 'stopped';
+    }
+    return 'connected';
   }
 
   async readQuestionSectionDetails(section: QuestionReadingSection, summary: Record<string, Object>,

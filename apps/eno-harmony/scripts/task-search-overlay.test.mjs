@@ -11,7 +11,7 @@ function searchView() {
   const back = task.match(/registerComposerBack\?\.\(\((\): boolean => \{[\s\S]*?\n    })\);/)[1];
   return Function('ScrollAlign', 'setTimeout', 'uiAnimateState', stripTypeScriptTypes(`
     class View {
-      ${['updateSearchQuery', 'focusSearchHit', 'closeSearch', 'closeFilePreview'].map(method).join('\n')}
+      ${['updateSearchQuery', 'focusSearchHit', 'closeSearch', 'closeFilePreview', 'releaseFilePreviewPages'].map(method).join('\n')}
       back = (${back}
     }`) + '\nreturn new View();')({ CENTER: 'center' }, () => 0, (_context, change) => change());
 }

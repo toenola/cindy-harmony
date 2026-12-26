@@ -5,7 +5,8 @@ import { describe, expect, it } from '@ohos/hypium';
 import { DlClient, DlClientOptions, DlInvokeOptions, DlOpenLinkOptions } from '../main/ets/core/device-link/DlClient';
 import { Envelope, EnvelopeKind } from '../main/ets/core/device-link/DlProtocol';
 import { LinkHarness, TestSocket } from './V132Link.test';
-import { HistoryViewAdapter, parseHistoryProjection } from '../main/ets/core/messages/HistoryViewAdapter';
+import { questionReadingNearEnd } from '../main/ets/core/messages/QuestionNavigation';
+import { HistoryViewAdapter, parseHistoryProjection, QuestionReadingSection } from '../main/ets/core/messages/HistoryViewAdapter';
 import {
   canApplyHistoryWorkPatch, hasHistoryWorkReference, historyDetailWindow, historyWorkReferenceIdentity,
   projectHistoryWorkPresentation,
@@ -109,6 +110,30 @@ function historyRow(id: string, text: string = 'detail'): RemoteMessage {
   return parseMessage(raw);
 }
 
+function historyTurn(id: string, steer: boolean = false): RemoteMessage {
+  const row = historyRow(id);
+  row.role = 'user';
+  if (steer) row.agentMeta['delivery'] = 'steer';
+  return row;
+}
+
+function lastViewBefore(client: HistoryMockDlClient): string {
+  const views = client.calls.filter((call: DlInvokeOptions): boolean => call.channel === 'local-db:messages:view');
+  return readStr(views[views.length - 1].args[1] as Record<string, Object>, 'before');
+}
+
+async function openQuestionSection(store: MessageStore, client: HistoryMockDlClient): Promise<QuestionReadingSection> {
+  client.page = projectedRows(['901', '902'], 'live-before');
+  store.attach(client);
+  await store.openSession('device', 'session');
+  client.aroundRows = [historyTurn('3'), historyRow('4'), historyTurn('5')];
+  client.page = projectedRows(['3', '4'], 'section-before');
+  const location = await store.locateQuestion('device', 'session', '3', (): boolean => true,
+    (row: RemoteMessage): boolean => row.sessionId === 'session');
+  if (location.section === null) throw new Error('EXPECTED_QUESTION_READING_SECTION');
+  return location.section;
+}
+
 function historyDetails(rows: RemoteMessage[], cursor: string = ''): Object {
   const page: Record<string, Object> = {};
   page['version'] = 1;
@@ -152,6 +177,7 @@ class HistoryMockDlClient extends DlClient {
   page: Object = historyPage(historySummary());
   rawPage: RemoteMessage[] = [historyRow('legacy')];
   aroundRows: RemoteMessage[] = [];
+  aroundReplies: RemoteMessage[][] = [];
   calls: DlInvokeOptions[] = [];
   pageReplies: Promise<Envelope>[] = [];
   detailReplies: Promise<Envelope>[] = [];
@@ -175,7 +201,9 @@ class HistoryMockDlClient extends DlClient {
     if (options.channel === 'local-db:messages:view') {
       return this.pageReplies.shift() ?? Promise.resolve(this.rejectView ? historyUnavailable() : historySuccess(this.page));
     }
-    if (options.channel === 'local-db:messages:around-client-id') return Promise.resolve(historySuccess(this.aroundRows));
+    if (options.channel === 'local-db:messages:around-client-id') {
+      return Promise.resolve(historySuccess(this.aroundReplies.shift() ?? this.aroundRows));
+    }
     if (options.channel === 'local-db:messages:view-intent') {
       return Promise.resolve(this.rejectIntent ? historyUnavailable() : historySuccess(true));
     }
@@ -328,7 +356,7 @@ export default function v132HistoryTests(): void {
       expect(messageIds(section.messages)).assertEqual('2,3,4');
       expect(messageIds(store.getMessages('session', 'device'))).assertEqual('901,902');
       const around = client.calls.find((call: DlInvokeOptions): boolean => call.channel === 'local-db:messages:around-client-id');
-      expect((around?.args[2] as Record<string, Object>)['radius']).assertEqual(8);
+      expect((around?.args[2] as Record<string, Object>)['radius']).assertEqual(20);
       const latestView = (): DlInvokeOptions => {
         const views = client.calls.filter((call: DlInvokeOptions): boolean => call.channel === 'local-db:messages:view');
         return views[views.length - 1];
@@ -356,6 +384,96 @@ export default function v132HistoryTests(): void {
       await store.loadOlder('device', 'session');
       expect(readStr(latestView().args[1] as Record<string, Object>, 'before')).assertEqual('live-before');
       await store.closeSession('session', 'device');
+    });
+
+    it('ends a question section at a turn start and skips steering rows', 0, async () => {
+      const client = new HistoryMockDlClient();
+      client.page = projectedRows(['901', '902'], 'live-before');
+      const store = new MessageStore();
+      store.attach(client);
+      await store.openSession('device', 'session');
+      client.aroundReplies = [[historyTurn('3'), historyRow('4')], [historyRow('4'), historyTurn('5', true), historyTurn('6')]];
+      client.page = projectedRows(['3', '4', '5'], 'section-before');
+      const location = await store.locateQuestion('device', 'session', '3', (): boolean => true,
+        (row: RemoteMessage): boolean => row.sessionId === 'session');
+      expect(location.section !== null).assertTrue();
+      expect(lastViewBefore(client)).assertEqual('6');
+      const arounds = client.calls.filter((call: DlInvokeOptions): boolean => call.channel === 'local-db:messages:around-client-id');
+      expect(arounds.length).assertEqual(2);
+      expect(arounds[1].args[1] as string).assertEqual('4');
+      expect((arounds[1].args[2] as Record<string, Object>)['radius']).assertEqual(200);
+      await store.closeSession('session', 'device');
+    });
+
+    it('extends a question section downward until the live messages contain it', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const store = new MessageStore();
+      const section = await openQuestionSection(store, client);
+      const current = (): boolean => true;
+      client.aroundRows = [historyRow('4'), historyTurn('5'), historyRow('6'), historyTurn('7')];
+      client.page = projectedRows(['3', '4', '5', '6'], 'other-before');
+      expect(await store.extendQuestionSection(section, current)).assertEqual('extended');
+      expect(lastViewBefore(client)).assertEqual('7');
+      expect(messageIds(section.messages)).assertEqual('3,4,5,6');
+      expect(section.nextCursor).assertEqual('section-before');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('901,902');
+
+      client.aroundRows = [historyRow('6')];
+      client.pageReplies = [Promise.resolve(historySuccess(projectedRows(['5', '6', '7'], 'live-5'))),
+        Promise.resolve(historySuccess(projectedRows(['2', '3', '4'], 'live-2')))];
+      expect(await store.extendQuestionSection(section, current)).assertEqual('connected');
+      expect(messageIds(store.getMessages('session', 'device'))).assertEqual('2,3,4,5,6,7,901,902');
+      expect(messageIds(section.messages)).assertEqual('3,4,5,6');
+      await store.closeSession('session', 'device');
+    });
+
+    it('stops extending when the following page does not join and the live history has no more', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const store = new MessageStore();
+      const section = await openQuestionSection(store, client);
+      client.aroundRows = [historyRow('4'), historyTurn('5'), historyRow('6'), historyTurn('7')];
+      client.pageReplies = [Promise.resolve(historySuccess(projectedRows(['5', '6'], 'other-before'))),
+        Promise.resolve(historySuccess(projectedRows(['8'])))];
+      expect(await store.extendQuestionSection(section, (): boolean => true)).assertEqual('stopped');
+      expect(messageIds(section.messages)).assertEqual('3,4');
+      await store.closeSession('session', 'device');
+    });
+
+    it('drops a following page that arrives after the task closed', 0, async () => {
+      const client = new HistoryMockDlClient();
+      const store = new MessageStore();
+      const section = await openQuestionSection(store, client);
+      client.aroundRows = [historyRow('4'), historyTurn('5'), historyRow('6'), historyTurn('7')];
+      const late = new HistoryDeferred();
+      client.pageReplies.push(late.promise);
+      const extending = store.extendQuestionSection(section, (): boolean => true);
+      await historyWaitForCalls(client, 'local-db:messages:view', 3);
+      await store.closeSession('session', 'device');
+      late.resolve(historySuccess(projectedRows(['3', '4', '5', '6'])));
+      expect(await extending).assertEqual('stopped');
+      expect(messageIds(section.messages)).assertEqual('3,4');
+    });
+
+    it('rejects a following page whose shared work range changed', 0, () => {
+      const page = parseHistoryProjection(historyPage(historySummary()), 'session');
+      const section = new QuestionReadingSection('device', 'session', 'lease', page);
+      const grown = historySummary();
+      grown['messageCount'] = 99;
+      const next = parseHistoryProjection(historyPage(grown), 'session');
+      next.messages.push(historyTurn('next'));
+      expect(section.appendFollowing(next)).assertFalse();
+      const same = parseHistoryProjection(historyPage(historySummary()), 'session');
+      same.messages.push(historyTurn('next'));
+      expect(section.appendFollowing(same)).assertTrue();
+      expect(section.messages.length).assertEqual(same.messages.length);
+    });
+
+    it('asks for newer messages only within one viewport of the section end', 0, () => {
+      expect(questionReadingNearEnd(900, 700, 800)).assertTrue();
+      expect(questionReadingNearEnd(900, 701, 800)).assertFalse();
+      expect(questionReadingNearEnd(100, 200, 800)).assertTrue();
+      expect(questionReadingNearEnd(0, 0, 800)).assertFalse();
+      expect(questionReadingNearEnd(100, 200, 0)).assertFalse();
     });
 
     it('does not splice around rows into a projection when the question section lacks its target', 0, async () => {

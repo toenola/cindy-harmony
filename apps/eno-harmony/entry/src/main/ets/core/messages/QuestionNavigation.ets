@@ -5,6 +5,12 @@ import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 import { RemoteImageRef, RemoteSerializedAttachment } from '../attachments/AttachmentModels';
 
 export const QUESTION_PREVIEW_MAX_CHARS = 160;
+export const QUESTION_NEWER_AUTO_LIMIT: number = 5;
+export const QUESTION_SCROLL_STILL_MS: number = 160;
+
+export function questionReadingNearEnd(lastTop: number, lastHeight: number, viewportHeight: number): boolean {
+  return viewportHeight > 0 && lastHeight > 0 && lastTop + lastHeight - viewportHeight <= viewportHeight;
+}
 const QUEUED_REPLY = /^question-reply:(?!answered:|followup:)(.+)$/;
 function replyRequest(clientId: string, requests: Set<string>): string {
   const id = QUEUED_REPLY.exec(clientId)?.[1] ?? '';

@@ -7758,6 +7758,19 @@
     {"name": "v167_effort_persistent", "value": "Persistant"},
     {"name": "v170_worktree_branches_loading", "value": "Chargement des branches…"},
     {"name": "v170_worktree_branches_failed", "value": "Impossible de charger les branches"},
-    {"name": "v170_worktree_branches_empty", "value": "Aucune branche disponible. Touchez pour actualiser"}
+    {"name": "v170_worktree_branches_empty", "value": "Aucune branche disponible. Touchez pour actualiser"},
+    {"name": "v170_text_pages_find", "value": "Rechercher dans le document"},
+    {"name": "v170_text_pages_wrap", "value": "Retour à la ligne"},
+    {"name": "v170_text_pages_line_numbers", "value": "Numéros de ligne"},
+    {"name": "v170_text_pages_copy", "value": "Copier la page actuelle"},
+    {"name": "v170_text_pages_copied", "value": "Page actuelle copiée (%1$s sur %2$s)"},
+    {"name": "v170_text_pages_previous", "value": "Page précédente"},
+    {"name": "v170_text_pages_next", "value": "Page suivante"},
+    {"name": "v170_text_pages_source", "value": "Voir la source"},
+    {"name": "v170_text_pages_document", "value": "Voir le document"},
+    {"name": "v170_text_pages_previous_match", "value": "Résultat précédent"},
+    {"name": "v170_text_pages_next_match", "value": "Résultat suivant"},
+    {"name": "v170_text_pages_close_find", "value": "Fermer la recherche"},
+    {"name": "v170_plugin_view_loading", "value": "Chargement…"}
   ]
 }

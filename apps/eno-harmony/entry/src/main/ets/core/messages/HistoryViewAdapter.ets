@@ -35,6 +35,31 @@ export class QuestionReadingSection {
     this.nextCursor = page.nextCursor;
     this.hasMore = page.hasMore;
   }
+
+  appendFollowing(page: HistoryProjectionPage): boolean {
+    if (page.messages.length === 0) return false;
+    const start = this.messages.findIndex((row: RemoteMessage): boolean => row.id === page.messages[0].id);
+    if (start < 0) return false;
+    const overlap = this.messages.slice(start);
+    if (overlap.length >= page.messages.length || !overlap.every((row: RemoteMessage, index: number): boolean =>
+      sameProjectedRow(row, page.messages[index]))) return false;
+    this.messages = this.messages.slice(0, start).concat(page.messages);
+    return true;
+  }
+
+  sourceRows(): RemoteMessage[] {
+    return this.messages.filter((row: RemoteMessage): boolean => !row.id.startsWith(HISTORY_PLACEHOLDER_PREFIX));
+  }
+}
+
+function sameProjectedRow(left: RemoteMessage, right: RemoteMessage): boolean {
+  if (left.id !== right.id) return false;
+  const a = readObj(left.agentMeta, 'historyWork');
+  const b = readObj(right.agentMeta, 'historyWork');
+  return readStr(a, 'firstMessageId') === readStr(b, 'firstMessageId')
+    && readStr(a, 'lastMessageId') === readStr(b, 'lastMessageId')
+    && readNum(a, 'messageCount', 0) === readNum(b, 'messageCount', 0)
+    && readNum(a, 'toolCount', 0) === readNum(b, 'toolCount', 0);
 }
 
 export class QuestionHistoryLocation {
@@ -147,6 +172,10 @@ export class HistoryViewAdapter {
   private intentWrites: Map<string, Promise<void>> = new Map();
   private intentEpoch: number = 0;
   private key(deviceId: string, sessionId: string): string { return JSON.stringify([deviceId, sessionId]); }
+
+  cursor(deviceId: string, sessionId: string): string {
+    return this.cursors.get(this.key(deviceId, sessionId)) ?? '';
+  }
 
   replaceCursor(deviceId: string, sessionId: string, cursor: string): void {
     this.cursors.set(this.key(deviceId, sessionId), cursor);

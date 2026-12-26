@@ -1,3 +1,5 @@
+import { util } from '@kit.ArkTS';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppServices } from '../AppServices';
 import { InvokeSignal } from '../device-link/portable/index';
 import { DlInvokeOptions } from '../device-link/DlClient';
@@ -14,6 +16,13 @@ export function pluginTaskTarget(raw: string, source: string): TaskSourceTarget 
   target.sessionId = link.sessionId;
   target.deviceId = link.deviceId || source;
   return target;
+}
+
+export async function pluginPageDigest(text: string): Promise<string> {
+  const hash = cryptoFramework.createMd('SHA256');
+  await hash.update({ data: util.TextEncoder.create('utf-8').encodeInto(text) });
+  const bytes = (await hash.digest()).data;
+  return Array.from(bytes, (byte: number): string => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export class PluginLink {

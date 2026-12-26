@@ -29,6 +29,10 @@ import { WorkdirSystemDownload, DownloadReceipt } from '../../core/files/Workdir
 import { WorkdirDownload, WORKDIR_DOWNLOAD_MAX_BYTES } from '../../core/files/WorkdirDownload';
 import { workdirDownloadPercent } from '../../core/files/WorkdirDownloadState';
 import { MermaidDiagramView } from '../../components/MermaidDiagramView';
+import { MarkdownBlockList } from '../../components/common/MarkdownBlockList';
+import { PagedTextDocument } from '../../components/common/PagedTextDocument';
+import { downloadTextPreviewFile, TEXT_PREVIEW_BINARY } from '../../core/files/TextPreviewFile';
+import { TextPreviewPages } from '../../core/files/TextPreviewPages';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../components/common/UiOverlay';
@@ -167,6 +171,7 @@ export struct WorkdirBrowser {
   @State @Watch('syncSheetPreview') private preview: WorkdirEntry | null = null;
   @State private body: string = '';
   @State private textPreviewPending: boolean = false;
+  @State private textPages: TextPreviewPages | null = null;
   @State private modelLease: WorkdirModelLease | null = null;
   @State private htmlSnapshot: WorkdirHtmlSnapshot | null = null;
   @State @Watch('syncSheetPreview') private drawing: boolean = false;
@@ -274,6 +279,7 @@ export struct WorkdirBrowser {
 
   aboutToDisappear(): void {
     this.active = false;
+    this.releaseTextPages();
     this.closeDrawing();
     this.resetWatch(false);
     this.offWatch?.();
@@ -546,6 +552,7 @@ export struct WorkdirBrowser {
     this.previewUrl = '';
     this.body = '正在读取…';
     this.textPreviewPending = false;
+    this.releaseTextPages();
     this.diagramReady = false;
     this.htmlSnapshot?.close();
     this.htmlSnapshot = null;
@@ -599,28 +606,66 @@ export struct WorkdirBrowser {
       return;
     }
     this.textPreviewPending = true;
-    void this.call(new WorkdirRequest('readFile', this.workdir, row.path), current)
-      .then((value: Object | undefined): void => {
-        if (!current()) return;
-        const envelope = recordOrEmpty(value);
-        const result = recordOrEmpty(envelope['data']);
-        if (typeof result['content'] !== 'string') {
-          this.body = this.getUIContext().getHostContext()?.resourceManager.getStringSync($r('app.string.workdir_download_no_preview').id) ?? '';
-          return;
-        }
-        this.body = readStr(result, 'content');
-        if (row.line > 0) {
-          const lines = this.body.split(/\r?\n/);
-          if (row.line <= lines.length) this.sourceLines = lines;
-          else this.body = '文件已变化或预览已截断，无法定位该行。\n\n' + this.body;
-        }
-        this.diagramReady = this.previewKind === 'mermaid' || this.previewKind === 'drawio';
-        if (this.previewKind === 'markdown') this.blocks = parseMarkdown(this.body);
-      }).catch((error: Error): void => {
+    void this.readTextPreview(row, current)
+      .catch((error: Error): void => {
         if (current()) this.body = this.failure(error);
       }).finally((): void => {
         if (current()) this.textPreviewPending = false;
       });
+  }
+
+  private releaseTextPages(): void {
+    this.textPages?.release();
+    this.textPages = null;
+  }
+
+  private async openTextPages(row: WorkdirEntry, current: () => boolean): Promise<TextPreviewPages | null> {
+    const media = this.previewMedia();
+    const caps = await media.capabilities(current);
+    if (caps['fileRead'] !== true) return null;
+    const url = await media.url(row.path, row.modified, current);
+    const pages = await downloadTextPreviewFile(getContext(this) as common.UIAbilityContext, url, current);
+    if (current()) return pages;
+    pages.release();
+    return null;
+  }
+
+  private async readTextPreview(row: WorkdirEntry, current: () => boolean): Promise<void> {
+    const envelope = recordOrEmpty(await this.call(new WorkdirRequest('readFile', this.workdir, row.path), current));
+    if (!current()) return;
+    const result = recordOrEmpty(envelope['data']);
+    const readable = typeof result['content'] === 'string';
+    const size = Number((readable ? result : recordOrEmpty(envelope['stat']))['size']) || row.size;
+    if (size <= WORKDIR_DOWNLOAD_MAX_BYTES
+      && (readable ? result['truncated'] === true : readStr(envelope, 'code') === 'OVERSIZE')) {
+      let pages: TextPreviewPages | null = null;
+      try {
+        pages = await this.openTextPages(row, current);
+      } catch (error) {
+        if (!current()) return;
+        if (!readable && !(error instanceof Error && (error.message === TEXT_PREVIEW_BINARY || error.message === 'DOWNLOAD_LIMIT'))) {
+          throw error as Error;
+        }
+      }
+      if (!current()) return;
+      if (pages !== null) {
+        this.textPages = pages;
+        if (this.previewKind !== 'markdown') this.previewKind = 'text';
+        return;
+      }
+    }
+    if (!readable) {
+      this.body = this.getUIContext().getHostContext()?.resourceManager.getStringSync($r('app.string.workdir_download_no_preview').id) ?? '';
+      return;
+    }
+    this.body = readStr(result, 'content');
+    if (row.line > 0) {
+      const lines = this.body.split(/\r?\n/);
+      if (row.line <= lines.length) this.sourceLines = lines;
+      else this.body = '文件已变化或预览已截断，无法定位该行。\n\n' + this.body;
+    }
+    this.diagramReady = this.previewKind === 'mermaid' || this.previewKind === 'drawio';
+    if (this.previewKind === 'markdown') this.blocks = parseMarkdown(this.body);
   }
 
   private closeDrawing(): void {
@@ -840,6 +885,7 @@ export struct WorkdirBrowser {
     const independent = this.drawing || (this.preview !== null
       && ['model', 'html', 'pdf', 'image', 'video', 'audio', 'drawio', 'mermaid'].includes(this.previewKind));
     this.sheetScroll?.setIndependentPreview(independent);
+    if (this.preview === null) this.releaseTextPages();
   }
 
   @Builder
@@ -863,6 +909,12 @@ export struct WorkdirBrowser {
     } else if (this.textPreviewPending) {
       Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
         .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif')
+    } else if (this.textPages !== null) {
+      PagedTextDocument({ pages: this.textPages, sheetScroll: this.sheetScroll, initialLine: this.preview?.line ?? 0,
+        markdown: this.previewKind === 'markdown', onFailure: (): void => {
+          this.releaseTextPages();
+          this.body = this.failure(new Error('PREVIEW_CHANGED'));
+        } })
     } else if (this.sourceLines.length > 0) {
       List({ scroller: this.sheetPreviewList, initialIndex: Math.max(0, (this.preview?.line ?? 1) - 1) }) {
         ForEach(this.sourceLines, (line: string, index: number) => {
@@ -878,17 +930,7 @@ export struct WorkdirBrowser {
     } else {
       Scroll(this.sheetPreviewScroll) {
         if (this.blocks.length > 0) {
-          Column({ space: 10 }) {
-            ForEach(this.blocks, (block: MdBlock) => {
-              Text(block.type === 'code' ? block.code : (block.type === 'list' ? block.items.join('\n') :
-                (block.type === 'table' ? [block.headers.join(' · ')].concat(
-                  block.rows.map((row: string[]): string => row.join(' · '))).join('\n') : block.text)))
-                .width('100%').fontSize(block.type === 'heading' ? UI_FONT_TITLE_S : UI_FONT_BODY)
-                .fontWeight(block.type === 'heading' ? FontWeight.Medium : FontWeight.Regular)
-                .fontFamily(block.type === 'code' ? 'monospace' : 'sans-serif')
-                .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
-            }, (block: MdBlock): string => String(block.seq))
-          }.width('100%').onSizeChange(() => this.sheetScroll?.measure())
+          MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); } })
         } else {
           Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
             .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif').copyOption(CopyOptions.LocalDevice)

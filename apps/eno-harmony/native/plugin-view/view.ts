@@ -1,12 +1,12 @@
 import '../portable/polyfill';
 import { assertMobileViewPackage, mobileViewPackages } from '../../../mobile/src/session/mobileViewPackage';
-import { McpAppController, McpAppHeightGuard, MCP_APP_MAX_HEIGHT } from '../../../../packages/maker-shared/src/mcpAppController';
+import { McpAppController, McpAppHeightGuard, McpAppMeasuredHeights, MCP_APP_MAX_HEIGHT } from '../../../../packages/maker-shared/src/mcpAppController';
 import { mcpAppSandboxDocument, HOST_APP_SDK_PATH, CINDY_VIEW_STATE_SDK_PATH, CINDY_VIEW_STATE_REACT_SDK_PATH,
-  pluginAssetType, parseMcpAppHistory } from '../../../../packages/maker-shared/src/mcpApps';
+  pluginAssetType, parseMcpAppHistory, McpAppSdkCache } from '../../../../packages/maker-shared/src/mcpApps';
 import { withHostAppSdk } from '../../../../packages/maker-shared/src/mcpAppSdk';
 export { parseGhostCardSessionLink } from '../../../../packages/maker-shared/src/ghostCardForm';
 export { extractPayloadToolCardIds } from '../../../../packages/maker-shared/src/payloadSummary';
-export { assertMobileViewPackage };
+export { assertMobileViewPackage, McpAppMeasuredHeights };
 export { unpackMobileViewPackage } from '../../../mobile/src/session/mobileViewPackage';
 
 export function pluginHistory(content: unknown) {
@@ -21,7 +21,21 @@ function localFile(value: unknown, depth = 0): boolean {
     || Object.values(obj).some(child => localFile(child, depth + 1));
 }
 
+const DEFAULT_HEIGHT = 320;
+const MEASUREMENT_FALLBACK_MS = 500;
+const UNMEASURED_GRACE_MS = 1_500;
+
 let packageOwner = { scope: '' };
+let pageCache: McpAppSdkCache | undefined;
+
+export interface PluginViewState { loading: boolean; height: number; unmeasured: boolean }
+export interface PluginViewHost {
+  ownerCurrent: () => boolean;
+  digest: (text: string) => Promise<string>;
+  keyboardVisible: () => boolean;
+  heights: McpAppMeasuredHeights;
+  declaredHeight: number;
+}
 
 export class PluginView {
   private owner: object;
@@ -30,26 +44,107 @@ export class PluginView {
   private files = new Map<string,{mime:string,body?:string,bytes?:ArrayBuffer,policy:string}>();
   private resource = '';
   private height = new McpAppHeightGuard(() => {});
+  private heightKey: string;
+  private placeholder: number;
+  private state: PluginViewState;
+  private width = 0;
+  private hasSize = false;
+  private resultDelivered = false;
+  private phase: 'static' | 'initializing' | 'ready' = 'static';
+  private measuringWithKeyboard = false;
+  private pending?: { height: number; width: number; keyboardVisible: boolean };
+  private fallbackTimer?: ReturnType<typeof setTimeout>;
+  private unmeasuredTimer?: ReturnType<typeof setTimeout>;
   constructor(scope: string, private device: string, session: string, client: string, private key: string,
     private invoke: (input: object, timeout?: number, signal?: AbortSignal) => Promise<unknown>, inject: (script: string) => void,
-    private fail: (update:boolean) => void, resize: (height: number) => void, openLink: (url: string) => void) {
+    private fail: (update:boolean) => void, private changed: (state: PluginViewState) => void, openLink: (url: string) => void,
+    private host: PluginViewHost) {
     if (packageOwner.scope !== scope) packageOwner = { scope };
-    this.owner = packageOwner;
-    this.controller = new McpAppController((_id, request) =>
-      invoke(request.op === 'open' ? {...request,viewPackage:1} : request),
+    const owner = this.owner = packageOwner;
+    const cache = pageCache ??= new McpAppSdkCache(host.digest);
+    this.heightKey = JSON.stringify([device, session, client]);
+    this.placeholder = host.declaredHeight || DEFAULT_HEIGHT;
+    this.state = { loading: true, height: this.placeholder, unmeasured: true };
+    this.controller = new McpAppController((_id, request) => request.op === 'open'
+      ? cache.open(owner, device, request, input => invoke(input.op === 'open' ? {...input,viewPackage:1} : input), () => {
+        if (!host.ownerCurrent()) throw Error('MCP_APP_OWNER_CHANGED');
+      }) : invoke(request),
       session, client, message => {
         if (this.abort.signal.aborted) return;
         if (localFile(message)) return fail(false);
+        if (message.method === 'ui/notifications/tool-result' || message.method === 'ui/notifications/tool-cancelled') {
+          this.resultDelivered = true;
+          this.scheduleFallback();
+        }
         const text = JSON.stringify(JSON.stringify(message)).replace(/</g,'\\u003c');
         inject("window.dispatchEvent(new MessageEvent('message',{data:JSON.parse(" + text + "),source:window}));true;");
-      }, message => {
-        const value = message.params?.height;
-        if (message.method === 'ui/notifications/size-changed' && typeof value === 'number' && value > 0 && Number.isFinite(value))
-          resize(this.height.accept(value));
-      }, error => fail(/MCP_APP_WEBVIEW_UPDATE_REQUIRED/.test(String(error))), async (url,current) => {
+      }, message => this.observe(message.method, message.params?.height),
+      error => fail(/MCP_APP_WEBVIEW_UPDATE_REQUIRED/.test(String(error))), async (url,current) => {
         if (!current?.() || this.abort.signal.aborted || !url.startsWith('cindy://session/')) throw Error('MCP_APP_LINK_NOT_AUTHORIZED');
         openLink(url);
       });
+  }
+  private update(value: Partial<PluginViewState>) {
+    if (this.abort.signal.aborted) return;
+    this.state = {...this.state,...value};
+    this.changed(this.state);
+  }
+  private observe(method: string | undefined, value: unknown) {
+    if (this.abort.signal.aborted) return;
+    if (method === 'ui/initialize') {
+      this.phase = 'initializing';
+      this.height.reset();
+      this.pending = undefined;
+      clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = undefined;
+    }
+    if (method === 'ui/notifications/initialized') {
+      this.phase = 'ready';
+      this.update({loading:false});
+      this.scheduleFallback();
+      if (this.state.unmeasured && this.unmeasuredTimer === undefined)
+        this.unmeasuredTimer = setTimeout(() => this.update({unmeasured:false}), UNMEASURED_GRACE_MS);
+    }
+    if (method !== 'ui/notifications/size-changed' || typeof value !== 'number' || !Number.isFinite(value) || value <= 0
+      || !this.width || (this.phase === 'initializing' && this.resultDelivered)) return;
+    const keyboardVisible = this.host.keyboardVisible();
+    if (this.measuringWithKeyboard !== keyboardVisible) {
+      this.height.reset();
+      this.measuringWithKeyboard = keyboardVisible;
+    }
+    this.pending = {height:this.height.accept(value),width:this.width,keyboardVisible};
+    if (this.phase === 'ready' && this.resultDelivered) this.adoptMeasurement();
+    else this.scheduleFallback();
+  }
+  private scheduleFallback() {
+    if (!this.pending || this.fallbackTimer !== undefined || this.phase === 'initializing') return;
+    if (this.phase === 'static' || this.resultDelivered)
+      this.fallbackTimer = setTimeout(() => this.adoptMeasurement(), MEASUREMENT_FALLBACK_MS);
+  }
+  private adoptMeasurement() {
+    clearTimeout(this.fallbackTimer);
+    this.fallbackTimer = undefined;
+    const sample = this.pending;
+    this.pending = undefined;
+    if (!sample || sample.width !== this.width || this.abort.signal.aborted) return;
+    this.hasSize = true;
+    if (!sample.keyboardVisible && !this.host.keyboardVisible())
+      this.host.heights.remember(this.heightKey, sample.width, sample.height);
+    clearTimeout(this.unmeasuredTimer);
+    this.update({height:sample.height,unmeasured:false});
+  }
+  setWidth(width: number) {
+    if (!Number.isFinite(width) || width <= 0 || width === this.width || this.abort.signal.aborted) return;
+    this.width = width;
+    this.height.resize(width);
+    if (this.hasSize) return;
+    const remembered = this.host.heights.get(this.heightKey, width);
+    this.update({height:remembered ?? this.placeholder,...(remembered !== undefined ? {unmeasured:false} : {})});
+  }
+  adoptRememberedHeight() {
+    if (this.hasSize || !this.width) return;
+    const remembered = this.host.heights.get(this.heightKey, this.width);
+    if (remembered !== undefined) this.update({height:remembered,unmeasured:false});
   }
   private hostContext(theme: string, locale: string) {
     return { platform: 'mobile', theme, locale, 'cindy/open-link': true,
@@ -106,6 +201,8 @@ export class PluginView {
   }
   close() {
     this.abort.abort();
+    clearTimeout(this.fallbackTimer);
+    clearTimeout(this.unmeasuredTimer);
     this.files.clear();
     void this.controller.close().catch(() => {});
   }
