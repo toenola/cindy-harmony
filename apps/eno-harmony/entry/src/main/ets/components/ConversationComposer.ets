@@ -57,6 +57,8 @@ export { ComposerImage } from '../core/attachments/ComposerAttachmentItems';
 /** Keep input chrome and its replacement panel on the same corner radius. */
 const COMPOSER_COLLAPSED_HEIGHT = 52; // Matches the floating HdsTabs bar in TaskListPage.
 const COMPOSER_MODEL_BORDER = 1;
+const COMPOSER_BODY_PADDING = 6;
+const COMPOSER_BODY_LINE_RATIO = 1.5;
 const COMPOSER_SURFACE_RADIUS = COMPOSER_COLLAPSED_HEIGHT / 2;
 
 export function composerPermissionSymbol(mode: string): Resource {
@@ -121,9 +123,9 @@ export struct ConversationComposer {
   @Prop showAddButton: boolean = true;
   @Prop showStreamingStatus: boolean = true;
   /** 会话详情与新建任务共用华为官方浮动操作栏同款组件材质。 */
-  @Prop floatingGlass: boolean = false;
+  @Prop @Watch('reportMinimumHeight') floatingGlass: boolean = false;
   /** 浮动背板距当前可用区域底边的间距，由分栏父页面与 HdsTabs 共用同一口径。 */
-  @Prop floatingBottomInset: number = 2;
+  @Prop @Watch('reportMinimumHeight') floatingBottomInset: number = 2;
   @Prop inputGeneration: number = 0;
   acceptsInput: (generation: number) => boolean = () => true;
   @Prop inputId: string = 'task-composer-input';
@@ -175,6 +177,7 @@ export struct ConversationComposer {
   @State private editorDragHeight: number = 0;
   @Prop pickerWindowHeight: number = 0;
   @Prop editorViewportHeight: number = 0;
+  onMinimumHeight: (height: number) => void = (): void => {};
   @Prop @Watch('resetEditorPull') sendCollapseRevision: number = 0;
 
   private uploadLabel(percent: number): string {
@@ -199,11 +202,22 @@ export struct ConversationComposer {
     return this.images.length > 0 || this.files.length > 0 || this.atoms.length > 0;
   }
 
-  private editorSpaceWithoutAttachments(): number {
-    const bottomInset = this.floatingGlass ? this.floatingBottomInset : 2 + UI_SPACE_TIGHT;
+  private editorBottomInset(): number {
+    return this.floatingGlass ? this.floatingBottomInset : 2 + UI_SPACE_TIGHT;
+  }
+
+  private editorChrome(): number {
     const status = this.statusExtent + this.editorGap;
-    const chrome = this.grabberExtent + UI_TOUCH_TARGET_MIN + 2 * (this.editorInset + this.editorGap + this.editorBorder) + status;
-    return composerEditingBodyLimit(this.editorViewportHeight, bottomInset, chrome);
+    return this.grabberExtent + UI_TOUCH_TARGET_MIN + 2 * (this.editorInset + this.editorGap + this.editorBorder) + status;
+  }
+
+  private reportMinimumHeight(): void {
+    const line = Number.parseFloat(UI_FONT_BODY) * COMPOSER_BODY_LINE_RATIO * getSystemFontSizeScale() + 2 * COMPOSER_BODY_PADDING;
+    this.onMinimumHeight(this.editorBottomInset() + this.editorChrome() + composerBodyMinimum(Infinity, line));
+  }
+
+  private editorSpaceWithoutAttachments(): number {
+    return composerEditingBodyLimit(this.editorViewportHeight, this.editorBottomInset(), this.editorChrome());
   }
 
   private attachmentLimit(): number {
@@ -1128,7 +1142,7 @@ export struct ConversationComposer {
             .maxLength(LONG_PASTE_MAX_CHARS)
             .align(Alignment.TopStart)
             .textAlign(TextAlign.Start)
-            .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+            .padding({ left: 8, right: 8, top: COMPOSER_BODY_PADDING, bottom: COMPOSER_BODY_PADDING })
             .width('100%')
             .height(this.fullScreen ? '100%' : 'auto')
             .constraintSize(this.fullScreen ? {} : {
@@ -1210,7 +1224,10 @@ export struct ConversationComposer {
         }
       }
       .width('100%')
-      .onAreaChange((_old: Area, area: Area) => { this.statusExtent = Number(area.height); })
+      .onAreaChange((_old: Area, area: Area) => {
+        this.statusExtent = Number(area.height);
+        this.reportMinimumHeight();
+      })
       Column({ space: this.expanded() ? this.editorGap : 0 }) {
         if (this.expanded()) {
           if (!this.fullScreen) {
