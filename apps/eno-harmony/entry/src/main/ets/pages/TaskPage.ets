@@ -15727,15 +15727,11 @@ export struct TaskPageContent {
       uiToast(this.getUIContext(), overLimit ? this.v12String('v170_agent_net_file_limit') : '媒体暂时不可用，请稍后重试');
       return;
     }
-    if (url.startsWith('data:')) {
-      if (previewGeneration !== this.filePreviewGeneration) return;
-      this.beginFilePreview(payload.title.length > 0 ? payload.title : (payload.kind === 'video' ? '视频' : '音频'),
-        '', payload.mimeType, payload.url);
-      this.filePreviewMediaUrl = url;
-      this.filePreviewStatus = 'ready';
-      return;
-    }
-    this.openUrl(url);
+    if (previewGeneration !== this.filePreviewGeneration) return;
+    this.beginFilePreview(payload.title.length > 0 ? payload.title : fileTitleOf(payload.url),
+      '', payload.mimeType, payload.url);
+    this.filePreviewMediaUrl = url;
+    this.filePreviewStatus = 'ready';
   }
 
   private async resolveDownloadableUrl(raw: string, mimeType: string, skipCache: boolean, sharing: boolean = false): Promise<string> {

@@ -10,7 +10,7 @@ const inlineFile = readFileSync(new URL('../entry/src/main/ets/core/files/Inline
 const clean = text => text.replace(/^import .*;$/gm, '').replaceAll('export ', '')
 const loadService = new Function(
   'fileIo', 'fileUri', 'util', 'HarmonyHttp', 'systemShare', 'uniformTypeDescriptor',
-  'zlib', 'hilog',
+  'zlib', 'hilog', 'WORKDIR_DOWNLOAD_MAX_BYTES',
   stripTypeScriptTypes(clean(fileProjection) + '\n' + clean(inlineFile) + '\n' + clean(source), { mode: 'transform' }) +
   '\nreturn { RemoteFileService, generatedFileTarget, shareFailureKind, shareDeliveredFiles }'
 )
@@ -55,7 +55,7 @@ function fixture() {
   const service = loadService(fileIo, { getUriFromPath: path => path },
     { Base64Helper, generateRandomUUID: () => '00000000-0000-0000-0000-000000000000' },
     Http, systemShare, { UniformDataType: { FILE: 1 } },
-    { async compressFiles(paths) { observed.compressed = paths } }, { warn() {} })
+    { async compressFiles(paths) { observed.compressed = paths } }, { warn() {} }, 100 * 1024 * 1024)
   return { observed, ...service }
 }
 
