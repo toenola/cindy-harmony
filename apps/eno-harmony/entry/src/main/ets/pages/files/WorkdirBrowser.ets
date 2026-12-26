@@ -193,7 +193,7 @@ export struct WorkdirBrowser {
   private receipt: DownloadReceipt | undefined = undefined;
   private download: WorkdirDownload | undefined = undefined;
   private media: WorkdirPreviewMedia | null = null;
-  private siblings: WorkdirEntry[] = [];
+  @State private siblings: WorkdirEntry[] = [];
   private mediaEpoch: number = 0;
   private mediaScope: string = '';
   @State private columns: number = 3;
@@ -537,6 +537,28 @@ export struct WorkdirBrowser {
     if (row.folder) { this.go(row.path); return; }
     this.siblings = this.searching ? [row] : this.rows().filter((entry: WorkdirEntry): boolean => !entry.folder);
     this.readPreview(row);
+    if (this.searching) void this.loadSiblings(row);
+  }
+
+  private async loadSiblings(row: WorkdirEntry): Promise<void> {
+    const seq = this.previewSeq;
+    const current = (): boolean => this.preview !== null && seq === this.previewSeq;
+    try {
+      const value = await this.call(workdirListRequest(this.workdir, workdirParent(row.path), false, undefined), current);
+      if (!current() || !this.current()) return;
+      const files = this.sorted(workdirEntries(value)).filter((entry: WorkdirEntry): boolean => !entry.folder);
+      const index = files.findIndex((entry: WorkdirEntry): boolean => entry.path === row.path);
+      if (index < 0) return;
+      files[index] = row;
+      this.siblings = files;
+    } catch (_error) {
+      return;
+    }
+  }
+
+  private canPage(offset: number): boolean {
+    const index = this.siblings.findIndex((row: WorkdirEntry): boolean => row.path === this.preview?.path);
+    return index >= 0 && this.siblings[index + offset] !== undefined;
   }
 
   private pagePreview(offset: number): void {
@@ -970,7 +992,11 @@ export struct WorkdirBrowser {
 
   private rows(): WorkdirEntry[] {
     if (this.searching) return this.matches;
-    return this.entries.slice().sort((a: WorkdirEntry, b: WorkdirEntry): number => {
+    return this.sorted(this.entries);
+  }
+
+  private sorted(entries: WorkdirEntry[]): WorkdirEntry[] {
+    return entries.slice().sort((a: WorkdirEntry, b: WorkdirEntry): number => {
       if (a.folder !== b.folder) return a.folder ? -1 : 1;
       const order = this.sort === 'date' ? b.modified - a.modified :
         (this.sort === 'size' ? b.size - a.size : 0);
@@ -1473,7 +1499,9 @@ export struct WorkdirBrowser {
               if (this.previewKind !== 'model') this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
             }))
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-          this.pillButton('上一项', true, (): void => this.pagePreview(-1))
+          if (this.siblings.length > 1) {
+            this.pillButton('上一项', this.canPage(-1), (): void => this.pagePreview(-1))
+          }
           UiActionButton({ label: $r('app.string.workdir_download'), actionEnabled: !this.downloadPhase,
             onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
           if (this.previewKind === 'image' && this.annotate !== undefined) {
@@ -1481,7 +1509,9 @@ export struct WorkdirBrowser {
               actionEnabled: !this.drawingBusy && !!this.previewUrl,
               onAction: (): void => { void this.openDrawing(); } })
           }
-          this.pillButton('下一项', true, (): void => this.pagePreview(1))
+          if (this.siblings.length > 1) {
+            this.pillButton('下一项', this.canPage(1), (): void => this.pagePreview(1))
+          }
         }.width('100%')
       } else {
         if (this.searching) {

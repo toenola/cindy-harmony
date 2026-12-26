@@ -133,8 +133,10 @@ import {
   RemoteAgentLocations,
   remoteAgentLocationSupported,
   remoteAgentModelOptions,
+  remoteCatalogNamePending,
   selectRemoteAgentDevices,
 } from '../core/tasks/RemoteAgentCatalogs';
+import { isTransientRemoteError } from '../core/tasks/homeActions';
 import { ComposerMediaSelection } from '../core/attachments/ComposerFileCandidate';
 import { pickComposerMedia, takePhotoUri, buildImageCandidate } from '../core/attachments/ImagePicker';
 import {
@@ -2553,7 +2555,7 @@ export struct NewSessionPageContent {
       AppServices.instance.modelDisplayNames.record(deviceId, agent, this.providerModelOptions);
     } catch (failure) {
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
-      this.modelNameCatalogFailed = true;
+      this.modelNameCatalogFailed = !isTransientRemoteError(failure as Error);
       const unsupported = providerCatalogUnavailable(failure instanceof Error ? failure.message : String(failure));
       if (catalogAccessDenied(failure as Object)) { this.retireCatalogs(); return; }
       if (unsupported) this.providerLease.clear();
@@ -3175,7 +3177,7 @@ export struct NewSessionPageContent {
     if (route !== undefined) return route.name;
     const model = this.findModelOption(this.model, this.providerId);
     const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === this.agentDeviceId);
-    const pending = this.agentDeviceId ? (remote?.status ?? 'loading') === 'loading'
+    const pending = this.agentDeviceId ? remoteCatalogNamePending(remote)
       : !this.runtimeCatalogReady && !this.modelNameCatalogFailed;
     const name = model !== undefined && (model.label !== model.id || !pending) ? model.label : '';
     return AppServices.instance.modelDisplayNames.display(this.agentDeviceId || this.selectedDeviceId,

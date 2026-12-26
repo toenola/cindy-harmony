@@ -115,6 +115,9 @@ export function addReceivedShareTiles(tiles: ModelSourceTile[], catalogs: Remote
     tile.kind = 'provider';
     tile.label = catalog.shareLabel;
     tile.initials = catalog.shareLabel.trim().slice(0, 1).toUpperCase();
+    const provider = new ComposerModelOption();
+    provider.providerId = catalog.shareProvider;
+    tile.mark = modelProviderKind(provider);
     tile.deviceId = catalog.deviceId;
     tile.deviceName = catalog.sharePaused ? paused : catalog.shareHostOffline ? catalog.name : unavailable;
     tile.remote = true;

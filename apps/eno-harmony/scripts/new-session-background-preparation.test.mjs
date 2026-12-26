@@ -223,7 +223,7 @@ function remoteModelPage() {
  const { Page, Store, modelOptions } = Function('AppServices', 'harmonyV12String', 'hasPickerRoutes',
   'fastModeWireValue', 'recordOrEmpty', 'readStr', 'deviceDisplayName', 'DlInvokeOptions', 'ProviderListOptions',
   'providerCatalogUnavailable', 'unwrapInvokeResult', 'readBool', 'parseProviderModelOptions',
-  'parseModelVisibilityOverrides', 'CatalogDisplayLease', 'CatalogReadTime', 'catalogAccessDenied', 'Date',
+  'parseModelVisibilityOverrides', 'CatalogDisplayLease', 'CatalogReadTime', 'catalogAccessDenied', 'Date', 'pluginEngineKey', 'isTransientRemoteError',
   catalog + stripTypeScriptTypes('class Page {' + methods + '}') +
   ';return {Page, Store: RemoteAgentCatalogStore, modelOptions: remoteAgentModelOptions}')(
   { instance: app }, () => '', snapshot => !!snapshot.catalog?.routes.length, () => false,
@@ -233,7 +233,7 @@ function remoteModelPage() {
   (payload, harness) => payload.providers.flatMap(provider => (provider.models[harness] ?? [])
    .map(model => ({ id: model.id, providerId: provider.id }))), () => new Map(),
   class { accept(raw) { return raw.providerContinuity?.remainingMs !== 0; } clear() {} },
-  class {}, () => false, { now: () => now });
+  class {}, () => false, { now: () => now }, () => '', () => false);
  const discovery = gate(), calls = [], refreshed = [];
  let shareReply = { ready: true, shares: [] };
  const store = new Store();
@@ -613,7 +613,8 @@ function remoteCreationPage(t,localCatalog){
   RemoteSession:Session,ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},
   harmonyV12String:(_,key)=>key,serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),deriveOptimisticSessionTitle:text=>text,
   NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
- const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+['send','createOptions','buildOptimisticSession','applyPendingEditRuntime','currentModelLabel'].map(pageMethod).join('\n')+'}')+';return Page;')(...Object.values(globals));
+ const catalogs=source('core/tasks/RemoteAgentCatalogs.ets'),pendingAt=catalogs.indexOf('function remoteCatalogNamePending(');
+ const Page=Function(...Object.keys(globals),stripTypeScriptTypes(catalogs.slice(pendingAt,catalogs.indexOf('\n}',pendingAt)+2)+'\nclass Page {'+['send','createOptions','buildOptimisticSession','applyPendingEditRuntime','currentModelLabel'].map(pageMethod).join('\n')+'}')+';return Page;')(...Object.values(globals));
  const open=()=>Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'eno-home',
   agentDeviceId:'',selectedAgentKind:'claude-code',model:'',providerId:'',effort:'',permissionMode:'auto',workingDir:'',fastMode:false,fastModeTier:'',
   composerImages:[],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],runtimeLoadGeneration:1,
@@ -654,6 +655,10 @@ test('returning a failed remote-model task to the editor keeps its computer and 
  editor.applyPendingEditRuntime('eno-home','claude-code',true);
  assert.equal(editor.agentDeviceId,'eno-work');
  assert.equal(editor.currentModelLabel(),'Haiku 5.5');
+ editor.remoteAgentCatalogList=[{deviceId:'eno-work',status:'error',recoverable:true}];
+ assert.equal(editor.currentModelLabel(),'Haiku 5.5');
+ editor.remoteAgentCatalogList=[{deviceId:'eno-work',status:'error',recoverable:false}];
+ assert.equal(editor.currentModelLabel(),'claude-haiku-5-5');
 });
 for(const [name,agentDeviceId] of [['a model shared by someone else','share:one'],['a model on a computer this phone cannot reach','eno-work']]){
  test(name+' starts creation as soon as the task computer is ready',async()=>{

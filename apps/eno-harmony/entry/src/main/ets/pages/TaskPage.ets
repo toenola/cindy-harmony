@@ -377,6 +377,7 @@ import {
   RemoteAgentCatalog,
   RemoteAgentDevice,
   remoteAgentLocationSupported,
+  remoteCatalogNamePending,
   remoteAgentModelOptions,
   resolveAgentLocationPick,
   selectRemoteAgentDevices,
@@ -3111,11 +3112,12 @@ export struct TaskPageContent {
       this.modelNameCatalogReady = true;
       this.onWorkerSheetCatalogChanged();
       AppServices.instance.modelDisplayNames.record(this.deviceId, agent, this.providerModelOptions);
+      this.recordPendingModelNames();
     } catch (e) {
       if (!current()) return;
       if (capabilityGeneration >= 0
         && capabilityGeneration !== this.composerCapabilitiesGeneration) return;
-      this.modelNameCatalogFailed = true;
+      this.modelNameCatalogFailed = !isTransientRemoteError(e as Error);
       // 旧被控端没有 provider:list 时保持 capabilities 扁平回退，不影响模型页其它能力。
       const unsupported = providerCatalogUnavailable(e instanceof Error ? e.message : String(e));
       if (catalogAccessDenied(e as Object)) { this.retireCatalogs(); return; }
@@ -3328,15 +3330,38 @@ export struct TaskPageContent {
         (label: string): string => this.v12String('v142_share_picker_offline', label),
         this.v12String('v142_share_picker_unavailable')));
     }
-    const nameAgents = new Set<string>([this.currentAgentTab()]);
-    if (this.pendingAgentSwitchIntent !== null) nameAgents.add(modelAgentId(this.pendingAgentSwitchIntent.targetAgentKind));
-    nameAgents.forEach((agent: string): void => AppServices.instance.modelDisplayNames.record(this.deviceId, agent,
-      remoteAgentModelOptions(this.remoteAgentCatalogList, agent, undefined, null)));
+    AppServices.instance.modelDisplayNames.record(this.deviceId, this.currentAgentTab(),
+      remoteAgentModelOptions(this.remoteAgentCatalogList, this.currentAgentTab(), undefined, null));
+    this.recordPendingModelNames();
     this.remoteAgentRevision += 1;
     this.onWorkerSheetCatalogChanged();
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
       void this.refreshModelQuotas();
+      this.retryShownShare();
     }
+  }
+
+  private recordPendingModelNames(): void {
+    if (this.pendingAgentSwitchIntent === null) return;
+    const agent = modelAgentId(this.pendingAgentSwitchIntent.targetAgentKind);
+    AppServices.instance.modelDisplayNames.record(this.deviceId, agent,
+      parseProviderModelOptions(this.pickerCatalogPayload, agent, this.modelVisibilityOverrides, undefined, false)
+        .concat(remoteAgentModelOptions(this.remoteAgentCatalogList, agent, undefined, null)));
+  }
+
+  private shownShareCatalog(): RemoteAgentCatalog | undefined {
+    if (this.remoteAgentRevision < 0 || this.pickerModelSearch.trim()) return undefined;
+    return this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId.startsWith('share:')
+      && this.pickerSourceFilter.startsWith('[' + JSON.stringify(catalog.deviceId) + ','));
+  }
+
+  private retryShownShare(): void {
+    const share = this.shownShareCatalog();
+    if (share === undefined || share.deviceId !== this.pickerRetriedShare) this.pickerRetriedShare = '';
+    if (share === undefined || share.status !== 'error' || !share.recoverable || share.shareHostOffline
+      || pluginEngineKey(share.shareProvider) || this.pickerRetriedShare) return;
+    this.pickerRetriedShare = share.deviceId;
+    void AppServices.instance.remoteAgentCatalogs.retryReceivedShare(this.deviceId, share.deviceId);
   }
 
   private remoteModelOptions(): ComposerModelOption[] {
@@ -3372,6 +3397,7 @@ export struct TaskPageContent {
       const next = parseSessionAgentSwitchIntent(result);
       this.pendingAgentSwitchIntent = next !== null && sessionAgentSwitchIntentApplied(this.session() ?? session, next)
         ? null : next;
+      this.recordPendingModelNames();
     } catch (e) {
       if (generation !== this.agentSwitchReadGeneration || this.sessionId !== session.id) return;
       // 旧被控端可能没有只读 intent RPC；入口能力仍由 capabilities 决定。
@@ -3570,6 +3596,7 @@ export struct TaskPageContent {
 
   @State private pickerAllProviders: boolean = true;
   @State private pickerSourceFilter: string = MODEL_SOURCE_ALL;
+  private pickerRetriedShare: string = '';
   @State private pickerModelSearch: string = '';
   @State private pickerDetails: ComposerModelOption | null = null;
   @State private pickerCatalogPayload: Object | undefined = undefined;
@@ -3692,6 +3719,8 @@ export struct TaskPageContent {
     this.pickerAllProviders = true;
     this.pickerModelSearch = '';
     this.pickerSourceFilter = key;
+    this.pickerRetriedShare = '';
+    this.retryShownShare();
     this.modelPickerScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
   }
 
@@ -4012,7 +4041,7 @@ export struct TaskPageContent {
     if (session === undefined) return '';
     const device = this.currentAgentDeviceId();
     const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device);
-    const pending = device ? (remote?.status ?? 'loading') === 'loading'
+    const pending = device ? remoteCatalogNamePending(remote)
       : !this.modelNameCatalogReady && !this.modelNameCatalogFailed;
     const name = option !== null && (option.label !== option.id || !pending) ? option.label : '';
     return AppServices.instance.modelDisplayNames.display(device || this.deviceId, session.providerId || '',
@@ -4031,7 +4060,7 @@ export struct TaskPageContent {
     const hint: ModelSelectionHint = { model, providerId };
     const remote = this.remoteAgentRevision >= 0
       ? this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device) : undefined;
-    const pending = device ? (remote?.status ?? 'loading') === 'loading'
+    const pending = device ? remoteCatalogNamePending(remote)
       : !this.modelNameCatalogReady && !this.modelNameCatalogFailed;
     const options = device ? remoteAgentModelOptions(remote === undefined ? [] : [remote], agent, hint, device)
       : parseProviderModelOptions(this.pickerCatalogPayload, agent, this.modelVisibilityOverrides, hint, true);
@@ -4131,6 +4160,7 @@ export struct TaskPageContent {
     if (page === 'model') {
       this.pickerAllProviders = true;
       this.pickerSourceFilter = this.currentPickerSourceKey();
+      this.pickerRetriedShare = '';
       this.pickerModelSearch = '';
       this.modelPickerPositionPending = true;
       this.modelPickerUserMoved = false;
@@ -4774,6 +4804,7 @@ export struct TaskPageContent {
           uiToast(this.getUIContext(), '模型已切换，部分运行设置更新失败');
           if (ticket !== null || offer !== null) throw new Error('MODEL_ROUTING_RUNTIME_INCOMPLETE');
         }
+        await this.loadPendingAgentSwitchIntent();
       }
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       if (ticket !== null) await this.completeRoutingSelection(ticket);
@@ -4787,7 +4818,9 @@ export struct TaskPageContent {
       }
       if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)
         && readBool(result as Record<string, Object>, 'deferred', false)) {
-        if (!staged) uiToast(this.getUIContext(), '将在当前运行结束后切换模型');
+        if (!staged && !readBool(result as Record<string, Object>, 'pendingUntilSend', false)) {
+          uiToast(this.getUIContext(), '将在当前运行结束后切换模型');
+        }
       }
       setTimeout(() => {
         if (this.isCurrentPageLifecycle(lifecycleGeneration)
@@ -13041,7 +13074,7 @@ export struct TaskPageContent {
             if (this.pickerGroups().length === 0 && !this.filteredPickerPluginRows().length
               && !(this.pickerAllProviders && sourceShowsRoutes(this.pickerEffectiveSource())
                 && hasPickerRoutes(this.routingSnapshot, this.pickerModelSearch))) {
-              Text(this.contextRpcBusy ? this.taskCopy('v160_task_models_loading') : this.pickerModelSearch.trim() ? this.taskCopy('v160_task_no_match') : this.taskCopy('v160_task_no_models'))
+              Text(this.contextRpcBusy || this.shownShareCatalog()?.status === 'loading' ? this.taskCopy('v160_task_models_loading') : this.pickerModelSearch.trim() ? this.taskCopy('v160_task_no_match') : this.taskCopy('v160_task_no_models'))
                 .fontSize(uiFontSize(14))
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')

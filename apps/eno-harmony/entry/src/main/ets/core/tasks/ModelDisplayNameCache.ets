@@ -43,7 +43,8 @@ export class ModelDisplayNameCache {
     return this.names.get(this.key(device, provider, agent, model)) ?? '';
   }
   display(device: string, provider: string, agent: string, model: string, catalogName: string, pending: boolean): string {
-    return catalogName || (pending ? this.read(device, provider, agent, model) : '') || model;
+    return (catalogName !== model ? catalogName : '') || (pending ? this.read(device, provider, agent, model) : '')
+      || model.slice(model.lastIndexOf('/') + 1) || model;
   }
   record(device: string, agent: string, options: ComposerModelOption[]): void {
     if (!this.owner) return;
