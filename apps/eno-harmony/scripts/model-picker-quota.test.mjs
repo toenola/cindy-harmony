@@ -12,7 +12,7 @@ const helpers = {
   readObj: (r,k) => r[k] && typeof r[k] === 'object' ? r[k] : {},
   recordOrEmpty: r => r && typeof r === 'object' ? r : {},
 };
-const code = stripTypeScriptTypes(read('core/messages/AccountUsage.ets') + read('core/messages/ModelPickerQuota.ets'));
+const code = stripTypeScriptTypes(read('core/messages/AccountUsage.ets') + read('core/messages/ModelQuotaPool.ets') + read('core/messages/ModelPickerQuota.ets'));
 const api = Function(...Object.keys(helpers), code + ';return {readModelPickerQuotas,modelQuotaLine};')(...Object.values(helpers));
 const now = 1800000000000, reset = now / 1000 + 3600;
 const option = {id:'claude-fable-5-2',label:'Fable 5.2',providerId:'anthropic',agentDeviceId:'',subscription:true};
@@ -33,7 +33,7 @@ test('current model includes its scoped limit and ignores another model',async()
     {modelId:'claude-opus-4',modelDisplayName:'Opus',utilization:100,resetsAt:reset},
     {modelId:option.id,modelDisplayName:'Fable 5.2',utilization:40,resetsAt:reset},
   ]})]);
-  assert.equal(api.modelQuotaLine(option,'pc',values,now),`剩余 60% · 账号 · ${new Date(reset*1000).toLocaleString()} 重置`);
+  assert.equal(api.modelQuotaLine(option,'pc',values,now),`剩余 60% · 尽情用 · 账号 · ${new Date(reset*1000).toLocaleString()} 重置`);
 });
 test('unknown and expired readings stay unknown; valid exhaustion stays zero',async()=>{
   for (const accounts of [[{id:'a',usage:{}}],[account('a',100,{fiveHour:{utilization:100,resetsAt:now/1000-1}})]]) {
@@ -57,12 +57,12 @@ test('route default display and explicit override remain separate',()=>{
 
 // Tier 1: a route's merged seed used to be mistaken for its bound account.
 const routeApi = Function(...Object.keys(helpers),'ComposerModelOption','ModelQuotaCopy','ModelPickerQuota','ModelQuotaSummary',
-  'averageModelQuota','modelQuotaKey','modelQuotaSummaryLine','projectModelQuota',
+  'QuotaMemberReading','ModelQuotaExpiry','averageModelQuota','modelQuotaKey','modelQuotaSummaryLine','projectModelQuota',
   stripTypeScriptTypes(read('core/model-routing/ModelRouteQuota.ets').replace(/^\s*projectModelQuota.*$/gm,''))
   + ';return {projectModelRouteQuota,readModelRouteQuotas};');
-const fullQuota = Function(...Object.keys(helpers),code + ';return {ModelQuotaCopy,ModelPickerQuota,ModelQuotaSummary,averageModelQuota,modelQuotaKey,modelQuotaSummaryLine,projectModelQuota};')(...Object.values(helpers));
+const fullQuota = Function(...Object.keys(helpers),code + ';return {ModelQuotaCopy,ModelPickerQuota,ModelQuotaSummary,QuotaMemberReading,ModelQuotaExpiry,averageModelQuota,modelQuotaKey,modelQuotaSummaryLine,projectModelQuota};')(...Object.values(helpers));
 const mixed = routeApi(...Object.values(helpers),class {},fullQuota.ModelQuotaCopy,fullQuota.ModelPickerQuota,fullQuota.ModelQuotaSummary,
-  fullQuota.averageModelQuota,fullQuota.modelQuotaKey,fullQuota.modelQuotaSummaryLine,fullQuota.projectModelQuota);
+  fullQuota.QuotaMemberReading,fullQuota.ModelQuotaExpiry,fullQuota.averageModelQuota,fullQuota.modelQuotaKey,fullQuota.modelQuotaSummaryLine,fullQuota.projectModelQuota);
 const candidate = (provider,model,accountId='') => ({providerId:provider,model,accountId,agentDeviceId:'',mergedRouteId:'',mergedModel:''});
 test('merged route counts providers once and only its selected accounts',async()=>{
   const pools=await quotas([account('a',100),account('b',0),account('not-in-route',0)]);
@@ -72,7 +72,7 @@ test('merged route counts providers once and only its selected accounts',async()
 });
 test('a missing merged model stays unknown instead of using its seed account',async()=>{
   const row={id:'user',name:'Quick',parentId:'',candidates:[{...candidate('anthropic',option.id,'a'),mergedRouteId:'missing',mergedModel:'fable'}]};
-  assert.equal(mixed.projectModelRouteQuota(row,{expandedRoutes:[]},'pc',await quotas([account('a',100)]),now).left,null);
+  assert.equal(mixed.projectModelRouteQuota(row,{expandedRoutes:[],sourceRoutes:[]},'pc',await quotas([account('a',100)]),now).left,null);
 });
 test('passive snapshots are read only for unreadable members and expired samples are excluded',async()=>{
   const row={id:'expanded',name:'Fable',parentId:'merged',candidates:[candidate('plugin:remote',option.id)]};

@@ -8,9 +8,14 @@ const root = new URL('../entry/src/main/ets/core/', import.meta.url);
 registerHooks({
   resolve(name, context, next) {
     if (name === '@kit.PerformanceAnalysisKit') return { shortCircuit: true, url: 'data:text/javascript,export const hilog={debug(){}}' };
+    if (name === '@ohos.url') return { shortCircuit: true, url: 'data:text/javascript,export default {URL}' };
+    if (name === './homeActions') return { shortCircuit: true, url: 'data:text/javascript,export class TaskTag{} export const normalizeTaskTags=()=>[]' };
+    if (name === '../voice-call/VoiceCallController') return { shortCircuit: true, url: 'data:text/javascript,export class VoiceRecord{} export class VoiceTurn{}' };
     if (context.parentURL?.startsWith(root.href) && name.startsWith('.')) {
-      const url = new URL(name + '.ets', context.parentURL);
-      if (existsSync(url)) return { shortCircuit: true, url: url.href };
+      for (const extension of ['.ets', '.js']) {
+        const url = new URL(name + extension, context.parentURL);
+        if (existsSync(url)) return { shortCircuit: true, url: url.href };
+      }
     }
     return next(name, context);
   },
@@ -99,7 +104,7 @@ test('return to edit keeps the plugin provider, model and execution computer', (
     assert.notEqual(start, -1, name);
     return source.slice(start, source.indexOf('\n  }', start) + 4);
   }
-  const storeMethods = method('tasks/NewSessionCreationStore.ets', 'stashTaskForEdit');
+  const storeMethods = ['durableRecord', 'stashTaskForEdit'].map(name => method('tasks/NewSessionCreationStore.ets', name)).join('\n');
   const Store = Function('NewSessionEditDraft', 'pluginEngineKey', stripTypeScriptTypes('class Store {' + storeMethods + '}') + ';return Store')(class {}, pluginEngineKey);
   const store = new Store();
   store.stashTaskForEdit({ deviceId: 'A', session: { agentKind:'acp', providerId:'acp-plugin:pack:engine', model:'m', agentDeviceId:'B' },
@@ -145,7 +150,7 @@ test('B loses access during recovery: an old verification cannot arm A, and reco
     assert.notEqual(i,-1,name);return source.slice(i,source.indexOf('\n  }',i)+4);
   }).join('\n');
   const reads=[];
-  const modes={permissionModes:['ask'],defaultPermissionMode:'ask',models:[{id:'m',label:'Actual model',efforts:['low']}]};
+  const modes={providerId:'acp-plugin:pack:agy',permissionModes:['ask'],defaultPermissionMode:'ask',models:[{id:'m',label:'Actual model',efforts:['low']}]};
   const app={moduleScope:'account/route/link',client:{getStatus:()=> 'online'},pluginEngines:{
     verifyRecovered:(device)=>new Promise(resolve=>reads.push({device,resolve})),find:()=>modes}};
   const {pluginPickerModels}=await import(new URL('plugin-engines/PluginEngines.ets',root));

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { fixtureDecoder, fixtureRows, fixtureValue, localFixtureExchange, measureTransfers, transferChannels } from './invoke-transfer-fixture.mjs';
 
-await test('both opted-in channels read a full gzip result, not-modified and delta', async () => {
+const ready = existsSync(new URL('../.cache/interop/server.mjs', import.meta.url));
+const skip = ready ? false : 'interop bundle missing; prepare .cache/interop as described in docs/self-hosted-relay-plan.md';
+const { fixtureDecoder, fixtureRows, fixtureValue, localFixtureExchange, measureTransfers, transferChannels } =
+  ready ? await import('./invoke-transfer-fixture.mjs') : {};
+
+await test('both opted-in channels read a full gzip result, not-modified and delta', { skip }, async () => {
   for (let i = 0; i < 20; i++) await measureTransfers(localFixtureExchange(), 'host', () => {});
   const samples = new Map();
   for (let i = 0; i < 40; i++) {
@@ -23,7 +28,7 @@ await test('both opted-in channels read a full gzip result, not-modified and del
   }
 });
 
-await test('a bad delta requests exactly one base-free read, and a late gzip reply cannot restore a cleared base', async () => {
+await test('a bad delta requests exactly one base-free read, and a late gzip reply cannot restore a cleared base', { skip }, async () => {
   const channel = transferChannels[1];
   const rows = fixtureRows(channel);
   const cache = fixtureDecoder();

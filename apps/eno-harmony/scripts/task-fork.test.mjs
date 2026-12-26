@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
+import {normalizeTaskTags} from '../entry/src/main/ets/core/tasks/homeActions.js';
 const root=new URL('../entry/src/main/ets/',import.meta.url);
 const read=p=>readFileSync(new URL(p,root),'utf8');
 const strip=p=>read(p).replace(/^import[\s\S]*?;\n/gm,'').replace(/^export /gm,'');
@@ -10,9 +11,9 @@ class Memory { data=new Map(); async get(k,d){return this.data.get(k)??d;} async
 let sequence=0;
 const code=['core/tasks/ModelSpeed.ets','core/tasks/TaskModels.ets','core/shared-tasks/SharedTaskModels.ets',
  'core/shared-tasks/SharedTaskScope.ets','core/tasks/TaskFork.ets'].map(strip).join('\n');
-const api=Function('util','WorkspacePreferenceStorage',stripTypeScriptTypes(code)+
+const api=Function('normalizeTaskTags','util','WorkspacePreferenceStorage',stripTypeScriptTypes(code)+
  ';return {TaskForkStore,latestForkReply,taskAllowsFork,forkErrorCode,forkFailureKey,RemoteSession,sharedTaskGuestPeerKey};')(
- {generateRandomUUID:()=>`request-${++sequence}`},Memory);
+ normalizeTaskTags,{generateRandomUUID:()=>`request-${++sequence}`},Memory);
 const {TaskForkStore,latestForkReply,taskAllowsFork,RemoteSession}=api;
 const current=()=>{};
 const complete={state:'complete',session:{id:'child',status:'active',_count:{messages:3}}};
@@ -144,7 +145,7 @@ test('actual confirmation locks before awaiting anchor resolution; leaving the p
  const wait=new Promise(r=>resolve=r);
  const Page=Function('uiConfirm','uiConfirmCopy',stripTypeScriptTypes('class Page{'+extract('confirmFork')+'}')+';return Page;')(
   async()=>{confirms++;return true;},()=>({}));
- const page=Object.assign(new Page(),{pageLifecycleGeneration:1,forkBusyGeneration:-1,
+ const page=Object.assign(new Page(),{pageLifecycleGeneration:1,forkBusyGeneration:-1,currentPresentationItem:item=>item,
   canFork:()=>page.forkBusyGeneration!==page.pageLifecycleGeneration,
   presentationScope:()=>({lifecycleGeneration:page.pageLifecycleGeneration}),
   resolveClientId:()=>wait,isCurrentPresentationScope:s=>s.lifecycleGeneration===page.pageLifecycleGeneration,
