@@ -1,5 +1,6 @@
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../../components/common/PaneSheetScroll';
 import { FileMediaPlayer } from '../../components/common/FileMediaPlayer';
+import { DrawerGesture } from '../../components/common/TaskDrawer';
 import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
 import { glassTint, FloatingGlass } from '../../components/common/UiSurfaceModifiers';
@@ -39,8 +40,9 @@ import { uiMenuOptions, uiOverlayBuildId, uiOverlayTrace, uiToast } from '../../
 import { UI_FONT_CHART_LABEL, UI_FONT_LIST_TITLE, UI_FONT_TITLE_S, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_SPACE_TIGHT, UI_SPACE_INLINE, UI_SPACE_GROUP, UI_ICON_SIZE_STANDARD, UI_TOUCH_TARGET_MIN, UI_RADIUS_CONTENT, UI_ICON_CLICK_EFFECT, UI_LIST_CLICK_EFFECT, UI_RADIUS_CONTROL, UI_RADIUS_PILL } from '../../components/UiKit';
 import { localDateLabel, harmonyV12String } from '../../core/HarmonyStrings';
 import { AppServices } from '../../core/AppServices';
+import { AppConfig } from '../../AppConfig';
 import { readStr, recordOrEmpty } from '../../core/tasks/TaskModels';
-import { WorkdirEntry, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
+import { WorkdirEntry, WorkdirFileIndex, WorkdirReadFence, WorkdirRequest, WorkdirWatchDebounce, workdirEntries, workdirListRequest, workdirName, workdirParent } from '../../core/files/WorkdirFiles';
 
 const THUMB_WIDTH = 76;
 const THUMB_HEIGHT = 96;
@@ -218,8 +220,11 @@ export struct WorkdirBrowser {
   private lastListedIgnored: boolean = false;
   private ignoredScope: string = '';
   private searchTimer: number = -1;
-  private index: string[] | null = null;
-  private indexRun: Promise<string[]> | null = null;
+  @State private partialIndexSize: number = 0;
+  private index: WorkdirFileIndex | null = null;
+  private indexRun: Promise<WorkdirFileIndex> | null = null;
+  private indexSeq: number = 0;
+  private indexStale: boolean = false;
   private cache: Map<string, WorkdirEntry[]> = new Map();
   private offWatch?: () => void;
   private offStatus?: () => void;
@@ -415,8 +420,9 @@ export struct WorkdirBrowser {
         if (this.cache.size > 24) this.cache.delete(this.cache.keys().next().value as string);
         // Desktop's filename index is independent of directory visibility.
         if (this.lastListedIgnored === showIgnored) {
-          this.index = null;
-          if (this.searching && !this.contents) this.search();
+          if (!this.searching || this.contents) this.index = null;
+          else if (this.preview !== null) this.indexStale = true;
+          else void this.refreshIndex();
         }
         this.lastListedIgnored = showIgnored;
       })
@@ -451,26 +457,16 @@ export struct WorkdirBrowser {
     this.searchSummary = '';
     if (!this.searching || !this.current()) return;
     if (!this.contents) {
-      if (!this.index && !this.indexRun) {
-        const request = new WorkdirRequest('listAllFiles', this.workdir);
-        request.cap = 20000;
-        this.indexRun = this.call(request, () => this.searching && !this.contents).then((value: Object | undefined): string[] => {
-          const files = recordOrEmpty(value)['files'];
-          return Array.isArray(files) ? (files as string[]) : [];
-        });
-      }
+      if (this.indexStale) { this.indexStale = false; this.index = null; }
       if (this.index) { this.applyIndex(this.index, query); return; }
-      const run = this.indexRun;
-      if (!run) return;
       this.searchPending = true;
-      void run.then((files: string[]): void => {
+      void this.readIndex().then((index: WorkdirFileIndex): void => {
         if (!this.current()) return;
-        this.index = files;
-        if (current()) this.applyIndex(files, query);
+        this.index = index;
+        if (current()) this.applyIndex(index, query);
       }).catch((error: Error): void => {
         if (this.current() && current()) this.error = this.failure(error);
       }).finally((): void => {
-        if (this.indexRun === run) this.indexRun = null;
         if (current()) this.searchPending = false;
       });
       return;
@@ -506,6 +502,55 @@ export struct WorkdirBrowser {
     }, 450);
   }
 
+  private readIndex(): Promise<WorkdirFileIndex> {
+    if (this.indexRun) return this.indexRun;
+    const request = new WorkdirRequest('listAllFiles', this.workdir);
+    request.cap = 20000;
+    const run: Promise<WorkdirFileIndex> = this.call(request, () => this.searching && !this.contents).then((value: Object | undefined): WorkdirFileIndex => {
+      const result = recordOrEmpty(value);
+      const failure = readStr(result, 'error');
+      if (failure) throw new Error(failure);
+      const files = result['files'];
+      return new WorkdirFileIndex(Array.isArray(files) ? (files as string[]) : [], result['truncated'] === true);
+    }).finally((): void => {
+      if (this.indexRun === run) this.indexRun = null;
+    });
+    this.indexRun = run;
+    return run;
+  }
+
+  private async refreshIndex(): Promise<void> {
+    const seq = ++this.indexSeq;
+    this.indexStale = false;
+    try {
+      if (this.indexRun) await this.indexRun.catch((): void => {});
+      if (seq !== this.indexSeq) return;
+      if (!this.index && this.searching && !this.contents) this.searchPending = true;
+      const index = await this.readIndex();
+      if (seq !== this.indexSeq || !this.current()) return;
+      this.index = index;
+      if (this.searching && !this.contents) this.applyIndex(index, this.query.trim());
+    } catch (error) {
+      if (seq !== this.indexSeq || !this.current()) return;
+      if (!this.searching || this.contents) this.index = null;
+      else if (!this.index) this.error = this.failure(error as Error);
+    } finally {
+      if (seq === this.indexSeq && this.searching && !this.contents) this.searchPending = false;
+    }
+  }
+
+  private nameSearchHint(): ResourceStr {
+    if (!this.query.trim()) return $r('app.string.v170_file_search_prompt');
+    if (this.searchPending) return $r('app.string.v170_file_search_indexing');
+    const found = this.matches.length > 0;
+    if (this.index === null) return '';
+    if (this.partialIndexSize > 0) {
+      const size = this.partialIndexSize.toLocaleString(AppConfig.locale);
+      return found ? $r('app.string.v170_file_search_partial', size) : $r('app.string.v170_file_search_partial_none', size);
+    }
+    return found ? '' : $r('app.string.v170_file_search_none');
+  }
+
   private failure(error: Error): string {
     const message = String(error);
     if (message.includes('CHANNEL_NOT_ALLOWED')) return '电脑版本不支持文件浏览，请更新电脑端';
@@ -514,10 +559,11 @@ export struct WorkdirBrowser {
     return '未能读取远程文件，请重新同步';
   }
 
-  private applyIndex(files: string[], query: string): void {
+  private applyIndex(index: WorkdirFileIndex, query: string): void {
+    this.partialIndexSize = index.truncated ? index.files.length : 0;
     if (!query) return;
     const key = query.toLowerCase();
-    this.matches = files.filter((path: string): boolean => path.toLowerCase().includes(key)).slice(0, 200)
+    this.matches = index.files.filter((path: string): boolean => path.toLowerCase().includes(key)).slice(0, 200)
       .map((path: string): WorkdirEntry => new WorkdirEntry(workdirName(path), path, false, 0, 0));
   }
 
@@ -920,11 +966,11 @@ export struct WorkdirBrowser {
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
         if (this.downloadPhase === 'preparing' || this.downloadPhase === 'downloading') {
-          this.pillButton($r('app.string.workdir_download_cancel'), true, (): void => this.stopDownload(false))
+          UiActionButton({ label: $r('app.string.workdir_download_cancel'), onAction: (): void => this.stopDownload(false) })
         } else if (!this.downloadPhase && this.downloadError) {
-          this.pillButton(this.downloadReady ? $r('app.string.workdir_download_save_action') : $r('app.string.workdir_download_retry'), true, (): void => {
-            if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry);
-          })
+          UiActionButton({
+            label: this.downloadReady ? $r('app.string.workdir_download_save_action') : $r('app.string.workdir_download_retry'),
+            onAction: (): void => { if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry); } })
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -1331,6 +1377,7 @@ export struct WorkdirBrowser {
     else if (this.preview !== null) {
       this.preview = null; ++this.previewSeq;
       this.modelLease?.dispose(); this.modelLease = null;
+      if (this.indexStale) void this.refreshIndex();
     }
     else if (this.searching) { this.searching = false; ++this.searchSeq; }
     else if (this.path) this.go(workdirParent(this.path));
@@ -1417,12 +1464,6 @@ export struct WorkdirBrowser {
     .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
   }
 
-  /** 预览底部、搜索切换等文字操作：中性胶囊，44vp 高。 */
-  @Builder
-  pillButton(label: ResourceStr, enabled: boolean, action: () => void) {
-    UiActionButton({ label: label, actionEnabled: enabled, onAction: action })
-  }
-
   private showStats(): boolean {
     return !this.searching && this.preview === null && !this.drawing && this.entries.length > 0;
   }
@@ -1440,7 +1481,7 @@ export struct WorkdirBrowser {
     Refresh({ refreshing: this.pullRefreshing }) {
     if (this.searching && this.searchPending) {
       Column().width('100%').height('100%')
-    } else if (this.loading && this.entries.length === 0) {
+    } else if (this.loading && this.entries.length === 0 && !this.searching) {
       Column() {
         LoadingProgress().width(28).height(28)
         Blank()
@@ -1494,13 +1535,14 @@ export struct WorkdirBrowser {
         }).layoutWeight(1)
       } else if (this.preview !== null) {
         Column() { this.previewContent() }.width('100%').layoutWeight(1)
+          .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
           .gesture(SwipeGesture({ direction: SwipeDirection.Horizontal })
             .onAction((event: GestureEvent): void => {
               if (this.previewKind !== 'model') this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
             }))
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
           if (this.siblings.length > 1) {
-            this.pillButton('上一项', this.canPage(-1), (): void => this.pagePreview(-1))
+            UiActionButton({ label: '上一项', actionEnabled: this.canPage(-1), onAction: (): void => this.pagePreview(-1) })
           }
           UiActionButton({ label: $r('app.string.workdir_download'), actionEnabled: !this.downloadPhase,
             onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
@@ -1510,7 +1552,7 @@ export struct WorkdirBrowser {
               onAction: (): void => { void this.openDrawing(); } })
           }
           if (this.siblings.length > 1) {
-            this.pillButton('下一项', this.canPage(1), (): void => this.pagePreview(1))
+            UiActionButton({ label: '下一项', actionEnabled: this.canPage(1), onAction: (): void => this.pagePreview(1) })
           }
         }.width('100%')
       } else {
@@ -1526,6 +1568,9 @@ export struct WorkdirBrowser {
         }
         if (this.searching && this.contents && this.searchSummary) {
           Text(this.searchSummary).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        }
+        if (this.searching && !this.contents && this.nameSearchHint() !== '') {
+          Text(this.nameSearchHint()).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)
         }
         if (this.error) {
           Text(this.error).fontColor($r('app.color.text_secondary')).onClick((): void => { void this.reload(); })

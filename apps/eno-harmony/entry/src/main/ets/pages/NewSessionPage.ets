@@ -635,6 +635,7 @@ export struct NewSessionPageContent {
       }
     }));
     this.pickerFavoriteUnsubscribe = AppServices.instance.onModulePush((device: string, channel: string, payload: Object | undefined): void => {
+      if (channel === 'app-foreground' && payload === true) this.retryExpiredCatalog();
       if (device === this.selectedDeviceId && this.pageActive && this.worktreeOwner === AppServices.instance.moduleScope) {
         if (channel === 'maker:new-maker-draft:changed') {
           const enabled = pushedWorktreeToggle(payload);
@@ -739,6 +740,7 @@ export struct NewSessionPageContent {
     this.scheduleWorktreeTarget();
     }));
     this.unsubs.push(AppServices.instance.remoteAgentCatalogs.onChanged(() => this.syncRemoteAgentCatalogs()));
+    this.unsubs.push(AppServices.instance.modelDisplayNames.onRestored((): void => { this.modelNamesRevision += 1; }));
     this.unsubs.push(AppServices.instance.taskProjectAliases.onChanged(() => {
       this.projectAliasRevision += 1;
     }));
@@ -1796,6 +1798,7 @@ export struct NewSessionPageContent {
 
   private openComposerControlPopup(page: string): void {
     if (this.creating || this.pickingImages || this.pickingFiles) return;
+    this.retryExpiredCatalog();
     this.contextSheetPage = page;
     this.restoreComposerFocusOnSheetDisappear = true;
     if (page === 'model') void this.loadRouting();
@@ -2478,6 +2481,18 @@ export struct NewSessionPageContent {
     });
   }
 
+  @State private catalogExpired: boolean = false;
+
+  private catalogTimedOut(): void {
+    if (this.catalogExpired) return;
+    this.catalogExpired = true;
+    if (AppServices.instance.appInForeground) this.requestCatalogRefresh();
+  }
+
+  private retryExpiredCatalog(): void {
+    if (this.catalogExpired && !this.catalogRefresh.busy()) this.requestCatalogRefresh();
+  }
+
   private capabilityLease: CatalogDisplayLease = new CatalogDisplayLease();
   private providerReadGeneration: number = 0;
   private providerLease: CatalogDisplayLease = new CatalogDisplayLease();
@@ -2507,6 +2522,7 @@ export struct NewSessionPageContent {
     this.catalogWasOffline = false;
     this.capabilityLease.clear();
     this.providerLease.clear();
+    this.catalogExpired = false;
     this.resetRemoteDiscovery();
   }
 
@@ -2533,7 +2549,10 @@ export struct NewSessionPageContent {
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
       const result = unwrapInvokeResult(envelope);
       if (!hasProviderCatalog(result)) throw new Error('Invalid provider catalog');
-      if (!this.providerLease.accept(result, started, (): void => this.clearProviderDisplay())) return;
+      if (!this.providerLease.accept(result, started, (timedOut: boolean): void => {
+        this.clearProviderDisplay();
+        if (timedOut) this.catalogTimedOut();
+      })) return;
       this.runtimeCatalogReady = true;
       this.pickerCatalogPayload = result;
       if (!AppServices.instance.client.hasScopedPeer(this.selectedDeviceId)) AppServices.instance.pluginEngines.updateBound(this.selectedDeviceId, result);
@@ -2552,7 +2571,6 @@ export struct NewSessionPageContent {
         this.providerModelOptions = this.parseProviderModelOptions(result, agent);
         this.providerModelAgent = hasProviderCatalog(result) ? agent : '';
       }
-      AppServices.instance.modelDisplayNames.record(deviceId, agent, this.providerModelOptions);
     } catch (failure) {
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope || read !== this.providerReadGeneration) return;
       this.modelNameCatalogFailed = !isTransientRemoteError(failure as Error);
@@ -2720,9 +2738,6 @@ export struct NewSessionPageContent {
         (label: string): string => harmonyV12String(context, 'v142_share_picker_offline', label),
         harmonyV12String(context, 'v142_share_picker_unavailable')));
     }
-    const nameAgent = this.selectedAgentKind;
-    AppServices.instance.modelDisplayNames.record(this.selectedDeviceId, nameAgent,
-      remoteAgentModelOptions(this.remoteAgentCatalogList, nameAgent, undefined, null));
     this.remoteAgentRevision += 1;
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
       void this.refreshModelQuotas();
@@ -3168,8 +3183,10 @@ export struct NewSessionPageContent {
   }
 
   private modelNameCatalogFailed: boolean = false;
+  @State private modelNamesRevision: number = 0;
 
   private currentModelLabel(): string {
+    if (this.modelNamesRevision < 0) return '';
     if (this.hostModelNeedsReselection(this.selectedAgentKind)) {
       return harmonyV12String(this.getUIContext().getHostContext(), 'v132_model_reselect');
     }
@@ -3237,8 +3254,8 @@ export struct NewSessionPageContent {
     this.runtimeDefaultsSettled = false;
     this.runtimeToolbarLoadActive = true;
     this.capabilityLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, scope]));
-    if (!sameScope) this.providerLease.clear();
-    this.composerToolbarReady = sameScope && this.capabilityLease.retain();
+    if (!sameScope) { this.providerLease.clear(); this.catalogExpired = false; }
+    this.composerToolbarReady = sameScope && (this.capabilityLease.retain() || this.catalogExpired);
     const storage = AppServices.instance.privateClientStorage;
     const cacheKey = 'new.runtime.' + runtimeDefaultsScope(RelayRoute.instance.cacheScope(
       AppServices.instance.auth.cacheAccountId), deviceId, agent);
@@ -3299,7 +3316,10 @@ export struct NewSessionPageContent {
       const result = unwrapInvokeResult(envelope);
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation)
         || result === undefined || result === null || typeof result !== 'object' || Array.isArray(result)) return;
-      if (owner !== AppServices.instance.moduleScope || !this.capabilityLease.accept(result, started, (): void => this.clearCapabilityDisplay())) return;
+      if (owner !== AppServices.instance.moduleScope || !this.capabilityLease.accept(result, started, (timedOut: boolean): void => {
+        this.clearCapabilityDisplay();
+        if (timedOut) this.catalogTimedOut();
+      })) return;
       const capabilities = result as Record<string, Object>;
       this.modelOptions = parseModelOptions(capabilities['availableModels']);
       this.effortOptions = this.parseRuntimeChoices(capabilities['effortLevels'], false);
@@ -3336,6 +3356,7 @@ export struct NewSessionPageContent {
       }
       await this.loadProviderModelOptions(agent, deviceId, generation);
       if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || !this.runtimeCatalogReady) return;
+      this.catalogExpired = false;
 
       const recent = this.latestSessionForAgent(agent);
       const modelTouched = this.runtimeModelTouchedGeneration === generation;
@@ -5384,7 +5405,7 @@ export struct NewSessionPageContent {
         composerEnabled: !this.creating && !this.incomingBusy,
         contextBusy: this.creating || this.incomingBusy,
         toolbarReady: this.composerToolbarReady,
-        hasPermissionOptions: this.permissionOptions.length > 0,
+        hasPermissionOptions: this.permissionOptions.length > 0 || this.catalogExpired,
         hasAgentOptions: NEW_AGENT_OPTIONS.length > 1,
         hasModelOptions: this.canOpenModelPicker(),
         permissionMode: this.permissionMode,

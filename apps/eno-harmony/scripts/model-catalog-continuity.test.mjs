@@ -8,7 +8,7 @@ import test from 'node:test'
 const root = new URL('../entry/src/main/ets/', import.meta.url)
 const leaseSource = readFileSync(new URL('core/tasks/CatalogDisplayLease.ets', root), 'utf8')
 const pageSource = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
-const methods = ['loadComposerCapabilities', 'clearCapabilityDisplay', 'clearProviderDisplay', 'retireCatalogs', 'markCatalogOffline'].map(name => {
+const methods = ['loadComposerCapabilities', 'clearCapabilityDisplay', 'clearProviderDisplay', 'retireCatalogs', 'markCatalogOffline', 'catalogTimedOut'].map(name => {
   const start = pageSource.search(new RegExp('  private (?:async )?' + name + '\\('))
   assert.notEqual(start, -1, name)
   return pageSource.slice(start, pageSource.indexOf('\n  }', start) + 4)

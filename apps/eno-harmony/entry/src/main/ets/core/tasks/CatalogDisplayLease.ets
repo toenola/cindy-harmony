@@ -13,7 +13,7 @@ export class CatalogDisplayLease {
   private wall: number = 0;
   private mono: number = 0;
   private timer: number = -1;
-  private expire?: () => void;
+  private expire?: (timedOut: boolean) => void;
 
   begin(scope: string): void {
     if (scope !== this.scope) this.clear();
@@ -21,7 +21,7 @@ export class CatalogDisplayLease {
     this.scope = scope;
   }
 
-  accept(raw: Object | undefined, start: CatalogReadTime, expire: () => void): boolean {
+  accept(raw: Object | undefined, start: CatalogReadTime, expire: (timedOut: boolean) => void): boolean {
     clearTimeout(this.timer);
     this.timer = -1;
     const stamp = raw ? (raw as Record<string, Object>)['providerContinuity'] : undefined;
@@ -35,15 +35,25 @@ export class CatalogDisplayLease {
     this.wall = start.wall + budget;
     this.mono = start.mono + budget;
     this.expire = expire;
-    return stamp === undefined || this.retain();
+    if (stamp === undefined || this.hold()) return true;
+    this.clear();
+    return false;
   }
 
   retain(): boolean {
     if (!this.expire) return false;
+    if (this.hold()) return true;
+    this.release(true);
+    return false;
+  }
+
+  active(): boolean { return this.expire !== undefined; }
+
+  private hold(): boolean {
     const now = new CatalogReadTime();
     const remaining = Math.min(this.wall - now.wall, this.mono - now.mono);
-    if (remaining <= 0) { this.clear(); return false; }
-    if (this.timer < 0) this.timer = setTimeout(() => this.clear(), remaining);
+    if (remaining <= 0) return false;
+    if (this.timer < 0) this.timer = setTimeout(() => this.release(true), remaining);
     return true;
   }
 
@@ -51,13 +61,15 @@ export class CatalogDisplayLease {
     if (this.timer >= 0) this.retain();
   }
 
-  clear(): void {
+  clear(): void { this.release(false); }
+
+  private release(timedOut: boolean): void {
     clearTimeout(this.timer);
     this.timer = -1;
     const expire = this.expire;
     this.expire = undefined;
     this.scope = '';
-    expire?.();
+    expire?.(timedOut);
   }
 }
 
@@ -84,6 +96,8 @@ export class CatalogRefreshGate {
   private generation: number = 0;
   private reading: boolean = false;
   private pending: boolean = false;
+
+  busy(): boolean { return this.reading || this.timer >= 0; }
 
   request(read: () => Promise<void>): void {
     if (this.reading) { this.pending = true; return; }

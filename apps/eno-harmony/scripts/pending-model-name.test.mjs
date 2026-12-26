@@ -17,7 +17,7 @@ const agentId = page.slice(page.indexOf('function modelAgentId('), page.indexOf(
 const code = [ets('core/tasks/ModelSpeed'), read('core/tasks/TaskModels').slice(read('core/tasks/TaskModels').indexOf('// ─── 通用读取'))
   .replace(/^export /gm, ''), ets('core/ComposerCatalog'), ets('core/tasks/RemoteAgentCatalogs'), ets('core/tasks/SessionAgentSwitch'),
   ets('core/tasks/ModelDisplayNameCache'), agentId,
-  'class Page {' + ['pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordPendingModelNames', 'nextAgentDeviceId', 'currentAgentDeviceId'].map(method).join('\n')
+  'class Page {' + ['pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordMemberModelNames', 'nextAgentDeviceId', 'currentAgentDeviceId'].map(method).join('\n')
     + '\npill() { return ' + pill + '; }\ncard() { return ' + card + '; }\n}'].join('\n');
 
 const provider = (agent, id, name) => ({ providers: [{ id: 'anthropic', name: 'Anthropic', connected: true, agents: [agent], models: { [agent]: [{ id, name }] } }] });
@@ -34,7 +34,7 @@ function task({ status = 'ready', intent, runtimePending } = {}) {
   const view = Object.assign(new Page(), {
     deviceId: 'pc', session: () => session, currentAgentTab: () => 'codex', currentModelLabel: () => 'GPT-6-Luna', v12String: key => key,
     pendingAgentSwitchIntent: intent ? parseSessionAgentSwitchIntent(intent) : null, remoteAgentCatalogList: [], remoteAgentRevision: 0,
-    remoteAgentDevices: [], agentLocationMovable: () => true, onWorkerSheetCatalogChanged() {}, modelNameCatalogReady: true,
+    remoteAgentDevices: [], dispatchWorkers: [], modelNamesRevision: 0, agentLocationMovable: () => true, onWorkerSheetCatalogChanged() {}, modelNameCatalogReady: true,
     modelNameCatalogFailed: false, modelVisibilityOverrides: new Map(), pickerCatalogPayload: provider('claude-code', 'claude-sonnet-5-6', 'Host Sonnet'),
   });
   return { view, app, share };
@@ -52,6 +52,7 @@ test('a reopened task keeps the shared name while the shared catalog is loading 
   const { view, app, share } = task({ intent: shared });
   await app.modelDisplayNames.setAccountScope('me');
   view.syncRemoteAgentCatalogs();
+  assert.equal(view.card(), 'Sonnet 5.6');
   Object.assign(share, { status: 'loading', payload: undefined });
   view.syncRemoteAgentCatalogs();
   assert.equal(view.card(), 'Sonnet 5.6');

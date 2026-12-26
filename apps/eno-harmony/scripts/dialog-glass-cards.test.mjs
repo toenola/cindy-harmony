@@ -265,7 +265,7 @@ test('icon buttons keep the plain face in the folder sheet and preserve explicit
   const [floating, local] = [...icon.matchAll(/if \((this\.[^)]+)\) \{\s*Stack\(/g)].map(match => match[1])
   const face = Function('return function(){ return ' + floating + ' ? "floating" : ' + local + ' ? "local" : "plain" }')()
   const folder = source('pages/files/WorkdirBrowser.ets')
-  const header = folder.slice(folder.indexOf('  header()'), folder.indexOf('  pillButton('))
+  const header = folder.slice(folder.indexOf('  header()'), folder.indexOf('  private showStats('))
   const folderButtons = [...header.matchAll(/floating: ([^,]+), glassUnderlay: ([^,]+),/g)]
   assert.equal(folderButtons.length, 3)
   assert.doesNotMatch(header, /localGlass: true/)

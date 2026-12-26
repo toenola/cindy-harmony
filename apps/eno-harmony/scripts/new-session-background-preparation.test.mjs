@@ -629,7 +629,7 @@ const remoteHaiku={id:'claude-haiku-5-5',label:'Haiku 5.5',providerId:'anthropic
 async function sendRemoteModel(t,option=remoteHaiku){
  const pages=remoteCreationPage(t,[{id:'local-model',providerId:'local'}]);
  await pages.names.setAccountScope('account');
- pages.names.record('eno-home','claude-code',[option]);
+ pages.names.record(option.agentDeviceId,option.providerId,'claude-code',option.id,option.label);
  const page=Object.assign(pages.open(),{agentDeviceId:option.agentDeviceId,model:option.id,providerId:option.providerId,findModelOption:()=>option});
  await page.send();await t.done();
  return pages;

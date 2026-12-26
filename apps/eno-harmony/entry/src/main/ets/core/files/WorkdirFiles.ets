@@ -40,6 +40,16 @@ export function safeWorkdirRelative(path: string): boolean {
     path.split('/').every((part: string): boolean => !!part && part !== '.' && part !== '..');
 }
 
+export class WorkdirFileIndex {
+  files: string[] = [];
+  truncated: boolean = false;
+
+  constructor(files: string[], truncated: boolean) {
+    this.files = files;
+    this.truncated = truncated;
+  }
+}
+
 export class WorkdirEntry {
   name: string = '';
   path: string = '';

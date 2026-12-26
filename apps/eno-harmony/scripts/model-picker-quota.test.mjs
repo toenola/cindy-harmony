@@ -93,7 +93,7 @@ const Cache=Function(cacheCode+';return ModelDisplayNameCache;')();
 test('friendly names survive cold start, stay source-scoped, and clear on account change',async()=>{
   const disk=new Map(), storage={get:async(k,d)=>disk.get(k)??d,set:async(k,v)=>{disk.set(k,v);}};
   const cache=new Cache(storage);await cache.setAccountScope('owner');
-  cache.record('pc','codex',[{id:'wire/id',label:'Friendly',providerId:'p',agentDeviceId:''}]);await cache.writes;
+  cache.record('pc','p','codex','wire/id','Friendly');await cache.writes;
   const cold=new Cache(storage);await cold.setAccountScope('owner');
   assert.equal(cold.read('pc','p','codex','wire/id'),'Friendly');
   assert.equal(cold.read('pc','other','codex','wire/id'),'');
@@ -112,7 +112,7 @@ test('raw host candidate efforts retain the difference between follow-route and 
 });
 test('cached names are only borrowed while the catalog is pending',async()=>{
   const cache=new Cache({get:async()=> '[]',set:async()=>{}});await cache.setAccountScope('owner');
-  cache.record('pc','codex',[{id:'wire',label:'Friendly',providerId:'p',agentDeviceId:''}]);
+  cache.record('pc','p','codex','wire','Friendly');
   assert.equal(cache.display('pc','p','codex','wire','',true),'Friendly');
   assert.equal(cache.display('pc','p','codex','wire','',false),'wire');
   assert.equal(cache.display('pc','p','codex','wire','Authoritative',true),'Authoritative');
