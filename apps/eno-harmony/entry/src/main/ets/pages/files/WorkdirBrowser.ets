@@ -548,6 +548,7 @@ export struct WorkdirBrowser {
   }
 
   private readPreview(row: WorkdirEntry): void {
+    if (!this.downloadPhase && !this.downloadReady && this.downloadEntry?.path !== row.path) this.downloadError = '';
     this.preview = row;
     this.previewKind = workdirPreviewKind(row.path);
     this.previewUrl = '';
@@ -710,7 +711,24 @@ export struct WorkdirBrowser {
     if (row) void this.downloadFile(new WorkdirEntry(row.name, row.path, false, row.size, row.modified), true);
   }
 
+  private sizeRead: number = 0;
+
+  private async sizedEntry(row: WorkdirEntry, current: () => boolean): Promise<WorkdirEntry> {
+    const stat = recordOrEmpty(await this.call(new WorkdirRequest('stat', this.workdir, row.path), current));
+    if (readStr(stat, 'type') !== 'file') throw new Error('FILE_STAT_UNAVAILABLE');
+    return new WorkdirEntry(row.name, row.path, false, Number(stat['size']) || 0, Number(stat['mtimeMs']) || 0);
+  }
+
   private stopDownload(interrupted: boolean): void {
+    if (this.download === undefined && this.downloadPhase === 'preparing') {
+      ++this.sizeRead;
+      this.downloadPhase = '';
+      if (interrupted) {
+        this.downloadError = $r('app.string.workdir_download_interrupted');
+        uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
+      }
+      return;
+    }
     if (!this.download?.state.current) return;
     if (this.receipt && (this.receipt.task || this.receipt.ready)) {
       if (!interrupted) this.systemDownload?.remove(this.receipt);
@@ -726,15 +744,30 @@ export struct WorkdirBrowser {
     this.downloadPhase = 'stopping';
   }
 
-  private async downloadFile(row: WorkdirEntry, restoring: boolean = false, wholeFile: boolean = false): Promise<void> {
-    if (row.folder || this.download !== undefined) return;
+  private async downloadFile(source: WorkdirEntry, restoring: boolean = false, wholeFile: boolean = false): Promise<void> {
+    if (source.folder || this.download !== undefined || this.downloadPhase) return;
     if (!this.current() || !this.foreground) {
       uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
       return;
     }
     this.downloadError = '';
     this.downloadReady = false;
-    this.downloadEntry = row;
+    this.downloadEntry = source;
+    let row = source;
+    if (!restoring && source.modified === 0) {
+      const read = ++this.sizeRead;
+      this.downloadPhase = 'preparing';
+      try {
+        row = await this.sizedEntry(source, (): boolean => read === this.sizeRead);
+      } catch (_error) {
+        if (read !== this.sizeRead) return;
+        this.downloadPhase = '';
+        this.downloadError = $r('app.string.workdir_download_failed');
+        return;
+      }
+      this.downloadPhase = '';
+      this.downloadEntry = row;
+    }
     if (row.size > WORKDIR_DOWNLOAD_MAX_BYTES) {
       this.downloadError = $r('app.string.workdir_download_limit');
       return;

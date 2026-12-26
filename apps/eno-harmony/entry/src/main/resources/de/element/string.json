@@ -7772,6 +7772,7 @@
     {"name": "v170_text_pages_next_match", "value": "Nächster Treffer"},
     {"name": "v170_text_pages_close_find", "value": "Suche schließen"},
     {"name": "v170_agent_net_file_limit", "value": "Über eine Agent-Net-Verbindung können Dateien bis zu 30 MB gelesen werden."},
+    {"name": "v170_media_playback_failed", "value": "Diese Datei konnte nicht abgespielt werden. Versuche es erneut oder exportiere das Original."},
     {"name": "v170_plugin_view_loading", "value": "Wird geladen…"},
     {"name": "g2_rename_topic", "value": "Thema umbenennen"},
     {"name": "g2_rename_topic_hint", "value": "Aktualisiert nur den Anzeigenamen. Nachrichten, Antworten und Verlauf bleiben unverändert."},

@@ -7772,6 +7772,7 @@
     {"name": "v170_text_pages_next_match", "value": "后一合处"},
     {"name": "v170_text_pages_close_find", "value": "阖查"},
     {"name": "v170_agent_net_file_limit", "value": "以 Agent-Net 相连时，至多可读 30 MB 之文件。"},
+    {"name": "v170_media_playback_failed", "value": "此媒介未能播演，可再试或输出原卷。"},
     {"name": "v170_plugin_view_loading", "value": "方载…"},
     {"name": "g2_rename_topic", "value": "更易话题名"},
     {"name": "g2_rename_topic_hint", "value": "仅更其题名，原言、答复与旧录皆如故。"},

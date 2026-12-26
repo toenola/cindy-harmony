@@ -7772,6 +7772,7 @@
     {"name": "v170_text_pages_next_match", "value": "次の一致"},
     {"name": "v170_text_pages_close_find", "value": "検索を閉じる"},
     {"name": "v170_agent_net_file_limit", "value": "Agent-Net 接続では、30 MB までのファイルを読み込めます。"},
+    {"name": "v170_media_playback_failed", "value": "このメディアを再生できませんでした。再試行するか、元のファイルを書き出してください。"},
     {"name": "v170_plugin_view_loading", "value": "読み込み中…"},
     {"name": "g2_rename_topic", "value": "トピック名を変更"},
     {"name": "g2_rename_topic_hint", "value": "表示名のみ更新されます。元のメッセージ、返信、履歴はそのまま残ります。"},

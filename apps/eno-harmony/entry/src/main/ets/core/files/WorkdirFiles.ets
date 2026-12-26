@@ -1,7 +1,7 @@
 import { readStr, recordOrEmpty } from '../tasks/TaskModels';
 
 export type WorkdirOp = 'listDir' | 'listAllFiles' | 'searchCollect' | 'readFile' | 'thumbnail' |
-  'caps' | 'fileUrl' | 'exportFileStart' | 'exportFileStatus';
+  'stat' | 'caps' | 'fileUrl' | 'exportFileStart' | 'exportFileStatus';
 
 export class WorkdirRequest {
   op: WorkdirOp = 'listDir';
@@ -30,7 +30,7 @@ export function workdirListRequest(root: string, path: string, showIgnored: bool
 }
 
 export function isWorkdirRead(op: WorkdirOp): boolean {
-  return ['listDir', 'listAllFiles', 'searchCollect', 'readFile', 'thumbnail', 'caps', 'fileUrl',
+  return ['listDir', 'listAllFiles', 'searchCollect', 'readFile', 'thumbnail', 'stat', 'caps', 'fileUrl',
     'exportFileStart', 'exportFileStatus'].indexOf(op) >= 0;
 }
 
