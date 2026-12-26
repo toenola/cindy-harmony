@@ -17,7 +17,7 @@ const agentId = page.slice(page.indexOf('function modelAgentId('), page.indexOf(
 const code = [ets('core/tasks/ModelSpeed'), read('core/tasks/TaskModels').slice(read('core/tasks/TaskModels').indexOf('// ─── 通用读取'))
   .replace(/^export /gm, ''), ets('core/ComposerCatalog'), ets('core/tasks/RemoteAgentCatalogs'), ets('core/tasks/SessionAgentSwitch'),
   ets('core/tasks/ModelDisplayNameCache'), agentId,
-  'class Page {' + ['pendingModelLabel', 'syncRemoteAgentCatalogs', 'nextAgentDeviceId', 'currentAgentDeviceId'].map(method).join('\n')
+  'class Page {' + ['pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordPendingModelNames', 'nextAgentDeviceId', 'currentAgentDeviceId'].map(method).join('\n')
     + '\npill() { return ' + pill + '; }\ncard() { return ' + card + '; }\n}'].join('\n');
 
 const provider = (agent, id, name) => ({ providers: [{ id: 'anthropic', name: 'Anthropic', connected: true, agents: [agent], models: { [agent]: [{ id, name }] } }] });
