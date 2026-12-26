@@ -1343,6 +1343,7 @@ export struct TaskPageContent {
       if (known !== undefined) return known;
       const name = orcaCatalogModelName(this.pickerCatalogPayload, worker.agentKind, worker.providerId, worker.modelId);
       this.memberModelCache.set(key, name);
+      AppServices.instance.modelDisplayNames.record(this.deviceId, worker.providerId, modelAgentId(worker.agentKind), worker.modelId, name);
       return name;
     });
   }
@@ -2078,7 +2079,10 @@ export struct TaskPageContent {
       payload: Object | undefined): void => {
       if (channel === 'app-foreground') {
         this.wallForeground = payload === true;
-        if (this.wallForeground) this.syncTaskRead();
+        if (this.wallForeground) {
+          this.syncTaskRead();
+          this.retryExpiredCatalog();
+        }
       }
       if (channel === 'app-network-unavailable') this.syncDeviceAccess();
       if (channel === 'app-network-unavailable' || (device === this.deviceId &&
@@ -2393,6 +2397,7 @@ export struct TaskPageContent {
       this.goalState = AppServices.instance.goals.getState(this.sessionId, this.deviceId);
     }));
     this.unsubs.push(AppServices.instance.remoteAgentCatalogs.onChanged(() => this.syncRemoteAgentCatalogs()));
+    this.unsubs.push(AppServices.instance.modelDisplayNames.onRestored((): void => { this.modelNamesRevision += 1; }));
     this.goalState = AppServices.instance.goals.getState(this.sessionId, this.deviceId);
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(this.paneActive);
     this.restoreComposerDraft();
@@ -3039,6 +3044,23 @@ export struct TaskPageContent {
     });
   }
 
+  @State private catalogExpired: boolean = false;
+
+  private catalogTimedOut(): void {
+    if (this.catalogExpired) return;
+    this.catalogExpired = true;
+    if (AppServices.instance.appInForeground) this.requestCatalogRefresh();
+  }
+
+  private retryExpiredCatalog(): void {
+    if (this.catalogExpired && !this.catalogRefresh.busy()) this.requestCatalogRefresh();
+  }
+
+  private modelEntryLocked(): boolean {
+    if (this.catalogExpired && !AppServices.instance.isSharedTaskPeer(this.deviceId) && this.session()?.source !== 'bot') return false;
+    return this.runtimeRouteLocked();
+  }
+
   private capabilityLease: CatalogDisplayLease = new CatalogDisplayLease();
   private providerLease: CatalogDisplayLease = new CatalogDisplayLease();
 
@@ -3072,6 +3094,7 @@ export struct TaskPageContent {
     this.catalogWasOffline = false;
     this.capabilityLease.clear();
     this.providerLease.clear();
+    this.catalogExpired = false;
   }
 
   private async loadProviderModelOptions(
@@ -3095,7 +3118,10 @@ export struct TaskPageContent {
       if (!current()) return;
       if (capabilityGeneration >= 0
         && capabilityGeneration !== this.composerCapabilitiesGeneration) return;
-      if (!this.providerLease.accept(result, started, (): void => this.clearProviderDisplay())) return;
+      if (!this.providerLease.accept(result, started, (timedOut: boolean): void => {
+        this.clearProviderDisplay();
+        if (timedOut) this.catalogTimedOut();
+      })) return;
       this.modelVisibilityOverrides = parseModelVisibilityOverrides(result);
       // Agent 在其他电脑时，当前模型属于那台的目录，不能拿来匹配被控电脑的同名模型。
       const hint = this.currentAgentDeviceId() === null ? this.currentModelSelectionHint() : undefined;
@@ -3111,8 +3137,6 @@ export struct TaskPageContent {
       this.remoteAgentLocationSupported = remoteAgentLocationSupported(result);
       this.modelNameCatalogReady = true;
       this.onWorkerSheetCatalogChanged();
-      AppServices.instance.modelDisplayNames.record(this.deviceId, agent, this.providerModelOptions);
-      this.recordPendingModelNames();
     } catch (e) {
       if (!current()) return;
       if (capabilityGeneration >= 0
@@ -3143,7 +3167,7 @@ export struct TaskPageContent {
     }
     const kind = isPluginEngineSession(session.agentKind, session.providerId) ? 'codex' : this.agentKindForCapability(session);
     this.capabilityLease.begin(JSON.stringify([AppServices.instance.catalogOwnerScope, this.deviceId, kind]));
-    this.composerToolbarReady = this.capabilityLease.retain();
+    this.composerToolbarReady = this.capabilityLease.retain() || this.catalogExpired;
     try {
       const pluginSession = isPluginEngineSession(session.agentKind, session.providerId);
       // GET_CAPABILITIES describes built-in harnesses. Host-level switch flags
@@ -3155,7 +3179,10 @@ export struct TaskPageContent {
       if (result === undefined || result === null || typeof result !== 'object' || Array.isArray(result)) {
         return;
       }
-      if (!this.capabilityLease.accept(result, started, (): void => this.clearCapabilityDisplay())) return;
+      if (!this.capabilityLease.accept(result, started, (timedOut: boolean): void => {
+        this.clearCapabilityDisplay();
+        if (timedOut) this.catalogTimedOut();
+      })) return;
       const capabilities = result as Record<string, Object>;
       if (!pluginSession) {
         this.permissionOptions = parseChoiceOptions(capabilities['permissionModes'], true);
@@ -3170,6 +3197,7 @@ export struct TaskPageContent {
       }
       await this.loadProviderModelOptions(pluginSession ? 'codex' : this.currentAgentTab(), generation);
       if (generation !== this.composerCapabilitiesGeneration || owner !== AppServices.instance.moduleScope) return;
+      if (this.providerLease.active()) this.catalogExpired = false;
       if (pluginSession) {
         const engine = AppServices.instance.pluginEngines.find(this.currentAgentDeviceId() || this.deviceId, session.providerId);
         const model = engine?.models.find((entry: PluginEngineModel) => entry.id === session.model);
@@ -3264,7 +3292,7 @@ export struct TaskPageContent {
   }
 
   private receivedCatalogEntryKey(): string {
-    return JSON.stringify([this.pageLifecycleGeneration, this.deviceId, this.sessionId]);
+    return JSON.stringify([this.pageLifecycleGeneration, this.deviceId, this.sessionId, AppServices.instance.moduleScope]);
   }
 
   /**
@@ -3330,9 +3358,7 @@ export struct TaskPageContent {
         (label: string): string => this.v12String('v142_share_picker_offline', label),
         this.v12String('v142_share_picker_unavailable')));
     }
-    AppServices.instance.modelDisplayNames.record(this.deviceId, this.currentAgentTab(),
-      remoteAgentModelOptions(this.remoteAgentCatalogList, this.currentAgentTab(), undefined, null));
-    this.recordPendingModelNames();
+    this.recordMemberModelNames();
     this.remoteAgentRevision += 1;
     this.onWorkerSheetCatalogChanged();
     if (this.composerModelPopupOpen || (this.contextSheetOpen && this.contextSheetPage === 'model')) {
@@ -3341,12 +3367,12 @@ export struct TaskPageContent {
     }
   }
 
-  private recordPendingModelNames(): void {
-    if (this.pendingAgentSwitchIntent === null) return;
-    const agent = modelAgentId(this.pendingAgentSwitchIntent.targetAgentKind);
-    AppServices.instance.modelDisplayNames.record(this.deviceId, agent,
-      parseProviderModelOptions(this.pickerCatalogPayload, agent, this.modelVisibilityOverrides, undefined, false)
-        .concat(remoteAgentModelOptions(this.remoteAgentCatalogList, agent, undefined, null)));
+  private recordMemberModelNames(): void {
+    for (const worker of this.dispatchWorkers) {
+      const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === worker.deviceId);
+      AppServices.instance.modelDisplayNames.record(worker.deviceId, worker.providerId, modelAgentId(worker.agentKind), worker.modelId,
+        orcaCatalogModelName(remote?.payload, worker.agentKind, worker.providerId, worker.modelId));
+    }
   }
 
   private shownShareCatalog(): RemoteAgentCatalog | undefined {
@@ -3397,7 +3423,6 @@ export struct TaskPageContent {
       const next = parseSessionAgentSwitchIntent(result);
       this.pendingAgentSwitchIntent = next !== null && sessionAgentSwitchIntentApplied(this.session() ?? session, next)
         ? null : next;
-      this.recordPendingModelNames();
     } catch (e) {
       if (generation !== this.agentSwitchReadGeneration || this.sessionId !== session.id) return;
       // 旧被控端可能没有只读 intent RPC；入口能力仍由 capabilities 决定。
@@ -4034,11 +4059,12 @@ export struct TaskPageContent {
 
   private modelNameCatalogFailed: boolean = false;
   private modelNameCatalogReady: boolean = false;
+  @State private modelNamesRevision: number = 0;
 
   private currentModelLabel(): string {
     const option = this.currentModelOption();
     const session = this.session();
-    if (session === undefined) return '';
+    if (session === undefined || this.modelNamesRevision < 0) return '';
     const device = this.currentAgentDeviceId();
     const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device);
     const pending = device ? remoteCatalogNamePending(remote)
@@ -4053,7 +4079,7 @@ export struct TaskPageContent {
     const intent = this.pendingAgentSwitchIntent;
     const profile = session?.runtimePending?.profile;
     const model = intent?.model ?? pendingRuntimeModelName(session);
-    if (model.length === 0) return '';
+    if (model.length === 0 || this.modelNamesRevision < 0) return '';
     const agent = modelAgentId(intent?.targetAgentKind || profile?.agentKind || this.currentAgentTab());
     const providerId = (intent === null ? profile?.providerId : intent.providerId) ?? '';
     const device = this.nextAgentDeviceId();
@@ -4147,7 +4173,7 @@ export struct TaskPageContent {
 
   private openComposerControlPopup(page: string): void {
     if (page === 'model') { this.safetyRetry.cancel(); void this.loadRouting(); }
-    if ((page === 'model' || page === 'agent') && this.runtimeRouteLocked()) {
+    if ((page === 'model' || page === 'agent') && this.modelEntryLocked()) {
       uiToast(this.getUIContext(), this.v12String('v132_remote_runtime_read_only'));
       return;
     }
@@ -4157,6 +4183,7 @@ export struct TaskPageContent {
       return;
     }
     if (this.modelAgentTab.length === 0) this.modelAgentTab = this.currentAgentTab();
+    this.retryExpiredCatalog();
     if (page === 'model') {
       this.pickerAllProviders = true;
       this.pickerSourceFilter = this.currentPickerSourceKey();
@@ -4170,7 +4197,7 @@ export struct TaskPageContent {
       this.modelQuotaRequested.clear();
       this.modelQuotaValues = [];
       const targetAgent = this.composerAgentKind();
-      if (this.providerModelAgent !== targetAgent) {
+      if (!this.catalogExpired && this.providerModelAgent !== targetAgent) {
         // 模型弹窗可能在页面复用期间才收到 provider:list；用当前能力代次
         // 使离页后的旧目录不能覆盖新任务的模型投影。
         void this.loadProviderModelOptions(targetAgent, this.composerCapabilitiesGeneration);
@@ -12379,11 +12406,11 @@ export struct TaskPageContent {
         pickingFiles: this.pickingFiles,
         contextBusy: this.contextRpcBusy,
         toolbarReady: this.composerToolbarReady,
-        runtimeRouteLocked: this.runtimeRouteLocked(),
-        hasPermissionOptions: this.permissionOptions.length > 0,
+        runtimeRouteLocked: this.modelEntryLocked(),
+        hasPermissionOptions: this.permissionOptions.length > 0 || this.catalogExpired,
         hasAgentOptions: supportsSessionAgentSwitch(this.session(), this.sessionAgentSwitchSupported),
         hasModelOptions: (this.runtimeRouteLocked() || this.visibleModelOptions().length > 0
-          || this.canSwitchSessionAgent())
+          || this.canSwitchSessionAgent() || this.catalogExpired)
           && this.currentModelLabel().length > 0,
         permissionMode: this.effectivePermissionMode(),
         permissionLabel: this.currentPermissionModeLabel(),

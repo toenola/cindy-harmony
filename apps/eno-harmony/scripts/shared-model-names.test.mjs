@@ -14,13 +14,14 @@ const method = name => {
 const pill = page.match(/modelLabel: (pendingSessionModelLabel\([\s\S]*?\)),\n\s*effortLabel/)[1];
 const card = page.match(/Text\((this\.pendingModelLabel\(\))\)\n/)[1];
 const empty = page.match(/Text\((this\.contextRpcBusy.*'v160_task_no_models'\))\)\n/)[1];
+const watchNames = page.match(/this\.unsubs\.push\(AppServices\.instance\.modelDisplayNames\.onRestored\(.*\n/)?.[0] ?? '';
 const agentId = page.slice(page.indexOf('function modelAgentId('), page.indexOf('\n}', page.indexOf('function modelAgentId(')) + 2);
 const { isTransientRemoteError } = await import('data:text/javascript,' + encodeURIComponent(
   readFileSync(new URL('../entry/src/main/ets/core/tasks/homeActions.js', import.meta.url), 'utf8')));
 const models = read('core/tasks/TaskModels');
 const store = read('core/tasks/TaskStore');
 const unwrapAt = store.indexOf('export function unwrapInvokeResult(');
-const methods = ['currentModelOption', 'currentModelLabel', 'pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordPendingModelNames', 'refreshRemoteAgentCatalogs',
+const methods = ['currentModelOption', 'currentModelLabel', 'pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordMemberModelNames', 'refreshRemoteAgentCatalogs',
   'receivedCatalogEntryKey', 'nextAgentDeviceId', 'currentAgentDeviceId', 'loadPendingAgentSwitchIntent', 'loadProviderModelOptions',
   'clearProviderDisplay', 'selectComposerModel', 'optionAgentDeviceId', 'effectiveModelId', 'effectiveProviderId', 'shownShareCatalog',
   'retryShownShare', 'selectPickerSource'];
@@ -30,7 +31,7 @@ const code = [ets('core/tasks/ModelSpeed'), models.slice(models.indexOf('// ─�
   ets('core/tasks/SessionAgentSwitch'), ets('core/tasks/ModelDisplayNameCache'), ets('core/model-routing/ModelPickerPresentation'),
   ets('core/model-routing/ModelSourceRail'), agentId,
   'class Page {' + methods.map(method).join('\n') + '\npill() { return ' + pill + '; }\ncard() { return ' + card + '; }\nempty() { return '
-    + empty + '; }\n}'].join('\n');
+    + empty + '; }\nwatchNames() { ' + watchNames + ' }\n}'].join('\n');
 
 const MINUTE = 60000;
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -67,6 +68,7 @@ function phone(disk = new Map()) {
     WorkspacePreferenceStorage: class { get = async (key, fallback) => disk.get(key) ?? fallback; set = async (key, value) => { disk.set(key, value); }; },
     normalizeTaskTags: rows => rows, pluginHistory: () => undefined, isTransientRemoteError, DlInvokeOptions: class {},
     uiToast: (_, text) => toasts.push(text), pendingInteractionsBlockRemoteComposer: () => false, uiFontSize: size => size,
+    orcaCatalogModelName: () => '',
   };
   const api = Function(...Object.keys(globals), stripTypeScriptTypes(code, { mode: 'transform' })
     + '\nreturn { Page, ModelDisplayNameCache, RemoteAgentCatalogStore, RemoteSession, CatalogDisplayLease, remoteAgentModelOptions, addReceivedShareTiles };')(...Object.values(globals));
@@ -88,12 +90,14 @@ function phone(disk = new Map()) {
     isCreationBlockingRemoteOps: () => false, syncSafetyRetry() {}, cancelRoutingSelection() {}, finishSafetySwitch() {}, getUIContext: () => ({}),
     modelOptionIsCurrent: () => false, visibleFastModeCapability: () => false, modelEffortForRow: () => '', modelFastForRow: () => false,
     modelFastTierForRow: () => '', modelRuntimeKey: () => 'key', returnToComposerAfterModelSheet() {}, invokeFailureText: error => String(error),
-    retireCatalogs() {},
+    retireCatalogs() {}, dispatchWorkers: [], modelNamesRevision: 0, unsubs: [], catalogExpired: false,
   });
+  const render = () => { view.pill(); view.card(); };
+  view.watchNames();
   view.visibleModelOptions = () => api.remoteAgentModelOptions(view.remoteAgentCatalogList, 'claude-code', undefined, null);
-  app.remoteAgentCatalogs.onChanged(() => view.syncRemoteAgentCatalogs());
+  app.remoteAgentCatalogs.onChanged(() => { view.syncRemoteAgentCatalogs(); render(); });
   return { view, app, session, calls, toasts, replies, disk, api,
-    async open() { await app.modelDisplayNames.setAccountScope('me'); view.refreshRemoteAgentCatalogs(false); await settle(); },
+    async open() { await app.modelDisplayNames.setAccountScope('me'); view.refreshRemoteAgentCatalogs(false); await settle(); render(); },
     async pass(ms) {
       now += ms;
       const due = timers.filter(timer => timer.at <= now);
@@ -101,7 +105,8 @@ function phone(disk = new Map()) {
       due.forEach(timer => timer.run());
       await settle();
     },
-    async pend(intent) { replies['maker:get-session-agent-switch-intent'] = () => intent; await view.loadPendingAgentSwitchIntent(); },
+    async pend(intent) { replies['maker:get-session-agent-switch-intent'] = () => intent; await view.loadPendingAgentSwitchIntent(); render(); },
+    async readHost(agent) { await view.loadProviderModelOptions(agent); render(); },
     option: id => api.remoteAgentModelOptions(view.remoteAgentCatalogList, 'claude-code', undefined, null).find(row => row.id === id),
     count: channel => calls.filter(call => call[0] === channel).length,
   };
@@ -137,6 +142,7 @@ test('a shared model staged from another engine keeps its name after the catalog
 test('a cold start names shared models while the computer has not returned their catalog', async () => {
   const before = phone();
   await before.open();
+  await before.pend(opus);
   await settle();
   for (const reply of [() => new Promise(() => {}), () => new Error('[INVOKE_TIMEOUT] timed out'), () => ({ ready: true, shares: [share(null)] }),
     () => ({ ready: true, shares: [share(null, { hostOnline: false })] }), () => ({ ready: false, shares: [] })]) {
@@ -153,7 +159,7 @@ test('a cold start names the controlled computer\'s pending model unless its cat
   const before = phone();
   await before.open();
   await before.pend(luna);
-  await before.view.loadProviderModelOptions('claude-code');
+  await before.readHost('claude-code');
   assert.equal(before.view.card(), 'GPT-6-Luna');
   await settle();
   for (const [message, name] of [['[DEVICE_LINK_TIMEOUT] late', 'GPT-6-Luna'], ['[CHANNEL_NOT_ALLOWED] no', 'gpt-6-luna']]) {
@@ -161,9 +167,63 @@ test('a cold start names the controlled computer\'s pending model unless its cat
     t.replies['maker:provider:list'] = () => new Error(message);
     await t.open();
     await t.pend(luna);
-    await t.view.loadProviderModelOptions('claude-code');
+    await t.readHost('claude-code');
     assert.equal(t.view.card(), name, message);
   }
+});
+
+test('a large catalog of the controlled computer does not push out the name of the shared model in use', async () => {
+  const before = phone();
+  await before.open();
+  const many = Array.from({ length: 150 }, (_, index) => ['model-' + index, 'Model ' + index]);
+  before.replies['maker:provider:list'] = () => provider('claude-code', many);
+  await before.readHost('claude-code');
+  await settle();
+  const t = phone(before.disk);
+  t.replies['maker:provider-share:received-catalogs'] = () => new Error('[INVOKE_TIMEOUT] timed out');
+  await t.open();
+  assert.equal(t.view.currentModelLabel(), 'Sonnet 5.6');
+});
+
+test('the model in use outlives two hundred newer names', async () => {
+  const names = new (phone().api.ModelDisplayNameCache)();
+  await names.setAccountScope('me');
+  for (let index = 0; index < 200; index++) {
+    names.display('pc', 'anthropic', 'claude-code', 'claude-opus-5-6', 'Opus 5.6', false);
+    names.display('pc', 'p', 'codex', 'model-' + index, 'Model ' + index, false);
+  }
+  assert.equal(names.display('pc', 'anthropic', 'claude-code', 'claude-opus-5-6', '', true), 'Opus 5.6');
+});
+
+test('an open task redraws its model name once the saved names are back', async () => {
+  const before = phone();
+  await before.open();
+  await settle();
+  const t = phone(before.disk);
+  t.replies['maker:provider-share:received-catalogs'] = () => new Promise(() => {});
+  t.view.refreshRemoteAgentCatalogs(false);
+  assert.equal(t.view.currentModelLabel(), 'claude-sonnet-5-6');
+  await t.app.modelDisplayNames.setAccountScope('me');
+  assert.equal(t.view.modelNamesRevision, 1);
+  assert.equal(t.view.currentModelLabel(), 'Sonnet 5.6');
+});
+
+test('a shared model reads its catalog again after a reconnect, once per connection', async () => {
+  const t = phone();
+  t.replies['maker:provider-share:received-catalogs'] = () => new Error('[INVOKE_TIMEOUT] timed out');
+  await t.open();
+  t.view.refreshRemoteAgentCatalogs(false);
+  await settle();
+  assert.equal(t.count('maker:provider-share:received-catalogs'), 1);
+  t.replies['maker:provider-share:received-catalogs'] = () => ({ ready: true, shares: [share(catalog())] });
+  t.app.moduleScope = 'reconnected';
+  t.app.remoteAgentCatalogs.resetConnection();
+  t.view.refreshRemoteAgentCatalogs(false);
+  await settle();
+  t.view.refreshRemoteAgentCatalogs(false);
+  await settle();
+  assert.equal(t.count('maker:provider-share:received-catalogs'), 2);
+  assert.equal(t.view.currentModelLabel(), 'Sonnet 5.6');
 });
 
 test('a read that returns the share without its catalog keeps the models until their own deadline', async () => {
@@ -200,7 +260,7 @@ test('picking another model of the same share replaces the pending model at once
   const t = phone();
   await t.open();
   await t.pend(luna);
-  await t.view.loadProviderModelOptions('claude-code');
+  await t.readHost('claude-code');
   assert.equal(t.view.pill(), 'v139_model_pending_send · GPT-6-Luna');
   t.replies['maker:set-model'] = () => {
     t.replies['maker:get-session-agent-switch-intent'] = () => ({ ...opus, agentDeviceId: undefined, sameAgentSelection: true });

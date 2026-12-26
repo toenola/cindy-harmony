@@ -18,7 +18,7 @@ const fn = (source, name) => {
 const models = ets('core/tasks/TaskModels');
 const code = [fn(models, 'recordOrEmpty'), fn(models, 'readStr'), ets('core/files/WorkdirFiles'), ets('core/files/TransferCache'),
   ets('core/files/WorkdirDownloadState'), ets('core/files/InlineFile'), ets('core/files/WorkdirDownload'), ets('core/files/WorkdirSystemDownload'),
-  'class Browser {' + ['search', 'applyIndex', 'sizedEntry', 'stopDownload', 'downloadFile', 'restoreDownload', 'readPreview'].map(method).join('\n') + '}',
+  'class Browser {' + ['search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'downloadFile', 'restoreDownload', 'readPreview'].map(method).join('\n') + '}',
 ].join('\n');
 
 const MB = 1024 * 1024;

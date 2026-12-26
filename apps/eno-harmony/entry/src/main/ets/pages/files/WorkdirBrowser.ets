@@ -1,5 +1,6 @@
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../../components/common/PaneSheetScroll';
 import { FileMediaPlayer } from '../../components/common/FileMediaPlayer';
+import { DrawerGesture } from '../../components/common/TaskDrawer';
 import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
 import { glassTint, FloatingGlass } from '../../components/common/UiSurfaceModifiers';
@@ -220,6 +221,8 @@ export struct WorkdirBrowser {
   private searchTimer: number = -1;
   private index: string[] | null = null;
   private indexRun: Promise<string[]> | null = null;
+  private indexSeq: number = 0;
+  private indexStale: boolean = false;
   private cache: Map<string, WorkdirEntry[]> = new Map();
   private offWatch?: () => void;
   private offStatus?: () => void;
@@ -415,8 +418,9 @@ export struct WorkdirBrowser {
         if (this.cache.size > 24) this.cache.delete(this.cache.keys().next().value as string);
         // Desktop's filename index is independent of directory visibility.
         if (this.lastListedIgnored === showIgnored) {
-          this.index = null;
-          if (this.searching && !this.contents) this.search();
+          if (!this.searching || this.contents) this.index = null;
+          else if (this.preview !== null) this.indexStale = true;
+          else void this.refreshIndex();
         }
         this.lastListedIgnored = showIgnored;
       })
@@ -451,26 +455,16 @@ export struct WorkdirBrowser {
     this.searchSummary = '';
     if (!this.searching || !this.current()) return;
     if (!this.contents) {
-      if (!this.index && !this.indexRun) {
-        const request = new WorkdirRequest('listAllFiles', this.workdir);
-        request.cap = 20000;
-        this.indexRun = this.call(request, () => this.searching && !this.contents).then((value: Object | undefined): string[] => {
-          const files = recordOrEmpty(value)['files'];
-          return Array.isArray(files) ? (files as string[]) : [];
-        });
-      }
+      if (this.indexStale) { this.indexStale = false; this.index = null; }
       if (this.index) { this.applyIndex(this.index, query); return; }
-      const run = this.indexRun;
-      if (!run) return;
       this.searchPending = true;
-      void run.then((files: string[]): void => {
+      void this.readIndex().then((files: string[]): void => {
         if (!this.current()) return;
         this.index = files;
         if (current()) this.applyIndex(files, query);
       }).catch((error: Error): void => {
         if (this.current() && current()) this.error = this.failure(error);
       }).finally((): void => {
-        if (this.indexRun === run) this.indexRun = null;
         if (current()) this.searchPending = false;
       });
       return;
@@ -504,6 +498,37 @@ export struct WorkdirBrowser {
         if (current()) this.searchPending = false;
       });
     }, 450);
+  }
+
+  private readIndex(): Promise<string[]> {
+    if (this.indexRun) return this.indexRun;
+    const request = new WorkdirRequest('listAllFiles', this.workdir);
+    request.cap = 20000;
+    const run: Promise<string[]> = this.call(request, () => this.searching && !this.contents).then((value: Object | undefined): string[] => {
+      const files = recordOrEmpty(value)['files'];
+      return Array.isArray(files) ? (files as string[]) : [];
+    }).finally((): void => {
+      if (this.indexRun === run) this.indexRun = null;
+    });
+    this.indexRun = run;
+    return run;
+  }
+
+  private async refreshIndex(): Promise<void> {
+    const seq = ++this.indexSeq;
+    this.indexStale = false;
+    try {
+      if (this.indexRun) await this.indexRun.catch((): string[] => []);
+      if (seq !== this.indexSeq) return;
+      const files = await this.readIndex();
+      if (seq !== this.indexSeq || !this.current()) return;
+      this.index = files;
+      if (this.searching && !this.contents) this.applyIndex(files, this.query.trim());
+    } catch (error) {
+      if (seq !== this.indexSeq || !this.current()) return;
+      if (!this.searching || this.contents) this.index = null;
+      else if (!this.index) this.error = this.failure(error as Error);
+    }
   }
 
   private failure(error: Error): string {
@@ -920,11 +945,11 @@ export struct WorkdirBrowser {
             .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
         }
         if (this.downloadPhase === 'preparing' || this.downloadPhase === 'downloading') {
-          this.pillButton($r('app.string.workdir_download_cancel'), true, (): void => this.stopDownload(false))
+          UiActionButton({ label: $r('app.string.workdir_download_cancel'), onAction: (): void => this.stopDownload(false) })
         } else if (!this.downloadPhase && this.downloadError) {
-          this.pillButton(this.downloadReady ? $r('app.string.workdir_download_save_action') : $r('app.string.workdir_download_retry'), true, (): void => {
-            if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry);
-          })
+          UiActionButton({
+            label: this.downloadReady ? $r('app.string.workdir_download_save_action') : $r('app.string.workdir_download_retry'),
+            onAction: (): void => { if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry); } })
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -1331,6 +1356,7 @@ export struct WorkdirBrowser {
     else if (this.preview !== null) {
       this.preview = null; ++this.previewSeq;
       this.modelLease?.dispose(); this.modelLease = null;
+      if (this.indexStale) void this.refreshIndex();
     }
     else if (this.searching) { this.searching = false; ++this.searchSeq; }
     else if (this.path) this.go(workdirParent(this.path));
@@ -1417,12 +1443,6 @@ export struct WorkdirBrowser {
     .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
   }
 
-  /** 预览底部、搜索切换等文字操作：中性胶囊，44vp 高。 */
-  @Builder
-  pillButton(label: ResourceStr, enabled: boolean, action: () => void) {
-    UiActionButton({ label: label, actionEnabled: enabled, onAction: action })
-  }
-
   private showStats(): boolean {
     return !this.searching && this.preview === null && !this.drawing && this.entries.length > 0;
   }
@@ -1440,7 +1460,7 @@ export struct WorkdirBrowser {
     Refresh({ refreshing: this.pullRefreshing }) {
     if (this.searching && this.searchPending) {
       Column().width('100%').height('100%')
-    } else if (this.loading && this.entries.length === 0) {
+    } else if (this.loading && this.entries.length === 0 && !this.searching) {
       Column() {
         LoadingProgress().width(28).height(28)
         Blank()
@@ -1494,13 +1514,14 @@ export struct WorkdirBrowser {
         }).layoutWeight(1)
       } else if (this.preview !== null) {
         Column() { this.previewContent() }.width('100%').layoutWeight(1)
+          .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
           .gesture(SwipeGesture({ direction: SwipeDirection.Horizontal })
             .onAction((event: GestureEvent): void => {
               if (this.previewKind !== 'model') this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
             }))
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
           if (this.siblings.length > 1) {
-            this.pillButton('上一项', this.canPage(-1), (): void => this.pagePreview(-1))
+            UiActionButton({ label: '上一项', actionEnabled: this.canPage(-1), onAction: (): void => this.pagePreview(-1) })
           }
           UiActionButton({ label: $r('app.string.workdir_download'), actionEnabled: !this.downloadPhase,
             onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
@@ -1510,7 +1531,7 @@ export struct WorkdirBrowser {
               onAction: (): void => { void this.openDrawing(); } })
           }
           if (this.siblings.length > 1) {
-            this.pillButton('下一项', this.canPage(1), (): void => this.pagePreview(1))
+            UiActionButton({ label: '下一项', actionEnabled: this.canPage(1), onAction: (): void => this.pagePreview(1) })
           }
         }.width('100%')
       } else {

@@ -10,11 +10,11 @@ const method = name => {
   const start = browser.search(new RegExp('^  private (?:async )?' + name + '\\(', 'm'));
   return start < 0 ? '' : browser.slice(start, browser.indexOf('\n  }\n', start) + 5);
 };
-const button = label => browser.match(new RegExp("(?:if \\([^\\n]*\\{\\s*)?this\\.pillButton\\('" + label + "'[^\\n]*\\n(?:\\s*\\}\\n)?"))[0];
+const button = label => browser.match(new RegExp("if \\([^\\n]*\\{\\s*UiActionButton\\(\\{ label: '" + label + "'[^\\n]*\\n\\s*\\}\\n"))[0];
 const models = read('core/tasks/TaskModels');
 const helper = name => models.slice(models.indexOf('function ' + name + '('), models.indexOf('\n}', models.indexOf('function ' + name + '(')) + 2);
 const code = [helper('recordOrEmpty'), helper('readStr'), helper('readNum'), read('core/files/WorkdirFiles').replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, ''),
-  'class Browser {' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'rows', 'sorted', 'go'].map(method).join('\n')
+  'const UiActionButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'rows', 'sorted', 'go'].map(method).join('\n')
     + '\nbar() {\n' + button('上一项') + button('下一项') + '}\n}'].join('\n');
 const { Browser, WorkdirEntry } = Function(stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry };')();
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -22,7 +22,6 @@ const file = (name, more = {}) => ({ name, relPath: 'docs/' + name, type: 'file'
 
 function phone(listing) {
   const requests = [];
-  let buttons;
   const page = Object.assign(new Browser(), {
     workdir: '/work', path: '', entries: [], matches: [], siblings: [], sort: 'name', searching: true, preview: null, previewSeq: 0,
     searchSeq: 0, thumbVisible: new Map(), cache: new Map(), current: () => true, reload() {},
@@ -33,10 +32,9 @@ function phone(listing) {
       if (!current()) throw new Error('OWNER_CHANGED');
       return value;
     },
-    pillButton(label, enabled, press) { buttons.push([label, enabled, press]); },
   });
-  const bar = () => { buttons = []; page.bar(); return buttons.map(([label, enabled]) => [label, enabled]); };
-  return { page, requests, bar, press(label) { bar(); buttons.find(row => row[0] === label)[2](); } };
+  const bar = () => { Browser.shown = []; page.bar(); return Browser.shown.map(row => [row.label, row.actionEnabled]); };
+  return { page, requests, bar, press(label) { bar(); Browser.shown.find(row => row.label === label).onAction(); } };
 }
 const hit = (path, line = 0) => new WorkdirEntry(path.split('/').pop(), path, false, 0, 0, line);
 const entries = [file('c.md'), file('a.md'), { ...file('sub'), type: 'directory' }, file('b.md')];
