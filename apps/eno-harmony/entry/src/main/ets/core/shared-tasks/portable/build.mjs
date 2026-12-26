@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const harmony = path.resolve(here, '../../../../../../..');
 const root = path.resolve(harmony, '../..');
-const upstream = 'da4d1b1d75';
+const upstream = 'f7fe17e99a';
 const snapshot = path.join(harmony, '.cache/shared-task-portable-' + upstream);
 mkdirSync(snapshot, { recursive: true });
 const archive = spawnSync('git', ['archive', upstream, 'packages/agent-net/src', 'packages/agent-net-protocol/src',

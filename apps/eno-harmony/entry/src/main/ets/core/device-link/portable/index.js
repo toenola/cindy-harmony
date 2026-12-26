@@ -1476,8 +1476,15 @@ function isViewPackageBlockRequest(channel, args) {
   const operation = args?.[1];
   return channel === "maker:mcp-apps:v1" && !!operation && typeof operation === "object" && "op" in operation && operation.op === "package-read";
 }
+function isSubscriptionAccountsRead(args) {
+  if (!args || args.length !== 1) return false;
+  const request = args[0];
+  if (!request || typeof request !== "object" || Array.isArray(request)) return false;
+  return request.action === "read";
+}
 function isBackgroundInvoke(channel, args) {
   if (BACKGROUND_INVOKE_CHANNELS.has(channel) || isViewPackageBlockRequest(channel, args)) return true;
+  if (channel === "maker:subscription-accounts") return isSubscriptionAccountsRead(args);
   if (channel === REMOTE_DESKTOP_CHANNEL) {
     const request2 = args?.[0];
     if (!request2 || typeof request2 !== "object" || Array.isArray(request2)) return false;
@@ -1569,6 +1576,9 @@ var CONTROLLER_COALESCIBLE_LISTING_CHANNELS = /* @__PURE__ */ new Set([
   "maker:list-agent-skills",
   "maker:list-available-agents",
   "maker:list-plugin-engines",
+  "maker:subscription-accounts",
+  COMPOSER_DRAFT_GET_CHANNEL,
+  "maker:get-pending-interactions",
   "maker:remote-resources:manifest",
   REMOTE_RESOURCE_LIST_CHANNEL
 ]);
@@ -1604,6 +1614,20 @@ function normalizeRemoteListingArgsKey(channel, args, options) {
   if (channel === "maker:provider:list") {
     if (isLiveProviderShareProbe(rawArgs[0])) return null;
     return serializeListingKey(channel, rawArgs);
+  }
+  if (channel === "maker:subscription-accounts") {
+    if (rawArgs.length !== 1 || !isPlainRecord(rawArgs[0]) || rawArgs[0].action !== "read") return null;
+    const entries = [];
+    for (const key4 of Object.keys(rawArgs[0]).sort()) {
+      const value = rawArgs[0][key4];
+      if (value === void 0) continue;
+      entries.push([key4, value]);
+    }
+    return serializeListingKey(channel, [Object.fromEntries(entries)]);
+  }
+  if (channel === COMPOSER_DRAFT_GET_CHANNEL || channel === "maker:get-pending-interactions") {
+    if (rawArgs.length !== 1 || typeof rawArgs[0] !== "string" || rawArgs[0].length === 0) return null;
+    return serializeListingKey(channel, [rawArgs[0]]);
   }
   if (channel === "maker:model-catalog:read") {
     if (rawArgs.length !== 1 || !isPlainRecord(rawArgs[0])) return null;
@@ -1757,6 +1781,7 @@ function normalizeRemoteListingArgsKey(channel, args, options) {
 // ../../packages/device-link/src/invokeScheduler.ts
 var MAX_ACTIVE = 12;
 var MAX_BACKGROUND_ACTIVE = 4;
+var MAX_BACKGROUND_BULK_ACTIVE = Math.max(1, MAX_BACKGROUND_ACTIVE - 2);
 var TASK_READ_RESERVE = 2;
 var MAX_FILE_ACTIVE = MAX_ACTIVE - MAX_BACKGROUND_ACTIVE - TASK_READ_RESERVE;
 
@@ -1771,10 +1796,12 @@ var CATALOG_SOURCE_PUSH_CHANNELS = /* @__PURE__ */ new Set([
 var SNAPSHOT_CHARACTER_BUDGET = 8 * 1024 * 1024;
 
 // ../../packages/device-link/src/listingReadCoalescer.ts
+var SUBSCRIPTION_ACCOUNTS_CHANGED_CHANNEL = "subscription-accounts:changed";
 var CATALOG_INVALIDATION_PUSH_CHANNELS = /* @__PURE__ */ new Set([
   ...CATALOG_SOURCE_PUSH_CHANNELS,
   PLUGIN_ENGINES_CHANGED_CHANNEL,
-  CONTROLLED_PLUGIN_ENGINES_CHANGED_CHANNEL
+  CONTROLLED_PLUGIN_ENGINES_CHANGED_CHANNEL,
+  SUBSCRIPTION_ACCOUNTS_CHANGED_CHANNEL
 ]);
 
 // ../../packages/device-link/src/sessionMessageReuse.ts
@@ -3483,9 +3510,14 @@ function isUsableIpv6Candidate(address) {
   if (/^(fe[89ab][0-9a-f]:|ff)/i.test(address)) return false;
   return true;
 }
-function candidatePriorityRank(address) {
+function isVpnCandidate(address, interfaceName = "") {
+  return /^(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c:a1e0:)/i.test(address) || /^(tailscale|utun|tun|tap|wg|wireguard|zerotier|zt|vpn)/i.test(interfaceName);
+}
+function candidatePriorityRank(address, interfaceName = "") {
+  if (isVpnCandidate(address, interfaceName)) return -1;
   const priv = isPrivateCandidateAddress(address);
   const v6 = address.includes(":");
+  if (priv && /^(docker|br-|br\d|veth|vboxnet|vmnet|virbr|bridge|vEthernet)/i.test(interfaceName)) return 4;
   if (!priv && !v6) return 0;
   if (!priv && v6) return 1;
   if (priv && !v6) return 2;
@@ -5383,7 +5415,7 @@ var AgentNetSocket = class extends SocketEvents {
     }
     this.reconnectRelayNow(!!old);
   }
-  resetSessionsAfterSuspend() {
+  resetSessionsAfterSuspend(options) {
     if (this.closed) return;
     for (const [id, peer] of [...this.peers]) {
       const key3 = this.sessionKeys.get(id);
@@ -5394,7 +5426,7 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onPathChanged?.(id, null);
       peer.channel.close({ drain: false });
     }
-    this.replaceRelayConnection({ resetWebRtcBackoff: false });
+    this.replaceRelayConnection(options ?? { resetWebRtcBackoff: false });
     this.dialRoster();
   }
   reconnectRelayNow(force) {
@@ -7544,189 +7576,6 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
   }
 };
 
-// ../../packages/agent-net/src/doh.ts
-var DOH_TIMEOUT_MS = 2e3;
-var SYSTEM_LOOKUP_TIMEOUT_MS = 3e3;
-var MAX_DOH_BODY_BYTES = 16 * 1024;
-var FETCH_DOH_ENDPOINTS = [
-  { url: (host) => `https://223.5.5.5/resolve?name=${encodeURIComponent(host)}&type=A` },
-  {
-    url: (host) => `https://1.1.1.1/dns-query?name=${encodeURIComponent(host)}&type=A`,
-    headers: { accept: "application/dns-json" }
-  }
-];
-var inFlightFetchDoh = /* @__PURE__ */ new Map();
-function isIpv4Literal(address) {
-  const parts = address.split(".");
-  if (parts.length !== 4) return false;
-  for (const part of parts) {
-    if (part.length === 0 || part.length > 3) return false;
-    if (part.length > 1 && part.charCodeAt(0) === 48) return false;
-    let value = 0;
-    for (let i = 0; i < part.length; i++) {
-      const code = part.charCodeAt(i);
-      if (code < 48 || code > 57) return false;
-      value = value * 10 + (code - 48);
-    }
-    if (value > 255) return false;
-  }
-  return true;
-}
-function isFakeIp(address) {
-  if (!isIpv4Literal(address)) return false;
-  const first = address.indexOf(".");
-  const second = address.indexOf(".", first + 1);
-  if (Number(address.slice(0, first)) !== 198) return false;
-  const octet = Number(address.slice(first + 1, second));
-  return octet === 18 || octet === 19;
-}
-function splitHostPort(server2) {
-  if (server2.startsWith("[")) {
-    const close = server2.indexOf("]:");
-    if (close > 1) return [server2.slice(1, close), Number(server2.slice(close + 2))];
-    return ["", Number.NaN];
-  }
-  const index = server2.lastIndexOf(":");
-  if (index <= 0) return ["", Number.NaN];
-  return [server2.slice(0, index), Number(server2.slice(index + 1))];
-}
-function parseDohIpv4All(body) {
-  let parsed;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return [];
-  }
-  if (parsed.Status !== 0 || !Array.isArray(parsed.Answer)) return [];
-  const addresses = [];
-  for (const record of parsed.Answer) {
-    if (!record || typeof record !== "object") continue;
-    const { type, data } = record;
-    if (type === 1 && typeof data === "string" && isIpv4Literal(data) && !isFakeIp(data) && !addresses.includes(data)) {
-      addresses.push(data);
-    }
-  }
-  return addresses;
-}
-function selectRelayServerAddress(current, candidates, preferAlternate = false) {
-  if (candidates.length === 0) return null;
-  if (current === null || !candidates.includes(current)) return candidates[0] ?? null;
-  if (!preferAlternate) return current;
-  const ordered = [...new Set(candidates)].sort();
-  const idx = ordered.indexOf(current);
-  return ordered[(idx + 1) % ordered.length] ?? current;
-}
-function resolveHostsViaFetchDoh(host, options = {}) {
-  const fetchFn = options.fetchImpl ?? globalThis.fetch;
-  if (typeof fetchFn !== "function") return Promise.resolve([]);
-  const timeoutMs = options.timeoutMs ?? DOH_TIMEOUT_MS;
-  return new Promise((resolve) => {
-    const controllers = [];
-    let remaining = FETCH_DOH_ENDPOINTS.length;
-    let settled = false;
-    const settle = (value) => {
-      if (settled) return;
-      settled = true;
-      for (const controller of controllers) {
-        try {
-          controller.abort();
-        } catch {
-        }
-      }
-      resolve(value);
-    };
-    for (const endpoint3 of FETCH_DOH_ENDPOINTS) {
-      const controller = new AbortController();
-      controllers.push(controller);
-      const timer = setTimeout(() => {
-        try {
-          controller.abort();
-        } catch {
-        }
-      }, timeoutMs);
-      timer.unref?.();
-      void (async () => {
-        try {
-          const response = await fetchFn(endpoint3.url(host), {
-            method: "GET",
-            headers: endpoint3.headers,
-            signal: controller.signal
-          });
-          if (!response.ok) return [];
-          const body = await response.text();
-          if (body.length > MAX_DOH_BODY_BYTES) return [];
-          return parseDohIpv4All(body);
-        } catch {
-          return [];
-        } finally {
-          clearTimeout(timer);
-        }
-      })().then((addresses) => {
-        if (addresses.length > 0) {
-          settle(addresses);
-          return;
-        }
-        remaining -= 1;
-        if (remaining === 0) settle([]);
-      });
-    }
-  });
-}
-function resolveFetchDohAllDeduplicated(host, options) {
-  if (options.fetchImpl) return resolveHostsViaFetchDoh(host, options);
-  const existing = inFlightFetchDoh.get(host);
-  if (existing) return existing;
-  const pending = resolveHostsViaFetchDoh(host, options).catch(() => []).finally(() => {
-    if (inFlightFetchDoh.get(host) === pending) inFlightFetchDoh.delete(host);
-  });
-  inFlightFetchDoh.set(host, pending);
-  return pending;
-}
-function formatHostPort(address, port) {
-  return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
-}
-async function resolveUdpServerCandidatesPortable(server2, options) {
-  const [host, port] = splitHostPort(server2);
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return [server2];
-  if (isIpv4Literal(host) || host.includes(":")) return [server2];
-  const timeoutMs = options.timeoutMs ?? SYSTEM_LOOKUP_TIMEOUT_MS;
-  let timer;
-  const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-    timer.unref?.();
-  });
-  let rawAddresses;
-  try {
-    const lookupPromise = options.systemLookupAll ? Promise.resolve(options.systemLookupAll(host)).catch(() => []) : Promise.resolve(options.systemLookup(host)).then((addr) => addr ? [addr] : []).catch(() => []);
-    rawAddresses = await Promise.race([lookupPromise, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-  const addresses = [];
-  for (const addr of rawAddresses ?? []) {
-    if (typeof addr === "string" && addr.length > 0 && !addresses.includes(addr)) addresses.push(addr);
-  }
-  if (addresses.length === 0) return [server2];
-  if (!addresses.every((addr) => isFakeIp(addr))) {
-    return addresses.filter((addr) => !isFakeIp(addr)).map((addr) => formatHostPort(addr, port));
-  }
-  let realRaw;
-  if (options.resolveAllReal) {
-    realRaw = await Promise.resolve(options.resolveAllReal(host)).catch(() => []);
-  } else if (options.resolveReal) {
-    const one = await Promise.resolve(options.resolveReal(host)).catch(() => null);
-    realRaw = one ? [one] : [];
-  } else {
-    realRaw = await resolveFetchDohAllDeduplicated(host, { fetchImpl: options.fetchImpl, timeoutMs: options.dohTimeoutMs });
-  }
-  const real = [];
-  for (const addr of realRaw) {
-    if (typeof addr === "string" && isIpv4Literal(addr) && !isFakeIp(addr) && !real.includes(addr)) real.push(addr);
-  }
-  const chosen = real.length > 0 ? real : addresses;
-  return chosen.map((addr) => formatHostPort(addr, port));
-}
-
 // ../../packages/agent-net/src/pathRouter.ts
 var STANDBY_INITIAL_MEASURE_MS = 2e3;
 var PATH_RTT_STALE_MS = 12e4;
@@ -7754,7 +7603,8 @@ var AUTO_CONFIRM_MS = 5e3;
 var RETURN_TO_RELAY_WAITS_MS = [3e4, 6e4, 12e4, 3e5, 6e5];
 var RETURN_TO_RELAY_RESET_MS = 12e4;
 var RELAY_LEG_STABLE_MS = 3e4;
-var DIRECT_STALL_RELAY_HOLD_MS = 3e4;
+var DIRECT_STALL_RELAY_HOLD_BACKOFF_MS = [3e4, 6e4, 12e4, 3e5];
+var DIRECT_STALL_STREAK_RESET_MS = 3e5;
 var RTT_SAMPLE_MIN_GAP_MS = 1e3;
 function autoRelaySwitchMarginMs(relayRttMs) {
   return Math.min(
@@ -7777,6 +7627,9 @@ function decideAutoPreferRelay(input) {
 }
 function isPathPreference(value) {
   return value === "auto" || value === "direct" || value === "relay";
+}
+function prioritizeVpn(candidates) {
+  return [...candidates].sort((a2, b) => Number(isVpnCandidate(b.address)) - Number(isVpnCandidate(a2.address)));
 }
 var sameAddress = (a2, b) => a2 !== null && b !== null && a2.address === b.address && a2.port === b.port;
 function isPeerRelayVia(value) {
@@ -7832,7 +7685,11 @@ var PathRouter = class {
     __publicField(this, "onRelaySince", null);
     __publicField(this, "returnAttempts", 0);
     __publicField(this, "relayLegChangedAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "relayUdpStableSince", Number.NEGATIVE_INFINITY);
+    __publicField(this, "lastRelayDegradeAt", Number.NEGATIVE_INFINITY);
     __publicField(this, "directStallUntil", Number.NEGATIVE_INFINITY);
+    __publicField(this, "directStallStreak", 0);
+    __publicField(this, "lastDirectStallAt", Number.NEGATIVE_INFINITY);
   }
   start() {
     this.running = true;
@@ -7922,6 +7779,7 @@ var PathRouter = class {
           this.reprobeStep = Math.min(this.reprobeStep + 1, REPROBE_BACKOFF_MULTIPLIERS.length - 1);
         }
         if (current === "relay") {
+          this.port.onRelayReprobe?.();
           this.relayReprobeTicks += 1;
           this.maybeReportRelayBlocker();
         }
@@ -7965,12 +7823,19 @@ var PathRouter = class {
   }
   onRelayDegradedToWebSocket() {
     if (this.port.closed()) return false;
+    const now2 = this.now();
+    const stableUdp = this.relayUdpStableSince === Number.NEGATIVE_INFINITY || now2 - this.relayUdpStableSince >= RELAY_LEG_STABLE_MS;
+    const repeatDegrade = now2 - this.lastRelayDegradeAt < AUTO_SWITCH_STREAK_RESET_MS;
+    const recentAutoSwitch = now2 - this.lastAutoSwitchAt < AUTO_SWITCH_COOLDOWN_MS;
+    this.lastRelayDegradeAt = now2;
+    this.relayUdpStableSince = Number.NEGATIVE_INFINITY;
     this.reprobeStep = 0;
-    this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
-    this.autoSwitchStreak = 0;
+    if (stableUdp && !repeatDegrade && !recentAutoSwitch) {
+      this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+      this.autoSwitchStreak = 0;
+    }
     if (this.running) this.scheduleReprobe();
     if (this.port.path() !== "relay") return false;
-    const now2 = this.now();
     if (now2 - this.lastRelayDegradeProbeAt < this.reprobeMs) return false;
     if (this.effectivePreferRelay()) {
       this.lastRelayDegradeProbeAt = now2;
@@ -7982,8 +7847,13 @@ var PathRouter = class {
     this.probeCandidates();
     return true;
   }
+  appendCandidates(candidates) {
+    if (!candidates.length) return;
+    if (this.nextCandidate === 0) this.nextCandidate = this.candidates.length;
+    this.candidates.push(...candidates);
+  }
   setCandidates(candidates) {
-    this.candidates = candidates;
+    this.candidates = prioritizeVpn(candidates);
     this.nextCandidate = 0;
     this.probeRoundsAttempted = 0;
     this.directProbeAnswered = false;
@@ -8023,7 +7893,11 @@ var PathRouter = class {
     if (!isPeerRelayVia(message.relayVia)) return;
     const previous = this.peerRelayVia;
     this.peerRelayVia = message.relayVia;
-    if (previous !== message.relayVia) this.relayLegChangedAt = this.now();
+    const now2 = this.now();
+    if (previous !== message.relayVia) {
+      this.relayLegChangedAt = now2;
+      if (message.relayVia === "udp") this.relayUdpStableSince = now2;
+    }
     if (previous === "udp" && message.relayVia === "websocket") this.onRelayDegradedToWebSocket();
   }
   announceRelayVia() {
@@ -8032,7 +7906,9 @@ var PathRouter = class {
     if (via === null || via === this.announcedRelayVia) return false;
     const previous = this.announcedRelayVia;
     this.announcedRelayVia = via;
-    this.relayLegChangedAt = this.now();
+    const now2 = this.now();
+    this.relayLegChangedAt = now2;
+    if (via === "udp") this.relayUdpStableSince = now2;
     this.port.writeControl(`${JSON.stringify({ relayVia: via })}
 `);
     if (previous === "udp" && via === "websocket") return this.onRelayDegradedToWebSocket();
@@ -8054,7 +7930,14 @@ var PathRouter = class {
     if (this.effectivePreferDirect()) return false;
     const relay = this.port.relayAddress();
     if (!relay) return false;
-    this.directStallUntil = Math.max(this.directStallUntil, this.now() + DIRECT_STALL_RELAY_HOLD_MS);
+    const now2 = this.now();
+    if (now2 - this.lastDirectStallAt >= DIRECT_STALL_STREAK_RESET_MS || now2 - this.directSince >= DIRECT_STALL_STREAK_RESET_MS) {
+      this.directStallStreak = 0;
+    }
+    const holdMs = DIRECT_STALL_RELAY_HOLD_BACKOFF_MS[Math.min(this.directStallStreak, DIRECT_STALL_RELAY_HOLD_BACKOFF_MS.length - 1)];
+    this.directStallStreak = Math.min(this.directStallStreak + 1, DIRECT_STALL_RELAY_HOLD_BACKOFF_MS.length - 1);
+    this.lastDirectStallAt = now2;
+    this.directStallUntil = Math.max(this.directStallUntil, now2 + holdMs);
     this.cancelFallbackReprobe();
     this.reprobeStep = 0;
     if (this.running) this.scheduleReprobe();
@@ -8193,6 +8076,9 @@ var PathRouter = class {
     this.pendingPeerReleaseSince = null;
     this.returnAttempts = 0;
     this.offRelaySince = null;
+    this.directStallStreak = 0;
+    this.lastDirectStallAt = Number.NEGATIVE_INFINITY;
+    this.lastRelayDegradeAt = Number.NEGATIVE_INFINITY;
     this.clearDirectStallHold("none");
     if (preference !== "auto") {
       this.autoPreferRelay = false;
@@ -8220,7 +8106,12 @@ var PathRouter = class {
     this.returnAttempts = 0;
     this.offRelaySince = null;
     const keepDirectStallHold = this.port.path() === "direct" && this.now() < this.directStallUntil && this.effectivePreferRelay();
-    if (!keepDirectStallHold) this.clearDirectStallHold("sync");
+    if (!keepDirectStallHold) {
+      this.directStallStreak = 0;
+      this.lastDirectStallAt = Number.NEGATIVE_INFINITY;
+      this.clearDirectStallHold("sync");
+    }
+    this.lastRelayDegradeAt = Number.NEGATIVE_INFINITY;
     this.nextCandidate = 0;
     this.resetRelayDiagnostics();
     this.reprobeStep = 0;
@@ -8434,6 +8325,237 @@ var PathRouter = class {
   }
 };
 
+// ../../packages/agent-net/src/candidates.ts
+var BATCH_SIZE = 16;
+var MAX_BATCHES = 8;
+function normalizeCandidates(found, publicOnly) {
+  const seen = /* @__PURE__ */ new Set();
+  const rank = (item) => candidatePriorityRank(item.address, item.interfaceName);
+  return found.filter((item) => item.address.length <= 128 && (!publicOnly || !isPrivateCandidateAddress(item.address))).sort((a2, b) => rank(a2) - rank(b)).filter(({ address, port }) => {
+    const key3 = `${address}|${port}`;
+    if (seen.has(key3)) return false;
+    seen.add(key3);
+    return true;
+  }).slice(0, BATCH_SIZE * MAX_BATCHES).map(({ address, port }) => ({ address, port }));
+}
+var CandidateExchange = class {
+  constructor() {
+    __publicField(this, "pending", []);
+    __publicField(this, "remaining", 0);
+  }
+  start(candidates) {
+    const first = [];
+    this.pending = [];
+    const privateLimit = Math.max(2, candidates.length - BATCH_SIZE * (MAX_BATCHES - 1));
+    let privateV6 = 0;
+    for (const candidate of candidates) {
+      const ula = candidate.address.includes(":") && isPrivateCandidateAddress(candidate.address);
+      const inFirstRound = first.length < PROBES_PER_ROUND;
+      if (inFirstRound || first.length < BATCH_SIZE && (!ula || privateV6 < privateLimit)) {
+        first.push(candidate);
+        if (ula) privateV6++;
+      } else if (this.pending.length < BATCH_SIZE * (MAX_BATCHES - 1)) {
+        this.pending.push(candidate);
+      }
+    }
+    return first;
+  }
+  supplement(write) {
+    if (this.pending.length) write(JSON.stringify({ additionalCandidates: this.pending.splice(0, BATCH_SIZE) }) + "\n");
+  }
+  read(message, allowed) {
+    const append = !Array.isArray(message.candidates);
+    const raw = append ? message.additionalCandidates : message.candidates;
+    if (!Array.isArray(raw) || append && !this.remaining) return;
+    this.remaining = append ? this.remaining - 1 : MAX_BATCHES - 1;
+    const candidates = raw.slice(0, BATCH_SIZE).filter((item) => item && typeof item.address === "string" && item.address.length <= 128 && Number.isInteger(item.port) && item.port > 0 && item.port <= 65535).map(({ address, port }) => ({ address, port })).filter(allowed);
+    return { append, candidates };
+  }
+};
+
+// ../../packages/agent-net/src/doh.ts
+var DOH_TIMEOUT_MS = 2e3;
+var SYSTEM_LOOKUP_TIMEOUT_MS = 3e3;
+var MAX_DOH_BODY_BYTES = 16 * 1024;
+var FETCH_DOH_ENDPOINTS = [
+  { url: (host) => `https://223.5.5.5/resolve?name=${encodeURIComponent(host)}&type=A` },
+  {
+    url: (host) => `https://1.1.1.1/dns-query?name=${encodeURIComponent(host)}&type=A`,
+    headers: { accept: "application/dns-json" }
+  }
+];
+var inFlightFetchDoh = /* @__PURE__ */ new Map();
+function isIpv4Literal(address) {
+  const parts = address.split(".");
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (part.length === 0 || part.length > 3) return false;
+    if (part.length > 1 && part.charCodeAt(0) === 48) return false;
+    let value = 0;
+    for (let i = 0; i < part.length; i++) {
+      const code = part.charCodeAt(i);
+      if (code < 48 || code > 57) return false;
+      value = value * 10 + (code - 48);
+    }
+    if (value > 255) return false;
+  }
+  return true;
+}
+function isFakeIp(address) {
+  if (!isIpv4Literal(address)) return false;
+  const first = address.indexOf(".");
+  const second = address.indexOf(".", first + 1);
+  if (Number(address.slice(0, first)) !== 198) return false;
+  const octet = Number(address.slice(first + 1, second));
+  return octet === 18 || octet === 19;
+}
+function splitHostPort(server2) {
+  if (server2.startsWith("[")) {
+    const close = server2.indexOf("]:");
+    if (close > 1) return [server2.slice(1, close), Number(server2.slice(close + 2))];
+    return ["", Number.NaN];
+  }
+  const index = server2.lastIndexOf(":");
+  if (index <= 0) return ["", Number.NaN];
+  return [server2.slice(0, index), Number(server2.slice(index + 1))];
+}
+function parseDohIpv4All(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  if (parsed.Status !== 0 || !Array.isArray(parsed.Answer)) return [];
+  const addresses = [];
+  for (const record of parsed.Answer) {
+    if (!record || typeof record !== "object") continue;
+    const { type, data } = record;
+    if (type === 1 && typeof data === "string" && isIpv4Literal(data) && !isFakeIp(data) && !addresses.includes(data)) {
+      addresses.push(data);
+    }
+  }
+  return addresses;
+}
+function selectRelayServerAddress(current, candidates, preferAlternate = false) {
+  if (candidates.length === 0) return null;
+  if (current === null || !candidates.includes(current)) return candidates[0] ?? null;
+  if (!preferAlternate) return current;
+  const ordered = [...new Set(candidates)].sort();
+  const idx = ordered.indexOf(current);
+  return ordered[(idx + 1) % ordered.length] ?? current;
+}
+function resolveHostsViaFetchDoh(host, options = {}) {
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== "function") return Promise.resolve([]);
+  const timeoutMs = options.timeoutMs ?? DOH_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    const controllers = [];
+    let remaining = FETCH_DOH_ENDPOINTS.length;
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      for (const controller of controllers) {
+        try {
+          controller.abort();
+        } catch {
+        }
+      }
+      resolve(value);
+    };
+    for (const endpoint3 of FETCH_DOH_ENDPOINTS) {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const timer = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {
+        }
+      }, timeoutMs);
+      timer.unref?.();
+      void (async () => {
+        try {
+          const response = await fetchFn(endpoint3.url(host), {
+            method: "GET",
+            headers: endpoint3.headers,
+            signal: controller.signal
+          });
+          if (!response.ok) return [];
+          const body = await response.text();
+          if (body.length > MAX_DOH_BODY_BYTES) return [];
+          return parseDohIpv4All(body);
+        } catch {
+          return [];
+        } finally {
+          clearTimeout(timer);
+        }
+      })().then((addresses) => {
+        if (addresses.length > 0) {
+          settle(addresses);
+          return;
+        }
+        remaining -= 1;
+        if (remaining === 0) settle([]);
+      });
+    }
+  });
+}
+function resolveFetchDohAllDeduplicated(host, options) {
+  if (options.fetchImpl) return resolveHostsViaFetchDoh(host, options);
+  const existing = inFlightFetchDoh.get(host);
+  if (existing) return existing;
+  const pending = resolveHostsViaFetchDoh(host, options).catch(() => []).finally(() => {
+    if (inFlightFetchDoh.get(host) === pending) inFlightFetchDoh.delete(host);
+  });
+  inFlightFetchDoh.set(host, pending);
+  return pending;
+}
+function formatHostPort(address, port) {
+  return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
+}
+async function resolveUdpServerCandidatesPortable(server2, options) {
+  const [host, port] = splitHostPort(server2);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return [server2];
+  if (isIpv4Literal(host) || host.includes(":")) return [server2];
+  const timeoutMs = options.timeoutMs ?? SYSTEM_LOOKUP_TIMEOUT_MS;
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    timer.unref?.();
+  });
+  let rawAddresses;
+  try {
+    const lookupPromise = options.systemLookupAll ? Promise.resolve(options.systemLookupAll(host)).catch(() => []) : Promise.resolve(options.systemLookup(host)).then((addr) => addr ? [addr] : []).catch(() => []);
+    rawAddresses = await Promise.race([lookupPromise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+  const addresses = [];
+  for (const addr of rawAddresses ?? []) {
+    if (typeof addr === "string" && addr.length > 0 && !addresses.includes(addr)) addresses.push(addr);
+  }
+  if (addresses.length === 0) return [server2];
+  if (!addresses.every((addr) => isFakeIp(addr))) {
+    return addresses.filter((addr) => !isFakeIp(addr)).map((addr) => formatHostPort(addr, port));
+  }
+  let realRaw;
+  if (options.resolveAllReal) {
+    realRaw = await Promise.resolve(options.resolveAllReal(host)).catch(() => []);
+  } else if (options.resolveReal) {
+    const one = await Promise.resolve(options.resolveReal(host)).catch(() => null);
+    realRaw = one ? [one] : [];
+  } else {
+    realRaw = await resolveFetchDohAllDeduplicated(host, { fetchImpl: options.fetchImpl, timeoutMs: options.dohTimeoutMs });
+  }
+  const real = [];
+  for (const addr of realRaw) {
+    if (typeof addr === "string" && isIpv4Literal(addr) && !isFakeIp(addr) && !real.includes(addr)) real.push(addr);
+  }
+  const chosen = real.length > 0 ? real : addresses;
+  return chosen.map((addr) => formatHostPort(addr, port));
+}
+
 // ../../packages/agent-net/src/webrtcOverlay.ts
 var AGENT_NET_WEBRTC_CAPABILITY = "webrtc-datagram-v1";
 var AGENT_NET_WEBRTC_RESPONDER_CAPABILITY = "webrtc-responder-v1";
@@ -8511,6 +8633,60 @@ function validateAgentNetIceServers(value) {
     }
   }
   return valid2;
+}
+function selectRelayTlsIceServers(servers) {
+  const tiers = [[], [], [], []];
+  const stunUrls = [];
+  const seenStun = /* @__PURE__ */ new Set();
+  for (const server2 of servers) {
+    const rawUrls = Array.isArray(server2.urls) ? server2.urls : [];
+    const hasAuth = typeof server2.username === "string" && server2.username.length > 0 && typeof server2.credential === "string" && server2.credential.length > 0;
+    const perTier = [[], [], [], []];
+    const seenPerTier = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
+    for (const url of rawUrls) {
+      if (typeof url !== "string") continue;
+      const match = ICE_URL_RE.exec(url);
+      if (!match) continue;
+      const scheme = match[1];
+      const host = match[2];
+      const port = Number(match[3]);
+      const query = match[4];
+      const transport = match[5];
+      if (!Number.isInteger(port) || port < 1 || port > 65535 || !isAllowedIceHostname(host)) continue;
+      if (scheme === "stun") {
+        if (!query && !seenStun.has(url) && stunUrls.length < 8) {
+          seenStun.add(url);
+          stunUrls.push(url);
+        }
+        continue;
+      }
+      if (!hasAuth) continue;
+      if (scheme === "turns" && query && transport !== "tcp") continue;
+      let tier = -1;
+      if (scheme === "turns" && port === 443) tier = 0;
+      else if (scheme === "turns") tier = 1;
+      else if (scheme === "turn" && transport === "tcp" && (port === 443 || port === 80)) tier = 2;
+      else if (scheme === "turn" && transport === "tcp") tier = 3;
+      if (tier >= 0 && !seenPerTier[tier].has(url) && perTier[tier].length < 8) {
+        seenPerTier[tier].add(url);
+        perTier[tier].push(url);
+      }
+    }
+    for (let i = 0; i < 4; i += 1) {
+      if (perTier[i].length > 0 && tiers[i].length < 4) {
+        tiers[i].push({
+          urls: perTier[i],
+          username: server2.username,
+          credential: server2.credential
+        });
+      }
+    }
+  }
+  const chosen = tiers.find((bucket) => bucket.length > 0);
+  if (!chosen) return null;
+  const local = chosen.slice(0, 4);
+  const remote = stunUrls.length > 0 ? [{ urls: stunUrls }, ...local.slice(0, 3)] : local.slice(0, 4);
+  return { local, remote };
 }
 function isTcpHostCandidateLine(line) {
   if (!line.startsWith("a=candidate:")) return false;
@@ -8594,6 +8770,12 @@ function unrefTimer2(timer) {
 var HIGH_RTT_CONFIRMATION_MS = 220;
 var SLOW_WEBRTC_SIGNAL_MS = 1500;
 var SLOW_WEBRTC_CLOSE_MS = 200;
+var RELAY_TLS_STICKY_MS = 10 * 6e4;
+var RELAY_TLS_FAST_RETRY_MS = 1e3;
+var RELAY_TLS_MAX_CONSECUTIVE_FAILURES = 2;
+var POST_ANSWER_HIGH_RTT_THRESHOLD_MS = 800;
+var POST_ANSWER_MAX_TIMEOUT_MS = 25e3;
+var POST_ANSWER_RTT_MULTIPLIER = 10;
 var AgentNetWebRtcOverlay = class {
   constructor(options) {
     __publicField(this, "options", options);
@@ -8601,6 +8783,7 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "detachedRetries");
     __publicField(this, "rttHysteresisMs");
     __publicField(this, "negotiationTimeoutMs");
+    __publicField(this, "hasExplicitNegotiationTimeout");
     __publicField(this, "pingIntervalMs");
     __publicField(this, "pingTimeoutMs");
     __publicField(this, "retryBaseMs");
@@ -8612,12 +8795,14 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "now");
     __publicField(this, "offAvailability");
     __publicField(this, "closed", false);
+    __publicField(this, "networkEpoch", 0);
     __publicField(this, "nextAttemptSeq", 0);
     __publicField(this, "nextPingSeq", 0);
     __publicField(this, "offersInFlight", 0);
     __publicField(this, "nextOfferSlotAt", 0);
     this.detachedRetries = options.retryMemory ?? /* @__PURE__ */ new Map();
     this.rttHysteresisMs = options.rttHysteresisMs ?? 15;
+    this.hasExplicitNegotiationTimeout = options.negotiationTimeoutMs !== void 0;
     this.negotiationTimeoutMs = options.negotiationTimeoutMs ?? 15e3;
     this.pingIntervalMs = options.pingIntervalMs ?? 5e3;
     this.pingTimeoutMs = options.pingTimeoutMs ?? 3500;
@@ -8646,20 +8831,27 @@ var AgentNetWebRtcOverlay = class {
     }
     const saved = this.detachedRetries.get(deviceId);
     this.detachedRetries.delete(deviceId);
-    const retry = saved && this.now() - saved.retryAt < RETRY_MEMORY_MS ? saved : void 0;
+    const nowMs = this.now();
+    const hasRetry = saved !== void 0 && saved.failures > 0 && nowMs - saved.retryAt < RETRY_MEMORY_MS;
+    const directPreferred = port.isDirectPreferred?.() === true;
+    const hasRelayTls = !directPreferred && saved !== void 0 && typeof saved.relayTlsUntil === "number" && saved.relayTlsUntil > nowMs;
     const peer = {
       deviceId,
       port,
       capable: false,
       peerResponds: false,
       relayPreferred: port.isRelayPreferred?.() === true,
-      directPreferred: port.isDirectPreferred?.() === true,
+      directPreferred,
       active: false,
       route: null,
       rttMs: null,
-      failures: retry?.failures ?? 0,
-      negotiationFailures: retry?.negotiationFailures ?? 0,
-      retryAt: retry?.retryAt ?? null,
+      failures: hasRetry ? saved.failures : 0,
+      negotiationFailures: hasRetry ? saved.negotiationFailures : 0,
+      retryAt: hasRetry ? saved.retryAt : null,
+      icePolicyMode: hasRelayTls ? "relay-tls" : "all",
+      relayTlsUntil: hasRelayTls ? saved.relayTlsUntil : null,
+      relayTlsFailures: hasRelayTls ? saved.relayTlsFailures ?? 0 : 0,
+      relayTlsFastRetryUsed: hasRelayTls,
       responderCooldownUntil: 0,
       attempt: null,
       retryTimer: null
@@ -8679,15 +8871,30 @@ var AgentNetWebRtcOverlay = class {
     this.cleanupPeer(peer, false);
   }
   rememberRetry(peer) {
-    const { deviceId, failures, negotiationFailures } = peer;
+    const { deviceId, failures, negotiationFailures, icePolicyMode, relayTlsUntil, relayTlsFailures } = peer;
     this.detachedRetries.delete(deviceId);
-    if (this.options.role !== "initiator" || !failures) return;
-    const retryAt = peer.retryAt ?? this.now();
+    if (this.options.role !== "initiator") return;
+    const nowMs = this.now();
+    const hasRetry = failures > 0;
+    const hasRelayTls = icePolicyMode === "relay-tls" && relayTlsUntil !== null && relayTlsUntil > nowMs;
+    if (!hasRetry && !hasRelayTls) return;
+    const retryAt = peer.retryAt ?? (hasRetry && peer.attempt ? nowMs + this.computeFailureRetryDelayMs(failures, "") : nowMs);
     if (this.detachedRetries.size >= 128) {
       const oldest = this.detachedRetries.keys().next().value;
       if (oldest !== void 0) this.detachedRetries.delete(oldest);
     }
-    this.detachedRetries.set(deviceId, { failures, negotiationFailures, retryAt });
+    this.detachedRetries.set(deviceId, {
+      failures: hasRetry ? failures : 0,
+      negotiationFailures: hasRetry ? negotiationFailures : 0,
+      retryAt,
+      ...hasRelayTls ? { relayTlsUntil, relayTlsFailures } : {}
+    });
+  }
+  resetRelayTlsState(peer, resetFastRetry = true) {
+    peer.icePolicyMode = "all";
+    peer.relayTlsUntil = null;
+    peer.relayTlsFailures = 0;
+    if (resetFastRetry) peer.relayTlsFastRetryUsed = false;
   }
   setRelayPreferred(deviceId, preferred, port) {
     const peer = this.peers.get(deviceId);
@@ -8712,7 +8919,11 @@ var AgentNetWebRtcOverlay = class {
     if (!peer || port && peer.port !== port || peer.directPreferred === preferred) return;
     peer.directPreferred = preferred;
     if (!preferred) return;
+    this.resetRelayTlsState(peer);
     if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.()) return;
+    if (this.options.role === "initiator" && peer.attempt?.icePolicyMode === "relay-tls") {
+      this.teardownAttempt(peer, peer.attempt, true);
+    }
     if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.attempt) {
       if (peer.retryTimer) {
         clearTimeout(peer.retryTimer);
@@ -8806,6 +9017,7 @@ var AgentNetWebRtcOverlay = class {
     if (this.closed) return;
     const resetBackoff = options?.resetBackoff !== false;
     if (resetBackoff) {
+      this.networkEpoch += 1;
       this.detachedRetries.clear();
       this.nextOfferSlotAt = 0;
     }
@@ -8814,6 +9026,7 @@ var AgentNetWebRtcOverlay = class {
         peer.failures = 0;
         peer.negotiationFailures = 0;
         peer.retryAt = null;
+        this.resetRelayTlsState(peer);
         peer.responderCooldownUntil = 0;
         if (peer.retryTimer) {
           clearTimeout(peer.retryTimer);
@@ -8899,6 +9112,7 @@ var AgentNetWebRtcOverlay = class {
       const attempt = peer.attempt;
       if (!attempt || attempt.closed || attempt.id !== signal.id) return;
       if (!attempt.open) attempt.stage = "open";
+      this.armPostAnswerNegotiationTimer(peer, attempt);
       const answerStartedAt = this.now();
       void attempt.session.answer(stripTcpHostCandidatesFromSdp(signal.sdp)).then(() => {
         const elapsedMs = Math.max(0, Math.round(this.now() - answerStartedAt));
@@ -8932,6 +9146,9 @@ var AgentNetWebRtcOverlay = class {
       return;
     }
     const nowMs = this.now();
+    if (peer.icePolicyMode === "relay-tls" && (peer.directPreferred || peer.port.isDirectPreferred?.() === true || peer.relayTlsUntil !== null && nowMs >= peer.relayTlsUntil)) {
+      this.resetRelayTlsState(peer);
+    }
     if (!staggered && this.offerStaggerMs > 0 && (this.offersInFlight > 0 || nowMs < this.nextOfferSlotAt)) {
       const slotAt = Math.max(nowMs, this.nextOfferSlotAt) + this.offerStaggerMs;
       this.nextOfferSlotAt = slotAt;
@@ -8970,8 +9187,15 @@ var AgentNetWebRtcOverlay = class {
           }
         }
         if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+        const relayTlsSelection = this.options.runtime.supportsIceTransportPolicy === true ? selectRelayTlsIceServers(iceServers) : null;
+        attempt.hasRelayTlsServers = relayTlsSelection !== null;
+        const useRelayTls = peer.icePolicyMode === "relay-tls" && relayTlsSelection !== null && !peer.directPreferred && peer.port.isDirectPreferred?.() !== true;
+        attempt.icePolicyMode = useRelayTls ? "relay-tls" : "all";
+        const localIceServers = useRelayTls ? relayTlsSelection.local : iceServers;
+        const remoteIceServers = useRelayTls ? relayTlsSelection.remote : iceServers;
         const offerStartedAt = this.now();
-        const sdp = stripTcpHostCandidatesFromSdp(await attempt.session.offer(iceServers));
+        const rawOfferSdp = useRelayTls ? await attempt.session.offer(localIceServers, { iceTransportPolicy: "relay" }) : await attempt.session.offer(localIceServers);
+        const sdp = stripTcpHostCandidatesFromSdp(rawOfferSdp);
         const offerElapsedMs = Math.max(0, Math.round(this.now() - offerStartedAt));
         if (offerElapsedMs >= SLOW_WEBRTC_SIGNAL_MS) {
           this.options.onLog?.(
@@ -8986,7 +9210,7 @@ var AgentNetWebRtcOverlay = class {
           id,
           action: "offer",
           sdp,
-          iceServers: [...iceServers]
+          iceServers: [...remoteIceServers]
         });
         if (!sent) {
           this.failAttempt(peer, attempt, "signal-oversized", false);
@@ -9023,7 +9247,9 @@ var AgentNetWebRtcOverlay = class {
       });
       if (!sent) {
         this.failAttempt(peer, attempt, "signal-oversized", true);
+        return;
       }
+      this.armPostAnswerNegotiationTimer(peer, attempt);
     }).catch(() => {
       this.failAttempt(peer, attempt, "accept-failed");
     });
@@ -9039,6 +9265,10 @@ var AgentNetWebRtcOverlay = class {
       closed: false,
       offering: false,
       route: "direct",
+      icePolicyMode: "all",
+      hasRelayTlsServers: false,
+      postAnswerTimerArmed: false,
+      networkEpoch: this.networkEpoch,
       verified: false,
       stage: this.options.role === "initiator" ? "offer" : "accept",
       verifySamplesCollected: 0,
@@ -9111,13 +9341,37 @@ var AgentNetWebRtcOverlay = class {
       }
       return "capacity";
     }
+    this.armNegotiationTimer(peer, attempt, this.negotiationTimeoutMs);
+    return attempt;
+  }
+  postAnswerTimeoutMs(peer) {
+    if (this.hasExplicitNegotiationTimeout) return this.negotiationTimeoutMs;
+    const relayRtt = peer.port.relayRttMs();
+    if (relayRtt !== null && Number.isFinite(relayRtt) && relayRtt > POST_ANSWER_HIGH_RTT_THRESHOLD_MS) {
+      return Math.min(
+        POST_ANSWER_MAX_TIMEOUT_MS,
+        Math.round(this.negotiationTimeoutMs + (relayRtt - POST_ANSWER_HIGH_RTT_THRESHOLD_MS) * POST_ANSWER_RTT_MULTIPLIER)
+      );
+    }
+    return this.negotiationTimeoutMs;
+  }
+  armNegotiationTimer(peer, attempt, timeoutMs) {
+    if (attempt.negotiationTimer) {
+      clearTimeout(attempt.negotiationTimer);
+      attempt.negotiationTimer = null;
+    }
+    if (attempt.closed || attempt.verified) return;
     attempt.negotiationTimer = setTimeout(() => {
       if (!attempt.closed && !attempt.verified) {
         this.failAttempt(peer, attempt, "negotiation-timeout");
       }
-    }, this.negotiationTimeoutMs);
+    }, timeoutMs);
     unrefTimer2(attempt.negotiationTimer);
-    return attempt;
+  }
+  armPostAnswerNegotiationTimer(peer, attempt) {
+    if (attempt.postAnswerTimerArmed || attempt.closed || attempt.verified) return;
+    attempt.postAnswerTimerArmed = true;
+    this.armNegotiationTimer(peer, attempt, this.postAnswerTimeoutMs(peer));
   }
   handleDatagram(peer, attempt, frame) {
     if (frame.byteLength < 1 || frame.byteLength > AGENT_NET_WEBRTC_MAX_DATAGRAM_BYTES) return;
@@ -9128,6 +9382,9 @@ var AgentNetWebRtcOverlay = class {
         attempt.verified = true;
         peer.negotiationFailures = 0;
         peer.responderCooldownUntil = 0;
+        if (peer.icePolicyMode === "relay-tls") {
+          this.resetRelayTlsState(peer, false);
+        }
         this.clearNegotiationTimers(attempt);
         this.setPeerActive(peer, true, peer.rttMs, attempt.route);
         this.armResponderWatchdog(peer, attempt);
@@ -9196,10 +9453,15 @@ var AgentNetWebRtcOverlay = class {
           attempt.verified = true;
           attempt.pendingPings.clear();
           peer.negotiationFailures = 0;
+          peer.relayTlsFailures = 0;
+          if (attempt.icePolicyMode === "all" && attempt.route === "direct" && peer.icePolicyMode === "relay-tls") {
+            this.resetRelayTlsState(peer, false);
+          }
           this.clearNegotiationTimers(attempt);
           attempt.activatedAt = nowMs;
           if (this.stableResetMs === 0) {
             peer.failures = 0;
+            if (attempt.icePolicyMode === "all") peer.relayTlsFastRetryUsed = false;
           }
           this.setPeerActive(peer, true, bestRttMs, attempt.route);
           this.sendActiveAdvisory(attempt, true);
@@ -9217,6 +9479,9 @@ var AgentNetWebRtcOverlay = class {
         attempt.verified = true;
         peer.negotiationFailures = 0;
         peer.responderCooldownUntil = 0;
+        if (peer.icePolicyMode === "relay-tls") {
+          this.resetRelayTlsState(peer, false);
+        }
         this.clearNegotiationTimers(attempt);
         const reason = bestRttMs > limit ? "slower than relay" : "inconsistent rtt";
         const relayRtt = baseline === null ? "n/a" : `${Math.round(baseline)}ms`;
@@ -9238,14 +9503,18 @@ var AgentNetWebRtcOverlay = class {
               "info",
               `agent-net webrtc(${attempt.route}) downgraded to relay after route change peer=${peer.deviceId.slice(0, 8)} rtcRtt=${rttMs}ms relayBaseline=${Math.round(baseline)}ms`
             );
+            if (peer.icePolicyMode === "relay-tls") {
+              this.resetRelayTlsState(peer, false);
+            }
             this.sendActiveAdvisory(attempt, false);
             this.teardownAttempt(peer, attempt, true);
             this.scheduleRetry(peer, this.slowerRetryMs);
             return;
           }
         }
-        if (this.options.role === "initiator" && peer.failures > 0 && attempt.activatedAt !== null && attempt.recheckRouteMinSeq === null && nowMs - attempt.activatedAt >= this.stableResetMs) {
-          peer.failures = 0;
+        if (this.options.role === "initiator" && attempt.activatedAt !== null && attempt.recheckRouteMinSeq === null && nowMs - attempt.activatedAt >= this.stableResetMs) {
+          if (peer.failures > 0) peer.failures = 0;
+          if (attempt.icePolicyMode === "all") peer.relayTlsFastRetryUsed = false;
         }
         peer.rttMs = rttMs;
       }
@@ -9260,6 +9529,9 @@ var AgentNetWebRtcOverlay = class {
         attempt.verified = true;
         peer.negotiationFailures = 0;
         peer.responderCooldownUntil = 0;
+        if (peer.icePolicyMode === "relay-tls") {
+          this.resetRelayTlsState(peer, false);
+        }
         this.clearNegotiationTimers(attempt);
         this.setPeerActive(peer, active, peer.rttMs, active ? attempt.route : null);
         if (active) {
@@ -9436,7 +9708,9 @@ var AgentNetWebRtcOverlay = class {
   }
   computeFailureRetryDelayMs(failures, reason) {
     let effectiveFailures = Math.max(1, failures);
-    if (reason === "negotiation-timeout" && failures >= 2) {
+    if (reason === "peer-closed" && failures >= 2) {
+      effectiveFailures = failures + 2;
+    } else if (reason === "negotiation-timeout" && failures >= 2) {
       const nat = this.options.natProfile?.();
       if (nat && (nat.natMapping === "symmetric" || nat.natMapping === "multi-egress") && nat.portPreserving === false) {
         effectiveFailures = failures + 2;
@@ -9451,7 +9725,7 @@ var AgentNetWebRtcOverlay = class {
       this.scheduleRetry(peer, delay);
     }
   }
-  logNegotiationFailure(peer, reason, elapsedMs, attempt) {
+  logNegotiationFailure(peer, reason, elapsedMs, attempt, nextPolicy) {
     peer.negotiationFailures += 1;
     const count = peer.negotiationFailures;
     if (this.options.role === "responder" && count >= 5) {
@@ -9459,15 +9733,17 @@ var AgentNetWebRtcOverlay = class {
       peer.responderCooldownUntil = this.now() + cooldownMs;
     }
     if (count <= 3 || count % 5 === 0) {
+      const policySuffix = nextPolicy ? ` nextPolicy=${nextPolicy}` : "";
       this.options.onLog?.(
         "warn",
-        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count} stage=${attempt?.stage ?? "create"} samples=${attempt?.verifySamplesCollected ?? 0}`
+        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count} stage=${attempt?.stage ?? "create"} samples=${attempt?.verifySamplesCollected ?? 0}${policySuffix}`
       );
     }
   }
   failAttempt(peer, attempt, reason, notifyPeer = true) {
     if (attempt.closed) return;
     const wasActive = peer.active;
+    const wasOpen = attempt.open;
     const elapsedMs = Math.max(0, Math.round(this.now() - attempt.startedAt));
     const suspended = reason === "suspended" || !this.isRuntimeAvailable();
     this.teardownAttempt(peer, attempt, notifyPeer);
@@ -9480,7 +9756,37 @@ var AgentNetWebRtcOverlay = class {
     if (wasActive) {
       this.options.onLog?.("warn", `agent-net webrtc fallback to relay peer=${peer.deviceId.slice(0, 8)} reason=${reason}`);
     } else {
-      this.logNegotiationFailure(peer, reason, elapsedMs, attempt);
+      let switchedToRelayTls = false;
+      const sameNetworkEpoch = attempt.networkEpoch === this.networkEpoch;
+      if (this.options.role === "initiator" && !sameNetworkEpoch) {
+        if (!this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.()) {
+          this.scheduleRetry(peer, 0);
+        }
+        return;
+      }
+      if (this.options.role === "initiator") {
+        if (attempt.icePolicyMode === "all") {
+          const isPostAnswerConnectFailure = attempt.stage === "open" && !wasOpen || attempt.stage === "verify" && attempt.verifySamplesCollected === 0;
+          const isBlackholeLikeReason = reason === "negotiation-timeout" || reason === "network-failed" || reason === "peer-closed" || reason === "channel-closed";
+          if (this.options.runtime.supportsIceTransportPolicy === true && attempt.hasRelayTlsServers && isPostAnswerConnectFailure && isBlackholeLikeReason && !peer.directPreferred && peer.port.isDirectPreferred?.() !== true) {
+            peer.icePolicyMode = "relay-tls";
+            peer.relayTlsUntil = this.now() + RELAY_TLS_STICKY_MS;
+            peer.relayTlsFailures = 0;
+            switchedToRelayTls = true;
+          }
+        } else {
+          peer.relayTlsFailures += 1;
+          if (peer.relayTlsFailures >= RELAY_TLS_MAX_CONSECUTIVE_FAILURES) {
+            this.resetRelayTlsState(peer, false);
+          }
+        }
+      }
+      this.logNegotiationFailure(peer, reason, elapsedMs, attempt, switchedToRelayTls ? "relay-tls" : void 0);
+      if (switchedToRelayTls && !peer.relayTlsFastRetryUsed && peer.failures === 0 && !this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.()) {
+        peer.relayTlsFastRetryUsed = true;
+        this.scheduleRetry(peer, Math.min(this.retryBaseMs, RELAY_TLS_FAST_RETRY_MS));
+        return;
+      }
     }
     this.scheduleFailureRetry(peer, reason);
   }
@@ -9590,9 +9896,6 @@ function readRoute(value) {
   return route.via === "udp" ? { via: "udp", rttMs } : { via: "websocket", rttMs: null, ...udpSuspension ? { udpSuspension } : {} };
 }
 var MAX_PENDING = 16 * 1024 * 1024;
-var MAX_CANDIDATES = 16;
-var MAX_LOCAL_IPV6_PUBLIC_CANDIDATES = 2;
-var MAX_LOCAL_IPV6_PRIVATE_CANDIDATES = 2;
 var NATIVE_REPROBE_MS = 1e4;
 var MAX_STUN_SERVERS = 4;
 var UDP_SERVER_REFRESH_MS = 5 * 6e4;
@@ -9803,32 +10106,21 @@ var NativeTransport = class _NativeTransport {
     const port = this.identity.udpPort;
     const portV6 = typeof this.identity.udpPortV6 === "number" && this.identity.udpPortV6 > 0 ? this.identity.udpPortV6 : null;
     if (!port && !portV6) return [];
-    const allowed = (address) => address.length <= 128 && (!this.options.publicCandidatesOnly || !isPrivate(address));
-    const localV4 = [];
-    const localV6Public = [];
-    const localV6Private = [];
-    for (const address of this.localAddresses) {
-      if (!allowed(address)) continue;
-      if (address.includes(":")) {
-        if (!portV6 || !isUsableIpv6Candidate(address)) continue;
-        if (isPrivate(address)) {
-          if (localV6Private.length < MAX_LOCAL_IPV6_PRIVATE_CANDIDATES) localV6Private.push({ address, port: portV6 });
-        } else if (localV6Public.length < MAX_LOCAL_IPV6_PUBLIC_CANDIDATES) {
-          localV6Public.push({ address, port: portV6 });
-        }
-      } else if (port) {
-        localV4.push({ address, port });
-      }
+    const found = [];
+    for (const item of this.localAddresses) {
+      const { address, interfaceName } = typeof item === "string" ? { address: item, interfaceName: "" } : item;
+      const v6 = address.includes(":");
+      const localPort = v6 ? portV6 : port;
+      if (localPort && (!v6 || isUsableIpv6Candidate(address))) found.push({ address, port: localPort, interfaceName });
     }
-    if (!this.enhanced) return [...localV4, ...localV6Public, ...localV6Private].slice(0, MAX_CANDIDATES);
-    const seen = /* @__PURE__ */ new Set();
-    const portMapped = this.portMapped && allowed(this.portMapped.address) ? [{ address: this.portMapped.address, port: this.portMapped.port }] : [];
-    return [...localV4, ...localV6Public, ...localV6Private, ...this.mapped.filter((candidate) => allowed(candidate.address)), ...portMapped].filter((candidate) => {
-      const key3 = `${candidate.address}|${candidate.port}`;
-      if (seen.has(key3)) return false;
-      seen.add(key3);
-      return true;
-    }).sort((a2, b) => candidatePriorityRank(a2.address) - candidatePriorityRank(b.address)).slice(0, MAX_CANDIDATES);
+    if (this.enhanced) {
+      found.push(...this.mapped);
+      if (this.portMapped) found.push(this.portMapped);
+    }
+    return normalizeCandidates(found, this.publicOnly);
+  }
+  canProbe({ address }) {
+    return Boolean(address.includes(":") ? this.identity.udpPortV6 : this.identity.udpPort) && (!this.publicOnly || !isPrivate(address));
   }
   diagnostics() {
     const observations = this.stunObservations ?? this.mapped;
@@ -10637,6 +10929,7 @@ var NativeChannel = class {
     __publicField(this, "bodies", []);
     __publicField(this, "streams", /* @__PURE__ */ new Map());
     __publicField(this, "state", null);
+    __publicField(this, "exchange", new CandidateExchange());
     __publicField(this, "candidates", []);
     __publicField(this, "candidateCursor", 0);
     __publicField(this, "nextProbe", 0);
@@ -10696,6 +10989,7 @@ var NativeChannel = class {
         this.control.push(utf8(line));
         owner.wake();
       },
+      onRelayReprobe: () => this.sendSupplement(),
       localRelayVia: () => owner.relayRoute()?.via ?? null,
       onRelayDiagnostics: (info) => owner.logPeerRelayDiagnostics(remoteId, info),
       wireBytes: () => this.state ? this.state.sent + this.state.received : null,
@@ -10710,7 +11004,7 @@ var NativeChannel = class {
     this.data.stream = await this.owner.call({ op: "openStream", id: this.id });
     await this.owner.call({ op: "write", id: this.id, stream: this.data.stream, data: toBase64Url(Uint8Array.of(DATA)) });
     this.control.stream = await this.owner.call({ op: "openStream", id: this.id, priority: "interactive" });
-    const bytes = concatBytes([Uint8Array.of(CONTROL), utf8(JSON.stringify({ candidates: this.owner.candidates(), dataReset: true }) + "\n")]);
+    const bytes = concatBytes([Uint8Array.of(CONTROL), utf8(JSON.stringify({ candidates: this.exchange.start(this.owner.candidates()), dataReset: true }) + "\n")]);
     await this.owner.call({ op: "write", id: this.id, stream: this.control.stream, data: toBase64Url(bytes) });
     this.controlReady = true;
     this.router?.announceRelayVia();
@@ -10757,9 +11051,15 @@ var NativeChannel = class {
       overlay.onControl(deviceId, queued, port);
     }
   }
+  sendSupplement() {
+    this.exchange.supplement((line) => {
+      this.control.push(utf8(line));
+      this.owner.wake();
+    });
+  }
   announceCandidates() {
     if (this.events.closed) return;
-    this.control.push(utf8(JSON.stringify({ candidates: this.owner.candidates() }) + "\n"));
+    this.control.push(utf8(JSON.stringify({ candidates: this.exchange.start(this.owner.candidates()) }) + "\n"));
     this.owner.wake();
   }
   onLocalNetworkChanged() {
@@ -11437,14 +11737,15 @@ var NativeChannel = class {
     for (const [address, rttUs] of state.probeRtts ?? []) {
       if (this.router && address && typeof rttUs === "number") this.router.onProbeRtt(address, "link" in address, rttUs);
     }
-    if (!this.router && !this.events.closed && now() >= this.nextProbe && this.candidates.length) {
-      this.nextProbe = now() + 1e4;
-      const count = Math.min(4, this.candidates.length);
+    if (!this.router && !this.events.closed && now() >= this.nextProbe) {
+      if (this.nextProbe && this.path() === "relay") this.sendSupplement();
+      this.nextProbe = now() + NATIVE_REPROBE_MS;
+      const count = Math.min(PROBES_PER_ROUND, this.candidates.length);
       for (let index = 0; index < count; index++) {
         const address = this.candidates[(this.candidateCursor + index) % this.candidates.length];
         void this.owner.call({ op: "probe", id: this.id, address }).catch(() => void 0);
       }
-      this.candidateCursor = (this.candidateCursor + count) % this.candidates.length;
+      this.candidateCursor = (this.candidateCursor + count) % Math.max(1, this.candidates.length);
     }
   }
   hasPendingInboundData() {
@@ -11480,13 +11781,20 @@ var NativeChannel = class {
       this.peerSessionFeatures = value.session.filter((feature) => typeof feature === "string" && feature !== AGENT_NET_SESSION_V1 && feature.length <= 64).slice(0, 16);
       for (const handler of this.sessionCapableHandlers.splice(0)) handler();
     }
-    if (Array.isArray(value?.candidates)) {
-      const candidates = value.candidates.filter((a2) => a2 && typeof a2.address === "string" && a2.address.length <= 128 && Number.isInteger(a2.port) && a2.port > 0 && a2.port <= 65535 && (!this.owner.publicOnly || !isPrivate(a2.address)));
-      if (this.owner.enhanced) candidates.sort((a2, b) => candidatePriorityRank(a2.address) - candidatePriorityRank(b.address));
-      this.candidates = candidates.slice(0, MAX_CANDIDATES);
-      this.candidateCursor = 0;
-      this.nextProbe = 0;
-      this.router?.setCandidates(this.candidates);
+    const batch = value && this.exchange.read(value, (item) => this.owner.canProbe(item));
+    if (batch) {
+      const { append, candidates } = batch;
+      if (this.router) {
+        if (append) this.router.appendCandidates(candidates);
+        else this.router.setCandidates(candidates);
+      } else if (append) {
+        if (this.nextProbe !== 0 && this.candidateCursor === 0) this.candidateCursor = this.candidates.length;
+        this.candidates.push(...candidates);
+      } else {
+        this.candidates = prioritizeVpn(candidates);
+        this.candidateCursor = 0;
+        this.nextProbe = 0;
+      }
     }
     if (value) {
       this.router?.onPeerPreference(value);

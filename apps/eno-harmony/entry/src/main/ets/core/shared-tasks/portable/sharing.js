@@ -1,9 +1,9 @@
-// Generated from fixed upstream da4d1b1d75; source: core/shared-tasks/portable/SharingBridge.mjs
+// Generated from fixed upstream f7fe17e99a; source: core/shared-tasks/portable/SharingBridge.mjs
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
 var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/sharingOrigins.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net-protocol/src/sharingOrigins.ts
 function stripTrailingSlashes(value) {
   let end = value.length;
   while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
@@ -13,7 +13,7 @@ function agentNetSharingSubject(accountId, accountRegion, networkRegion) {
   return accountRegion === networkRegion ? accountId : "x:" + accountRegion + ":" + accountId;
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/mediaRoute.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net-protocol/src/mediaRoute.ts
 var MEDIA_PLAINTEXT_CHUNK_BYTES = 1024 * 1024;
 var MEDIA_ENCRYPTED_HEADER_BYTES = 221;
 var MEDIA_TRANSFER_DIRECT = "direct-v1";
@@ -134,7 +134,7 @@ var DirectMediaRouteState = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/clockOffset.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net-protocol/src/clockOffset.ts
 var AGENT_NET_CLOCK_OFFSET_ENABLE_MS = 3e4;
 var AGENT_NET_CLOCK_OFFSET_CLEAR_MS = 15e3;
 var MAX_CLOCK_OFFSET_ENTRIES = 64;
@@ -236,7 +236,7 @@ function agentNetProofNow(base, now2 = Date.now()) {
   return sharedAgentNetClockOffsets.proofNow(base, now2);
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net-protocol/src/index.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net-protocol/src/index.ts
 var MAX_FRAME_BYTES = 64 * 1024;
 var MAX_CONTROL_BYTES = 1024 * 1024;
 var MAX_MEDIA_OBJECT_BYTES = 2 * 1024 * 1024 * 1024 + MAX_FRAME_BYTES;
@@ -416,7 +416,7 @@ function decodeDatagrams(frame) {
   return datagrams.length ? { deviceId, datagrams } : null;
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link-protocol/src/sharedTask.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link-protocol/src/sharedTask.ts
 var SHARED_TASK_RELAY_CAPABILITY = "shared-task-v2";
 function sharedTaskDeviceId(value) {
   if (typeof value !== "string" || value.length < 1 || value.length > 128) throw new Error("Invalid sharedTask device identifier");
@@ -448,7 +448,7 @@ function parseSharedTaskScope(value, withSource = false) {
   }
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link-protocol/src/providerShare.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link-protocol/src/providerShare.ts
 var PROVIDER_SHARE_RELAY_CAPABILITY = "provider-share-v1";
 function providerShareIdentifier(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) throw new Error("Invalid providerShare identifier");
@@ -476,7 +476,7 @@ function parseProviderShareScope(value, withSource = false) {
   }
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link-protocol/src/protocol.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link-protocol/src/protocol.ts
 var PROTOCOL_VERSION = 1;
 var MAX_FRAME_BYTES2 = 2 * 1024 * 1024;
 var WS_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
@@ -491,7 +491,7 @@ var ROUTED_KINDS = /* @__PURE__ */ new Set([
 var CONTROL_KINDS = /* @__PURE__ */ new Set(["link-open", "invoke"]);
 var SERVER_CAPABILITY_NOTIFY = "notify";
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/providerSharePeer.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link/src/providerSharePeer.ts
 var TAG = "provider-share";
 function key(peer) {
   return JSON.stringify([TAG, peer.shareId, peer.role, peer.role === "guest" ? peer.memberId : null, peer.deviceId]).padEnd(129, "~");
@@ -520,7 +520,7 @@ function parseProviderSharePeer(value) {
   }
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/sharedTaskPeer.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link/src/sharedTaskPeer.ts
 function key2(peer) {
   return JSON.stringify([peer.sharedTaskId, peer.role, peer.role === "guest" ? peer.memberId : null, peer.deviceId]).padEnd(129, "~");
 }
@@ -548,7 +548,7 @@ function parseSharedTaskPeer(value) {
   }
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/transport.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link/src/transport.ts
 var TRANSPORT_DELAYED_ACK_BYTES = 32 * 1024;
 var MAX_TRANSPORT_CHUNK_BYTES = 128 * 1024;
 var MAX_TRANSPORT_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -583,7 +583,7 @@ function byteLength(text) {
   return bytes;
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/device-link/src/selfHostedRelayAuth.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/device-link/src/selfHostedRelayAuth.ts
 var RELAY_FRAME_MAX_SKEW_MS = 10 * 60 * 1e3;
 var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 var ALPHABET_CODES = Uint8Array.from(ALPHABET, (ch) => ch.charCodeAt(0));
@@ -657,7 +657,7 @@ function utf8Bytes(text) {
   return Uint8Array.from(out);
 }
 
-// .cache/shared-task-portable-da4d1b1d75/peers.ts
+// .cache/shared-task-portable-f7fe17e99a/peers.ts
 function computeDuplicateIdentityCooldownMs(input) {
   const streak = Number.isFinite(input.streak) ? Math.max(0, Math.floor(input.streak)) : 0;
   if (streak === 0) return 0;
@@ -666,7 +666,7 @@ function computeDuplicateIdentityCooldownMs(input) {
 var LINK_OPEN_LOST = "LINK_OPEN_LOST";
 var SERVER_RETRY_MAX_WAIT_MS = 10 * 6e4;
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/portableBytes.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/portableBytes.ts
 function fromBase64Url(text) {
   const result = decodeBase64Url(text);
   if (result === null) throw new Error("INVALID_BASE64URL");
@@ -741,7 +741,7 @@ function concatBytes(parts) {
   return result;
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/sharingClient.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/sharingClient.ts
 var AgentNetSharingError = class extends Error {
   constructor(status, code, retryAt) {
     super(code);
@@ -951,7 +951,7 @@ var AgentNetSharingClient = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/sharingTransport.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/sharingTransport.ts
 function isAgentNetGuestAuthRejection(error) {
   const code = typeof error?.code === "string" ? error.code : error instanceof Error ? error.message : "";
   return /^AGENT_NET_(?:UPGRADE_(?:401|403)|CLOSED_(?:4401|4403|4410))$/.test(code) || code === "GRANT_INVALID";
@@ -1088,7 +1088,7 @@ var AgentNetSharingTransport = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/sharingInvitation.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/sharingInvitation.ts
 var prefix = "an2.";
 function server(value) {
   try {
@@ -1165,7 +1165,7 @@ function parseAgentNetSharingInvitation(input, expectedKind) {
   }
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/socketEvents.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/socketEvents.ts
 var SocketEvents = class {
   constructor() {
     __publicField(this, "listeners", /* @__PURE__ */ new Map());
@@ -1202,7 +1202,7 @@ var SocketEvents = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/portableClient.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/portableClient.ts
 var UDP_RELAY_HEADER = "x-agent-net-udp";
 var UDP_RELAY_VERSION = "2";
 function udpCredentialsAllowed(wsUrl) {
@@ -2444,7 +2444,7 @@ var PortableUplink = class _PortableUplink extends SocketEvents {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/scopedRoutes.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/scopedRoutes.ts
 function delegatedPeerKey(d, remote, deviceId) {
   try {
     if (remote === "host") return d.kind === "shared-task" ? sharedTaskHostPeer(d.resourceId, deviceId) : providerShareHostPeer(d.resourceId, deviceId);
@@ -2494,7 +2494,7 @@ function frameMatchesDelegation(delegation, frame) {
   return !!delegation.scope && !!scope && (delegation.kind === "provider-share" ? scope.shareId : scope.sharedTaskId) === delegation.resourceId && scope.target.role === "guest" && scope.target.memberId === delegation.scope.memberId && frame.dst === delegation.guestDeviceId;
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/types.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/types.ts
 var MAX_CHANNEL_PENDING_BYTES = 8 * 1024 * 1024;
 var AGENT_NET_SESSION_V1 = "agent-net-session-v1";
 var SESSION_LANE_KINDS = { control: 48, normal: 49, background: 50 };
@@ -2516,9 +2516,14 @@ function isUsableIpv6Candidate(address) {
   if (/^(fe[89ab][0-9a-f]:|ff)/i.test(address)) return false;
   return true;
 }
-function candidatePriorityRank(address) {
+function isVpnCandidate(address, interfaceName = "") {
+  return /^(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c:a1e0:)/i.test(address) || /^(tailscale|utun|tun|tap|wg|wireguard|zerotier|zt|vpn)/i.test(interfaceName);
+}
+function candidatePriorityRank(address, interfaceName = "") {
+  if (isVpnCandidate(address, interfaceName)) return -1;
   const priv = isPrivateCandidateAddress(address);
   const v6 = address.includes(":");
+  if (priv && /^(docker|br-|br\d|veth|vboxnet|vmnet|virbr|bridge|vEthernet)/i.test(interfaceName)) return 4;
   if (!priv && !v6) return 0;
   if (!priv && v6) return 1;
   if (priv && !v6) return 2;
@@ -2602,7 +2607,7 @@ var ChannelEvents = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/session/binarySegments.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/session/binarySegments.ts
 var BINARY_MIN_CHARS = 16 * 1024;
 var MAX_BINARY_SEGMENTS = 4096;
 var MARK = "\0b";
@@ -2711,7 +2716,7 @@ function restoreSegments(json, segments) {
   });
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/session/lanes.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/session/lanes.ts
 var SESSION_LANES = ["control", "normal", "background"];
 var MAX_SESSION_MESSAGE_BYTES = 16 * 1024 * 1024;
 var BULK_REQUEST_BYTES = 256 * 1024;
@@ -3134,7 +3139,7 @@ function take(state, count) {
   return out;
 }
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/session/peer.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/session/peer.ts
 var SENDS = {
   call: /* @__PURE__ */ new Set(["open", "invoke", "cancel", "close"]),
   serve: /* @__PURE__ */ new Set(["accept", "reject", "result", "push", "close"])
@@ -3505,7 +3510,7 @@ var SessionError = class extends Error {
 var failure = (code, message) => ({ ok: false, error: { code, message } });
 var forbidden = (type) => new SessionError("FORBIDDEN", `this side of a one-way session does not send ${type}`);
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/portableSocket.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/portableSocket.ts
 var REDIAL_TAKEOVER_MS = 1e4;
 var REDIAL_FIRST_MS = 1e3;
 var REDIAL_MAX_MS = 3e4;
@@ -4416,7 +4421,7 @@ var AgentNetSocket = class extends SocketEvents {
     }
     this.reconnectRelayNow(!!old);
   }
-  resetSessionsAfterSuspend() {
+  resetSessionsAfterSuspend(options) {
     if (this.closed) return;
     for (const [id, peer] of [...this.peers]) {
       const key3 = this.sessionKeys.get(id);
@@ -4427,7 +4432,7 @@ var AgentNetSocket = class extends SocketEvents {
       this.options.onPathChanged?.(id, null);
       peer.channel.close({ drain: false });
     }
-    this.replaceRelayConnection({ resetWebRtcBackoff: false });
+    this.replaceRelayConnection(options ?? { resetWebRtcBackoff: false });
     this.dialRoster();
   }
   reconnectRelayNow(force) {
@@ -5335,18 +5340,7 @@ var AgentNetSocket = class extends SocketEvents {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/doh.ts
-var MAX_DOH_BODY_BYTES = 16 * 1024;
-function selectRelayServerAddress(current, candidates, preferAlternate = false) {
-  if (candidates.length === 0) return null;
-  if (current === null || !candidates.includes(current)) return candidates[0] ?? null;
-  if (!preferAlternate) return current;
-  const ordered = [...new Set(candidates)].sort();
-  const idx = ordered.indexOf(current);
-  return ordered[(idx + 1) % ordered.length] ?? current;
-}
-
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/pathRouter.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/pathRouter.ts
 var STANDBY_INITIAL_MEASURE_MS = 2e3;
 var PATH_RTT_STALE_MS = 12e4;
 var AUTO_RELAY_MIN_DELTA_MS = 25;
@@ -5373,7 +5367,8 @@ var AUTO_CONFIRM_MS = 5e3;
 var RETURN_TO_RELAY_WAITS_MS = [3e4, 6e4, 12e4, 3e5, 6e5];
 var RETURN_TO_RELAY_RESET_MS = 12e4;
 var RELAY_LEG_STABLE_MS = 3e4;
-var DIRECT_STALL_RELAY_HOLD_MS = 3e4;
+var DIRECT_STALL_RELAY_HOLD_BACKOFF_MS = [3e4, 6e4, 12e4, 3e5];
+var DIRECT_STALL_STREAK_RESET_MS = 3e5;
 var RTT_SAMPLE_MIN_GAP_MS = 1e3;
 function autoRelaySwitchMarginMs(relayRttMs) {
   return Math.min(
@@ -5396,6 +5391,9 @@ function decideAutoPreferRelay(input) {
 }
 function isPathPreference(value) {
   return value === "auto" || value === "direct" || value === "relay";
+}
+function prioritizeVpn(candidates) {
+  return [...candidates].sort((a, b) => Number(isVpnCandidate(b.address)) - Number(isVpnCandidate(a.address)));
 }
 var sameAddress = (a, b) => a !== null && b !== null && a.address === b.address && a.port === b.port;
 function isPeerRelayVia(value) {
@@ -5451,7 +5449,11 @@ var PathRouter = class {
     __publicField(this, "onRelaySince", null);
     __publicField(this, "returnAttempts", 0);
     __publicField(this, "relayLegChangedAt", Number.NEGATIVE_INFINITY);
+    __publicField(this, "relayUdpStableSince", Number.NEGATIVE_INFINITY);
+    __publicField(this, "lastRelayDegradeAt", Number.NEGATIVE_INFINITY);
     __publicField(this, "directStallUntil", Number.NEGATIVE_INFINITY);
+    __publicField(this, "directStallStreak", 0);
+    __publicField(this, "lastDirectStallAt", Number.NEGATIVE_INFINITY);
   }
   start() {
     this.running = true;
@@ -5541,6 +5543,7 @@ var PathRouter = class {
           this.reprobeStep = Math.min(this.reprobeStep + 1, REPROBE_BACKOFF_MULTIPLIERS.length - 1);
         }
         if (current === "relay") {
+          this.port.onRelayReprobe?.();
           this.relayReprobeTicks += 1;
           this.maybeReportRelayBlocker();
         }
@@ -5584,12 +5587,19 @@ var PathRouter = class {
   }
   onRelayDegradedToWebSocket() {
     if (this.port.closed()) return false;
+    const now2 = this.now();
+    const stableUdp = this.relayUdpStableSince === Number.NEGATIVE_INFINITY || now2 - this.relayUdpStableSince >= RELAY_LEG_STABLE_MS;
+    const repeatDegrade = now2 - this.lastRelayDegradeAt < AUTO_SWITCH_STREAK_RESET_MS;
+    const recentAutoSwitch = now2 - this.lastAutoSwitchAt < AUTO_SWITCH_COOLDOWN_MS;
+    this.lastRelayDegradeAt = now2;
+    this.relayUdpStableSince = Number.NEGATIVE_INFINITY;
     this.reprobeStep = 0;
-    this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
-    this.autoSwitchStreak = 0;
+    if (stableUdp && !repeatDegrade && !recentAutoSwitch) {
+      this.lastAutoSwitchAt = Number.NEGATIVE_INFINITY;
+      this.autoSwitchStreak = 0;
+    }
     if (this.running) this.scheduleReprobe();
     if (this.port.path() !== "relay") return false;
-    const now2 = this.now();
     if (now2 - this.lastRelayDegradeProbeAt < this.reprobeMs) return false;
     if (this.effectivePreferRelay()) {
       this.lastRelayDegradeProbeAt = now2;
@@ -5601,8 +5611,13 @@ var PathRouter = class {
     this.probeCandidates();
     return true;
   }
+  appendCandidates(candidates) {
+    if (!candidates.length) return;
+    if (this.nextCandidate === 0) this.nextCandidate = this.candidates.length;
+    this.candidates.push(...candidates);
+  }
   setCandidates(candidates) {
-    this.candidates = candidates;
+    this.candidates = prioritizeVpn(candidates);
     this.nextCandidate = 0;
     this.probeRoundsAttempted = 0;
     this.directProbeAnswered = false;
@@ -5642,7 +5657,11 @@ var PathRouter = class {
     if (!isPeerRelayVia(message.relayVia)) return;
     const previous = this.peerRelayVia;
     this.peerRelayVia = message.relayVia;
-    if (previous !== message.relayVia) this.relayLegChangedAt = this.now();
+    const now2 = this.now();
+    if (previous !== message.relayVia) {
+      this.relayLegChangedAt = now2;
+      if (message.relayVia === "udp") this.relayUdpStableSince = now2;
+    }
     if (previous === "udp" && message.relayVia === "websocket") this.onRelayDegradedToWebSocket();
   }
   announceRelayVia() {
@@ -5651,7 +5670,9 @@ var PathRouter = class {
     if (via === null || via === this.announcedRelayVia) return false;
     const previous = this.announcedRelayVia;
     this.announcedRelayVia = via;
-    this.relayLegChangedAt = this.now();
+    const now2 = this.now();
+    this.relayLegChangedAt = now2;
+    if (via === "udp") this.relayUdpStableSince = now2;
     this.port.writeControl(`${JSON.stringify({ relayVia: via })}
 `);
     if (previous === "udp" && via === "websocket") return this.onRelayDegradedToWebSocket();
@@ -5673,7 +5694,14 @@ var PathRouter = class {
     if (this.effectivePreferDirect()) return false;
     const relay = this.port.relayAddress();
     if (!relay) return false;
-    this.directStallUntil = Math.max(this.directStallUntil, this.now() + DIRECT_STALL_RELAY_HOLD_MS);
+    const now2 = this.now();
+    if (now2 - this.lastDirectStallAt >= DIRECT_STALL_STREAK_RESET_MS || now2 - this.directSince >= DIRECT_STALL_STREAK_RESET_MS) {
+      this.directStallStreak = 0;
+    }
+    const holdMs = DIRECT_STALL_RELAY_HOLD_BACKOFF_MS[Math.min(this.directStallStreak, DIRECT_STALL_RELAY_HOLD_BACKOFF_MS.length - 1)];
+    this.directStallStreak = Math.min(this.directStallStreak + 1, DIRECT_STALL_RELAY_HOLD_BACKOFF_MS.length - 1);
+    this.lastDirectStallAt = now2;
+    this.directStallUntil = Math.max(this.directStallUntil, now2 + holdMs);
     this.cancelFallbackReprobe();
     this.reprobeStep = 0;
     if (this.running) this.scheduleReprobe();
@@ -5812,6 +5840,9 @@ var PathRouter = class {
     this.pendingPeerReleaseSince = null;
     this.returnAttempts = 0;
     this.offRelaySince = null;
+    this.directStallStreak = 0;
+    this.lastDirectStallAt = Number.NEGATIVE_INFINITY;
+    this.lastRelayDegradeAt = Number.NEGATIVE_INFINITY;
     this.clearDirectStallHold("none");
     if (preference !== "auto") {
       this.autoPreferRelay = false;
@@ -5839,7 +5870,12 @@ var PathRouter = class {
     this.returnAttempts = 0;
     this.offRelaySince = null;
     const keepDirectStallHold = this.port.path() === "direct" && this.now() < this.directStallUntil && this.effectivePreferRelay();
-    if (!keepDirectStallHold) this.clearDirectStallHold("sync");
+    if (!keepDirectStallHold) {
+      this.directStallStreak = 0;
+      this.lastDirectStallAt = Number.NEGATIVE_INFINITY;
+      this.clearDirectStallHold("sync");
+    }
+    this.lastRelayDegradeAt = Number.NEGATIVE_INFINITY;
     this.nextCandidate = 0;
     this.resetRelayDiagnostics();
     this.reprobeStep = 0;
@@ -6053,7 +6089,66 @@ var PathRouter = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/webrtcOverlay.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/candidates.ts
+var BATCH_SIZE = 16;
+var MAX_BATCHES = 8;
+function normalizeCandidates(found, publicOnly) {
+  const seen = /* @__PURE__ */ new Set();
+  const rank = (item) => candidatePriorityRank(item.address, item.interfaceName);
+  return found.filter((item) => item.address.length <= 128 && (!publicOnly || !isPrivateCandidateAddress(item.address))).sort((a, b) => rank(a) - rank(b)).filter(({ address, port }) => {
+    const key3 = `${address}|${port}`;
+    if (seen.has(key3)) return false;
+    seen.add(key3);
+    return true;
+  }).slice(0, BATCH_SIZE * MAX_BATCHES).map(({ address, port }) => ({ address, port }));
+}
+var CandidateExchange = class {
+  constructor() {
+    __publicField(this, "pending", []);
+    __publicField(this, "remaining", 0);
+  }
+  start(candidates) {
+    const first = [];
+    this.pending = [];
+    const privateLimit = Math.max(2, candidates.length - BATCH_SIZE * (MAX_BATCHES - 1));
+    let privateV6 = 0;
+    for (const candidate of candidates) {
+      const ula = candidate.address.includes(":") && isPrivateCandidateAddress(candidate.address);
+      const inFirstRound = first.length < PROBES_PER_ROUND;
+      if (inFirstRound || first.length < BATCH_SIZE && (!ula || privateV6 < privateLimit)) {
+        first.push(candidate);
+        if (ula) privateV6++;
+      } else if (this.pending.length < BATCH_SIZE * (MAX_BATCHES - 1)) {
+        this.pending.push(candidate);
+      }
+    }
+    return first;
+  }
+  supplement(write) {
+    if (this.pending.length) write(JSON.stringify({ additionalCandidates: this.pending.splice(0, BATCH_SIZE) }) + "\n");
+  }
+  read(message, allowed) {
+    const append = !Array.isArray(message.candidates);
+    const raw = append ? message.additionalCandidates : message.candidates;
+    if (!Array.isArray(raw) || append && !this.remaining) return;
+    this.remaining = append ? this.remaining - 1 : MAX_BATCHES - 1;
+    const candidates = raw.slice(0, BATCH_SIZE).filter((item) => item && typeof item.address === "string" && item.address.length <= 128 && Number.isInteger(item.port) && item.port > 0 && item.port <= 65535).map(({ address, port }) => ({ address, port })).filter(allowed);
+    return { append, candidates };
+  }
+};
+
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/doh.ts
+var MAX_DOH_BODY_BYTES = 16 * 1024;
+function selectRelayServerAddress(current, candidates, preferAlternate = false) {
+  if (candidates.length === 0) return null;
+  if (current === null || !candidates.includes(current)) return candidates[0] ?? null;
+  if (!preferAlternate) return current;
+  const ordered = [...new Set(candidates)].sort();
+  const idx = ordered.indexOf(current);
+  return ordered[(idx + 1) % ordered.length] ?? current;
+}
+
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/webrtcOverlay.ts
 var AGENT_NET_WEBRTC_CAPABILITY = "webrtc-datagram-v1";
 var AGENT_NET_WEBRTC_RESPONDER_CAPABILITY = "webrtc-responder-v1";
 var AGENT_NET_WEBRTC_MAX_SDP_BYTES = 24576;
@@ -6130,6 +6225,60 @@ function validateAgentNetIceServers(value) {
     }
   }
   return valid2;
+}
+function selectRelayTlsIceServers(servers) {
+  const tiers = [[], [], [], []];
+  const stunUrls = [];
+  const seenStun = /* @__PURE__ */ new Set();
+  for (const server2 of servers) {
+    const rawUrls = Array.isArray(server2.urls) ? server2.urls : [];
+    const hasAuth = typeof server2.username === "string" && server2.username.length > 0 && typeof server2.credential === "string" && server2.credential.length > 0;
+    const perTier = [[], [], [], []];
+    const seenPerTier = [/* @__PURE__ */ new Set(), /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set()];
+    for (const url of rawUrls) {
+      if (typeof url !== "string") continue;
+      const match = ICE_URL_RE.exec(url);
+      if (!match) continue;
+      const scheme = match[1];
+      const host = match[2];
+      const port = Number(match[3]);
+      const query = match[4];
+      const transport = match[5];
+      if (!Number.isInteger(port) || port < 1 || port > 65535 || !isAllowedIceHostname(host)) continue;
+      if (scheme === "stun") {
+        if (!query && !seenStun.has(url) && stunUrls.length < 8) {
+          seenStun.add(url);
+          stunUrls.push(url);
+        }
+        continue;
+      }
+      if (!hasAuth) continue;
+      if (scheme === "turns" && query && transport !== "tcp") continue;
+      let tier = -1;
+      if (scheme === "turns" && port === 443) tier = 0;
+      else if (scheme === "turns") tier = 1;
+      else if (scheme === "turn" && transport === "tcp" && (port === 443 || port === 80)) tier = 2;
+      else if (scheme === "turn" && transport === "tcp") tier = 3;
+      if (tier >= 0 && !seenPerTier[tier].has(url) && perTier[tier].length < 8) {
+        seenPerTier[tier].add(url);
+        perTier[tier].push(url);
+      }
+    }
+    for (let i = 0; i < 4; i += 1) {
+      if (perTier[i].length > 0 && tiers[i].length < 4) {
+        tiers[i].push({
+          urls: perTier[i],
+          username: server2.username,
+          credential: server2.credential
+        });
+      }
+    }
+  }
+  const chosen = tiers.find((bucket) => bucket.length > 0);
+  if (!chosen) return null;
+  const local = chosen.slice(0, 4);
+  const remote = stunUrls.length > 0 ? [{ urls: stunUrls }, ...local.slice(0, 3)] : local.slice(0, 4);
+  return { local, remote };
 }
 function isTcpHostCandidateLine(line) {
   if (!line.startsWith("a=candidate:")) return false;
@@ -6213,6 +6362,12 @@ function unrefTimer2(timer) {
 var HIGH_RTT_CONFIRMATION_MS = 220;
 var SLOW_WEBRTC_SIGNAL_MS = 1500;
 var SLOW_WEBRTC_CLOSE_MS = 200;
+var RELAY_TLS_STICKY_MS = 10 * 6e4;
+var RELAY_TLS_FAST_RETRY_MS = 1e3;
+var RELAY_TLS_MAX_CONSECUTIVE_FAILURES = 2;
+var POST_ANSWER_HIGH_RTT_THRESHOLD_MS = 800;
+var POST_ANSWER_MAX_TIMEOUT_MS = 25e3;
+var POST_ANSWER_RTT_MULTIPLIER = 10;
 var AgentNetWebRtcOverlay = class {
   constructor(options) {
     __publicField(this, "options", options);
@@ -6220,6 +6375,7 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "detachedRetries");
     __publicField(this, "rttHysteresisMs");
     __publicField(this, "negotiationTimeoutMs");
+    __publicField(this, "hasExplicitNegotiationTimeout");
     __publicField(this, "pingIntervalMs");
     __publicField(this, "pingTimeoutMs");
     __publicField(this, "retryBaseMs");
@@ -6231,12 +6387,14 @@ var AgentNetWebRtcOverlay = class {
     __publicField(this, "now");
     __publicField(this, "offAvailability");
     __publicField(this, "closed", false);
+    __publicField(this, "networkEpoch", 0);
     __publicField(this, "nextAttemptSeq", 0);
     __publicField(this, "nextPingSeq", 0);
     __publicField(this, "offersInFlight", 0);
     __publicField(this, "nextOfferSlotAt", 0);
     this.detachedRetries = options.retryMemory ?? /* @__PURE__ */ new Map();
     this.rttHysteresisMs = options.rttHysteresisMs ?? 15;
+    this.hasExplicitNegotiationTimeout = options.negotiationTimeoutMs !== void 0;
     this.negotiationTimeoutMs = options.negotiationTimeoutMs ?? 15e3;
     this.pingIntervalMs = options.pingIntervalMs ?? 5e3;
     this.pingTimeoutMs = options.pingTimeoutMs ?? 3500;
@@ -6265,20 +6423,27 @@ var AgentNetWebRtcOverlay = class {
     }
     const saved = this.detachedRetries.get(deviceId);
     this.detachedRetries.delete(deviceId);
-    const retry = saved && this.now() - saved.retryAt < RETRY_MEMORY_MS ? saved : void 0;
+    const nowMs = this.now();
+    const hasRetry = saved !== void 0 && saved.failures > 0 && nowMs - saved.retryAt < RETRY_MEMORY_MS;
+    const directPreferred = port.isDirectPreferred?.() === true;
+    const hasRelayTls = !directPreferred && saved !== void 0 && typeof saved.relayTlsUntil === "number" && saved.relayTlsUntil > nowMs;
     const peer = {
       deviceId,
       port,
       capable: false,
       peerResponds: false,
       relayPreferred: port.isRelayPreferred?.() === true,
-      directPreferred: port.isDirectPreferred?.() === true,
+      directPreferred,
       active: false,
       route: null,
       rttMs: null,
-      failures: retry?.failures ?? 0,
-      negotiationFailures: retry?.negotiationFailures ?? 0,
-      retryAt: retry?.retryAt ?? null,
+      failures: hasRetry ? saved.failures : 0,
+      negotiationFailures: hasRetry ? saved.negotiationFailures : 0,
+      retryAt: hasRetry ? saved.retryAt : null,
+      icePolicyMode: hasRelayTls ? "relay-tls" : "all",
+      relayTlsUntil: hasRelayTls ? saved.relayTlsUntil : null,
+      relayTlsFailures: hasRelayTls ? saved.relayTlsFailures ?? 0 : 0,
+      relayTlsFastRetryUsed: hasRelayTls,
       responderCooldownUntil: 0,
       attempt: null,
       retryTimer: null
@@ -6298,15 +6463,30 @@ var AgentNetWebRtcOverlay = class {
     this.cleanupPeer(peer, false);
   }
   rememberRetry(peer) {
-    const { deviceId, failures, negotiationFailures } = peer;
+    const { deviceId, failures, negotiationFailures, icePolicyMode, relayTlsUntil, relayTlsFailures } = peer;
     this.detachedRetries.delete(deviceId);
-    if (this.options.role !== "initiator" || !failures) return;
-    const retryAt = peer.retryAt ?? this.now();
+    if (this.options.role !== "initiator") return;
+    const nowMs = this.now();
+    const hasRetry = failures > 0;
+    const hasRelayTls = icePolicyMode === "relay-tls" && relayTlsUntil !== null && relayTlsUntil > nowMs;
+    if (!hasRetry && !hasRelayTls) return;
+    const retryAt = peer.retryAt ?? (hasRetry && peer.attempt ? nowMs + this.computeFailureRetryDelayMs(failures, "") : nowMs);
     if (this.detachedRetries.size >= 128) {
       const oldest = this.detachedRetries.keys().next().value;
       if (oldest !== void 0) this.detachedRetries.delete(oldest);
     }
-    this.detachedRetries.set(deviceId, { failures, negotiationFailures, retryAt });
+    this.detachedRetries.set(deviceId, {
+      failures: hasRetry ? failures : 0,
+      negotiationFailures: hasRetry ? negotiationFailures : 0,
+      retryAt,
+      ...hasRelayTls ? { relayTlsUntil, relayTlsFailures } : {}
+    });
+  }
+  resetRelayTlsState(peer, resetFastRetry = true) {
+    peer.icePolicyMode = "all";
+    peer.relayTlsUntil = null;
+    peer.relayTlsFailures = 0;
+    if (resetFastRetry) peer.relayTlsFastRetryUsed = false;
   }
   setRelayPreferred(deviceId, preferred, port) {
     const peer = this.peers.get(deviceId);
@@ -6331,7 +6511,11 @@ var AgentNetWebRtcOverlay = class {
     if (!peer || port && peer.port !== port || peer.directPreferred === preferred) return;
     peer.directPreferred = preferred;
     if (!preferred) return;
+    this.resetRelayTlsState(peer);
     if (peer.relayPreferred || peer.port.isRelayPreferred?.() || peer.port.isDirectUdp?.()) return;
+    if (this.options.role === "initiator" && peer.attempt?.icePolicyMode === "relay-tls") {
+      this.teardownAttempt(peer, peer.attempt, true);
+    }
     if (this.options.role === "initiator" && peer.capable && peer.peerResponds && !peer.attempt) {
       if (peer.retryTimer) {
         clearTimeout(peer.retryTimer);
@@ -6425,6 +6609,7 @@ var AgentNetWebRtcOverlay = class {
     if (this.closed) return;
     const resetBackoff = options?.resetBackoff !== false;
     if (resetBackoff) {
+      this.networkEpoch += 1;
       this.detachedRetries.clear();
       this.nextOfferSlotAt = 0;
     }
@@ -6433,6 +6618,7 @@ var AgentNetWebRtcOverlay = class {
         peer.failures = 0;
         peer.negotiationFailures = 0;
         peer.retryAt = null;
+        this.resetRelayTlsState(peer);
         peer.responderCooldownUntil = 0;
         if (peer.retryTimer) {
           clearTimeout(peer.retryTimer);
@@ -6518,6 +6704,7 @@ var AgentNetWebRtcOverlay = class {
       const attempt = peer.attempt;
       if (!attempt || attempt.closed || attempt.id !== signal.id) return;
       if (!attempt.open) attempt.stage = "open";
+      this.armPostAnswerNegotiationTimer(peer, attempt);
       const answerStartedAt = this.now();
       void attempt.session.answer(stripTcpHostCandidatesFromSdp(signal.sdp)).then(() => {
         const elapsedMs = Math.max(0, Math.round(this.now() - answerStartedAt));
@@ -6551,6 +6738,9 @@ var AgentNetWebRtcOverlay = class {
       return;
     }
     const nowMs = this.now();
+    if (peer.icePolicyMode === "relay-tls" && (peer.directPreferred || peer.port.isDirectPreferred?.() === true || peer.relayTlsUntil !== null && nowMs >= peer.relayTlsUntil)) {
+      this.resetRelayTlsState(peer);
+    }
     if (!staggered && this.offerStaggerMs > 0 && (this.offersInFlight > 0 || nowMs < this.nextOfferSlotAt)) {
       const slotAt = Math.max(nowMs, this.nextOfferSlotAt) + this.offerStaggerMs;
       this.nextOfferSlotAt = slotAt;
@@ -6589,8 +6779,15 @@ var AgentNetWebRtcOverlay = class {
           }
         }
         if (attempt.closed || peer.attempt !== attempt || this.closed) return;
+        const relayTlsSelection = this.options.runtime.supportsIceTransportPolicy === true ? selectRelayTlsIceServers(iceServers) : null;
+        attempt.hasRelayTlsServers = relayTlsSelection !== null;
+        const useRelayTls = peer.icePolicyMode === "relay-tls" && relayTlsSelection !== null && !peer.directPreferred && peer.port.isDirectPreferred?.() !== true;
+        attempt.icePolicyMode = useRelayTls ? "relay-tls" : "all";
+        const localIceServers = useRelayTls ? relayTlsSelection.local : iceServers;
+        const remoteIceServers = useRelayTls ? relayTlsSelection.remote : iceServers;
         const offerStartedAt = this.now();
-        const sdp = stripTcpHostCandidatesFromSdp(await attempt.session.offer(iceServers));
+        const rawOfferSdp = useRelayTls ? await attempt.session.offer(localIceServers, { iceTransportPolicy: "relay" }) : await attempt.session.offer(localIceServers);
+        const sdp = stripTcpHostCandidatesFromSdp(rawOfferSdp);
         const offerElapsedMs = Math.max(0, Math.round(this.now() - offerStartedAt));
         if (offerElapsedMs >= SLOW_WEBRTC_SIGNAL_MS) {
           this.options.onLog?.(
@@ -6605,7 +6802,7 @@ var AgentNetWebRtcOverlay = class {
           id,
           action: "offer",
           sdp,
-          iceServers: [...iceServers]
+          iceServers: [...remoteIceServers]
         });
         if (!sent) {
           this.failAttempt(peer, attempt, "signal-oversized", false);
@@ -6642,7 +6839,9 @@ var AgentNetWebRtcOverlay = class {
       });
       if (!sent) {
         this.failAttempt(peer, attempt, "signal-oversized", true);
+        return;
       }
+      this.armPostAnswerNegotiationTimer(peer, attempt);
     }).catch(() => {
       this.failAttempt(peer, attempt, "accept-failed");
     });
@@ -6658,6 +6857,10 @@ var AgentNetWebRtcOverlay = class {
       closed: false,
       offering: false,
       route: "direct",
+      icePolicyMode: "all",
+      hasRelayTlsServers: false,
+      postAnswerTimerArmed: false,
+      networkEpoch: this.networkEpoch,
       verified: false,
       stage: this.options.role === "initiator" ? "offer" : "accept",
       verifySamplesCollected: 0,
@@ -6730,13 +6933,37 @@ var AgentNetWebRtcOverlay = class {
       }
       return "capacity";
     }
+    this.armNegotiationTimer(peer, attempt, this.negotiationTimeoutMs);
+    return attempt;
+  }
+  postAnswerTimeoutMs(peer) {
+    if (this.hasExplicitNegotiationTimeout) return this.negotiationTimeoutMs;
+    const relayRtt = peer.port.relayRttMs();
+    if (relayRtt !== null && Number.isFinite(relayRtt) && relayRtt > POST_ANSWER_HIGH_RTT_THRESHOLD_MS) {
+      return Math.min(
+        POST_ANSWER_MAX_TIMEOUT_MS,
+        Math.round(this.negotiationTimeoutMs + (relayRtt - POST_ANSWER_HIGH_RTT_THRESHOLD_MS) * POST_ANSWER_RTT_MULTIPLIER)
+      );
+    }
+    return this.negotiationTimeoutMs;
+  }
+  armNegotiationTimer(peer, attempt, timeoutMs) {
+    if (attempt.negotiationTimer) {
+      clearTimeout(attempt.negotiationTimer);
+      attempt.negotiationTimer = null;
+    }
+    if (attempt.closed || attempt.verified) return;
     attempt.negotiationTimer = setTimeout(() => {
       if (!attempt.closed && !attempt.verified) {
         this.failAttempt(peer, attempt, "negotiation-timeout");
       }
-    }, this.negotiationTimeoutMs);
+    }, timeoutMs);
     unrefTimer2(attempt.negotiationTimer);
-    return attempt;
+  }
+  armPostAnswerNegotiationTimer(peer, attempt) {
+    if (attempt.postAnswerTimerArmed || attempt.closed || attempt.verified) return;
+    attempt.postAnswerTimerArmed = true;
+    this.armNegotiationTimer(peer, attempt, this.postAnswerTimeoutMs(peer));
   }
   handleDatagram(peer, attempt, frame) {
     if (frame.byteLength < 1 || frame.byteLength > AGENT_NET_WEBRTC_MAX_DATAGRAM_BYTES) return;
@@ -6747,6 +6974,9 @@ var AgentNetWebRtcOverlay = class {
         attempt.verified = true;
         peer.negotiationFailures = 0;
         peer.responderCooldownUntil = 0;
+        if (peer.icePolicyMode === "relay-tls") {
+          this.resetRelayTlsState(peer, false);
+        }
         this.clearNegotiationTimers(attempt);
         this.setPeerActive(peer, true, peer.rttMs, attempt.route);
         this.armResponderWatchdog(peer, attempt);
@@ -6815,10 +7045,15 @@ var AgentNetWebRtcOverlay = class {
           attempt.verified = true;
           attempt.pendingPings.clear();
           peer.negotiationFailures = 0;
+          peer.relayTlsFailures = 0;
+          if (attempt.icePolicyMode === "all" && attempt.route === "direct" && peer.icePolicyMode === "relay-tls") {
+            this.resetRelayTlsState(peer, false);
+          }
           this.clearNegotiationTimers(attempt);
           attempt.activatedAt = nowMs;
           if (this.stableResetMs === 0) {
             peer.failures = 0;
+            if (attempt.icePolicyMode === "all") peer.relayTlsFastRetryUsed = false;
           }
           this.setPeerActive(peer, true, bestRttMs, attempt.route);
           this.sendActiveAdvisory(attempt, true);
@@ -6836,6 +7071,9 @@ var AgentNetWebRtcOverlay = class {
         attempt.verified = true;
         peer.negotiationFailures = 0;
         peer.responderCooldownUntil = 0;
+        if (peer.icePolicyMode === "relay-tls") {
+          this.resetRelayTlsState(peer, false);
+        }
         this.clearNegotiationTimers(attempt);
         const reason = bestRttMs > limit ? "slower than relay" : "inconsistent rtt";
         const relayRtt = baseline === null ? "n/a" : `${Math.round(baseline)}ms`;
@@ -6857,14 +7095,18 @@ var AgentNetWebRtcOverlay = class {
               "info",
               `agent-net webrtc(${attempt.route}) downgraded to relay after route change peer=${peer.deviceId.slice(0, 8)} rtcRtt=${rttMs}ms relayBaseline=${Math.round(baseline)}ms`
             );
+            if (peer.icePolicyMode === "relay-tls") {
+              this.resetRelayTlsState(peer, false);
+            }
             this.sendActiveAdvisory(attempt, false);
             this.teardownAttempt(peer, attempt, true);
             this.scheduleRetry(peer, this.slowerRetryMs);
             return;
           }
         }
-        if (this.options.role === "initiator" && peer.failures > 0 && attempt.activatedAt !== null && attempt.recheckRouteMinSeq === null && nowMs - attempt.activatedAt >= this.stableResetMs) {
-          peer.failures = 0;
+        if (this.options.role === "initiator" && attempt.activatedAt !== null && attempt.recheckRouteMinSeq === null && nowMs - attempt.activatedAt >= this.stableResetMs) {
+          if (peer.failures > 0) peer.failures = 0;
+          if (attempt.icePolicyMode === "all") peer.relayTlsFastRetryUsed = false;
         }
         peer.rttMs = rttMs;
       }
@@ -6879,6 +7121,9 @@ var AgentNetWebRtcOverlay = class {
         attempt.verified = true;
         peer.negotiationFailures = 0;
         peer.responderCooldownUntil = 0;
+        if (peer.icePolicyMode === "relay-tls") {
+          this.resetRelayTlsState(peer, false);
+        }
         this.clearNegotiationTimers(attempt);
         this.setPeerActive(peer, active, peer.rttMs, active ? attempt.route : null);
         if (active) {
@@ -7055,7 +7300,9 @@ var AgentNetWebRtcOverlay = class {
   }
   computeFailureRetryDelayMs(failures, reason) {
     let effectiveFailures = Math.max(1, failures);
-    if (reason === "negotiation-timeout" && failures >= 2) {
+    if (reason === "peer-closed" && failures >= 2) {
+      effectiveFailures = failures + 2;
+    } else if (reason === "negotiation-timeout" && failures >= 2) {
       const nat = this.options.natProfile?.();
       if (nat && (nat.natMapping === "symmetric" || nat.natMapping === "multi-egress") && nat.portPreserving === false) {
         effectiveFailures = failures + 2;
@@ -7070,7 +7317,7 @@ var AgentNetWebRtcOverlay = class {
       this.scheduleRetry(peer, delay);
     }
   }
-  logNegotiationFailure(peer, reason, elapsedMs, attempt) {
+  logNegotiationFailure(peer, reason, elapsedMs, attempt, nextPolicy) {
     peer.negotiationFailures += 1;
     const count = peer.negotiationFailures;
     if (this.options.role === "responder" && count >= 5) {
@@ -7078,15 +7325,17 @@ var AgentNetWebRtcOverlay = class {
       peer.responderCooldownUntil = this.now() + cooldownMs;
     }
     if (count <= 3 || count % 5 === 0) {
+      const policySuffix = nextPolicy ? ` nextPolicy=${nextPolicy}` : "";
       this.options.onLog?.(
         "warn",
-        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count} stage=${attempt?.stage ?? "create"} samples=${attempt?.verifySamplesCollected ?? 0}`
+        `agent-net webrtc negotiation failed peer=${peer.deviceId.slice(0, 8)} role=${this.options.role} reason=${reason} elapsedMs=${elapsedMs} failures=${count} stage=${attempt?.stage ?? "create"} samples=${attempt?.verifySamplesCollected ?? 0}${policySuffix}`
       );
     }
   }
   failAttempt(peer, attempt, reason, notifyPeer = true) {
     if (attempt.closed) return;
     const wasActive = peer.active;
+    const wasOpen = attempt.open;
     const elapsedMs = Math.max(0, Math.round(this.now() - attempt.startedAt));
     const suspended = reason === "suspended" || !this.isRuntimeAvailable();
     this.teardownAttempt(peer, attempt, notifyPeer);
@@ -7099,7 +7348,37 @@ var AgentNetWebRtcOverlay = class {
     if (wasActive) {
       this.options.onLog?.("warn", `agent-net webrtc fallback to relay peer=${peer.deviceId.slice(0, 8)} reason=${reason}`);
     } else {
-      this.logNegotiationFailure(peer, reason, elapsedMs, attempt);
+      let switchedToRelayTls = false;
+      const sameNetworkEpoch = attempt.networkEpoch === this.networkEpoch;
+      if (this.options.role === "initiator" && !sameNetworkEpoch) {
+        if (!this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.()) {
+          this.scheduleRetry(peer, 0);
+        }
+        return;
+      }
+      if (this.options.role === "initiator") {
+        if (attempt.icePolicyMode === "all") {
+          const isPostAnswerConnectFailure = attempt.stage === "open" && !wasOpen || attempt.stage === "verify" && attempt.verifySamplesCollected === 0;
+          const isBlackholeLikeReason = reason === "negotiation-timeout" || reason === "network-failed" || reason === "peer-closed" || reason === "channel-closed";
+          if (this.options.runtime.supportsIceTransportPolicy === true && attempt.hasRelayTlsServers && isPostAnswerConnectFailure && isBlackholeLikeReason && !peer.directPreferred && peer.port.isDirectPreferred?.() !== true) {
+            peer.icePolicyMode = "relay-tls";
+            peer.relayTlsUntil = this.now() + RELAY_TLS_STICKY_MS;
+            peer.relayTlsFailures = 0;
+            switchedToRelayTls = true;
+          }
+        } else {
+          peer.relayTlsFailures += 1;
+          if (peer.relayTlsFailures >= RELAY_TLS_MAX_CONSECUTIVE_FAILURES) {
+            this.resetRelayTlsState(peer, false);
+          }
+        }
+      }
+      this.logNegotiationFailure(peer, reason, elapsedMs, attempt, switchedToRelayTls ? "relay-tls" : void 0);
+      if (switchedToRelayTls && !peer.relayTlsFastRetryUsed && peer.failures === 0 && !this.closed && this.peers.get(peer.deviceId) === peer && peer.capable && peer.peerResponds && !peer.relayPreferred && !peer.port.isRelayPreferred?.() && !peer.port.isDirectUdp?.()) {
+        peer.relayTlsFastRetryUsed = true;
+        this.scheduleRetry(peer, Math.min(this.retryBaseMs, RELAY_TLS_FAST_RETRY_MS));
+        return;
+      }
     }
     this.scheduleFailureRetry(peer, reason);
   }
@@ -7158,7 +7437,7 @@ var AgentNetWebRtcOverlay = class {
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/nativeTransport.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/nativeTransport.ts
 function encodeNativeIo(header, parts = []) {
   const json = utf8(JSON.stringify(header));
   let size = 4 + json.length;
@@ -7209,9 +7488,6 @@ function readRoute(value) {
   return route.via === "udp" ? { via: "udp", rttMs } : { via: "websocket", rttMs: null, ...udpSuspension ? { udpSuspension } : {} };
 }
 var MAX_PENDING = 16 * 1024 * 1024;
-var MAX_CANDIDATES = 16;
-var MAX_LOCAL_IPV6_PUBLIC_CANDIDATES = 2;
-var MAX_LOCAL_IPV6_PRIVATE_CANDIDATES = 2;
 var NATIVE_REPROBE_MS = 1e4;
 var MAX_STUN_SERVERS = 4;
 var UDP_SERVER_REFRESH_MS = 5 * 6e4;
@@ -7422,32 +7698,21 @@ var NativeTransport = class _NativeTransport {
     const port = this.identity.udpPort;
     const portV6 = typeof this.identity.udpPortV6 === "number" && this.identity.udpPortV6 > 0 ? this.identity.udpPortV6 : null;
     if (!port && !portV6) return [];
-    const allowed = (address) => address.length <= 128 && (!this.options.publicCandidatesOnly || !isPrivate(address));
-    const localV4 = [];
-    const localV6Public = [];
-    const localV6Private = [];
-    for (const address of this.localAddresses) {
-      if (!allowed(address)) continue;
-      if (address.includes(":")) {
-        if (!portV6 || !isUsableIpv6Candidate(address)) continue;
-        if (isPrivate(address)) {
-          if (localV6Private.length < MAX_LOCAL_IPV6_PRIVATE_CANDIDATES) localV6Private.push({ address, port: portV6 });
-        } else if (localV6Public.length < MAX_LOCAL_IPV6_PUBLIC_CANDIDATES) {
-          localV6Public.push({ address, port: portV6 });
-        }
-      } else if (port) {
-        localV4.push({ address, port });
-      }
+    const found = [];
+    for (const item of this.localAddresses) {
+      const { address, interfaceName } = typeof item === "string" ? { address: item, interfaceName: "" } : item;
+      const v6 = address.includes(":");
+      const localPort = v6 ? portV6 : port;
+      if (localPort && (!v6 || isUsableIpv6Candidate(address))) found.push({ address, port: localPort, interfaceName });
     }
-    if (!this.enhanced) return [...localV4, ...localV6Public, ...localV6Private].slice(0, MAX_CANDIDATES);
-    const seen = /* @__PURE__ */ new Set();
-    const portMapped = this.portMapped && allowed(this.portMapped.address) ? [{ address: this.portMapped.address, port: this.portMapped.port }] : [];
-    return [...localV4, ...localV6Public, ...localV6Private, ...this.mapped.filter((candidate) => allowed(candidate.address)), ...portMapped].filter((candidate) => {
-      const key3 = `${candidate.address}|${candidate.port}`;
-      if (seen.has(key3)) return false;
-      seen.add(key3);
-      return true;
-    }).sort((a, b) => candidatePriorityRank(a.address) - candidatePriorityRank(b.address)).slice(0, MAX_CANDIDATES);
+    if (this.enhanced) {
+      found.push(...this.mapped);
+      if (this.portMapped) found.push(this.portMapped);
+    }
+    return normalizeCandidates(found, this.publicOnly);
+  }
+  canProbe({ address }) {
+    return Boolean(address.includes(":") ? this.identity.udpPortV6 : this.identity.udpPort) && (!this.publicOnly || !isPrivate(address));
   }
   diagnostics() {
     const observations = this.stunObservations ?? this.mapped;
@@ -8256,6 +8521,7 @@ var NativeChannel = class {
     __publicField(this, "bodies", []);
     __publicField(this, "streams", /* @__PURE__ */ new Map());
     __publicField(this, "state", null);
+    __publicField(this, "exchange", new CandidateExchange());
     __publicField(this, "candidates", []);
     __publicField(this, "candidateCursor", 0);
     __publicField(this, "nextProbe", 0);
@@ -8315,6 +8581,7 @@ var NativeChannel = class {
         this.control.push(utf8(line));
         owner.wake();
       },
+      onRelayReprobe: () => this.sendSupplement(),
       localRelayVia: () => owner.relayRoute()?.via ?? null,
       onRelayDiagnostics: (info) => owner.logPeerRelayDiagnostics(remoteId, info),
       wireBytes: () => this.state ? this.state.sent + this.state.received : null,
@@ -8329,7 +8596,7 @@ var NativeChannel = class {
     this.data.stream = await this.owner.call({ op: "openStream", id: this.id });
     await this.owner.call({ op: "write", id: this.id, stream: this.data.stream, data: toBase64Url(Uint8Array.of(DATA)) });
     this.control.stream = await this.owner.call({ op: "openStream", id: this.id, priority: "interactive" });
-    const bytes = concatBytes([Uint8Array.of(CONTROL), utf8(JSON.stringify({ candidates: this.owner.candidates(), dataReset: true }) + "\n")]);
+    const bytes = concatBytes([Uint8Array.of(CONTROL), utf8(JSON.stringify({ candidates: this.exchange.start(this.owner.candidates()), dataReset: true }) + "\n")]);
     await this.owner.call({ op: "write", id: this.id, stream: this.control.stream, data: toBase64Url(bytes) });
     this.controlReady = true;
     this.router?.announceRelayVia();
@@ -8376,9 +8643,15 @@ var NativeChannel = class {
       overlay.onControl(deviceId, queued, port);
     }
   }
+  sendSupplement() {
+    this.exchange.supplement((line) => {
+      this.control.push(utf8(line));
+      this.owner.wake();
+    });
+  }
   announceCandidates() {
     if (this.events.closed) return;
-    this.control.push(utf8(JSON.stringify({ candidates: this.owner.candidates() }) + "\n"));
+    this.control.push(utf8(JSON.stringify({ candidates: this.exchange.start(this.owner.candidates()) }) + "\n"));
     this.owner.wake();
   }
   onLocalNetworkChanged() {
@@ -9056,14 +9329,15 @@ var NativeChannel = class {
     for (const [address, rttUs] of state.probeRtts ?? []) {
       if (this.router && address && typeof rttUs === "number") this.router.onProbeRtt(address, "link" in address, rttUs);
     }
-    if (!this.router && !this.events.closed && now() >= this.nextProbe && this.candidates.length) {
-      this.nextProbe = now() + 1e4;
-      const count = Math.min(4, this.candidates.length);
+    if (!this.router && !this.events.closed && now() >= this.nextProbe) {
+      if (this.nextProbe && this.path() === "relay") this.sendSupplement();
+      this.nextProbe = now() + NATIVE_REPROBE_MS;
+      const count = Math.min(PROBES_PER_ROUND, this.candidates.length);
       for (let index = 0; index < count; index++) {
         const address = this.candidates[(this.candidateCursor + index) % this.candidates.length];
         void this.owner.call({ op: "probe", id: this.id, address }).catch(() => void 0);
       }
-      this.candidateCursor = (this.candidateCursor + count) % this.candidates.length;
+      this.candidateCursor = (this.candidateCursor + count) % Math.max(1, this.candidates.length);
     }
   }
   hasPendingInboundData() {
@@ -9099,13 +9373,20 @@ var NativeChannel = class {
       this.peerSessionFeatures = value.session.filter((feature) => typeof feature === "string" && feature !== AGENT_NET_SESSION_V1 && feature.length <= 64).slice(0, 16);
       for (const handler of this.sessionCapableHandlers.splice(0)) handler();
     }
-    if (Array.isArray(value?.candidates)) {
-      const candidates = value.candidates.filter((a) => a && typeof a.address === "string" && a.address.length <= 128 && Number.isInteger(a.port) && a.port > 0 && a.port <= 65535 && (!this.owner.publicOnly || !isPrivate(a.address)));
-      if (this.owner.enhanced) candidates.sort((a, b) => candidatePriorityRank(a.address) - candidatePriorityRank(b.address));
-      this.candidates = candidates.slice(0, MAX_CANDIDATES);
-      this.candidateCursor = 0;
-      this.nextProbe = 0;
-      this.router?.setCandidates(this.candidates);
+    const batch = value && this.exchange.read(value, (item) => this.owner.canProbe(item));
+    if (batch) {
+      const { append, candidates } = batch;
+      if (this.router) {
+        if (append) this.router.appendCandidates(candidates);
+        else this.router.setCandidates(candidates);
+      } else if (append) {
+        if (this.nextProbe !== 0 && this.candidateCursor === 0) this.candidateCursor = this.candidates.length;
+        this.candidates.push(...candidates);
+      } else {
+        this.candidates = prioritizeVpn(candidates);
+        this.candidateCursor = 0;
+        this.nextProbe = 0;
+      }
     }
     if (value) {
       this.router?.onPeerPreference(value);
@@ -9258,7 +9539,7 @@ var NativeChannel = class {
 };
 var isPrivate = isPrivateCandidateAddress;
 
-// .cache/shared-task-portable-da4d1b1d75/packages/agent-net/src/nativeMedia.ts
+// .cache/shared-task-portable-f7fe17e99a/packages/agent-net/src/nativeMedia.ts
 function check(options, engine) {
   if (options.binding !== void 0 && !/^[\x21-\x7e]{1,256}$/.test(options.binding)) throw new Error("INVALID_MEDIA_BINDING");
   if (options.signal?.aborted) throw new Error("MEDIA_CANCELLED");
@@ -9480,7 +9761,7 @@ async function readNativeMedia(api, engine, id, headerSha256, write, options = {
   }
 }
 
-// .cache/shared-task-portable-da4d1b1d75/apps/eno-harmony/native/portable/polyfill.ts
+// .cache/shared-task-portable-f7fe17e99a/apps/eno-harmony/native/portable/polyfill.ts
 if (typeof globalThis.queueMicrotask !== "function") globalThis.queueMicrotask = (callback) => {
   if (typeof callback !== "function") throw new TypeError("Expected a microtask callback");
   Promise.resolve().then(() => {
@@ -9535,7 +9816,7 @@ if (typeof globalThis.AbortController !== "function") globalThis.AbortController
   }
 };
 
-// .cache/shared-task-portable-da4d1b1d75/apps/eno-harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
+// .cache/shared-task-portable-f7fe17e99a/apps/eno-harmony/entry/src/main/ets/core/shared-tasks/portable/SharingBridge.mjs
 function parseSharingInvitation(input) {
   const parsed = parseAgentNetSharingInvitation(input, "shared-task");
   return parsed ? JSON.stringify(parsed) : "";
