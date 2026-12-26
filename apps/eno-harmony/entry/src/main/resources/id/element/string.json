@@ -7758,6 +7758,19 @@
     {"name": "v167_effort_persistent", "value": "Persisten"},
     {"name": "v170_worktree_branches_loading", "value": "Memuat branch…"},
     {"name": "v170_worktree_branches_failed", "value": "Branch tidak bisa dimuat"},
-    {"name": "v170_worktree_branches_empty", "value": "Tidak ada branch yang tersedia. Ketuk untuk memuat ulang"}
+    {"name": "v170_worktree_branches_empty", "value": "Tidak ada branch yang tersedia. Ketuk untuk memuat ulang"},
+    {"name": "v170_text_pages_find", "value": "Cari di dokumen"},
+    {"name": "v170_text_pages_wrap", "value": "Bungkus baris otomatis"},
+    {"name": "v170_text_pages_line_numbers", "value": "Nomor baris"},
+    {"name": "v170_text_pages_copy", "value": "Salin halaman saat ini"},
+    {"name": "v170_text_pages_copied", "value": "Halaman saat ini disalin (%1$s dari %2$s)"},
+    {"name": "v170_text_pages_previous", "value": "Halaman sebelumnya"},
+    {"name": "v170_text_pages_next", "value": "Halaman berikutnya"},
+    {"name": "v170_text_pages_source", "value": "Lihat kode sumber"},
+    {"name": "v170_text_pages_document", "value": "Lihat dokumen"},
+    {"name": "v170_text_pages_previous_match", "value": "Kecocokan sebelumnya"},
+    {"name": "v170_text_pages_next_match", "value": "Kecocokan berikutnya"},
+    {"name": "v170_text_pages_close_find", "value": "Tutup pencarian"},
+    {"name": "v170_plugin_view_loading", "value": "Memuat…"}
   ]
 }

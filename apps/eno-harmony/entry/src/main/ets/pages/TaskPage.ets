@@ -1,6 +1,9 @@
 import { QuestionReadingSection } from '../core/messages/HistoryViewAdapter';
 import { ModelRouteNotice } from '../components/task/ModelRouteNotice';
-import { limitTextAttachmentPreview, loadTextAttachmentPreview } from '../core/files/TextAttachmentPreview';
+import { loadTextAttachmentPreview, readTextAttachmentPreview, TextAttachmentPreview } from '../core/files/TextAttachmentPreview';
+import { TEXT_PREVIEW_BINARY } from '../core/files/TextPreviewFile';
+import { TextPreviewPages } from '../core/files/TextPreviewPages';
+import { PagedTextDocument } from '../components/common/PagedTextDocument';
 import { DraftFileSource } from '../components/common/ComposerDraftFilePreview';
 import { FileMediaPlayer } from '../components/common/FileMediaPlayer';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
@@ -138,7 +141,8 @@ import { workerSheetTarget } from '../core/tasks/WorkerSheetLayout';
 import { WorkerCreateSheet } from '../components/task/WorkerCreateSheet';
 import { QuestionNavigatorSheet } from '../components/task/QuestionNavigatorSheet';
 import { QuestionEntry, currentQuestionClientId, deriveQuestionEntries, filterQuestionEntries,
-  mergeQuestionIndex, QuestionIndexPage, readQuestionIndexPage, questionSourcesMixed } from '../core/messages/QuestionNavigation';
+  mergeQuestionIndex, QUESTION_NEWER_AUTO_LIMIT, QUESTION_SCROLL_STILL_MS, QuestionIndexPage, questionReadingNearEnd,
+  readQuestionIndexPage, questionSourcesMixed } from '../core/messages/QuestionNavigation';
 import { PlanStepLight } from '../components/task/PlanStepLight';
 import { USER_IMAGE_TILE_GAP, UserImageNaturalSize, UserImageTileGeometry, resolveUserImageTileGeometry,
   userImageTileHeight } from '../core/messages/UserImageStrip';
@@ -421,7 +425,7 @@ import {
   isExecutionPaused, isQueueEffectivelyPaused, hasBlockingQueueInteractionLock, shouldShowQueuePauseBanner, allHeldCount,
 } from '../core/messages/InputQueueStore';
 import { shouldApplyComposerDraftRead } from '../core/messages/ComposerDraftStore';
-import { HISTORY_PAGE_LIMIT, oldestMessageCursor, RewindPreview } from '../core/messages/MessageStore';
+import { HISTORY_PAGE_LIMIT, oldestMessageCursor, QuestionSectionExtension, RewindPreview } from '../core/messages/MessageStore';
 import { deriveAgentTaskStatus } from '../core/messages/AgentTaskStore';
 import {
   AutoResumePresentation,
@@ -1206,6 +1210,12 @@ export struct TaskPageContent {
   @State private questionReadingHasOlder: boolean = false;
   @State private questionReadingLoading: boolean = false;
   private questionReadingBoundary: number | null = null;
+  private questionReadingNewerRemaining: number = QUESTION_NEWER_AUTO_LIMIT;
+  private questionReadingNewerPending: QuestionReadingSection | null = null;
+  private questionReadingDragCounted: boolean = false;
+  private questionReadingTouched: boolean = false;
+  private questionReadingScrolledAt: number = 0;
+  private questionReadingAlignTarget: string = '';
   private questionReadingStartIndex: number = 0;
   private questionReadingVisibleStart: number = 0;
   private questionReadingVisibleEnd: number = -1;
@@ -1537,6 +1547,7 @@ export struct TaskPageContent {
   @State filePreviewMimeType: string = '';
   @State filePreviewText: string = '';
   @State private filePreviewTruncated: boolean = false;
+  @State private filePreviewPages: TextPreviewPages | null = null;
   @State filePreviewImageUrl: string = '';
   @State filePreviewMediaUrl: string = '';
   @State filePreviewStatus: string = 'idle';
@@ -2132,6 +2143,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
     this.filePreviewTruncated = false;
+    this.releaseFilePreviewPages();
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
@@ -2431,6 +2443,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
     this.filePreviewTruncated = false;
+    this.releaseFilePreviewPages();
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
@@ -8178,6 +8191,7 @@ export struct TaskPageContent {
       this.sendTail.review();
       this.followingLatest = false;
     }
+    this.questionReadingAlignTarget = '';
     this.focusedSearchItemKey = hit.itemKey;
     this.currentReadingScroller().scrollToIndex(this.currentReadingListIndex(index), true, ScrollAlign.CENTER);
     const sourceKey = hit.sourceKey;
@@ -9240,6 +9254,14 @@ export struct TaskPageContent {
                 .layoutWeight(1)
                 .objectFit(ImageFit.Contain)
                 .onError(() => { this.filePreviewImageUrl = ''; })
+            } else if (this.filePreviewPages !== null) {
+              Column() {
+                PagedTextDocument({ pages: this.filePreviewPages, onFailure: (): void => {
+                  this.releaseFilePreviewPages();
+                  this.filePreviewError = '文件暂时无法读取';
+                  this.filePreviewStatus = 'error';
+                } })
+              }.width('100%').layoutWeight(1)
             } else {
               if (this.filePreviewTruncated) {
                 Text($r('app.string.attachment_preview_truncated'))
@@ -10508,6 +10530,12 @@ export struct TaskPageContent {
     this.questionReadingItems = [];
     this.questionReadingHasOlder = false;
     this.questionReadingLoading = false;
+    this.questionReadingNewerRemaining = QUESTION_NEWER_AUTO_LIMIT;
+    this.questionReadingNewerPending = null;
+    this.questionReadingDragCounted = false;
+    this.questionReadingTouched = false;
+    this.questionReadingScrolledAt = 0;
+    this.questionReadingAlignTarget = '';
     this.questionReadingWorkStates.clear();
     this.questionReadingWorkBodies.clear();
     this.questionReadingData.replace([], 0, (row: RenderItem): string => row.key);
@@ -10557,14 +10585,161 @@ export struct TaskPageContent {
     this.questionReadingStartIndex = index + (this.questionReadingHasOlder ? 1 : 0);
     const generation = ++this.messageFocusGeneration;
     this.questionLocatePending = false;
+    this.questionReadingAlignTarget = clientId;
     setTimeout((): void => {
       if (this.questionReadingSection !== section || generation !== this.messageFocusGeneration) return;
-      this.questionReadingScroller.scrollToIndex(this.questionReadingStartIndex, false, ScrollAlign.START);
-      if (item.type !== 'message') this.centerFocusedWorkChild(clientId, generation, true);
+      this.alignQuestionTarget(generation);
+      this.attemptLoadNewerQuestionReading();
     }, 80);
     setTimeout((): void => {
       if (this.questionReadingSection === section && generation === this.messageFocusGeneration) this.focusedMessageClientId = '';
     }, 1800);
+  }
+
+  private alignQuestionTarget(generation: number): void {
+    const target = this.questionReadingAlignTarget;
+    if (!target) return;
+    const index = this.questionReadingItems.findIndex((row: RenderItem): boolean => this.renderItemContainsClientId(row, target));
+    if (index < 0) return;
+    this.questionReadingScroller.scrollToIndex(this.currentReadingListIndex(index), false, ScrollAlign.START);
+    if (this.questionReadingItems[index].type !== 'message') this.centerFocusedWorkChild(target, generation, true);
+  }
+
+  private questionReadingRect(row: number): RectResult | undefined {
+    try {
+      return this.questionReadingScroller.getItemRect(row);
+    } catch (error) {
+      if (error.code !== 100004) throw error as Error;
+      return undefined;
+    }
+  }
+
+  private nearQuestionReadingEnd(): boolean {
+    const last = this.currentReadingListIndex(this.questionReadingItems.length - 1);
+    const rect = this.questionReadingRect(last);
+    return rect !== undefined && questionReadingNearEnd(rect.y, rect.height, this.messageAreaHeight);
+  }
+
+  private attemptLoadNewerQuestionReading(): void {
+    const section = this.questionReadingSection;
+    if (section === null || this.questionReadingNewerPending === section || this.questionReadingNewerRemaining <= 0
+      || this.questionReadingItems.length === 0 || !this.nearQuestionReadingEnd()) return;
+    this.questionReadingNewerRemaining -= 1;
+    this.questionReadingNewerPending = section;
+    void this.loadNewerQuestionReading(section);
+  }
+
+  private async loadNewerQuestionReading(section: QuestionReadingSection): Promise<void> {
+    const current = (): boolean => this.questionReadingSection === section && this.questionReadingIsCurrent(section);
+    let result: QuestionSectionExtension = 'stopped';
+    try {
+      result = await AppServices.instance.messages.extendQuestionSection(section, current);
+    } catch (_error) {
+      result = 'stopped';
+    }
+    if (!current()) return;
+    if (result === 'connected') {
+      this.connectQuestionReading(section);
+      return;
+    }
+    this.questionReadingNewerPending = null;
+    if (result === 'stopped') {
+      this.questionReadingNewerRemaining = 0;
+      return;
+    }
+    this.refreshQuestionReading();
+    setTimeout((): void => {
+      if (this.questionReadingSection !== section) return;
+      this.alignQuestionTarget(this.messageFocusGeneration);
+      this.attemptLoadNewerQuestionReading();
+    }, 60);
+  }
+
+  private connectQuestionReading(section: QuestionReadingSection): void {
+    if (this.questionReadingSection !== section || !this.questionReadingIsCurrent(section)) return;
+    if (this.questionReadingTouched || Date.now() - this.questionReadingScrolledAt < QUESTION_SCROLL_STILL_MS) {
+      setTimeout((): void => this.connectQuestionReading(section), 80);
+      return;
+    }
+    this.readingPosition.unrestricted = true;
+    this.refreshItems();
+    if (this.questionReadingSection !== section) return;
+    const header = this.questionReadingHasOlder ? 1 : 0;
+    for (let row = Math.max(header, this.questionReadingVisibleStart); row <= this.questionReadingVisibleEnd; row++) {
+      const item = this.questionReadingItems[row - header];
+      const rect = this.questionReadingRect(row);
+      if (item === undefined || rect === undefined || rect.height <= 0 || rect.y + rect.height <= 0) continue;
+      const anchor = this.renderAnchorKey(item, this.questionReadingItems);
+      let target = this.renderItemIndexContainingAnchor(anchor);
+      if (target < 0) target = this.items.findIndex((live: RenderItem): boolean => live.key === item.key);
+      if (target < 0) continue;
+      this.showConnectedMessages(this.renderAnchorKey(this.items[target], this.items), rect);
+      return;
+    }
+    this.questionReadingNewerPending = null;
+    this.questionReadingNewerRemaining = 0;
+  }
+
+  private showConnectedMessages(anchor: string, rect: RectResult): void {
+    const subagent = this.subagentDetailKey;
+    this.closeQuestionReading();
+    if (findSubagentGroupByKey(this.items, subagent) !== null) this.subagentDetailKey = subagent;
+    this.restoreReadingPending = false;
+    this.cachedReadingAnchor = '';
+    this.initialScrolled = true;
+    this.initialScrollSettling = false;
+    this.openingAtBottom = false;
+    this.anchoredReplyKey = '';
+    this.followingLatest = false;
+    this.historyReviewIntent = true;
+    this.historyLastAttemptCursor = '';
+    this.followScrollGeneration++;
+    this.followScrollScheduled = false;
+    this.readingPosition.atBottom = false;
+    this.readingPosition.anchor = anchor;
+    this.readingPosition.offset = rect.y;
+    this.readingPosition.width = this.messageAreaWidth;
+    this.readingPosition.rowHeight = rect.height;
+    const gesture = this.followScrollGeneration;
+    const offset = rect.y;
+    this.pendingReadingRestore = (): void => {
+      const index = this.renderItemIndexContainingAnchor(anchor);
+      if (index < 0) return;
+      const row = this.renderListIndex(index);
+      this.listScroller.scrollToIndex(row, false, ScrollAlign.START,
+        { extraOffset: LengthMetrics.vp(CONVERSATION_LIST_TOP_INSET + this.messageListTopGap(this.items[index]) - offset) });
+      setTimeout((): void => {
+        if (gesture !== this.followScrollGeneration || this.listTouchActive || !this.readMessageListMounted) return;
+        const placed = this.readingRect(row);
+        if (placed && placed.height > 0 && placed.y !== offset) this.listScroller.scrollBy(0, placed.y - offset);
+      }, 0);
+      setTimeout((): void => {
+        if (gesture !== this.followScrollGeneration || this.listTouchActive || !this.readMessageListMounted
+          || this.visibleEndIndex < this.bottomSentinelListIndex()) return;
+        this.followingLatest = true;
+        this.hasNewMessages = false;
+      }, 120);
+    };
+    for (const key of this.expandedWorkGroups) this.loadDeferredWork(this.items, key, true);
+    this.ensureVisibleImages();
+  }
+
+  private handleQuestionReadingScroll(source: ScrollSource): void {
+    if (source !== ScrollSource.DRAG && source !== ScrollSource.OTHER_USER_INPUT && source !== ScrollSource.SCROLL_BAR) return;
+    this.questionReadingAlignTarget = '';
+    if (this.questionReadingDragCounted) return;
+    this.questionReadingDragCounted = true;
+    this.questionReadingNewerRemaining = QUESTION_NEWER_AUTO_LIMIT;
+  }
+
+  private handleQuestionReadingTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.questionReadingTouched = true;
+      this.questionReadingDragCounted = false;
+      this.questionReadingAlignTarget = '';
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.questionReadingTouched = false;
+    }
   }
 
   private async loadOlderQuestionReading(continueSearch: boolean = false): Promise<void> {
@@ -11680,7 +11855,15 @@ export struct TaskPageContent {
     .onScrollIndex((start: number, end: number, _center: number): void => {
       this.questionReadingVisibleStart = start;
       this.questionReadingVisibleEnd = end;
+      this.attemptLoadNewerQuestionReading();
     })
+    .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => this.handleQuestionReadingScroll(source))
+    .onDidScroll((offset: number, _state: ScrollState): void => {
+      if (offset !== 0) this.questionReadingScrolledAt = Date.now();
+      this.attemptLoadNewerQuestionReading();
+    })
+    .onScrollStop((): void => { this.questionReadingDragCounted = false; })
+    .onTouch((event: TouchEvent): void => this.handleQuestionReadingTouch(event))
   }
 
   @Builder
@@ -13121,7 +13304,7 @@ export struct TaskPageContent {
             client: (item as RenderMessageItem).message?.clientId ?? '',
             title: readStr((item as RenderMessageItem).message?.systemCardData, 'title'),
             fallback: readStr((item as RenderMessageItem).message?.systemCardData, 'fallbackText'),
-            initialHeight: readNum((item as RenderMessageItem).message?.systemCardData, 'initialHeight', 320),
+            initialHeight: readNum((item as RenderMessageItem).message?.systemCardData, 'initialHeight', 0),
             navigate: (target: TaskSourceTarget): void => this.openTaskSource(target)
           })
         } else if ((item as RenderMessageItem).message?.systemCardType === 'plugin-model-route') {
@@ -15361,6 +15544,7 @@ export struct TaskPageContent {
     this.filePreviewMimeType = mimeType;
     this.filePreviewText = '';
     this.filePreviewTruncated = false;
+    this.releaseFilePreviewPages();
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';
@@ -15373,6 +15557,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = textPreviewable || playable ? 'loading' : 'unsupported';
     if (!textPreviewable && !playable) return;
 
+    const current = (): boolean => generation === this.filePreviewGeneration && this.isCurrentPageLifecycle(lifecycleGeneration);
     const session = this.session();
     const canUseDirectTextRead = !AppServices.instance.isSharedTaskPeer(deviceId) && remotePath.length > 0
       && (session?.remoteHostId ?? '').length === 0;
@@ -15382,11 +15567,8 @@ export struct TaskPageContent {
         if (generation !== this.filePreviewGeneration
           || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
         if (readBool(result, 'success', false) && typeof result['data'] === 'string') {
-          const preview = limitTextAttachmentPreview(result['data'] as string);
-          this.filePreviewText = preview.text;
-          this.filePreviewTruncated = preview.truncated;
-          if (!preview.truncated) this.prepareSvgPreview();
-          this.filePreviewStatus = 'ready';
+          this.showTextPreview(await readTextAttachmentPreview(getContext(this) as common.UIAbilityContext,
+            result['data'] as string, current), current);
           return;
         }
         if (readStr(result, 'reason') !== 'oversize' && !readBool(result, 'transferRequired', false)) {
@@ -15409,19 +15591,30 @@ export struct TaskPageContent {
         this.filePreviewStatus = 'ready';
         return;
       }
-      const preview = await loadTextAttachmentPreview(url);
-      if (generation !== this.filePreviewGeneration
-        || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      this.filePreviewText = preview.text;
-      this.filePreviewTruncated = preview.truncated;
-      if (!preview.truncated) this.prepareSvgPreview();
-      this.filePreviewStatus = 'ready';
+      this.showTextPreview(await loadTextAttachmentPreview(getContext(this) as common.UIAbilityContext, url, current), current);
     } catch (e) {
       if (generation !== this.filePreviewGeneration
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
-      this.filePreviewError = e instanceof Error ? e.message : '文件暂时无法读取';
+      this.filePreviewError = e instanceof Error && e.message !== TEXT_PREVIEW_BINARY ? e.message : '文件暂时无法读取';
       this.filePreviewStatus = 'error';
     }
+  }
+
+  private releaseFilePreviewPages(): void {
+    this.filePreviewPages?.release();
+    this.filePreviewPages = null;
+  }
+
+  private showTextPreview(preview: TextAttachmentPreview, current: () => boolean): void {
+    if (!current()) {
+      preview.pages?.release();
+      return;
+    }
+    this.filePreviewText = preview.text;
+    this.filePreviewTruncated = preview.truncated;
+    this.filePreviewPages = preview.pages ?? null;
+    if (!preview.truncated && preview.pages === undefined) this.prepareSvgPreview();
+    this.filePreviewStatus = 'ready';
   }
 
   private closeFilePreview(): void {
@@ -15430,6 +15623,7 @@ export struct TaskPageContent {
     this.filePreviewStatus = 'idle';
     this.filePreviewText = '';
     this.filePreviewTruncated = false;
+    this.releaseFilePreviewPages();
     this.filePreviewImageUrl = '';
     this.filePreviewMediaUrl = '';
     this.filePreviewError = '';

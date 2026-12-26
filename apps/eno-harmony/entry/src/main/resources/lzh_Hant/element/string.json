@@ -7758,6 +7758,19 @@
     {"name": "v167_effort_persistent", "value": "恆久"},
     {"name": "v170_worktree_branches_loading", "value": "方讀分支…"},
     {"name": "v170_worktree_branches_failed", "value": "分支未能讀取"},
-    {"name": "v170_worktree_branches_empty", "value": "暫無分支可擇，點之重整"}
+    {"name": "v170_worktree_branches_empty", "value": "暫無分支可擇，點之重整"},
+    {"name": "v170_text_pages_find", "value": "查此文"},
+    {"name": "v170_text_pages_wrap", "value": "折行"},
+    {"name": "v170_text_pages_line_numbers", "value": "行號"},
+    {"name": "v170_text_pages_copy", "value": "錄此頁"},
+    {"name": "v170_text_pages_copied", "value": "已錄此頁（第 %1$s / %2$s 頁）"},
+    {"name": "v170_text_pages_previous", "value": "前頁"},
+    {"name": "v170_text_pages_next", "value": "後頁"},
+    {"name": "v170_text_pages_source", "value": "觀原始碼"},
+    {"name": "v170_text_pages_document", "value": "觀正文"},
+    {"name": "v170_text_pages_previous_match", "value": "前一合處"},
+    {"name": "v170_text_pages_next_match", "value": "後一合處"},
+    {"name": "v170_text_pages_close_find", "value": "闔查"},
+    {"name": "v170_plugin_view_loading", "value": "方載…"}
   ]
 }

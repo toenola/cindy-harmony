@@ -2668,6 +2668,19 @@
     {"name": "v167_effort_persistent", "value": "持久"},
     {"name": "v170_worktree_branches_loading", "value": "正在读取分支…"},
     {"name": "v170_worktree_branches_failed", "value": "无法读取分支"},
-    {"name": "v170_worktree_branches_empty", "value": "暂无可选分支，点按刷新"}
+    {"name": "v170_worktree_branches_empty", "value": "暂无可选分支，点按刷新"},
+    {"name": "v170_text_pages_find", "value": "在文档中查找"},
+    {"name": "v170_text_pages_wrap", "value": "自动换行"},
+    {"name": "v170_text_pages_line_numbers", "value": "行号"},
+    {"name": "v170_text_pages_copy", "value": "复制当前页"},
+    {"name": "v170_text_pages_copied", "value": "已复制当前页（第 %1$s / %2$s 页）"},
+    {"name": "v170_text_pages_previous", "value": "上一页"},
+    {"name": "v170_text_pages_next", "value": "下一页"},
+    {"name": "v170_text_pages_source", "value": "查看源码"},
+    {"name": "v170_text_pages_document", "value": "查看正文"},
+    {"name": "v170_text_pages_previous_match", "value": "上一处匹配"},
+    {"name": "v170_text_pages_next_match", "value": "下一处匹配"},
+    {"name": "v170_text_pages_close_find", "value": "关闭查找"},
+    {"name": "v170_plugin_view_loading", "value": "加载中…"}
   ]
 }

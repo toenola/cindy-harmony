@@ -135,6 +135,18 @@ export class WorkdirDownload {
     });
   }
 
+  async receiveText(text: string, current: () => boolean): Promise<void> {
+    await WorkdirDownload.cache.sweep(this.cacheDir);
+    if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
+    this.file = fileIo.openSync(this.path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    try {
+      const bytes = util.TextEncoder.create('utf-8').encodeInto(text);
+      this.append(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    } finally {
+      this.close();
+    }
+  }
+
   async receiveLocal(uri: string, current: () => boolean): Promise<void> {
     await WorkdirDownload.cache.sweep(this.cacheDir);
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');

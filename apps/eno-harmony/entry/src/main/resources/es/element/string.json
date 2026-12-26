@@ -7758,6 +7758,19 @@
     {"name": "v167_effort_persistent", "value": "Persistente"},
     {"name": "v170_worktree_branches_loading", "value": "Cargando ramas…"},
     {"name": "v170_worktree_branches_failed", "value": "No se pudieron cargar ramas"},
-    {"name": "v170_worktree_branches_empty", "value": "No hay ramas disponibles. Toca para actualizar"}
+    {"name": "v170_worktree_branches_empty", "value": "No hay ramas disponibles. Toca para actualizar"},
+    {"name": "v170_text_pages_find", "value": "Buscar en el documento"},
+    {"name": "v170_text_pages_wrap", "value": "Ajustar líneas"},
+    {"name": "v170_text_pages_line_numbers", "value": "Números de línea"},
+    {"name": "v170_text_pages_copy", "value": "Copiar página actual"},
+    {"name": "v170_text_pages_copied", "value": "Página actual copiada (%1$s de %2$s)"},
+    {"name": "v170_text_pages_previous", "value": "Página anterior"},
+    {"name": "v170_text_pages_next", "value": "Página siguiente"},
+    {"name": "v170_text_pages_source", "value": "Ver fuente"},
+    {"name": "v170_text_pages_document", "value": "Ver documento"},
+    {"name": "v170_text_pages_previous_match", "value": "Coincidencia anterior"},
+    {"name": "v170_text_pages_next_match", "value": "Coincidencia siguiente"},
+    {"name": "v170_text_pages_close_find", "value": "Cerrar búsqueda"},
+    {"name": "v170_plugin_view_loading", "value": "Cargando…"}
   ]
 }

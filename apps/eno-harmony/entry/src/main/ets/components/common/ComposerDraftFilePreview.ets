@@ -14,6 +14,8 @@ import { attachmentPreviewKind } from '../../core/chat/groupCards';
 import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { UiSheetActionRow, uiToast } from './UiOverlay';
 import { FileMediaPlayer } from './FileMediaPlayer';
+import { PagedTextDocument } from './PagedTextDocument';
+import { TextPreviewPages } from '../../core/files/TextPreviewPages';
 
 export interface DraftFileSource {
   url: string;
@@ -33,6 +35,7 @@ export struct ComposerDraftFilePreview {
   @State private media: string = '';
   @State private text: string = '';
   @State private truncated: boolean = false;
+  @State private pages: TextPreviewPages | null = null;
   @State private fileBytes: number = 0;
   private handle?: fileIo.File;
   private alive: boolean = false;
@@ -50,6 +53,8 @@ export struct ComposerDraftFilePreview {
   aboutToDisappear(): void {
     this.alive = false;
     if (this.handle) fileIo.closeSync(this.handle);
+    this.pages?.release();
+    this.pages = null;
   }
 
   private current(): boolean {
@@ -88,10 +93,13 @@ export struct ComposerDraftFilePreview {
           this.media = source.url;
         }
       } else if (isTextFileReference(this.file.name)) {
-        const preview = await loadTextAttachmentPreview(source.url);
+        const preview = await loadTextAttachmentPreview(this.context(), source.url, (): boolean => this.current());
         if (this.current()) {
           this.text = preview.text;
           this.truncated = preview.truncated;
+          this.pages = preview.pages ?? null;
+        } else {
+          preview.pages?.release();
         }
       }
     } catch (_) {
@@ -126,6 +134,14 @@ export struct ComposerDraftFilePreview {
           .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
       } else if (this.media) {
         Column() { FileMediaPlayer({ source: this.media }) }.layoutWeight(1).width('100%').onAppear(() => this.sheetScroll?.setIndependentPreview(true))
+      } else if (this.pages !== null) {
+        Column() {
+          PagedTextDocument({ pages: this.pages, sheetScroll: this.sheetScroll, onFailure: (): void => {
+            this.pages?.release();
+            this.pages = null;
+            this.failed = true;
+          } })
+        }.layoutWeight(1).width('100%')
       } else if (this.text) {
         if (this.truncated) {
           Text($r('app.string.attachment_preview_truncated')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))

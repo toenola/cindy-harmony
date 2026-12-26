@@ -2287,6 +2287,19 @@
     {"name": "v167_effort_persistent", "value": "持久"},
     {"name": "v170_worktree_branches_loading", "value": "正在讀取分支…"},
     {"name": "v170_worktree_branches_failed", "value": "無法讀取分支"},
-    {"name": "v170_worktree_branches_empty", "value": "暫無可選分支，點按重新整理"}
+    {"name": "v170_worktree_branches_empty", "value": "暫無可選分支，點按重新整理"},
+    {"name": "v170_text_pages_find", "value": "在文件中尋找"},
+    {"name": "v170_text_pages_wrap", "value": "自動換行"},
+    {"name": "v170_text_pages_line_numbers", "value": "行號"},
+    {"name": "v170_text_pages_copy", "value": "複製當前頁"},
+    {"name": "v170_text_pages_copied", "value": "已複製當前頁（第 %1$s / %2$s 頁）"},
+    {"name": "v170_text_pages_previous", "value": "上一頁"},
+    {"name": "v170_text_pages_next", "value": "下一頁"},
+    {"name": "v170_text_pages_source", "value": "檢視原始碼"},
+    {"name": "v170_text_pages_document", "value": "檢視正文"},
+    {"name": "v170_text_pages_previous_match", "value": "上一處相符"},
+    {"name": "v170_text_pages_next_match", "value": "下一處相符"},
+    {"name": "v170_text_pages_close_find", "value": "關閉尋找"},
+    {"name": "v170_plugin_view_loading", "value": "載入中…"}
   ]
 }
