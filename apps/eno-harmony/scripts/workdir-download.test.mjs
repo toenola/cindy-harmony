@@ -9,7 +9,7 @@ const load = new Function('request','fileIo','util','WORKDIR_DOWNLOAD_MAX_BYTES'
   '\nreturn {WorkdirSystemDownload,DownloadReceipt}')
 function fixture(code) {
   let event, polls=0, opened=0
-  const fs={accessSync:()=>true,statSync:()=>({size:4}),OpenMode:{},openSync:()=>({fd:1}),writeSync(){},closeSync(){},renameSync(){}}
+  const fs={accessSync:()=>true,listFileSync:()=>[],statSync:()=>({size:4}),OpenMode:{},openSync:()=>({fd:1}),writeSync(){},closeSync(){},renameSync(){}}
   const task={tid:'7',config:{extras:{object:'immutable',receipt:'receipt'}},
     on(_,fn){event=fn},off(){},resume(){event({statusCode:code})}}
   const agent={State:{COMPLETED:64,PAUSED:48},getTask:async()=>{opened++;return task},show:async()=>({

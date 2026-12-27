@@ -10,7 +10,7 @@ const paths = ['workdirName', 'workdirParent'].map(name => {
   const start = files.indexOf('function ' + name + '(');
   return files.slice(start, files.indexOf('\n}', start) + 2);
 }).join('\n');
-const methods = ['headerTitle', 'back', 'go', 'atRoot', 'showStats', 'listingBottom', 'statsInset'].map(name => {
+const methods = ['headerTitle', 'back', 'go', 'atRoot', 'showStats', 'transferring', 'statsInset'].map(name => {
   const start = browser.indexOf('  private ' + name + '(');
   return browser.slice(start, browser.indexOf('\n  }', start) + 4);
 }).join('\n');
@@ -152,7 +152,7 @@ test('home system back exits preview and search, then parent directories before 
   assert.equal(home.projectFolderOpen, false);
 });
 
-test('navigation inset is added once to both scrolling modes and not below a download row', () => {
+test('navigation inset is added once to both scrolling modes and both make room for a running download', () => {
   const page = view();
   page.entries = [{ folder: true }];
   page.statsHeight = 36;
@@ -161,8 +161,15 @@ test('navigation inset is added once to both scrolling modes and not below a dow
     page.listMode = listMode;
     assert.equal(page.statsInset(), 80);
     page.downloadPhase = 'saving';
-    assert.equal(page.statsInset(), 52);
+    assert.equal(page.statsInset(), 80);
+    page.searching = true;
+    assert.equal(page.statsInset(), 28);
+    page.downloadPhase = 'downloading';
+    page.statsHeight = 44;
+    assert.equal(page.statsInset(), 88);
     page.downloadPhase = '';
+    page.searching = false;
+    page.statsHeight = 36;
   }
 });
 

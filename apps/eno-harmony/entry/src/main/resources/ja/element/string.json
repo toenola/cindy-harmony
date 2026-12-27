@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "キャンセル"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "ダウンロード中…"
+      "value": "ダウンロードをキャンセル"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "押して話している間、マイクを使って音声を下書きに変換します。"
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "ファイルを準備しています…"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "保存先を選択してください…"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "ダウンロードをキャンセルしました"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "ダウンロードが中断されました。ファイルを開き直して再試行してください。"
+      "value": "ダウンロードが中断されました。もう一度ダウンロードしてください。"
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "タスク名"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "ファイルをダウンロードしました。保存先を選択できます。"
     },
     {
       "name": "generated_file_denied",

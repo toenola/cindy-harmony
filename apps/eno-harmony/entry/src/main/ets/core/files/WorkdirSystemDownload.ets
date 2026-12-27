@@ -96,6 +96,7 @@ export class WorkdirSystemDownload {
       }
       } finally { task.off('response', response); }
       if (!current()) return false;
+      if (this.records().some((item: DownloadReceipt): boolean => item.id === row.id && item.ready)) return false;
     }
     if (!fileIo.accessSync(this.file(row))) { row.ready = false; throw new Error('DOWNLOAD_RESTART'); }
     const size = fileIo.statSync(this.file(row)).size;

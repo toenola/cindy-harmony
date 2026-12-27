@@ -15,10 +15,10 @@ const models = read('core/tasks/TaskModels');
 const helper = name => models.slice(models.indexOf('function ' + name + '('), models.indexOf('\n}', models.indexOf('function ' + name + '(')) + 2);
 const code = [helper('recordOrEmpty'), helper('readStr'), helper('readNum'), read('core/files/WorkdirFiles').replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, ''),
   read('core/files/PreviewSwipe').replace(/^export /gm, ''),
-  'const UiIconButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'showsText', 'swipeText', 'previewStandsAlone', 'previewInset', 'listingBottom', 'rows', 'sorted', 'go'].map(method).join('\n')
+  'const UiIconButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'showsText', 'swipeText', 'previewStandsAlone', 'previewInset', 'transferring', 'transferPercent', 'cancelLabel', 'rows', 'sorted', 'go'].map(method).join('\n')
     + '\nbar() {\n' + capsule + '}\n}'].join('\n');
 const touch = { Down: 0, Up: 1, Move: 2, Cancel: 3 };
-const { Browser, WorkdirEntry, PreviewSwipe } = Function('TouchType', '$r', 'harmonyV12String', 'getContext', 'UI_TOUCH_TARGET_MIN', 'UI_SPACE_INLINE', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry, PreviewSwipe };')(touch, key => key, (_context, key) => key, () => ({}), 44, 8);
+const { Browser, WorkdirEntry, PreviewSwipe } = Function('TouchType', '$r', 'harmonyV12String', 'getContext', 'UI_TOUCH_TARGET_MIN', 'UI_SPACE_INLINE', 'workdirDownloadPercent', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry, PreviewSwipe };')(touch, key => key, (_context, key) => key, () => ({}), 44, 8, (received, total) => Math.floor(received / total * 100));
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const file = (name, more = {}) => ({ name, relPath: 'docs/' + name, type: 'file', size: 1, mtimeMs: 1, ...more });
 
@@ -26,7 +26,7 @@ function phone(listing) {
   const requests = [];
   const page = Object.assign(new Browser(), {
     workdir: '/work', path: '', entries: [], matches: [], siblings: [], sort: 'name', searching: true, preview: null, previewSeq: 0,
-    downloadPhase: '', downloadError: '', drawingBusy: false, previewUrl: '', bottomInset: 28, previewKind: 'text', textSwipe: new PreviewSwipe(),
+    downloadPhase: '', downloadReceived: 0, downloadTotal: 0, drawingBusy: false, previewUrl: '', bottomInset: 28, previewKind: 'text', textSwipe: new PreviewSwipe(),
     searchSeq: 0, thumbVisible: new Map(), cache: new Map(), current: () => true, reload() {},
     readPreview(row) { this.preview = row; this.previewSeq++; },
     async call(request, current) {
@@ -178,8 +178,22 @@ test('one capsule holds the file actions as icons and follows what the file allo
   assert.equal(t.icons()[2].loading, true);
   t.page.siblings = [t.page.preview];
   assert.deepEqual(t.icons().map(row => row.label), ['workdir_download', '圈点']);
-  t.page.downloadPhase = 'downloading';
-  assert.equal(t.icons()[0].actionEnabled, false);
+  t.page.downloadPhase = 'saving';
+  assert.deepEqual([t.icons()[0].label, t.icons()[0].actionEnabled, t.icons()[0].working], ['workdir_download', false, false]);
+});
+
+test('the download icon turns into its own progress and cancels when tapped', () => {
+  const t = folder();
+  const calls = [];
+  Object.assign(t.page, { stopDownload: interrupted => calls.push(['stop', interrupted]), downloadFile: row => calls.push(['download', row.path]) });
+  const icon = () => t.icons()[1];
+  icon().onAction();
+  t.page.downloadPhase = 'preparing';
+  assert.deepEqual([icon().label, icon().working, icon().percent, icon().actionEnabled], ['workdir_download_cancel', true, -1, true]);
+  Object.assign(t.page, { downloadPhase: 'downloading', downloadReceived: 1, downloadTotal: 4 });
+  assert.deepEqual([icon().label, icon().working, icon().percent], ['workdir_download_cancel · 25%', true, 25]);
+  icon().onAction();
+  assert.deepEqual(calls, [['download', t.page.preview.path], ['stop', false]]);
 });
 
 test('previews that cannot scroll past the capsule stay above it, text runs beneath it', () => {
@@ -201,5 +215,5 @@ test('previews that cannot scroll past the capsule stay above it, text runs bene
   }
   assert.equal(t.page.previewInset(), 28 + 44 + 16);
   t.page.downloadPhase = 'downloading';
-  assert.equal(t.page.previewInset(), 44 + 16);
+  assert.equal(t.page.previewInset(), 28 + 44 + 16);
 });

@@ -8,7 +8,7 @@ import { statusBarForeground } from '../../core/SystemBarAppearance';
 import { UI_COLOR_MODE_STORAGE_KEY } from '../../components/UiKit';
 import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 import { KeyCode } from '@kit.InputKit';
-import { UiActionButton, UiIconButton } from '../../components/common/UiActions';
+import { UiActionButton, UiIconButton, UiProgressMark } from '../../components/common/UiActions';
 import { UiCard } from '../../components/common/UiList';
 import { image } from '@kit.ImageKit';
 import { SymbolGlyphModifier, LengthMetrics, window } from '@kit.ArkUI';
@@ -187,11 +187,10 @@ export struct WorkdirBrowser {
   @State private previewUrl: string = '';
   @State private blocks: MdBlock[] = [];
   @State private downloadPhase: string = '';
-  @State private downloadReady: boolean = false;
   @State private downloadReceived: number = 0;
   @State private downloadTotal: number = 0;
-  @State private downloadEntry: WorkdirEntry | null = null;
-  @State private downloadError: ResourceStr = '';
+  private downloadCancelled: boolean = false;
+  private heldNotice: ResourceStr = '';
   private systemDownload: WorkdirSystemDownload | undefined = undefined;
   private receipt: DownloadReceipt | undefined = undefined;
   private download: WorkdirDownload | undefined = undefined;
@@ -267,9 +266,7 @@ export struct WorkdirBrowser {
     });
     this.offLifecycle = services.onModulePush((device: string, channel: string, payload: Object | undefined): void => {
       if (channel === 'app-foreground') {
-        this.foreground = payload === true;
-        if (!this.foreground && this.downloadPhase !== 'saving') this.stopDownload(true);
-        if (this.foreground) this.restoreDownload();
+        this.setForeground(payload === true);
       } else if (channel !== 'link-closed' || device !== this.device) return;
       this.resetWatch(channel === 'app-foreground' && this.foreground);
       if (channel === 'app-foreground' && this.foreground) this.reload();
@@ -627,7 +624,6 @@ export struct WorkdirBrowser {
   }
 
   private readPreview(row: WorkdirEntry): void {
-    if (!this.downloadPhase && !this.downloadReady && this.downloadEntry?.path !== row.path) this.downloadError = '';
     this.preview = row;
     this.previewKind = workdirPreviewKind(row.path);
     this.previewUrl = '';
@@ -782,11 +778,27 @@ export struct WorkdirBrowser {
     }
   }
 
+  private setForeground(value: boolean): void {
+    this.foreground = value;
+    if (!value) {
+      if (this.downloadPhase !== 'saving') this.stopDownload(true);
+      return;
+    }
+    if (this.heldNotice) uiToast(this.getUIContext(), this.heldNotice);
+    this.heldNotice = '';
+    this.restoreDownload();
+  }
+
+  private downloadNotice(text: ResourceStr): void {
+    if (this.foreground) uiToast(this.getUIContext(), text);
+    else this.heldNotice = text;
+  }
+
   private restoreDownload(): void {
     if (this.download || !this.current() || !this.foreground) return;
     const owner = RelayRoute.instance.cacheScope(this.owner);
     const row = this.systemDownload?.records().find((item: DownloadReceipt): boolean =>
-      item.owner === owner && item.device === this.device && item.root === this.workdir && !!(item.task || item.ready));
+      item.owner === owner && item.device === this.device && item.root === this.workdir && !!item.task && !item.ready);
     if (row) void this.downloadFile(new WorkdirEntry(row.name, row.path, false, row.size, row.modified), true);
   }
 
@@ -802,24 +814,18 @@ export struct WorkdirBrowser {
     if (this.download === undefined && this.downloadPhase === 'preparing') {
       ++this.sizeRead;
       this.downloadPhase = '';
-      if (interrupted) {
-        this.downloadError = $r('app.string.workdir_download_interrupted');
-        uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
-      }
+      if (interrupted) this.downloadNotice($r('app.string.workdir_download_interrupted'));
       return;
     }
     if (!this.download?.state.current) return;
+    this.downloadCancelled = !interrupted;
     if (this.receipt && (this.receipt.task || this.receipt.ready)) {
       if (!interrupted) this.systemDownload?.remove(this.receipt);
       this.download.keep();
-      this.download.state.cancel();
-      return;
+    } else if (interrupted && !this.receipt?.object) {
+      this.downloadNotice($r('app.string.workdir_download_interrupted'));
     }
     this.download.state.cancel();
-    if (interrupted) {
-      this.downloadError = $r('app.string.workdir_download_interrupted');
-      uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
-    }
     this.downloadPhase = 'stopping';
   }
 
@@ -829,9 +835,8 @@ export struct WorkdirBrowser {
       uiToast(this.getUIContext(), $r('app.string.workdir_download_interrupted'));
       return;
     }
-    this.downloadError = '';
-    this.downloadReady = false;
-    this.downloadEntry = source;
+    this.downloadReceived = 0;
+    this.downloadTotal = 0;
     let row = source;
     if (!restoring && source.modified === 0) {
       const read = ++this.sizeRead;
@@ -841,14 +846,13 @@ export struct WorkdirBrowser {
       } catch (_error) {
         if (read !== this.sizeRead) return;
         this.downloadPhase = '';
-        this.downloadError = $r('app.string.workdir_download_failed');
+        this.downloadNotice($r('app.string.workdir_download_failed'));
         return;
       }
       this.downloadPhase = '';
-      this.downloadEntry = row;
     }
     if (row.size > WORKDIR_DOWNLOAD_MAX_BYTES) {
-      this.downloadError = $r('app.string.workdir_download_limit');
+      this.downloadNotice($r('app.string.workdir_download_limit'));
       return;
     }
     const context = getContext(this) as common.UIAbilityContext;
@@ -867,22 +871,24 @@ export struct WorkdirBrowser {
     this.receipt = receipt;
     const run = new WorkdirDownload(context, system.file(receipt));
     this.download = run;
-    this.downloadReceived = 0;
-    this.downloadTotal = 0;
+    this.downloadCancelled = false;
     this.downloadPhase = 'preparing';
     const services = AppServices.instance;
     const scope = services.moduleScope;
     const current = (): boolean => run.state.current && scope === services.moduleScope && this.current();
+    const kept = (): boolean => run.state.current && this.current();
+    let valid = current;
     let retryWhole = false;
     let stagingKey = '';
     const release = (key: string): void => {
-      if (scope !== services.moduleScope) return;
+      const owned = (): boolean => owner === RelayRoute.instance.cacheScope(services.usageCardOwner);
+      if (!owned()) return;
       void services.auth.getAccessToken().then((token: string | null): void => {
-        if (token && scope === services.moduleScope) void deleteUpload(key, token).catch((): void => {});
+        if (token && owned()) void deleteUpload(key, token).catch((): void => {});
       }).catch((): void => {});
     };
     const progress = (received: number, total: number): void => {
-      if (current()) { this.downloadReceived = received; this.downloadTotal = total; }
+      if (valid()) { this.downloadReceived = received; this.downloadTotal = total; }
     };
     try {
       if (!receipt.ready && !receipt.task) {
@@ -907,84 +913,76 @@ export struct WorkdirBrowser {
         }
       }
       this.downloadPhase = 'downloading';
-      if (!await system.follow(receipt, current, progress) || !current()) return;
+      valid = kept;
+      if (!await system.follow(receipt, valid, progress) || !valid()) return;
       run.keep();
-      this.downloadReady = true;
       if (receipt.object) { release(receipt.object); receipt.object = ''; system.write(receipt); }
-      if (restoring || !this.foreground) {
-        this.downloadError = $r('app.string.workdir_download_ready');
-        return;
-      }
       this.downloadPhase = 'saving';
-      const saved = await run.save(context, row.name, current);
+      const saved = await run.save(context, row.name, valid);
       if (saved) {
         system.remove(receipt);
-        if (current()) uiToast(this.getUIContext(), $r('app.string.workdir_download_saved'));
-      } else if (current()) this.downloadError = $r('app.string.workdir_download_ready');
+        if (valid()) this.downloadNotice($r('app.string.workdir_download_saved'));
+      }
     } catch (error) {
-      retryWhole = !restoring && !wholeFile && !receipt.ready && !!receipt.task && current() && this.foreground &&
+      retryWhole = !restoring && !wholeFile && !receipt.ready && !!receipt.task && valid() && this.foreground &&
         !(error instanceof Error && error.message === 'DOWNLOAD_LIMIT');
       if (run.state.current && !receipt.ready) {
         system.remove(receipt);
         if (receipt.object) release(receipt.object);
       }
-      if (run.state.current && this.active) {
-        if (!current()) this.downloadError = $r('app.string.workdir_download_interrupted');
+      if (run.state.current && this.active && !retryWhole) {
+        if (!valid()) this.downloadNotice($r('app.string.workdir_download_interrupted'));
         else if (error instanceof Error && error.message === 'DOWNLOAD_LIMIT') {
-          this.downloadError = $r('app.string.workdir_download_limit');
+          this.downloadNotice($r('app.string.workdir_download_limit'));
         } else if (error instanceof Error && exceedsAgentNetFileLimit(error.message)) {
-          this.downloadError = $r('app.string.v170_agent_net_file_limit');
+          this.downloadNotice($r('app.string.v170_agent_net_file_limit'));
         } else {
-          this.downloadError = this.downloadPhase === 'saving'
-            ? $r('app.string.workdir_download_save_failed') : $r('app.string.workdir_download_failed');
+          this.downloadNotice(this.downloadPhase === 'saving'
+            ? $r('app.string.workdir_download_save_failed') : $r('app.string.workdir_download_failed'));
         }
+      } else if (!run.state.current && !this.downloadCancelled && this.active && receipt.object && !receipt.task) {
+        this.downloadNotice($r('app.string.workdir_download_interrupted'));
       }
     } finally {
       if (receipt.ready || receipt.task) run.keep();
-      if (!receipt.ready && !receipt.task) system.remove(receipt);
+      if (this.downloadCancelled || (!receipt.ready && !receipt.task)) system.remove(receipt);
+      if (this.downloadCancelled && receipt.object && receipt.object !== stagingKey) release(receipt.object);
+      const stopped = !run.state.current;
       run.state.finish();
       this.receipt = undefined;
       if (stagingKey) release(stagingKey);
       this.download = undefined;
       this.downloadPhase = '';
+      if (stopped && !this.downloadCancelled) this.restoreDownload();
     }
     if (retryWhole && this.current() && this.foreground) await this.downloadFile(row, false, true);
   }
 
+  private transferring(): boolean {
+    return this.downloadPhase === 'preparing' || this.downloadPhase === 'downloading';
+  }
+
+  private transferPercent(): number {
+    return this.downloadTotal > 0 ? workdirDownloadPercent(this.downloadReceived, this.downloadTotal) : -1;
+  }
+
+  private cancelLabel(): string {
+    const label = harmonyV12String(getContext(this), 'workdir_download_cancel');
+    return this.transferPercent() < 0 ? label : label + ' · ' + this.transferPercent() + '%';
+  }
+
   @Builder
-  downloadStatus() {
-    if (this.downloadPhase || this.downloadError) {
-      Column({ space: UI_SPACE_TIGHT }) {
-        Text(this.downloadEntry?.name ?? '').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
-        if (this.downloadPhase === 'downloading' && this.downloadTotal > 0) {
-          Progress({ value: workdirDownloadPercent(this.downloadReceived, this.downloadTotal),
-            total: 100, type: ProgressType.Linear }).width('100%').color($r('app.color.accent'))
-          Text(workdirSizeLabel(this.downloadReceived) + ' / ' + workdirSizeLabel(this.downloadTotal) +
-            ' · ' + workdirDownloadPercent(this.downloadReceived, this.downloadTotal) + '%')
-            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        } else if (this.downloadPhase === 'downloading') {
-          LoadingProgress().width(20).height(20).color($r('app.color.accent'))
-          Text(this.downloadReceived > 0 ? workdirSizeLabel(this.downloadReceived) :
-            $r('app.string.workdir_download_downloading')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        }
-        if (this.downloadError) {
-          Text(this.downloadError).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        } else if (this.downloadPhase !== 'downloading') {
-          Text(this.downloadPhase === 'preparing' ? $r('app.string.workdir_download_preparing') :
-            this.downloadPhase === 'saving' ? $r('app.string.workdir_download_saving') :
-              $r('app.string.workdir_download_cancelled'))
-            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        }
-        if (this.downloadPhase === 'preparing' || this.downloadPhase === 'downloading') {
-          UiActionButton({ label: $r('app.string.workdir_download_cancel'), onAction: (): void => this.stopDownload(false) })
-        } else if (!this.downloadPhase && this.downloadError) {
-          UiActionButton({
-            label: this.downloadReady ? $r('app.string.workdir_download_save_action') : $r('app.string.workdir_download_retry'),
-            onAction: (): void => { if (this.downloadEntry !== null) void this.downloadFile(this.downloadEntry); } })
-        }
-      }.width('100%').alignItems(HorizontalAlign.Start)
+  transferCapsule() {
+    Row() {
+      Row() { UiProgressMark({ percent: this.transferPercent() }) }
+        .width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).justifyContent(FlexAlign.Center)
+      UiIconButton({ label: this.cancelLabel(), glyph: $r('sys.symbol.xmark'),
+        onAction: (): void => this.stopDownload(false) })
     }
+    .height(UI_TOUCH_TARGET_MIN)
+    .padding({ left: UI_SPACE_TIGHT, right: UI_SPACE_TIGHT })
+    .attributeModifier(new FloatingGlass(undefined, PREVIEW_CAPSULE_GLASS_LEVEL))
+    .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
   }
 
   private syncSheetPreview(): void {
@@ -1483,12 +1481,8 @@ export struct WorkdirBrowser {
     return !this.searching && this.preview === null && !this.drawing && this.entries.length > 0;
   }
 
-  private listingBottom(): number {
-    return this.downloadPhase || this.downloadError ? 0 : this.bottomInset;
-  }
-
   private statsInset(): number {
-    return this.listingBottom() + (this.showStats() ? this.statsHeight + UI_SPACE_INLINE * 2 : 0);
+    return this.bottomInset + (this.showStats() || this.transferring() ? this.statsHeight + UI_SPACE_INLINE * 2 : 0);
   }
 
   @Builder
@@ -1547,7 +1541,7 @@ export struct WorkdirBrowser {
   }
 
   private previewInset(): number {
-    return this.listingBottom() + UI_TOUCH_TARGET_MIN + UI_SPACE_INLINE * 2;
+    return this.bottomInset + UI_TOUCH_TARGET_MIN + UI_SPACE_INLINE * 2;
   }
 
   @Builder
@@ -1557,8 +1551,12 @@ export struct WorkdirBrowser {
         UiIconButton({ label: '上一项', glyph: $r('sys.symbol.chevron_left'), actionEnabled: this.canPage(-1),
           onAction: (): void => this.pagePreview(-1) })
       }
-      UiIconButton({ label: harmonyV12String(getContext(this), 'workdir_download'), glyph: $r('sys.symbol.arrow_down_to_line'),
-        actionEnabled: !this.downloadPhase, onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
+      UiIconButton({ label: this.transferring() ? this.cancelLabel() : harmonyV12String(getContext(this), 'workdir_download'),
+        glyph: $r('sys.symbol.arrow_down_to_line'), working: this.transferring(), percent: this.transferPercent(),
+        actionEnabled: !this.downloadPhase || this.transferring(), onAction: (): void => {
+          if (this.transferring()) this.stopDownload(false);
+          else if (this.preview !== null) void this.downloadFile(this.preview);
+        } })
       if (this.previewKind === 'image' && this.annotate !== undefined) {
         UiIconButton({ label: '圈点', glyph: $r('sys.symbol.hand_draw'), loading: this.drawingBusy, loadingLabel: '准备中…',
           actionEnabled: !!this.previewUrl, onAction: (): void => { void this.openDrawing(); } })
@@ -1571,7 +1569,7 @@ export struct WorkdirBrowser {
     .height(UI_TOUCH_TARGET_MIN)
     .padding({ left: UI_SPACE_TIGHT, right: UI_SPACE_TIGHT })
     .attributeModifier(new FloatingGlass(undefined, PREVIEW_CAPSULE_GLASS_LEVEL))
-    .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
+    .margin({ bottom: UI_SPACE_INLINE + this.bottomInset })
     .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
   }
 
@@ -1624,24 +1622,28 @@ export struct WorkdirBrowser {
           } else {
             this.directoryListing()
           }
-          if (this.showStats()) {
-            Text(this.entries.filter((row: WorkdirEntry): boolean => row.folder).length + ' 个文件夹、' +
-              this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
-              .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-              .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
-              .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode) : undefined))
-              .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
-              .hitTestBehavior(HitTestMode.None)
-              .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })
+          if (this.showStats() || this.transferring()) {
+            Column({ space: UI_SPACE_INLINE }) {
+              if (this.showStats()) {
+                Text(this.entries.filter((row: WorkdirEntry): boolean => row.folder).length + ' 个文件夹、' +
+                  this.entries.filter((row: WorkdirEntry): boolean => !row.folder).length + ' 个文件')
+                  .fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+                  .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
+                  .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode) : undefined))
+                  .hitTestBehavior(HitTestMode.None)
+              }
+              if (this.transferring()) this.transferCapsule()
+            }
+            .margin({ bottom: UI_SPACE_INLINE + this.bottomInset })
+            .hitTestBehavior(HitTestMode.Transparent)
+            .onAreaChange((_old: Area, next: Area): void => { this.statsHeight = Number(next.height); })
           }
         }.width('100%').layoutWeight(1)
       }
-      this.downloadStatus()
     }.width('100%')
       .height(this.panelEmbedded && !this.drawing
-        ? 'calc(100% + ' + this.listingBottom() + 'vp)' : '100%')
-      .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE,
-      bottom: this.downloadPhase || this.downloadError ? UI_SPACE_INLINE : 0 })
+        ? 'calc(100% + ' + this.bottomInset + 'vp)' : '100%')
+      .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
       .onAreaChange((_old: Area, next: Area): void => {
         this.columns = Math.min(6, Math.max(3, Math.floor(Number(next.width) / 130)));
       })

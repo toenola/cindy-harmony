@@ -184,7 +184,7 @@ DevEco 文档依据：[系统预置 UI 组件库](https://developer.huawei.com/c
 | 1 | 4vp | `#08FFFFFF / #08000000` | 保留共享档位 |
 | 2 | 8vp | `#CCFFFFFF / #14FFFFFF` | 只用着色：`UiPaneSheet` 内的卡片、输入框和按钮 |
 | 3 | 12vp | `#2EFFFFFF / #1F000000` | 浮动输入框、`FloatingGlass`（推荐回复、跳到最新、新建会话的电脑和项目胶囊、文件浏览的页头浮控和统计胶囊）、`FloatingGlassList`（群聊 @ 候选等多行浮动列表，圆角 20vp）、浮动圆形图标按钮 |
-| 4 | 16vp | `#3DF1F3F5 / #1F000000` | `StatusSurface('turn')` 运行状态胶囊、独立的 `StatusSurface('thinking')` 思考中胶囊；文件预览底部的操作胶囊和分段文本翻页胶囊（`FloatingGlass` 传 `PREVIEW_CAPSULE_GLASS_LEVEL`；正文从胶囊下方滚过，在弹层里也保留模糊，不改用宿主着色）；`UiPaneSheet`（另加提亮和自己的着色） |
+| 4 | 16vp | `#3DF1F3F5 / #1F000000` | `StatusSurface('turn')` 运行状态胶囊、独立的 `StatusSurface('thinking')` 思考中胶囊；文件预览底部的操作胶囊、分段文本翻页胶囊和文件列表的下载进度胶囊（`FloatingGlass` 传 `PREVIEW_CAPSULE_GLASS_LEVEL`；正文从胶囊下方滚过，在弹层里也保留模糊，不改用宿主着色）；`UiPaneSheet`（另加提亮和自己的着色） |
 | 5 | 20vp | `#45FFFFFF / #452E3033` | 会话列表抽屉（另加提亮和自己的着色）；抽屉内控件只用着色 |
 
 - **材质和单位**。`backgroundEffect` 链式调用按 vp 传值，`AttributeModifier` 的桥接按 px 处理，需要先用 `vp2px`。`brightness` 的实际效果是直接加亮，约为输入值加上 `brightness − 1`，不是倍数。旧接口 `backdropBlur` 的半径单位为 px。[ArkUI 背景设置](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/ts-universal-attributes-background/)

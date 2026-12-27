@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "罢了"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "方取下…"
+      "value": "罢取"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "按住说话时使用麦克风，将语音转成草稿。"
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "正在准备文件…"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "请选择保存位置…"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "下载已取消"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "下载已中断，请重新打开文件后重试。"
+      "value": "下载已中断，请重新下载。"
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "任务名称"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "文件已下载，可以选择保存位置。"
     },
     {
       "name": "generated_file_denied",

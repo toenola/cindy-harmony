@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "Batal"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "Mengunduh…"
+      "value": "Batalkan unduhan"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "Gunakan mikrofon saat tombol bicara ditekan untuk mengubah suara menjadi draf."
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "Menyiapkan file…"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "Pilih lokasi penyimpanan…"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "Unduhan dibatalkan"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "Unduhan terputus. Buka kembali file lalu coba lagi."
+      "value": "Unduhan terputus. Silakan unduh lagi."
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "Nama tugas"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "File telah diunduh. Anda dapat memilih lokasi penyimpanan."
     },
     {
       "name": "generated_file_denied",

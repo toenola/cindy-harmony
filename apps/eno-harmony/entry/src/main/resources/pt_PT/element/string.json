@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "Cancelar"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "A transferir…"
+      "value": "Cancelar transferência"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "Use o microfone enquanto mantém premido para falar e converta a voz num rascunho."
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "A preparar ficheiro…"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "Selecione o local para guardar…"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "Transferência cancelada"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "A transferência foi interrompida. Reabra o ficheiro e tente novamente."
+      "value": "A transferência foi interrompida. Transfira o ficheiro novamente."
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "Nome da tarefa"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "Ficheiro transferido. Pode selecionar o local para guardar."
     },
     {
       "name": "generated_file_denied",

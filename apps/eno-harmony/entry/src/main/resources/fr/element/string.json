@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "Annuler"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "Téléchargement…"
+      "value": "Annuler le téléchargement"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "Maintenez pour parler et dicter un brouillon à l’aide du microphone."
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "Préparation du fichier…"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "Veuillez choisir un emplacement d’enregistrement…"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "Téléchargement annulé"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "Téléchargement interrompu. Rouvrez le fichier et réessayez."
+      "value": "Téléchargement interrompu. Veuillez télécharger à nouveau le fichier."
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "Nom de la tâche"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "Fichier téléchargé. Vous pouvez choisir où l’enregistrer."
     },
     {
       "name": "generated_file_denied",

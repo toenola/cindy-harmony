@@ -18,14 +18,16 @@ const fn = (source, name) => {
 const models = ets('core/tasks/TaskModels');
 const code = [fn(models, 'recordOrEmpty'), fn(models, 'readStr'), ets('core/files/WorkdirFiles'), ets('core/files/TransferCache'),
   ets('core/files/WorkdirDownloadState'), ets('core/files/InlineFile'), ets('core/files/WorkdirDownload'), ets('core/files/WorkdirSystemDownload'),
-  'class Browser {' + ['search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'downloadFile', 'restoreDownload', 'readPreview'].map(method).join('\n') + '}',
+  'class Browser {' + ['search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'downloadFile', 'restoreDownload', 'setForeground', 'downloadNotice', 'transferring', 'readPreview'].map(method).join('\n') + '}',
 ].join('\n');
 
 const MB = 1024 * 1024;
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 
 function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), save = true, inline = false } = {}) {
-  const stored = new Map(), tasks = new Map(), requests = [], exports = [], toasts = [];
+  const stored = new Map(), tasks = new Map(), requests = [], exports = [], toasts = [], picks = [], deleted = [];
+  const system = { state: 64 };
+  let choice = save ? ['/picked'] : [];
   const put = (path, data) => stored.set(path, Buffer.concat([stored.get(path), Buffer.from(data)]));
   const fileIo = {
     OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4, READ_ONLY: 0 },
@@ -39,14 +41,15 @@ function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), s
     copyFile: async (from, to) => { stored.set(to, stored.get(from)); },
   };
   const agent = {
-    Action: {}, Mode: {}, State: { COMPLETED: 64, FAILED: 65 }, remove: async () => {},
+    Action: {}, Mode: {}, State: { COMPLETED: 64, FAILED: 65 }, remove: async id => { tasks.delete(id); },
     create: async (_context, config) => {
-      const task = { tid: 't' + tasks.size, config, on() {}, off() {}, start: async () => { stored.set(config.saveas, sent); } };
+      await system.creating;
+      const task = { tid: 't' + tasks.size, config, on() {}, off() {}, start: async () => { await system.starting; stored.set(config.saveas, sent); }, resume: async () => {} };
       tasks.set(task.tid, task);
       return task;
     },
     getTask: async (_context, id) => tasks.get(id),
-    show: async () => ({ progress: { state: 64, processed: sent.length, sizes: [sent.length] } }),
+    show: async () => ({ progress: { state: system.state, processed: sent.length, sizes: [sent.length] } }),
   };
   const http = { RequestMethod: {}, createHttp: () => {
     const on = {};
@@ -57,18 +60,18 @@ function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), s
     generateRandomUUID: () => crypto.randomUUID(),
     Base64Helper: class { decodeSync(text) { return new Uint8Array(Buffer.from(text, 'base64')); } },
   };
-  const picker = { DocumentSaveOptions: class {}, DocumentViewPicker: class { save = async () => save ? ['/picked'] : []; } };
-  const app = { moduleScope: 'scope', auth: { getAccessToken: async () => null } };
+  const picker = { DocumentSaveOptions: class {}, DocumentViewPicker: class { save = async options => { picks.push(options.newFileNames[0]); return choice; }; } };
+  const app = { moduleScope: 'scope', usageCardOwner: 'me', auth: { getAccessToken: async () => 'token' } };
   const globals = { fileIo, request: { agent, BasicServicesKit: {} }, util, http, picker, common: {},
     AppServices: { instance: app }, RelayRoute: { instance: { agentNet: inline ? {} : undefined, cacheScope: owner => owner } },
     getContext: () => ({ cacheDir: '/cache' }), $r: key => key.replace('app.string.', ''), uiToast: (_, text) => toasts.push(text),
-    setTimeout: callback => setTimeout(callback, 0), clearTimeout() {}, workdirPreviewKind: () => 'unsupported', deleteUpload: async () => {} };
+    setTimeout: callback => setTimeout(callback, 0), clearTimeout() {}, workdirPreviewKind: () => 'unsupported', deleteUpload: async key => { deleted.push(key); }, exceedsAgentNetFileLimit: () => false };
   const api = Function(...Object.keys(globals), stripTypeScriptTypes(code, { mode: 'transform' })
     + '\nreturn { Browser, WorkdirEntry, WorkdirSystemDownload, DownloadReceipt };')(...Object.values(globals));
   let answer = () => ({ relPath: 'docs/report.zip', type: 'file', ...disk });
   const page = Object.assign(new api.Browser(), {
-    active: true, foreground: true, owner: 'me', device: 'pc', workdir: '/work', download: undefined, downloadPhase: '', downloadError: '',
-    downloadEntry: null, downloadReady: false, sizeRead: 0, previewSeq: 0, searching: true, searchSeq: 0, contents: false, query: 'report',
+    active: true, foreground: true, owner: 'me', device: 'pc', workdir: '/work', download: undefined, downloadPhase: '', heldNotice: '',
+    sizeRead: 0, previewSeq: 0, searching: true, searchSeq: 0, contents: false, query: 'report',
     current: () => true, getUIContext: () => ({ getHostContext: () => undefined }), releaseTextPages() {},
     systemDownload: new api.WorkdirSystemDownload({ cacheDir: '/cache' }),
     async call(request, current) {
@@ -86,7 +89,8 @@ function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), s
       return 'https://files/object';
     } }),
   });
-  return { page, stored, requests, exports, toasts, ...api, answerWith(next) { answer = next; },
+  return { page, stored, requests, exports, toasts, picks, deleted, tasks, system, app, ...api,
+    pick(next) { choice = next; }, leave: () => page.setForeground(false), enter: () => page.setForeground(true), answerWith(next) { answer = next; },
     async hit(contents = false) { page.contents = contents; page.search(); await settle(); return page.matches[0]; } };
 }
 
@@ -94,7 +98,6 @@ for (const contents of [false, true]) for (const inline of [false, true]) {
   test('a file found by ' + (contents ? 'its text' : 'its name') + ' downloads ' + (inline ? 'over Agent-Net' : 'through the relay'), async () => {
     const t = phone({ inline });
     await t.page.downloadFile(await t.hit(contents));
-    assert.equal(t.page.downloadError, '');
     assert.deepEqual(t.toasts, ['workdir_download_saved']);
     assert.equal(t.stored.get('/picked')?.toString(), 'data');
     assert.deepEqual(t.exports, [['docs/report.zip', 7.5]]);
@@ -104,7 +107,7 @@ for (const contents of [false, true]) for (const inline of [false, true]) {
 test('a transfer that does not match the size reported for a search hit is still rejected', async () => {
   const t = phone({ sent: Buffer.from('dat') });
   await t.page.downloadFile(await t.hit());
-  assert.equal(t.page.downloadError, 'workdir_download_failed');
+  assert.deepEqual(t.toasts, ['workdir_download_failed']);
   assert.equal(t.stored.has('/picked'), false);
   assert.ok(t.requests.some(([op]) => op === 'stat'));
 });
@@ -112,7 +115,7 @@ test('a transfer that does not match the size reported for a search hit is still
 test('a search hit over the limit is explained before anything is transferred', async () => {
   const t = phone({ disk: { size: 100 * MB + 1, mtimeMs: 7.5 } });
   await t.page.downloadFile(await t.hit());
-  assert.equal(t.page.downloadError, 'workdir_download_limit');
+  assert.deepEqual(t.toasts, ['workdir_download_limit']);
   assert.deepEqual(t.exports, []);
 });
 
@@ -137,23 +140,190 @@ test('cancelling while the size is being read stops the download', async () => {
   await t.page.downloadFile(row);
   assert.equal(t.requests.filter(([op]) => op === 'stat').length, 1);
   t.page.stopDownload(false);
-  assert.deepEqual([t.page.downloadPhase, t.page.downloadError], ['', '']);
+  assert.deepEqual([t.page.downloadPhase, t.toasts], ['', []]);
   reply.resolve({ type: 'file', size: 4, mtimeMs: 7.5 });
   await run;
-  assert.deepEqual([t.page.downloadPhase, t.page.downloadError, t.exports.length], ['', '', 0]);
+  assert.deepEqual([t.page.downloadPhase, t.toasts, t.exports.length], ['', [], 0]);
 });
 
-test('opening another file clears a failed download notice and keeps a file waiting to be saved', async () => {
-  const failed = phone({ sent: Buffer.from('dat') });
-  const row = await failed.hit();
-  await failed.page.downloadFile(row);
-  failed.page.readPreview(row);
-  assert.equal(failed.page.downloadError, 'workdir_download_failed');
-  failed.page.readPreview(new failed.WorkdirEntry('next.zip', 'next.zip', false, 1, 1));
-  assert.equal(failed.page.downloadError, '');
+test('a finished download opens the save picker, and cancelling it leaves nothing behind', async () => {
+  for (const inline of [false, true]) {
+    const t = phone({ save: false, inline }), row = await t.hit();
+    await t.page.downloadFile(row);
+    assert.equal(t.picks.length, 1);
+    assert.deepEqual([t.page.downloadPhase, t.toasts], ['', []]);
+    t.leave();
+    t.enter();
+    t.page.restoreDownload();
+    await settle();
+    assert.equal(t.picks.length, 1);
+    assert.deepEqual([t.page.downloadPhase, t.toasts], ['', []]);
+    t.pick(['/picked']);
+    await t.page.downloadFile(row);
+    assert.equal(t.picks.length, 2);
+    assert.equal(t.exports.length, 1);
+    assert.equal(t.stored.get('/picked')?.toString(), 'data');
+    assert.deepEqual(t.toasts, ['workdir_download_saved']);
+  }
+});
 
-  const waiting = phone({ save: false });
-  await waiting.page.downloadFile(await waiting.hit());
-  waiting.page.readPreview(new waiting.WorkdirEntry('next.zip', 'next.zip', false, 1, 1));
-  assert.equal(waiting.page.downloadError, 'workdir_download_ready');
+test('a download left running shows progress on return and asks where to save once', async () => {
+  const t = phone({ save: false }), row = await t.hit();
+  t.system.state = 1;
+  const run = t.page.downloadFile(row);
+  await settle();
+  assert.deepEqual([t.page.downloadPhase, t.page.downloadTotal], ['downloading', 4]);
+  t.leave();
+  await run;
+  assert.deepEqual([t.page.downloadPhase, t.toasts, t.picks.length], ['', [], 0]);
+  t.enter();
+  await settle();
+  assert.equal(t.page.downloadPhase, 'downloading');
+  t.leave();
+  await settle();
+  t.system.state = 64;
+  t.enter();
+  await settle();
+  assert.deepEqual([t.page.downloadPhase, t.toasts, t.picks.length, t.exports.length], ['', [], 1, 1]);
+  t.leave();
+  t.enter();
+  await settle();
+  assert.equal(t.picks.length, 1);
+});
+
+test('returning before the previous wait has ended still picks the download up again', async () => {
+  const t = phone({ save: false }), row = await t.hit();
+  t.system.state = 1;
+  void t.page.downloadFile(row);
+  await settle();
+  t.leave();
+  t.enter();
+  await settle();
+  assert.equal(t.page.downloadPhase, 'downloading');
+  t.system.state = 64;
+  await settle();
+  assert.equal(t.picks.length, 1);
+});
+
+test('two pages following the same download ask where to save once', async () => {
+  const t = phone({ save: false }), row = await t.hit();
+  t.system.state = 1;
+  void t.page.downloadFile(row);
+  await settle();
+  const other = Object.assign(new t.Browser(), t.page, { download: undefined, receipt: undefined, downloadPhase: '' });
+  other.restoreDownload();
+  await settle();
+  assert.equal(other.downloadPhase, 'downloading');
+  t.system.state = 64;
+  await settle();
+  assert.deepEqual([t.picks.length, other.downloadPhase, t.page.downloadPhase], [1, '', '']);
+});
+
+test('a connection that drops during the transfer or while choosing does not lose the file', async () => {
+  const t = phone(), row = await t.hit(), choice = Promise.withResolvers();
+  t.system.state = 1;
+  t.pick(choice.promise);
+  const run = t.page.downloadFile(row);
+  await settle();
+  t.app.moduleScope = 'reconnected';
+  await settle();
+  assert.equal(t.page.downloadPhase, 'downloading');
+  t.system.state = 64;
+  await settle();
+  assert.equal(t.page.downloadPhase, 'saving');
+  t.leave();
+  t.app.moduleScope = 'reconnected again';
+  t.enter();
+  choice.resolve(['/picked']);
+  await run;
+  assert.equal(t.stored.get('/picked')?.toString(), 'data');
+  assert.deepEqual(t.toasts, ['workdir_download_saved']);
+  assert.deepEqual(t.deleted, ['object']);
+  assert.equal(t.picks.length, 1);
+});
+
+test('cancelling a transfer ends it without a notice and does not bring it back', async () => {
+  const t = phone(), row = await t.hit();
+  t.system.state = 1;
+  const run = t.page.downloadFile(row);
+  await settle();
+  t.page.stopDownload(false);
+  assert.equal(t.page.transferring(), false);
+  await run;
+  t.leave();
+  t.enter();
+  await settle();
+  assert.deepEqual([t.page.downloadPhase, t.toasts, t.picks.length], ['', [], 0]);
+  assert.equal([...t.stored.keys()].some(path => path.startsWith('/cache/workdir-exports/')), false);
+});
+
+test('a save that fails says so and the next tap asks again without downloading', async () => {
+  const t = phone(), row = await t.hit();
+  t.pick(Promise.reject(new Error('picker')));
+  await t.page.downloadFile(row);
+  assert.deepEqual([t.page.downloadPhase, t.toasts], ['', ['workdir_download_save_failed']]);
+  t.pick(['/picked']);
+  await t.page.downloadFile(row);
+  assert.deepEqual([t.toasts.at(-1), t.exports.length], ['workdir_download_saved', 1]);
+});
+
+test('an interruption in the background is explained once the user is back', async () => {
+  const t = phone(), row = await t.hit(), reply = Promise.withResolvers();
+  t.answerWith(() => reply.promise);
+  const run = t.page.downloadFile(row);
+  t.leave();
+  assert.deepEqual(t.toasts, []);
+  t.enter();
+  t.leave();
+  t.enter();
+  assert.deepEqual(t.toasts, ['workdir_download_interrupted']);
+  reply.resolve({ type: 'file', size: 4, mtimeMs: 7.5 });
+  await run;
+  assert.equal(t.exports.length, 0);
+});
+
+for (const step of ['creating', 'starting']) {
+  test('cancelling while the system download is ' + step + ' discards it for good', async () => {
+    const t = phone(), row = await t.hit(), gate = Promise.withResolvers();
+    t.system[step] = gate.promise;
+    const run = t.page.downloadFile(row);
+    await settle();
+    t.page.stopDownload(false);
+    gate.resolve();
+    await run;
+    await settle();
+    t.leave();
+    t.enter();
+    await settle();
+    assert.deepEqual([t.page.downloadPhase, t.toasts, t.picks], ['', [], []]);
+    assert.deepEqual([...t.stored.keys()].filter(path => path.startsWith('/cache/workdir-exports/')), []);
+    assert.equal(t.tasks.size, 0);
+    assert.deepEqual(t.deleted, ['object']);
+  });
+
+  test('leaving while the system download is ' + step + ' keeps it and asks where to save once', async () => {
+    const t = phone(), row = await t.hit(), gate = Promise.withResolvers();
+    t.system[step] = gate.promise;
+    const run = t.page.downloadFile(row);
+    await settle();
+    t.leave();
+    t.enter();
+    gate.resolve();
+    await run;
+    await settle();
+    assert.deepEqual([t.toasts, t.picks.length, t.exports.length], [['workdir_download_saved'], 1, 1]);
+  });
+}
+
+test('leaving while a system download fails to start is explained', async () => {
+  const t = phone(), row = await t.hit(), gate = Promise.withResolvers();
+  t.system.creating = gate.promise;
+  const run = t.page.downloadFile(row);
+  await settle();
+  t.leave();
+  gate.reject(new Error('agent'));
+  await run;
+  t.enter();
+  await settle();
+  assert.deepEqual([t.toasts, t.picks, t.deleted], [['workdir_download_interrupted'], [], ['object']]);
 });

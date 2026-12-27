@@ -119,6 +119,25 @@ export struct UiSheetBarButton {
   }
 }
 
+@Component
+export struct UiProgressMark {
+  @Require @Prop percent: number = -1;
+
+  build() {
+    if (this.percent >= 0) {
+      Progress({ value: this.percent, total: 100, type: ProgressType.Ring })
+        .width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT)
+        .color($r('app.color.accent')).backgroundColor($r('app.color.border'))
+        .accessibilityLevel('no-hide-descendants')
+    } else {
+      LoadingProgress()
+        .width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT)
+        .color($r('app.color.accent'))
+        .accessibilityLevel('no-hide-descendants')
+    }
+  }
+}
+
 /** Icon colors are selected by role, never passed as raw colors. */
 export type UiIconRole = 'normal' | 'danger' | 'onMedia' | 'accent';
 
@@ -132,6 +151,8 @@ export struct UiIconButton {
   @Prop iconRole: UiIconRole = 'normal';
   @Prop loading: boolean = false;
   @Prop loadingLabel: ResourceStr = $r('app.string.v140_companion_create_loading');
+  @Prop working: boolean = false;
+  @Prop percent: number = -1;
   @Prop floating: boolean = false;
   @Prop localGlass: boolean = false;
   @Prop glassUnderlay: GlassLevel | undefined = undefined;
@@ -165,6 +186,8 @@ export struct UiIconButton {
           .height(UI_ICON_SIZE_COMPACT)
           .color(this.iconTint())
           .accessibilityLevel('no-hide-descendants')
+      } else if (this.working) {
+        UiProgressMark({ percent: this.percent })
       } else if (this.faceText.length > 0) {
         Text(this.faceText)
           .fontSize(UI_FONT_SECONDARY)

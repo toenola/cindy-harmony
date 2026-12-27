@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "Cancelar"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "Descargando…"
+      "value": "Cancelar descarga"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "Mantén pulsado para hablar y usar el micrófono para crear un borrador."
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "Preparando archivo…"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "Selecciona dónde guardar…"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "Descarga cancelada"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "La descarga se interrumpió. Vuelve a abrir el archivo e inténtalo de nuevo."
+      "value": "La descarga se interrumpió. Vuelve a descargar el archivo."
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "Nombre de la tarea"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "Archivo descargado. Puedes elegir dónde guardarlo."
     },
     {
       "name": "generated_file_denied",

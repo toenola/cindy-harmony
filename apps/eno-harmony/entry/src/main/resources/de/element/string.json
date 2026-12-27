@@ -1142,11 +1142,7 @@
     },
     {
       "name": "workdir_download_cancel",
-      "value": "Abbrechen"
-    },
-    {
-      "name": "workdir_download_downloading",
-      "value": "Wird heruntergeladen…"
+      "value": "Download abbrechen"
     },
     {
       "name": "workdir_download",
@@ -4511,20 +4507,8 @@
       "value": "Zum Sprechen gedrückt halten; das Mikrofon wandelt Ihre Sprache in einen Entwurf um."
     },
     {
-      "name": "workdir_download_preparing",
-      "value": "Datei wird vorbereitet …"
-    },
-    {
-      "name": "workdir_download_saving",
-      "value": "Bitte wählen Sie einen Speicherort …"
-    },
-    {
-      "name": "workdir_download_cancelled",
-      "value": "Download abgebrochen"
-    },
-    {
       "name": "workdir_download_interrupted",
-      "value": "Download unterbrochen. Öffnen Sie die Datei erneut und versuchen Sie es noch einmal."
+      "value": "Download unterbrochen. Bitte laden Sie die Datei erneut herunter."
     },
     {
       "name": "workdir_download_failed",
@@ -5463,10 +5447,6 @@
     {
       "name": "task_detail_name",
       "value": "Aufgabenname"
-    },
-    {
-      "name": "workdir_download_ready",
-      "value": "Datei heruntergeladen. Sie können den Speicherort auswählen."
     },
     {
       "name": "generated_file_denied",
