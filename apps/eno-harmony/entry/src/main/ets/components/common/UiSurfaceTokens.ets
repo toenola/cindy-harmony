@@ -27,6 +27,7 @@ export function glassBlurRadius(level: GlassLevel): number {
 
 export const SHEET_GLASS_LEVEL = GlassLevel.Thin;
 export const FLOATING_GLASS_LEVEL = GlassLevel.Regular;
+export const PREVIEW_CAPSULE_GLASS_LEVEL = GlassLevel.Thick;
 export const PANE_GLASS_LEVEL = GlassLevel.Thick;
 export const PANE_GLASS_BRIGHTNESS_LIGHT = 1.31;
 export const PANE_GLASS_BRIGHTNESS_DARK = 1.13;

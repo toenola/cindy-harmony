@@ -1,7 +1,7 @@
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../../components/common/PaneSheetScroll';
 import { FileMediaPlayer } from '../../components/common/FileMediaPlayer';
 import { DrawerGesture } from '../../components/common/TaskDrawer';
-import { FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
+import { FLOATING_GLASS_LEVEL, PREVIEW_CAPSULE_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_GRID_GAP, SURFACE_LIST_DIVIDER_END } from '../../components/common/UiSurfaceTokens';
 import { GlassCard } from '../../components/common/GlassCard';
 import { glassTint, FloatingGlass } from '../../components/common/UiSurfaceModifiers';
 import { statusBarForeground } from '../../core/SystemBarAppearance';
@@ -1016,7 +1016,8 @@ export struct WorkdirBrowser {
       Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
         .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif')
     } else if (this.textPages !== null) {
-      PagedTextDocument({ pages: this.textPages, sheetScroll: this.sheetScroll, swipe: this.textSwipe, initialLine: this.preview?.line ?? 0,
+      PagedTextDocument({ pages: this.textPages, sheetScroll: this.sheetScroll, swipe: this.textSwipe,
+        floatingInset: this.previewInset(), onSheet: this.onSheet, initialLine: this.preview?.line ?? 0,
         markdown: this.previewKind === 'markdown', onFailure: (): void => {
           this.releaseTextPages();
           this.body = this.failure(new Error('PREVIEW_CHANGED'));
@@ -1031,16 +1032,16 @@ export struct WorkdirBrowser {
               .fontColor(index + 1 === this.preview?.line ? $r('app.color.accent') : $r('app.color.text_primary'))
           }
         }, (_line: string, index: number): string => String(index))
-      }.width('100%').height('100%')
+      }.width('100%').height('100%').contentEndOffset(this.previewInset())
         .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.sheetPreviewList))
         .onScrollIndex(() => this.sheetScroll?.measure())
     } else {
       Scroll(this.sheetPreviewScroll) {
         if (this.blocks.length > 0) {
           MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); },
-            onSelect: (): void => this.textSwipe.cancel() })
+            onSelect: (): void => this.textSwipe.cancel() }).padding({ bottom: this.previewInset() })
         } else {
-          Text(this.body).width('100%').fontColor($r('app.color.text_primary'))
+          Text(this.body).width('100%').padding({ bottom: this.previewInset() }).fontColor($r('app.color.text_primary'))
             .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif').copyOption(CopyOptions.LocalDevice)
             .onTextSelectionChange((): void => this.textSwipe.cancel())
             .onSizeChange(() => this.sheetScroll?.measure())
@@ -1538,6 +1539,43 @@ export struct WorkdirBrowser {
       .onRefreshing((): void => { void this.pullRefresh(); })
   }
 
+  private previewStandsAlone(): boolean {
+    if (this.previewKind === 'model') return this.modelLease !== null;
+    if (this.previewKind === 'html') return this.htmlSnapshot !== null;
+    if (this.previewKind === 'drawio' || this.previewKind === 'mermaid') return this.diagramReady;
+    return !!this.previewUrl && ['pdf', 'image', 'video', 'audio'].includes(this.previewKind);
+  }
+
+  private previewInset(): number {
+    return this.listingBottom() + UI_TOUCH_TARGET_MIN + UI_SPACE_INLINE * 2;
+  }
+
+  @Builder
+  previewActions() {
+    Row() {
+      if (this.siblings.length > 1) {
+        UiIconButton({ label: '上一项', glyph: $r('sys.symbol.chevron_left'), actionEnabled: this.canPage(-1),
+          onAction: (): void => this.pagePreview(-1) })
+      }
+      UiIconButton({ label: harmonyV12String(getContext(this), 'workdir_download'), glyph: $r('sys.symbol.arrow_down_to_line'),
+        actionEnabled: !this.downloadPhase, onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
+      if (this.previewKind === 'image' && this.annotate !== undefined) {
+        UiIconButton({ label: '圈点', glyph: $r('sys.symbol.hand_draw'), loading: this.drawingBusy, loadingLabel: '准备中…',
+          actionEnabled: !!this.previewUrl, onAction: (): void => { void this.openDrawing(); } })
+      }
+      if (this.siblings.length > 1) {
+        UiIconButton({ label: '下一项', glyph: $r('sys.symbol.chevron_right'), actionEnabled: this.canPage(1),
+          onAction: (): void => this.pagePreview(1) })
+      }
+    }
+    .height(UI_TOUCH_TARGET_MIN)
+    .padding({ left: UI_SPACE_TIGHT, right: UI_SPACE_TIGHT })
+    .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode) : undefined,
+      PREVIEW_CAPSULE_GLASS_LEVEL))
+    .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
+    .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
+  }
+
   @Builder
   browserBody() {
     Column({ space: 8 }) {
@@ -1548,30 +1586,19 @@ export struct WorkdirBrowser {
           attach: (bytes: ArrayBuffer): boolean => this.current() && (this.annotate?.(bytes) ?? false)
         }).layoutWeight(1)
       } else if (this.preview !== null) {
-        Column() { this.previewContent() }.width('100%').layoutWeight(1)
-          .onTouch((event: TouchEvent): void => {
-            DrawerGesture.reserve(event);
-            this.swipeText(event);
-          })
-          .gesture(SwipeGesture({ direction: SwipeDirection.Horizontal })
-            .onAction((event: GestureEvent): void => {
-              if (this.previewKind !== 'model' && !this.showsText()) this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
-            }))
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-          if (this.siblings.length > 1) {
-            UiActionButton({ label: '上一项', actionEnabled: this.canPage(-1), onAction: (): void => this.pagePreview(-1) })
-          }
-          UiActionButton({ label: $r('app.string.workdir_download'), actionEnabled: !this.downloadPhase,
-            onAction: (): void => { if (this.preview !== null) void this.downloadFile(this.preview); } })
-          if (this.previewKind === 'image' && this.annotate !== undefined) {
-            UiActionButton({ label: this.drawingBusy ? '准备中…' : '圈点',
-              actionEnabled: !this.drawingBusy && !!this.previewUrl,
-              onAction: (): void => { void this.openDrawing(); } })
-          }
-          if (this.siblings.length > 1) {
-            UiActionButton({ label: '下一项', actionEnabled: this.canPage(1), onAction: (): void => this.pagePreview(1) })
-          }
-        }.width('100%')
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column() { this.previewContent() }.width('100%').height('100%')
+            .padding({ bottom: this.previewStandsAlone() ? this.previewInset() : 0 })
+            .onTouch((event: TouchEvent): void => {
+              DrawerGesture.reserve(event);
+              this.swipeText(event);
+            })
+            .gesture(SwipeGesture({ direction: SwipeDirection.Horizontal })
+              .onAction((event: GestureEvent): void => {
+                if (this.previewKind !== 'model' && !this.showsText()) this.pagePreview(Math.abs(event.angle) < 90 ? -1 : 1);
+              }))
+          this.previewActions()
+        }.width('100%').layoutWeight(1)
       } else {
         if (this.searching) {
           Row({ space: UI_SPACE_INLINE }) {
@@ -1612,7 +1639,7 @@ export struct WorkdirBrowser {
       }
       this.downloadStatus()
     }.width('100%')
-      .height(this.panelEmbedded && !this.drawing && this.preview === null
+      .height(this.panelEmbedded && !this.drawing
         ? 'calc(100% + ' + this.listingBottom() + 'vp)' : '100%')
       .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE,
       bottom: this.downloadPhase || this.downloadError ? UI_SPACE_INLINE : 0 })

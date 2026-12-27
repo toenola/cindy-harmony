@@ -118,13 +118,15 @@ export class SheetBase implements AttributeModifier<CommonAttribute> {
 
 export class FloatingGlass implements AttributeModifier<CommonAttribute> {
   private underlayTint?: string;
+  private level: GlassLevel;
 
-  constructor(underlayTint?: string) {
+  constructor(underlayTint?: string, level: GlassLevel = FLOATING_GLASS_LEVEL) {
     this.underlayTint = underlayTint;
+    this.level = level;
   }
 
   applyNormalAttribute(target: CommonAttribute): void {
-    applyGlassSurface(target, FLOATING_GLASS_LEVEL, this.underlayTint);
+    applyGlassSurface(target, this.level, this.underlayTint);
     target.border({ width: GLASS_RIM_WIDTH, color: glassRim(true) });
     target.shadow(glassSurfaceShadow(true));
     target.borderRadius(UI_RADIUS_PILL);
