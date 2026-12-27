@@ -4,10 +4,10 @@ import { searchTextPages, locateTextPageLine, TextPageMatch, TextPageRow, textPa
 import { PreviewSwipe } from '../../core/files/PreviewSwipe';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { harmonyV12String } from '../../core/HarmonyStrings';
-import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+import { UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { FloatingGlass, glassTint } from './UiSurfaceModifiers';
-import { PREVIEW_CAPSULE_GLASS_LEVEL, SHEET_GLASS_LEVEL } from './UiSurfaceTokens';
+import { FloatingGlass } from './UiSurfaceModifiers';
+import { PREVIEW_CAPSULE_GLASS_LEVEL } from './UiSurfaceTokens';
 import { MarkdownBlockList } from './MarkdownBlockList';
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from './PaneSheetScroll';
 import { UiIconButton } from './UiActions';
@@ -51,8 +51,6 @@ export struct PagedTextDocument {
   sheetScroll?: PaneSheetScrollConnection;
   swipe?: PreviewSwipe;
   @Prop floatingInset: number = 0;
-  @Prop onSheet: boolean = false;
-  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   initialLine: number = 0;
   markdown: boolean = false;
   onFailure: () => void = (): void => {};
@@ -349,8 +347,7 @@ export struct PagedTextDocument {
         }
         if (this.floatingInset > 0) {
           Row() { this.pager() }.height(UI_TOUCH_TARGET_MIN)
-            .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.glassColorMode) : undefined,
-              PREVIEW_CAPSULE_GLASS_LEVEL))
+            .attributeModifier(new FloatingGlass(undefined, PREVIEW_CAPSULE_GLASS_LEVEL))
             .margin({ bottom: this.floatingInset }).layoutGravity(LocalizedAlignment.BOTTOM)
         }
       }.width('100%').layoutWeight(1)

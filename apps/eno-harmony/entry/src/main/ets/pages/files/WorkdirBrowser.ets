@@ -1017,7 +1017,7 @@ export struct WorkdirBrowser {
         .fontFamily(this.previewKind === 'text' ? 'monospace' : 'sans-serif')
     } else if (this.textPages !== null) {
       PagedTextDocument({ pages: this.textPages, sheetScroll: this.sheetScroll, swipe: this.textSwipe,
-        floatingInset: this.previewInset(), onSheet: this.onSheet, initialLine: this.preview?.line ?? 0,
+        floatingInset: this.previewInset(), initialLine: this.preview?.line ?? 0,
         markdown: this.previewKind === 'markdown', onFailure: (): void => {
           this.releaseTextPages();
           this.body = this.failure(new Error('PREVIEW_CHANGED'));
@@ -1570,8 +1570,7 @@ export struct WorkdirBrowser {
     }
     .height(UI_TOUCH_TARGET_MIN)
     .padding({ left: UI_SPACE_TIGHT, right: UI_SPACE_TIGHT })
-    .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.systemBarColorMode) : undefined,
-      PREVIEW_CAPSULE_GLASS_LEVEL))
+    .attributeModifier(new FloatingGlass(undefined, PREVIEW_CAPSULE_GLASS_LEVEL))
     .margin({ bottom: UI_SPACE_INLINE + this.listingBottom() })
     .onTouch((event: TouchEvent): void => DrawerGesture.reserve(event))
   }
