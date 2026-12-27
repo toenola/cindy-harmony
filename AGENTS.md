@@ -73,9 +73,9 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
 - 新增或修改 `apps/eno-harmony` 的界面、弹层、卡片或选中态前，必须先读
   `apps/eno-harmony/docs/harmony-ui-design.md` §3.3「材质与 Z 轴层级」，弹窗再读
   `apps/eno-harmony/docs/overlay-standard.md`。普通页面与设置页为 L0（无玻璃、无投影，描边组 12vp）。
-  玻璃统一使用五档系统材质（1 超薄、2 薄、3 常规、4 厚、5 超厚），默认强度统一为 0.3，各场景映射见 §3.3。
-  `UiPaneSheet` 底板用第 2 档。弹层内分组用 L2 `GlassCard`／`UiListGroup`，卡内控件为 L3 且不叠第四层。
-  L2／L3 及玻璃上方的其他浮控只用所在档位的同档着色。选中态用 12% 品牌色膜加勾选或描边。
+  玻璃统一使用五档材质（1 超薄、2 薄、3 常规、4 厚、5 超厚），每档模糊半径固定，不再设强度，各场景映射见 §3.3。
+  `UiPaneSheet` 底板用第 4 档加提亮，弹层内的卡片和控件只用第 2 档着色。弹层内分组用 L2 `GlassCard`／`UiListGroup`，卡内控件为 L3 且不叠第四层。
+  其他玻璃上的 L2／L3 与浮控用所在档位的同档着色，例外见 §3.3。选中态用 12% 品牌色膜加勾选或描边。
   操作放页头，分组标题左对齐，开关用 Toggle，单选行尾打勾。色值、档位、几何与转场使用
   `UiSurfaceTokens.ets`、`UiSurfaceModifiers.ets` 和 `GlassCard.ets` 的共享定义。不得在页面内自写颜色、圆角、模糊或裸按钮布局。
   派活给其他 Agent 时须把这两份文档写进任务说明。
