@@ -147,7 +147,7 @@ test('glass grades use their own blur radius and a tint that needs no separate s
 
 test('each independent surface applies its glass grade without a second tint or blur', () => {
   for (const [modifier, level] of [
-    [new FloatingGlass(), GlassLevel.Regular],
+    [new FloatingGlass(), GlassLevel.Regular], [new FloatingGlass(undefined, GlassLevel.Thick), GlassLevel.Thick],
     [new StatusSurface('turn'), GlassLevel.Thick], [new StatusSurface('thinking'), GlassLevel.Thick],
     [new GlassMaterial(GlassLevel.UltraThick), GlassLevel.UltraThick],
   ]) {
@@ -201,7 +201,7 @@ test('glass content layers use their underlay tint without sampling the backgrou
     [new GlassCardStyle(1), thin], [new LocalControl(thin), thin],
     [new LocalControl(regular, true), regular],
     [new GlassMaterial(GlassLevel.Regular, regular), regular],
-    [new FloatingGlass(thin), thin],
+    [new FloatingGlass(thin), thin], [new FloatingGlass(thin, GlassLevel.Thick), thin],
     [new StatusSurface('turn', thin), thin],
     [new StatusSurface('thinking', regular), regular],
   ]) {

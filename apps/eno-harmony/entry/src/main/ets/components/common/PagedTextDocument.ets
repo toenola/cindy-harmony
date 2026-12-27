@@ -4,7 +4,10 @@ import { searchTextPages, locateTextPageLine, TextPageMatch, TextPageRow, textPa
 import { PreviewSwipe } from '../../core/files/PreviewSwipe';
 import { MdBlock, parseMarkdown } from '../../core/messages/MarkdownParser';
 import { harmonyV12String } from '../../core/HarmonyStrings';
-import { UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT } from '../UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_BODY, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { FloatingGlass, glassTint } from './UiSurfaceModifiers';
+import { PREVIEW_CAPSULE_GLASS_LEVEL, SHEET_GLASS_LEVEL } from './UiSurfaceTokens';
 import { MarkdownBlockList } from './MarkdownBlockList';
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from './PaneSheetScroll';
 import { UiIconButton } from './UiActions';
@@ -47,6 +50,9 @@ export struct PagedTextDocument {
   @Require pages: TextPreviewPages;
   sheetScroll?: PaneSheetScrollConnection;
   swipe?: PreviewSwipe;
+  @Prop floatingInset: number = 0;
+  @Prop onSheet: boolean = false;
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   initialLine: number = 0;
   markdown: boolean = false;
   onFailure: () => void = (): void => {};
@@ -276,6 +282,10 @@ export struct PagedTextDocument {
       .onTouch((event: TouchEvent): void => this.swipe?.yieldTouch(event))
   }
 
+  private endInset(): number {
+    return this.floatingInset > 0 ? this.floatingInset + UI_TOUCH_TARGET_MIN + UI_SPACE_INLINE : 0;
+  }
+
   @Builder
   lines() {
     List({ scroller: this.list }) {
@@ -300,9 +310,21 @@ export struct PagedTextDocument {
       }, (row: TextPageLineRow, index: number): string => this.pageRun + ':' + index + ':' + row.number)
     }
     .width(this.wrap ? '100%' : this.unwrappedWidth).height('100%').cachedCount(10)
+    .contentEndOffset(this.endInset())
     .constraintSize({ minWidth: '100%' })
     .attributeModifier(paneSheetList<ListAttribute>(this.sheetScroll, this.list))
     .onScrollIndex(() => this.sheetScroll?.measure())
+  }
+
+  @Builder
+  pager() {
+    Row({ space: UI_SPACE_GROUP }) {
+      UiIconButton({ label: this.string('v170_text_pages_previous'), glyph: $r('sys.symbol.chevron_left'),
+        actionEnabled: !this.loading && this.index > 0, onAction: (): void => this.turnPage(-1) })
+      Text((this.index + 1) + ' / ' + this.pages.count).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
+      UiIconButton({ label: this.string('v170_text_pages_next'), glyph: $r('sys.symbol.chevron_right'),
+        actionEnabled: !this.loading && this.index + 1 < this.pages.count, onAction: (): void => this.turnPage(1) })
+    }
   }
 
   build() {
@@ -313,7 +335,7 @@ export struct PagedTextDocument {
         if (this.rendered) {
           Scroll(this.document) {
             MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); },
-              onSelect: (): void => this.swipe?.cancel() })
+              onSelect: (): void => this.swipe?.cancel() }).padding({ bottom: this.endInset() })
           }.width('100%').height('100%').align(Alignment.Top)
             .attributeModifier(paneSheetScroll(this.sheetScroll, this.document))
         } else {
@@ -325,14 +347,16 @@ export struct PagedTextDocument {
         if (this.loading) {
           LoadingProgress().width(UI_SPACE_PAGE).height(UI_SPACE_PAGE).color($r('app.color.accent'))
         }
+        if (this.floatingInset > 0) {
+          Row() { this.pager() }.height(UI_TOUCH_TARGET_MIN)
+            .attributeModifier(new FloatingGlass(this.onSheet ? glassTint(SHEET_GLASS_LEVEL, this.glassColorMode) : undefined,
+              PREVIEW_CAPSULE_GLASS_LEVEL))
+            .margin({ bottom: this.floatingInset }).layoutGravity(LocalizedAlignment.BOTTOM)
+        }
       }.width('100%').layoutWeight(1)
-      Row({ space: UI_SPACE_GROUP }) {
-        UiIconButton({ label: this.string('v170_text_pages_previous'), glyph: $r('sys.symbol.chevron_left'),
-          actionEnabled: !this.loading && this.index > 0, onAction: (): void => this.turnPage(-1) })
-        Text((this.index + 1) + ' / ' + this.pages.count).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
-        UiIconButton({ label: this.string('v170_text_pages_next'), glyph: $r('sys.symbol.chevron_right'),
-          actionEnabled: !this.loading && this.index + 1 < this.pages.count, onAction: (): void => this.turnPage(1) })
-      }.width('100%').justifyContent(FlexAlign.Center)
+      if (this.floatingInset === 0) {
+        Row() { this.pager() }.width('100%').justifyContent(FlexAlign.Center)
+      }
     }.width('100%').height('100%')
   }
 }

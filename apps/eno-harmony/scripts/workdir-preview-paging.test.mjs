@@ -10,15 +10,15 @@ const method = name => {
   const start = browser.search(new RegExp('^  private (?:async )?' + name + '\\(', 'm'));
   return start < 0 ? '' : browser.slice(start, browser.indexOf('\n  }\n', start) + 5);
 };
-const button = label => browser.match(new RegExp("if \\([^\\n]*\\{\\s*UiActionButton\\(\\{ label: '" + label + "'[^\\n]*\\n\\s*\\}\\n"))[0];
+const capsule = browser.match(/  previewActions\(\) \{\n    Row\(\) \{\n([\s\S]*?)\n    \}\n/)[1];
 const models = read('core/tasks/TaskModels');
 const helper = name => models.slice(models.indexOf('function ' + name + '('), models.indexOf('\n}', models.indexOf('function ' + name + '(')) + 2);
 const code = [helper('recordOrEmpty'), helper('readStr'), helper('readNum'), read('core/files/WorkdirFiles').replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, ''),
   read('core/files/PreviewSwipe').replace(/^export /gm, ''),
-  'const UiActionButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'showsText', 'swipeText', 'rows', 'sorted', 'go'].map(method).join('\n')
-    + '\nbar() {\n' + button('上一项') + button('下一项') + '}\n}'].join('\n');
+  'const UiIconButton = row => Browser.shown.push(row);\nclass Browser {\nstatic shown = [];\n' + ['open', 'loadSiblings', 'canPage', 'pagePreview', 'showsText', 'swipeText', 'previewStandsAlone', 'previewInset', 'listingBottom', 'rows', 'sorted', 'go'].map(method).join('\n')
+    + '\nbar() {\n' + capsule + '}\n}'].join('\n');
 const touch = { Down: 0, Up: 1, Move: 2, Cancel: 3 };
-const { Browser, WorkdirEntry, PreviewSwipe } = Function('TouchType', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry, PreviewSwipe };')(touch);
+const { Browser, WorkdirEntry, PreviewSwipe } = Function('TouchType', '$r', 'harmonyV12String', 'getContext', 'UI_TOUCH_TARGET_MIN', 'UI_SPACE_INLINE', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn { Browser, WorkdirEntry, PreviewSwipe };')(touch, key => key, (_context, key) => key, () => ({}), 44, 8);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const file = (name, more = {}) => ({ name, relPath: 'docs/' + name, type: 'file', size: 1, mtimeMs: 1, ...more });
 
@@ -26,7 +26,7 @@ function phone(listing) {
   const requests = [];
   const page = Object.assign(new Browser(), {
     workdir: '/work', path: '', entries: [], matches: [], siblings: [], sort: 'name', searching: true, preview: null, previewSeq: 0,
-    previewKind: 'text', textSwipe: new PreviewSwipe(),
+    downloadPhase: '', downloadError: '', drawingBusy: false, previewUrl: '', bottomInset: 28, previewKind: 'text', textSwipe: new PreviewSwipe(),
     searchSeq: 0, thumbVisible: new Map(), cache: new Map(), current: () => true, reload() {},
     readPreview(row) { this.preview = row; this.previewSeq++; },
     async call(request, current) {
@@ -36,8 +36,9 @@ function phone(listing) {
       return value;
     },
   });
-  const bar = () => { Browser.shown = []; page.bar(); return Browser.shown.map(row => [row.label, row.actionEnabled]); };
-  return { page, requests, bar, press(label) { bar(); Browser.shown.find(row => row.label === label).onAction(); } };
+  const icons = () => { Browser.shown = []; page.bar(); return Browser.shown; };
+  const bar = () => icons().filter(row => row.label !== 'workdir_download').map(row => [row.label, row.actionEnabled]);
+  return { page, requests, bar, icons, press(label) { bar(); Browser.shown.find(row => row.label === label).onAction(); } };
 }
 const hit = (path, line = 0) => new WorkdirEntry(path.split('/').pop(), path, false, 0, 0, line);
 const entries = [file('c.md'), file('a.md'), { ...file('sub'), type: 'directory' }, file('b.md')];
@@ -165,4 +166,40 @@ test('previews with their own gestures are not paged by the text swipe', () => {
     t.drag([[-200, 0, 100]]);
     assert.equal(t.shown(), 'b.md', kind);
   }
+});
+
+test('one capsule holds the file actions as icons and follows what the file allows', () => {
+  const t = folder();
+  assert.deepEqual(t.icons().map(row => row.label), ['上一项', 'workdir_download', '下一项']);
+  assert.ok(t.icons().every(row => row.glyph.startsWith('sys.symbol.')));
+  Object.assign(t.page, { previewKind: 'image', previewUrl: 'file://a.png', annotate: () => true });
+  assert.deepEqual(t.icons().map(row => row.label), ['上一项', 'workdir_download', '圈点', '下一项']);
+  t.page.drawingBusy = true;
+  assert.equal(t.icons()[2].loading, true);
+  t.page.siblings = [t.page.preview];
+  assert.deepEqual(t.icons().map(row => row.label), ['workdir_download', '圈点']);
+  t.page.downloadPhase = 'downloading';
+  assert.equal(t.icons()[0].actionEnabled, false);
+});
+
+test('previews that cannot scroll past the capsule stay above it, text runs beneath it', () => {
+  const t = folder();
+  const shown = { previewUrl: 'file://a', modelLease: {}, htmlSnapshot: {}, diagramReady: true };
+  Object.assign(t.page, shown);
+  for (const kind of ['image', 'pdf', 'video', 'audio', 'html', 'model', 'mermaid', 'drawio']) {
+    t.page.previewKind = kind;
+    assert.equal(t.page.previewStandsAlone(), true, kind);
+  }
+  for (const kind of ['text', 'markdown', 'unsupported']) {
+    t.page.previewKind = kind;
+    assert.equal(t.page.previewStandsAlone(), false, kind);
+  }
+  Object.assign(t.page, { previewUrl: '', modelLease: null, htmlSnapshot: null, diagramReady: false });
+  for (const kind of ['image', 'pdf', 'html', 'model', 'mermaid']) {
+    t.page.previewKind = kind;
+    assert.equal(t.page.previewStandsAlone(), false, kind + ' message');
+  }
+  assert.equal(t.page.previewInset(), 28 + 44 + 16);
+  t.page.downloadPhase = 'downloading';
+  assert.equal(t.page.previewInset(), 44 + 16);
 });
