@@ -362,7 +362,7 @@ export class ChatStore {
         if (this.history) {
           const next = await this.history.page(room, page.threadRootId, '', true);
           if (!this.current(g) || nav !== this.navigation) return;
-          this.keepLoaded(next, this.history.messages(room));
+          this.keepLoaded(next, this.history);
           this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.syncUnreadMentions(); this.notify(); return;
         }
         const snapshot = await this.api.snapshot(room);
@@ -378,13 +378,15 @@ export class ChatStore {
       }
     });
   }
-  private keepLoaded(next: ChatRoomPage, cached: ChatMessage[]): void {
+  private keepLoaded(next: ChatRoomPage, history: ChatHistory): void {
     const page = this.page;
     if (!page || next.historyGeneration !== page.historyGeneration) return;
     const latest = next.messages, loaded = page.messages, before = page.before;
     const joined = !!before && latest.length > 0 && loaded.length > 0 &&
       compareChatSequence(loaded[loaded.length - 1].seq, latest[0].seq) >= 0;
-    next.messages = mergeChatMessages(loaded, cached.filter((m: ChatMessage): boolean =>
+    const shown = new Set(loaded.map((m: ChatMessage): string => m.id));
+    const revised = history.revisions(page.snapshot.room.id).filter((m: ChatMessage): boolean => shown.has(m.id));
+    next.messages = mergeChatMessages(mergeChatMessages(loaded, revised), history.messages(page.snapshot.room.id).filter((m: ChatMessage): boolean =>
       (m.threadRootId ?? '') === page.threadRootId && (!joined || !before || compareChatSequence(m.seq, before) >= 0)));
     if (joined || loaded.length > latest.length) next.before = before;
   }
@@ -881,7 +883,7 @@ export class ChatStore {
     await history.receive(room, batch, subscribedAfter);
     const next = await history.page(room, page.threadRootId);
     if (!this.current(g) || nav !== this.navigation) return;
-    this.keepLoaded(next, history.messages(room));
+    this.keepLoaded(next, history);
     if (this.topicsVisible) {
       for (const message of history.messages(room)) this.noteLatestReply(message);
     }

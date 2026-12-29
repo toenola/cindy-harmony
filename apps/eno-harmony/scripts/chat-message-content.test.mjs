@@ -839,7 +839,7 @@ test('the full process and its tool disclosure suspend following until the reade
     timeline.viewport(true);
     const Process = Function('uiAnimateState', stripTypeScriptTypes('class Process {' + method + '}') + '\nreturn Process;')(
       (_, apply) => apply());
-    const process = Object.assign(new Process(), { expanded: false, loaded: true, getUIContext() {},
+    const process = Object.assign(new Process(), { expanded: false, loaded: true, memory: {}, opened: new Set(), segment: { id: 'work' }, getUIContext() {},
       onDisclosure() { assert.equal(process.expanded, false); timeline.release(); } });
     process.toggle();
     timeline.viewport(true);
@@ -850,6 +850,35 @@ test('the full process and its tool disclosure suspend following until the reade
     timeline.rowResized('tail', 100, 150, scroller);
     assert.deepEqual(calls.splice(0), ['bottom']);
   }
+});
+
+test('a recreated row restores its own expanded process, known details and image shape', () => {
+  const source = read('../components/chat/ChatProcessLine');
+  const Memory = Function(stripTypeScriptTypes(source.match(/^export class ChatProcessMemory \{[\s\S]+?^\}/m)[0].replace('export ', '')) +
+    '\nreturn ChatProcessMemory;')();
+  const timeline = componentMethods('../components/chat/ChatTimeline', ['processMemory'], { ChatProcessMemory: Memory });
+  timeline.processes = new Map();
+  const line = source.slice(source.indexOf('export struct ChatProcessLine'));
+  const Process = Function('uiAnimateState', stripTypeScriptTypes('class Process {' + line.match(/^  aboutToAppear\(\)[\s\S]+?^  \}/m)[0] +
+    line.match(/^  private toggle\(\)[\s\S]+?^  \}/m)[0] + '}') + '\nreturn Process;')((_, apply) => apply());
+  const mount = id => {
+    const row = Object.assign(new Process(), { memory: timeline.processMemory(id), loads: 0, getUIContext() {}, onDisclosure() {}, load() { this.loads++; } });
+    row.aboutToAppear();
+    return row;
+  };
+  const opened = mount('one');
+  opened.toggle();
+  assert.deepEqual([mount('one').expanded, mount('one').loads, mount('two').expanded], [true, 1, false]);
+  Object.assign(timeline.processMemory('one'), { loaded: true, segments: ['detail'], measuredDuration: 5 });
+  const returned = mount('one');
+  assert.deepEqual([returned.expanded, returned.loads, returned.segments, returned.measuredDuration], [true, 0, ['detail'], 5]);
+  returned.toggle();
+  assert.equal(mount('one').expanded, false);
+
+  const image = componentMethods('../components/chat/ChatHostAttachmentRow', ['aboutToAppear', 'knownRatio']);
+  Object.assign(image, { attachment: { reference: 'wide' }, queue: { ratios: new Map([['wide', 1.8]]) } });
+  image.aboutToAppear();
+  assert.equal(image.ratio, 1.8);
 });
 
 test('default entry aligns a tall tail once and marks it read even below the visibility ratio', () => {

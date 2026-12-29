@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from 'node:module'
 
 const read = name => readFileSync(new URL('../entry/src/main/ets/' + name + '.ets', import.meta.url), 'utf8')
 const timelineSource = read('components/chat/ChatTimeline')
+assert.match(timelineSource, /LazyForEach\(this\.rows,/)
 const storeSource = read('core/chat/ChatStore')
 const methods = (source, names) => names.map(name => {
   const match = source.match(new RegExp('^  (?:private )?(?:async )?' + name + '\\([^\\n]*(?:\\}$|[\\s\\S]*?^  \\})', 'm'))
@@ -19,6 +20,9 @@ const Scroll = Function('LengthMetrics', 'ScrollAlign', 'Edge', 'CONVERSATION_LI
   stripTypeScriptTypes(read('components/chat/ChatTimelineScroll').replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
   '\nreturn ChatTimelineScroll')({ vp: value => value }, { START: 'start', END: 'end', CENTER: 'center' }, { Bottom: 'bottom' }, INSET, () => true)
 
+const Rows = Function(stripTypeScriptTypes(read('components/chat/ChatTimelineRows').replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
+  '\nreturn ChatTimelineRows')()
+
 const presentation = Function(stripTypeScriptTypes(read('core/chat/ChatTimelinePresentation').replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
   '\nreturn { chatEntryIndex, chatContinuesAuthor, chatSameDay }')()
 
@@ -26,7 +30,7 @@ const chain = timelineSource.slice(timelineSource.indexOf('.onScrollIndex('), ti
 const Timeline = Function('ScrollSource', 'ScrollAlign', 'chatEntryIndex', 'chatContinuesAuthor', 'chatSameDay', 'UI_SPACE_INLINE', 'UI_SPACE_SECTION',
   stripTypeScriptTypes('class Timeline {' + methods(timelineSource, ['aboutToAppear', 'trackRows', 'hasOlderChanged', 'pullHistory', 'fillHistory',
     'messagesChanged', 'messageIds', 'reportViewport', 'targetIndex', 'locate', 'jumpLatest', 'previous', 'startsDay', 'rowGap', 'continued', 'isOwn',
-    'entryIndex']) + '\nbind() { this.list' + chain + '}}') + '\nreturn Timeline')(
+    'entryIndex', 'rowKey', 'dropHidden', 'locateQuote']) + '\nbind() { this.list' + chain + '}}') + '\nreturn Timeline')(
   SOURCE, { START: 'start', END: 'end', CENTER: 'center' }, presentation.chatEntryIndex, presentation.chatContinuesAuthor, presentation.chatSameDay, 8, 16)
 
 const Store = Function('mergeChatMessages', stripTypeScriptTypes('class Store {' + methods(storeSource,
@@ -60,7 +64,8 @@ function pane(store, entry = {}) {
     starts = [INSET]
     for (const value of heights) starts.push(starts.at(-1) + value)
   }
-  const rowHeight = message => (view.historySlot && !view.previous(message) ? SLOT : 0) + (view.startsDay(message) ? DAY : 0) +
+  const grown = new Map()
+  const rowHeight = message => grown.get(message.id) ?? (view.historySlot && !view.previous(message) ? SLOT : 0) + (view.startsDay(message) ? DAY : 0) +
     (view.continued(message) || message.origin === 'system' ? 0 : HEADER) + view.rowGap(message) + BODY
   const total = () => starts.at(-1)
   const clamp = value => Math.max(0, Math.min(value, Math.max(0, total() - VIEWPORT)))
@@ -85,17 +90,28 @@ function pane(store, entry = {}) {
     measure()
     const shown = geometry.filter(box => box.y < VIEWPORT && box.y + box.height > 0)
     const range = [geometry.indexOf(shown[0]), geometry.indexOf(shown.at(-1))]
+    for (let index = 0; index < nodes.length; index++) {
+      if (index < range[0] - 3 || index > range[1] + 3) { nodes[index] = null; continue }
+      const message = view.rows.getData(index)
+      nodes[index] ??= { id: message.id, key: view.rows.key(message.id) }
+      assert.deepEqual([nodes[index].id, nodes[index].key], [view.messages[index].id, view.rowKey(view.messages[index])])
+    }
     if (visible === range.join() + view.messages.length) return
     visible = range.join() + view.messages.length
     handlers.onScrollIndex(...range)
     if (jump) layout()
   }
-  Object.assign(view, { scroller, timelineScroll: new Scroll(), visible: new Set(), viewerId: 'me', historyPulled: false, firstUnreadId: '',
+  const nodes = []
+  const list = { onDataAdd: index => nodes.splice(index, 0, null), onDataDelete: index => nodes.splice(index, 1),
+    onDataChange: index => { nodes[index] = null } }
+  Object.assign(view, { rows: new Rows(), author: message => message.authorId, canLock: () => false, canRename: () => false,
+    scroller, timelineScroll: new Scroll(), visible: new Set(), viewerId: 'me', historyPulled: false, firstUnreadId: '',
     targetMessage: '', messages: store.timelineMessages(), hasOlder: !!store.page.before, olderStatus: store.olderStatus(), hasEarlier: !!store.page.before,
     onOlder: retry => { void store.loadOlder(retry) }, onUserScroll: () => false, onViewport() {}, highlight() {}, onNewMessages() {}, ...entry })
   view.timelineScroll.viewportHeight = VIEWPORT
   view.list = Object.fromEntries(['onScrollIndex', 'onDidScroll', 'onScrollStart', 'onWillScroll'].map(name =>
     [name, handler => { handlers[name] = handler; return view.list }]))
+  view.rows.registerDataChangeListener(list)
   view.aboutToAppear()
   view.bind()
   resize()
@@ -118,10 +134,13 @@ function pane(store, entry = {}) {
     handlers.onDidScroll()
   }
   return { view, render, layout, move, scroller,
+    created: () => nodes.filter(Boolean), node: id => nodes[view.messages.findIndex(message => message.id === id)],
     drag(delta, source = SOURCE.DRAG) {
       handlers.onScrollStart()
       for (let moved = 0; Math.abs(moved) < Math.abs(delta); moved += 40 * Math.sign(delta)) move(40 * Math.sign(delta), source)
     },
+    rect: id => geometry.find(item => item.id === id),
+    grow: (id, height) => { grown.set(id, height); resize() },
     bottom: id => { const box = geometry.find(item => item.id === id); return box.y + box.height },
     top: () => top, canScroll: () => total() > VIEWPORT }
 }
@@ -317,4 +336,84 @@ test('leaving a conversation drops its request, spinner and failure', async () =
   assert.equal(failed.store.olderStatus(), 'failed')
   failed.store.navigation++
   assert.equal(failed.store.olderStatus(), 'idle')
+})
+
+test('only rows around the screen exist, and the ones being read survive older pages and new messages', async () => {
+  const chat = room()
+  chat.drag(-20000)
+  chat.render()
+  const reading = chat.node('m202')
+  assert.ok(reading)
+  chat.requests[0].succeed(rows(101, 200), '101')
+  await settle()
+  chat.render()
+  chat.store.page = { ...chat.store.page, messages: chat.store.page.messages.concat([row(301)]) }
+  chat.render()
+  assert.equal(chat.view.messages.length, 201)
+  assert.equal(chat.node('m202'), reading)
+  assert.ok(chat.created().length < 20)
+  const first = chat.node('m203')
+  chat.store.page.messages[102] = { ...chat.store.page.messages[102], deleted: true }
+  chat.render()
+  assert.notEqual(chat.node('m203'), first)
+  assert.equal(chat.node('m202'), reading)
+})
+
+test('opening, locating and returning land exactly on rows that did not exist before', () => {
+  const latest = room()
+  assert.equal(latest.bottom('m300'), VIEWPORT)
+  const unread = room({ entry: { firstUnreadId: 'm230' } })
+  assert.equal(unread.node('m230').id, 'm230')
+  assert.equal(unread.rect('m230').y, INSET)
+  const returned = room({ entry: { readingPosition: { id: 'm240', y: -25, atEnd: false } } })
+  assert.equal(returned.rect('m240').y, -25)
+  const target = room()
+  for (const [id, locate] of [['m210', () => { target.view.targetMessage = 'm210'; target.view.locate() }], ['m260', () => target.view.locateQuote('m260')]]) {
+    assert.equal(target.node(id), null)
+    locate()
+    target.layout()
+    const box = target.rect(id)
+    assert.equal(box.y + box.height / 2, VIEWPORT / 2)
+  }
+  target.view.jumpLatest()
+  target.layout()
+  assert.equal(target.bottom('m300'), VIEWPORT)
+})
+
+test('the bottom follows new messages and a last message that keeps growing', () => {
+  const chat = room()
+  chat.store.page = { ...chat.store.page, messages: chat.store.page.messages.concat(rows(301, 303)) }
+  chat.render()
+  assert.equal(chat.bottom('m303'), VIEWPORT)
+  chat.view.timelineScroll.rowResized('m303', 0, 60, chat.scroller)
+  for (const [previous, height] of [[60, 200], [0, 420]]) {
+    chat.grow('m303', height)
+    chat.view.timelineScroll.rowResized('m303', previous, height, chat.scroller)
+    chat.layout()
+    assert.equal(chat.bottom('m303'), VIEWPORT)
+  }
+  chat.drag(-400)
+  const reading = chat.bottom('m302')
+  chat.grow('m303', 600)
+  chat.view.timelineScroll.rowResized('m303', 420, 600, chat.scroller)
+  chat.layout()
+  assert.equal(chat.bottom('m302'), reading)
+})
+
+test('rows recycled without a visibility event are no longer reported as read', () => {
+  const reports = []
+  const chat = room({ entry: { onViewport: ids => reports.push(ids) } })
+  for (const id of ['m298', 'm299', 'm300']) chat.view.visible.add(id)
+  chat.view.targetMessage = 'm230'
+  chat.view.locate()
+  chat.layout()
+  assert.deepEqual(reports.at(-1), [])
+  chat.view.visible.add('m230')
+  chat.drag(40)
+  assert.deepEqual(reports.at(-1), ['m230'])
+  chat.view.messages = chat.view.messages.filter(message => message.id !== 'm230')
+  chat.store.page.messages = chat.view.messages
+  chat.render()
+  chat.drag(400)
+  assert.deepEqual(reports.at(-1), [])
 })

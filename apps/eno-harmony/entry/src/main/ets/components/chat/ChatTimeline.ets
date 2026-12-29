@@ -1,9 +1,10 @@
 import { cloudMemberAvatar, groupAvatarEntry } from '../../core/chat/ChatMemberAvatar';
 import { ChatReadingPosition, ChatTimelineScroll } from './ChatTimelineScroll';
+import { ChatTimelineRows } from './ChatTimelineRows';
 import { SURFACE_SELECTED_OPACITY } from '../common/UiSurfaceTokens';
 import { uiAnimateState } from '../UiKit';
 import { ChatMessageBody } from './ChatMessageBody';
-import { ChatProcessLine } from './ChatProcessLine';
+import { ChatProcessLine, ChatProcessMemory } from './ChatProcessLine';
 import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 import { DrawerGesture } from '../common/TaskDrawer';
 import { ChatThreadEntry } from './ChatThreadEntry';
@@ -79,6 +80,8 @@ export struct ChatTimeline {
   @State private historySlot: boolean = false;
   @State private rowPositions: Map<string, number> = new Map();
   private historyPulled: boolean = false;
+  private rows: ChatTimelineRows = new ChatTimelineRows();
+  private processes: Map<string, ChatProcessMemory> = new Map();
   timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
   onNewMessages: () => void = () => {};
   @Prop @Watch('locate') targetMessage: string = '';
@@ -123,6 +126,19 @@ export struct ChatTimeline {
 
   private trackRows(): void {
     this.rowPositions = new Map(this.messageIds().map((id: string, index: number): [string, number] => [id, index]));
+    this.rows.replace(this.messages, (message: ChatMessage): string => this.rowKey(message));
+  }
+
+  private processMemory(id: string): ChatProcessMemory {
+    const memory = this.processes.get(id) ?? new ChatProcessMemory();
+    this.processes.set(id, memory);
+    return memory;
+  }
+
+  private dropHidden(): void {
+    Array.from(this.visible).forEach((id: string): void => {
+      if (!this.timelineScroll.displayed(id)) this.visible.delete(id);
+    });
   }
 
   private hasOlderChanged(): void {
@@ -391,7 +407,7 @@ export struct ChatTimeline {
 
   build() {
     List({ scroller: this.scroller, initialIndex: this.entryIndex() < 0 ? this.messages.length - 1 : this.entryIndex() }) {
-      ForEach(this.messages, (message: ChatMessage) => {
+      LazyForEach(this.rows, (message: ChatMessage) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
           if (this.historySlot && !this.previous(message)) { this.historyStatus() }
@@ -428,7 +444,8 @@ export struct ChatTimeline {
                 }.height(GROUP_AVATAR_SIZE).alignItems(VerticalAlign.Center).foregroundColor($r('app.color.text_tertiary'))
               }
               if (this.processTarget(message) !== null) {
-                ChatProcessLine({ onDisclosure: (): void => this.timelineScroll.release(), duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
+                ChatProcessLine({ memory: this.processMemory(message.id),
+                  onDisclosure: (): void => this.timelineScroll.release(), duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
                   foreground: this.foreground, onPublicImage: this.onPublicImage,
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
@@ -513,8 +530,13 @@ export struct ChatTimeline {
         }).onAreaChange((previous: Area, area: Area): void => {
           this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.scroller);
         })
-      }, (message: ChatMessage): string => this.rowKey(message))
-    }.onScrollIndex((start: number, end: number): void => { this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.scroller, this.readingPosition); this.reportViewport(); })
+      }, (message: ChatMessage): string => this.rows.key(message.id))
+    }.cachedCount(3)
+    .onScrollIndex((start: number, end: number): void => {
+      this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.scroller, this.readingPosition);
+      this.dropHidden();
+      this.reportViewport();
+    })
     .onDidScroll((): void => this.reportViewport())
     .onScrollStart((): void => { this.historyPulled = false; })
     .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {

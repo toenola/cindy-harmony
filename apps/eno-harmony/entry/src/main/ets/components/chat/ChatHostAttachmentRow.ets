@@ -24,9 +24,10 @@ export struct ChatHostAttachmentRow {
   private alive: boolean = false;
   private visible: boolean = false;
   private generation: number = 0;
-  aboutToAppear(): void { this.alive = true; }
+  aboutToAppear(): void { this.alive = true; this.ratio = this.knownRatio(); }
   aboutToDisappear(): void { this.alive = false; this.generation++; this.url = ''; }
-  private changed(): void { this.ratio = 1; this.generation++; this.url = ''; this.failed = false; this.loading = false; this.load(); }
+  private knownRatio(): number { return this.queue?.ratios.get(this.attachment.reference) ?? 1; }
+  private changed(): void { this.ratio = this.knownRatio(); this.generation++; this.url = ''; this.failed = false; this.loading = false; this.load(); }
   private foregroundChanged(): void {
     if (!this.foreground) { this.generation++; this.loading = false; this.url = ''; this.failed = false; }
     else this.load();
@@ -59,7 +60,11 @@ export struct ChatHostAttachmentRow {
         Button({ type: ButtonType.Normal }) {
           if (this.url) {
             Image(this.url).width('100%').height('100%').objectFit(this.singleImage ? ImageFit.Contain : ImageFit.Cover)
-              .onComplete(event => { if (event && this.singleImage) this.ratio = groupImageRatio(event.width, event.height); })
+              .onComplete(event => {
+                if (!event || !this.singleImage) return;
+                this.ratio = groupImageRatio(event.width, event.height);
+                this.queue?.ratios.set(this.attachment.reference, this.ratio);
+              })
               .onError((): void => { this.url = ''; this.failed = true; })
           } else {
             SymbolGlyph($r('sys.symbol.picture')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])

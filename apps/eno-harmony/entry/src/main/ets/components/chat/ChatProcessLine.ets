@@ -12,15 +12,27 @@ import { GROUP_PROCESS_RAIL_INSET } from '../common/UiSurfaceTokens';
 import { UI_FONT_CAPTION, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN,
   uiAnimateState, uiRevealTransition } from '../UiKit';
 
+export class ChatProcessMemory {
+  expanded: boolean = false;
+  loaded: boolean = false;
+  measuredDuration: number = -1;
+  segments: GroupProcessSegment[] = [];
+  opened: Set<string> = new Set();
+}
+
 @Component
 struct ChatProcessWork {
   segment: GroupProcessSegment = { id: '', kind: 'work', text: '', lines: [] };
+  opened: Set<string> = new Set();
   @State private expanded: boolean = false;
   onDisclosure: () => void = () => {};
+
+  aboutToAppear(): void { this.expanded = this.opened.has(this.segment.id); }
 
   private toggle(): void {
     this.onDisclosure();
     uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; });
+    if (this.expanded) this.opened.add(this.segment.id); else this.opened.delete(this.segment.id);
   }
 
   private lineText(line: Record<string, Object>): string {
@@ -70,6 +82,7 @@ struct ChatProcessWork {
 @Component
 export struct ChatProcessLine {
   @Prop duration: number = -1;
+  memory: ChatProcessMemory = new ChatProcessMemory();
   target: () => ChatOwnedTaskTarget | null = () => null;
   onPublicImage: (url: string, gallery: string[]) => void = () => {};
   @Prop @Watch('foregroundChanged') foreground: boolean = true;
@@ -81,6 +94,14 @@ export struct ChatProcessLine {
   @State private measuredDuration: number = -1;
   @State private segments: GroupProcessSegment[] = [];
   private request: number = 0;
+
+  aboutToAppear(): void {
+    this.expanded = this.memory.expanded;
+    this.loaded = this.memory.loaded;
+    this.measuredDuration = this.memory.measuredDuration;
+    this.segments = this.memory.segments;
+    if (this.expanded && !this.loaded) void this.load();
+  }
 
   aboutToDisappear(): void { this.request++; }
 
@@ -121,6 +142,9 @@ export struct ChatProcessLine {
       this.segments = result.segments;
       this.loaded = true;
       this.measuredDuration = result.durationMs;
+      this.memory.segments = result.segments;
+      this.memory.loaded = true;
+      this.memory.measuredDuration = result.durationMs;
     } catch (_error) {
       if (current()) this.failed = true;
     } finally {
@@ -131,6 +155,7 @@ export struct ChatProcessLine {
   private toggle(): void {
     this.onDisclosure();
     uiAnimateState(this.getUIContext(), (): void => { this.expanded = !this.expanded; });
+    this.memory.expanded = this.expanded;
     if (!this.expanded) { this.request++; this.pending = false; }
     else if (!this.loaded) void this.load();
   }
@@ -172,7 +197,7 @@ export struct ChatProcessLine {
           ChatMessageBody({ content: segment.text, rich: true, onPublicImage: this.onPublicImage,
             messageKey: JSON.stringify(['group-process', this.target()?.executionId, segment.id]) })
         } else {
-          ChatProcessWork({ segment: segment, onDisclosure: this.onDisclosure })
+          ChatProcessWork({ segment: segment, opened: this.memory.opened, onDisclosure: this.onDisclosure })
         }
       }, (segment: GroupProcessSegment): string => segment.id)
     }.width('100%').alignItems(HorizontalAlign.Start)

@@ -64,6 +64,7 @@ export class ChatHostThumbnailQueue {
   private pending: ChatHostMediaJob[] = [];
   private cache: Map<string, ChatHostMediaCache> = new Map();
   private failed: Map<string, number> = new Map();
+  readonly ratios: Map<string, number> = new Map();
   constructor(resolve: ChatHostMediaResolver, current: () => boolean, now: () => number = (): number => Date.now()) {
     this.resolve = resolve; this.current = current; this.now = now;
   }

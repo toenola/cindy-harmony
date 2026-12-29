@@ -79,6 +79,11 @@ export class ChatTimelineScroll {
     return hasReadableGroupMention(visible, box.height, this.viewportHeight);
   }
 
+  displayed(id: string): boolean {
+    const index = this.ids.indexOf(id);
+    return index >= 0 && index >= this.first && index <= this.last;
+  }
+
   readIds(visible: Set<string>, atEnd: boolean): string[] {
     const ids = Array.from(visible);
     const tail = this.ids[this.ids.length - 1];

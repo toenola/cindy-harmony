@@ -11,7 +11,8 @@ import { ChatCloudAuth, ChatCloudHttp, createAuthenticatedCloudRequest } from '.
 import { ChatSubscription, ChatSubscriptionClock } from '../main/ets/core/chat/ChatSubscription';
 import { HttpMethod, HttpResponseData } from '../main/ets/network/HarmonyHttp';
 import { WsAdapter, WsCallbacks, WsMessage } from '../main/ets/network/WsAdapter';
-import { ChatHistory, ChatHistoryState, ChatHistoryStorage } from '../main/ets/core/chat/ChatHistory';
+import { SecureStore } from '../main/ets/core/storage/SecureStore';
+import { ChatHistory, ChatHistoryPreferences, ChatHistoryState, ChatHistoryStorage } from '../main/ets/core/chat/ChatHistory';
 import { ChatInvitationStore, ChatInviteShares, ChatInvitationPreview, parseChatInviteReference } from '../main/ets/core/chat/ChatInvitationStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { ChatStore } from '../main/ets/core/chat/ChatStore';
@@ -19,6 +20,7 @@ import { homeGroups } from '../main/ets/core/chat/HomeGroupRows';
 import { ChatServerApi } from '../main/ets/core/chat/ChatServerApi';
 import { chatContinuesAuthor, chatInsertMention, chatMentionQuery, groupReplyDirection, groupReplyDrag,
   groupImageRatio, latestThreadResponders } from '../main/ets/core/chat/ChatTimelinePresentation';
+import { ChatTimelineRows } from '../main/ets/components/chat/ChatTimelineRows';
 import { quickGroupReactions } from '../main/ets/core/chat/ChatRecentReactions';
 import { ChatActor, ChatDelta, ChatMe, ChatHttpError, ChatDeltaBatch, ChatPending, ChatOutboxStorage, ChatSnapshot, ChatMessage, ChatSendBody, compareChatSequence } from '../main/ets/core/chat/ChatModels';
 
@@ -131,11 +133,45 @@ class ChatMemoryHistory implements ChatHistoryStorage {
     if (!state) this.states.delete(`${owner}:${room}`); else this.states.set(`${owner}:${room}`, JSON.parse(JSON.stringify(state)) as ChatHistoryState);
   }
 }
+function chatMessageRevision(row: ChatMessage): string { return ':' + String(row.revision ?? 0); }
+class ChatRowListener implements DataChangeListener {
+  private seen: string[];
+  constructor(seen: string[]) { this.seen = seen; }
+  onDataReloaded(): void { this.seen.push('reload'); }
+  onDataAdded(index: number): void { this.onDataAdd(index); }
+  onDataAdd(index: number): void { this.seen.push('add ' + index); }
+  onDataMoved(from: number, to: number): void { this.onDataMove(from, to); }
+  onDataMove(from: number, to: number): void { this.seen.push('move ' + from + ' ' + to); }
+  onDataDeleted(index: number): void { this.onDataDelete(index); }
+  onDataDelete(index: number): void { this.seen.push('delete ' + index); }
+  onDataChanged(index: number): void { this.onDataChange(index); }
+  onDataChange(index: number): void { this.seen.push('change ' + index); }
+  onDatasetChange(_operations: DataOperation[]): void { this.seen.push('dataset'); }
+}
+class ChatPreferencesStore extends SecureStore {
+  values: Map<string, string> = new Map();
+  async get(key: string, fallback: string): Promise<string> { return this.values.get(key) ?? fallback; }
+  async set(key: string, value: string): Promise<void> { this.values.set(key, value); }
+  async remove(key: string): Promise<void> { this.values.delete(key); }
+  largest(): number { return Math.max(...Array.from(this.values.values()).map((value: string): number => value.length)); }
+}
 class ChatHistoryServer {
+  disk: ChatHistoryStorage = new ChatMemoryHistory();
   cursor: string = '350'; member: number = 1; state: string = 'joined'; peers: string = 'joined';
   batches: ChatDeltaBatch[] = []; pages: number = 0; snapshots: number = 0; failing: number = 0; generations: number = 0;
   private rows: ChatMessage[] = [350, 250, 150].map((newest: number): ChatMessage[] => historyRows(newest))
     .reduce((all: ChatMessage[], part: ChatMessage[]): ChatMessage[] => all.concat(part), []);
+  deepen(newest: number, text: string): void {
+    this.rows = []; this.cursor = String(newest);
+    for (let seq = newest; seq > 0; seq -= 100) this.rows = this.rows.concat(historyRows(seq));
+    this.rows.forEach((row: ChatMessage): void => { row.content = [{ type: 'text', text }]; });
+  }
+  revise(seq: number, type: string): ChatDeltaBatch {
+    const row = JSON.parse(JSON.stringify(this.rows.find((item: ChatMessage): boolean => item.seq === String(seq)))) as ChatMessage;
+    row.revision = 2; row.deleted = type === 'message.deleted'; row.content = [{ type: 'text', text: 'edited' }];
+    this.cursor = String(Number(this.cursor) + 1);
+    return { cursor: this.cursor, changes: [{ type, entityId: row.id, data: { message: row } }] };
+  }
   thread: string = '';
   add(row: ChatMessage): void { row.threadRootId = this.thread || null; this.rows.unshift(row); }
   replyTo(thread: string): void { this.thread = thread; this.rows.forEach((row: ChatMessage): void => { row.threadRootId = thread; }); }
@@ -176,7 +212,7 @@ class ChatHistoryServer {
     const api = new ChatServerApi((path: string, _method: string): Promise<Object> => this.respond(path));
     const store = new ChatStore('account', api, new ChatMemoryStorage());
     store.me = identity();
-    store.attachHistory(new ChatHistory('account', api, new ChatMemoryHistory(), (): boolean => true, (): string => String(++this.generations)));
+    store.attachHistory(new ChatHistory('account', api, this.disk, (): boolean => true, (): string => String(++this.generations)));
     await store.open(ROOM, this.thread);
     for (let page = 0; page < older; page++) await store.loadOlder();
     return store;
@@ -739,6 +775,45 @@ export default function chatStoreTests(): void {
           expect(store.page?.before ?? '').assertEqual(older === 2 ? '51' : '');
         }
       }
+    });
+    it('a_full_room_cache_keeps_paging_receiving_and_refreshing_without_touching_what_is_on_screen', 0, async () => {
+      const server = new ChatHistoryServer(), saved = new ChatPreferencesStore();
+      server.disk = new ChatHistoryPreferences(saved); server.deepen(1000, 'x'.repeat(8000));
+      const store = await server.open(9);
+      expect(store.olderStatus()).assertEqual('idle');
+      expect(store.page?.messages.length).assertEqual(1000); expect(store.page?.before).assertEqual('1');
+      await store.receive(server.said(1001)[0], '1000');
+      server.batches = server.said(1002); await store.refresh();
+      expect(store.page?.messages.length).assertEqual(1002); expect(store.page?.messages[0].seq).assertEqual('1');
+      expect(store.page?.before).assertEqual('1');
+      await store.receive(server.revise(5, 'message.updated'), '1002');
+      expect(store.page?.messages[4].content[0].text).assertEqual('edited');
+      server.batches = [server.revise(6, 'message.deleted')]; await store.refresh();
+      expect(store.page?.messages[5].deleted).assertTrue(); expect(store.page?.messages.length).assertEqual(1002);
+      expect(saved.largest() <= 4 * 1024 * 1024).assertTrue(); expect(server.generations).assertEqual(1);
+      server.batches = [];
+      const pages = server.pages, restarted = await server.open(0);
+      expect(server.pages).assertEqual(pages); expect(server.generations).assertEqual(1);
+      while (restarted.page?.before && restarted.page.before !== '1') await restarted.loadOlder();
+      expect(server.pages > pages).assertTrue(); expect(restarted.olderStatus()).assertEqual('idle');
+      expect(restarted.page?.messages.length).assertEqual(1002);
+    });
+    it('timeline_rows_report_only_what_changed_so_untouched_rows_keep_their_state', 0, () => {
+      const rows = new ChatTimelineRows(), seen: string[] = [];
+      const key = (row: ChatMessage): string => row.id + chatMessageRevision(row);
+      const base = historyRows(103).slice(0, 3).reverse();
+      rows.replace(base, key);
+      const listener = new ChatRowListener(seen); rows.registerDataChangeListener(listener);
+      const edited = JSON.parse(JSON.stringify(base[1])) as ChatMessage; edited.revision = 2;
+      const older = historyRows(100).slice(0, 2).reverse(), next = historyRows(104)[0];
+      rows.replace(older.concat([base[0], edited, next]), key);
+      expect(seen.join()).assertEqual('delete 2,add 0,add 1,change 3,add 4');
+      expect(rows.totalCount()).assertEqual(5); expect(rows.getData(3).revision).assertEqual(2);
+      const reacted = JSON.parse(JSON.stringify(edited)) as ChatMessage; reacted.reactions = [{ emoji: '👍', count: 1, me: false }];
+      seen.length = 0; rows.replace(older.concat([base[0], reacted, next]), key);
+      expect(seen.length).assertEqual(0); expect(rows.getData(3).reactions?.length).assertEqual(1);
+      rows.unregisterDataChangeListener(listener); rows.replace([], key);
+      expect(seen.length).assertEqual(0); expect(rows.totalCount()).assertEqual(0);
     });
     it('a_page_loaded_while_a_refresh_and_a_push_overlap_is_not_lost', 0, async () => {
       const server = new ChatHistoryServer(), store = await server.open(0);

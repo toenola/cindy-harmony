@@ -2,6 +2,8 @@ import { ChatServerApi } from './ChatServerApi';
 import { SecureStore } from '../storage/SecureStore';
 import { ChatMember, ChatSnapshot, ChatMessage, ChatRoomPage, ChatHttpError, chatId, chatCursor, compareChatSequence, mergeChatMessages, validateChatMessage, ChatDelta, ChatDeltaBatch } from './ChatModels';
 
+const CHAT_HISTORY_CACHE_FULL = 'CHAT_HISTORY_CACHE_FULL';
+
 export interface ChatCachedPage { thread: string; before: string; ids: string[] }
 export interface ChatHistoryState {
   version: number; generation: string; snapshot: ChatSnapshot; cursor: string;
@@ -26,7 +28,7 @@ export class ChatHistoryPreferences implements ChatHistoryStorage {
     const text = value ? JSON.stringify(value) : '';
     const task = this.writes.catch((): void => {}).then(async (): Promise<void> => {
       if (!value) { await this.store.remove(this.key(owner, room)); return; }
-      if (text.length > 4 * 1024 * 1024) throw new Error('CHAT_HISTORY_CACHE_FULL');
+      if (text.length > 4 * 1024 * 1024) throw new Error(CHAT_HISTORY_CACHE_FULL);
       const indexKey=`chat.history-index.v1:${encodeURIComponent(owner)}`;
       const ids=JSON.parse(await this.store.get(indexKey,'[]')) as string[];
       if (!Array.isArray(ids) || ids.some((id: string): boolean => typeof id!=='string')) throw new Error('INVALID_CHAT_CACHE');
@@ -49,6 +51,7 @@ export class ChatHistory {
   private reader: () => string = (): string => '';
   private states: Map<string, ChatHistoryState> = new Map();
   private chains: Map<string, Promise<void>> = new Map();
+  private revised: Map<string, Map<string, ChatMessage>> = new Map();
   private closed: boolean = false;
   constructor(owner: string, api: ChatServerApi, disk: ChatHistoryStorage, current: () => boolean, newId: () => string) {
     this.owner = owner; this.api = api; this.disk = disk; this.current = current; this.newId = newId;
@@ -62,6 +65,30 @@ export class ChatHistory {
     this.check();
     // Retain exactly the loaded pages and the 100-message metadata window; evict derived oldest pages.
     if (state.pages.length > 40) state.pages = state.pages.slice(-40);
+    for (;;) {
+      this.retainPaged(state);
+      try { await this.disk.write(this.owner, room, state); break; }
+      catch (error) {
+        if (!(error instanceof Error) || error.message !== CHAT_HISTORY_CACHE_FULL || state.pages.length === 0) throw error as Error;
+        this.check(); this.dropOldestPage(state);
+      }
+    }
+    this.check(); this.states.delete(room); this.states.set(room, state);
+    let held = 0; this.states.forEach((s: ChatHistoryState): void => { held += s.messages.length; });
+    for (const entry of this.states.entries()) {
+      if (held <= 4000) break;
+      if (entry[0] !== room && !this.chains.has(entry[0])) { held -= entry[1].messages.length; this.states.delete(entry[0]); }
+    }
+  }
+  private dropOldestPage(state: ChatHistoryState): void {
+    let oldest = 0;
+    state.pages.forEach((p: ChatCachedPage, index: number): void => {
+      const before = state.pages[oldest].before;
+      if (p.before && (!before || compareChatSequence(p.before, before) < 0)) oldest = index;
+    });
+    state.pages.splice(oldest, 1);
+  }
+  private retainPaged(state: ChatHistoryState): void {
     const ids = new Set(state.snapshot.messages.map((m: ChatMessage): string => m.id));
     state.pages.forEach((p: ChatCachedPage): void => {
       if (p.thread) ids.add(p.thread);
@@ -69,15 +96,9 @@ export class ChatHistory {
     });
     state.messages = state.messages.filter((m: ChatMessage): boolean => ids.has(m.id));
     state.snapshot.cursor = state.cursor;
-    await this.disk.write(this.owner, room, state); this.check(); this.states.delete(room); this.states.set(room, state);
-    let held = 0; this.states.forEach((s: ChatHistoryState): void => { held += s.messages.length; });
-    for (const entry of this.states.entries()) {
-      if (held <= 4000) break;
-      if (entry[0] !== room && !this.chains.has(entry[0])) { held -= entry[1].messages.length; this.states.delete(entry[0]); }
-    }
   }
   private async bootstrap(room: string): Promise<ChatHistoryState> {
-    const snapshot = await this.api.snapshot(room); this.check();
+    const snapshot = await this.api.snapshot(room); this.check(); this.revised.delete(room);
     const state: ChatHistoryState = { version: 1, generation: this.newId(), snapshot, cursor: snapshot.cursor,
       messages: snapshot.messages.slice(), pages: [], metadataDirty: false };
     await this.save(room, state); return state;
@@ -154,10 +175,11 @@ export class ChatHistory {
           }
         }
         this.check(); state.messages = mergeChatMessages(state.messages, [message]);
+        if (!created) this.noteRevision(room, message);
         state.snapshot.messages = mergeChatMessages(state.snapshot.messages, [message]).slice(-100);
         if (message.threadRootId && (created || change.type === 'message.deleted')) {
           const root = state.messages.find((m: ChatMessage): boolean => m.id === message.threadRootId);
-          if (root) { const fresh = await this.api.message(room, root.id); this.check(); state.messages = mergeChatMessages(state.messages, [fresh]); }
+          if (root) { const fresh = await this.api.message(room, root.id); this.check(); state.messages = mergeChatMessages(state.messages, [fresh]); this.noteRevision(room, fresh); }
         }
         if (created) state.pages.slice().forEach((p: ChatCachedPage): void => {
           if (p.thread !== (message.threadRootId ?? '')) return;
@@ -179,6 +201,10 @@ export class ChatHistory {
     }
     state.cursor = batch.cursor; return true;
   }
+  private noteRevision(room: string, message: ChatMessage): void {
+    const rows = this.revised.get(room) ?? new Map<string, ChatMessage>();
+    rows.set(message.id, message); this.revised.set(room, rows);
+  }
   async page(room: string, thread: string, before: string = '', sync: boolean = false): Promise<ChatRoomPage> {
     let result: ChatRoomPage | null = null;
     await this.serial(room, async (): Promise<void> => {
@@ -189,14 +215,14 @@ export class ChatHistory {
         state.messages = mergeChatMessages(state.messages, [root]);
       }
       const cached = state.pages.find((p: ChatCachedPage): boolean => p.thread === thread && p.before === before);
-      let ids = cached?.ids;
+      let ids = cached?.ids, held = state.messages;
       if (!ids) {
         const rows = await this.api.messages(room, thread, before); this.check();
         state = JSON.parse(JSON.stringify(state)) as ChatHistoryState;
-        state.messages = mergeChatMessages(state.messages, rows); ids = rows.map((m: ChatMessage): string => m.id);
+        state.messages = mergeChatMessages(state.messages, rows); held = state.messages; ids = rows.map((m: ChatMessage): string => m.id);
         state.pages.push({ thread, before, ids }); await this.save(room, state);
       }
-      const messages = state.messages.filter((m: ChatMessage): boolean => ids?.includes(m.id) === true);
+      const messages = held.filter((m: ChatMessage): boolean => ids?.includes(m.id) === true);
       const sorted = mergeChatMessages([], messages);
       result = { snapshot: state.snapshot, messages: sorted, threadRootId: thread,
         before: ids.length >= 100 && sorted.length ? sorted[0].seq : null, verified: true, historyGeneration: state.generation };
@@ -259,10 +285,11 @@ export class ChatHistory {
       threadRootId: thread, before: null, verified: false, historyGeneration: state.generation };
   }
   messages(room: string): ChatMessage[] { return this.states.get(room)?.messages.slice() ?? []; }
+  revisions(room: string): ChatMessage[] { return Array.from(this.revised.get(room)?.values() ?? []); }
   metadataStale(room: string): boolean { return this.states.get(room)?.metadataDirty === true; }
   cursor(room: string): string { return this.states.get(room)?.cursor ?? '0'; }
-  async clear(room: string): Promise<void> { this.states.delete(room); await this.disk.write(this.owner, room, null); this.check(); }
-  async shutdown(): Promise<void> { this.closed = true; await Promise.all(Array.from(this.chains.values()).map((p: Promise<void>): Promise<void> => p.catch((): void => {}))); this.states.clear(); }
+  async clear(room: string): Promise<void> { this.states.delete(room); this.revised.delete(room); await this.disk.write(this.owner, room, null); this.check(); }
+  async shutdown(): Promise<void> { this.closed = true; await Promise.all(Array.from(this.chains.values()).map((p: Promise<void>): Promise<void> => p.catch((): void => {}))); this.states.clear(); this.revised.clear(); }
   private serial(room: string, run: () => Promise<void>): Promise<void> {
     const task = (this.chains.get(room) ?? Promise.resolve()).catch((): void => {}).then(async (): Promise<void> => { this.check(); await run(); });
     this.chains.set(room, task);
