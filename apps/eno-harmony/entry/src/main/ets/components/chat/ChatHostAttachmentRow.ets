@@ -74,7 +74,7 @@ export struct ChatHostAttachmentRow {
           .backgroundColor($r('app.color.bg_chip')).accessibilityText(this.name())
           .enabled(this.foreground && !this.attachment.state && !!this.attachment.reference)
           .onClick((): void => this.onOpen(this.deviceId, this.attachment.reference, this.name(), this.attachment.mimeType))
-          .onVisibleAreaChange([0, 0.1, 1], (visible: boolean, ratio: number): void => this.visibilityChanged(visible, ratio))
+          .onVisibleAreaChange([0, 0.1, 1], (_visible: boolean, ratio: number): void => this.visibilityChanged(ratio))
       } else {
       Button({ type: ButtonType.Normal }) {
         Column({ space: UI_SPACE_TIGHT }) {
@@ -96,7 +96,7 @@ export struct ChatHostAttachmentRow {
           const mime = this.attachment.mimeType || (this.attachment.category === 'image' ? 'image/*' : '');
           this.onOpen(this.deviceId, this.attachment.reference, this.name(), mime);
         })
-        .onVisibleAreaChange([0, 0.1, 1], (visible: boolean, ratio: number): void => this.visibilityChanged(visible, ratio))
+        .onVisibleAreaChange([0, 0.1, 1], (_visible: boolean, ratio: number): void => this.visibilityChanged(ratio))
       if (this.failed && this.attachment.category === 'image' && !this.attachment.state && this.attachment.reference) {
         UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: this.foreground && !this.loading,
           onAction: (): void => { this.failed = false; this.load(true); } })
@@ -105,8 +105,8 @@ export struct ChatHostAttachmentRow {
     }.width(this.tile ? this.tile * (this.singleImage ? Math.min(1, this.ratio) : 1) : '100%').alignItems(HorizontalAlign.Start)
   }
 
-  private visibilityChanged(visible: boolean, ratio: number): void {
-    const next = visible && ratio > 0;
+  private visibilityChanged(ratio: number): void {
+    const next = ratio > 0;
     if (next === this.visible) return;
     this.visible = next;
     if (next) { this.failed = false; void this.load(); }
