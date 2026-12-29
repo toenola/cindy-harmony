@@ -173,8 +173,7 @@ export struct ChatTimeline {
   }
 
   private messagesChanged(): void {
-    this.trackRows();
-    if (this.timelineScroll.update(this.messageIds(), this.scroller)) this.onNewMessages();
+    if (this.timelineScroll.update(this.messageIds(), this.scroller, (): void => this.trackRows())) this.onNewMessages();
   }
 
   private reportViewport(): void {

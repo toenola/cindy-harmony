@@ -229,29 +229,6 @@ export class ChatHistory {
     });
     if (!result) throw new Error('CHAT_NOT_READY'); return result as ChatRoomPage;
   }
-  cachedThrough(page: ChatRoomPage, id: string): ChatRoomPage {
-    const state = this.states.get(page.snapshot.room.id);
-    if (!state) return page;
-    const rows = new Map<string, ChatMessage>();
-    state.messages.forEach((m: ChatMessage): void => { rows.set(m.id, m); });
-    let messages = page.messages;
-    let before = page.before;
-    while (before && !messages.some((m: ChatMessage): boolean => m.id === id)) {
-      const floor = before;
-      let older: ChatMessage[] = [];
-      const cached = state.pages.find((p: ChatCachedPage): boolean => {
-        if (p.thread !== page.threadRootId || !p.before || compareChatSequence(p.before, floor) < 0) return false;
-        older = mergeChatMessages([], p.ids.map((row: string): ChatMessage | undefined => rows.get(row))
-          .filter((m: ChatMessage | undefined): boolean => m !== undefined) as ChatMessage[]);
-        return older.length === 0 || compareChatSequence(older[0].seq, floor) < 0;
-      });
-      if (!cached) return page;
-      messages = mergeChatMessages(messages, older);
-      before = cached.ids.length >= 100 && older.length ? older[0].seq : null;
-    }
-    if (!messages.some((m: ChatMessage): boolean => m.id === id)) return page;
-    return { snapshot: page.snapshot, messages, before, threadRootId: page.threadRootId, verified: page.verified, historyGeneration: page.historyGeneration };
-  }
   async receive(room: string, batch: ChatDeltaBatch, subscribedAfter: string): Promise<void> {
     await this.serial(room, async (): Promise<void> => {
       let state = await this.restore(room);

@@ -840,31 +840,40 @@ export default function chatStoreTests(): void {
       await store.loadOlder();
       expect(store.page?.messages.length).assertEqual(250); expect(store.page?.messages[0].seq).assertEqual('251');
     });
-    it('returning_from_a_topic_reaches_the_third_cached_page_without_paging_requests', 0, async () => {
-      const server = new ChatHistoryServer(), store = await server.open();
-      const reading = store.page!.messages[20].id;
-      await store.open(ROOM, historyRows(350)[0].id);
-      await store.receive(server.membership(MESSAGE), '350');
+    it('returning_from_a_topic_keeps_the_loaded_pages_with_new_messages_and_edits_even_after_the_cache_dropped_them', 0, async () => {
+      const server = new ChatHistoryServer(), saved = new ChatPreferencesStore();
+      server.disk = new ChatHistoryPreferences(saved); server.deepen(1000, 'x'.repeat(8000));
+      const store = await server.open(8);
+      const reading = store.page!.messages[5].id, before = store.page?.before;
+      expect(store.page?.messages.length).assertEqual(900);
+      await store.open(ROOM, historyRows(1000)[0].id);
+      await store.receive(server.revise(106, 'message.updated'), '1000');
+      for (const batch of server.said(1002, 1041)) await store.receive(batch, '1001');
       const pages = server.pages;
-      await store.open(ROOM, '', reading);
-      expect(server.pages).assertEqual(pages); expect(store.page?.messages.length).assertEqual(302);
-      expect(store.page?.messages[20].id).assertEqual(reading); expect(store.page?.before).assertEqual('51');
-      await store.loadOlder();
-      expect(server.pages).assertEqual(pages + 1);
-      expect(store.page?.before === null).assertTrue();
+      await store.open(ROOM, '', true);
+      expect(server.pages).assertEqual(pages + 1); expect(store.page?.messages.length).assertEqual(940);
+      expect(store.page?.messages[5].id).assertEqual(reading); expect(store.page?.messages[5].revision).assertEqual(2);
+      expect(store.page?.messages[939].seq).assertEqual('1041'); expect(store.page?.before).assertEqual(before);
       await store.open(ROOM);
       expect(store.page?.messages.length).assertEqual(100);
     });
-    it('returning_from_a_topic_stays_at_the_latest_page_when_the_cache_does_not_reach_back', 0, async () => {
-      const server = new ChatHistoryServer(), store = await server.open(1);
-      const pages = server.pages;
-      await store.open(ROOM, '', historyRows(100)[0].id);
-      expect(server.pages).assertEqual(pages); expect(store.page?.messages.length).assertEqual(100);
-      const reading = historyRows(200)[0].id;
-      await store.open(ROOM, historyRows(350)[0].id);
-      await store.receive(server.membership(SELF), '350');
-      await store.open(ROOM, '', reading);
-      expect(store.page?.messages.length).assertEqual(100); expect(store.page?.messages[99].seq).assertEqual('352');
+    it('returning_from_a_topic_shows_only_the_latest_page_after_a_gap_a_reset_or_another_visit', 0, async () => {
+      const root = historyRows(350)[0].id;
+      const gap = new ChatHistoryServer(), gapStore = await gap.open();
+      await gapStore.open(ROOM, root);
+      gap.batches = gap.said(351, 500);
+      await gapStore.refresh(); await gapStore.open(ROOM, '', true);
+      expect(gapStore.page?.messages.length).assertEqual(100); expect(gapStore.page?.before).assertEqual('401');
+      const reset = new ChatHistoryServer(), resetStore = await reset.open();
+      await resetStore.open(ROOM, root);
+      await resetStore.receive(reset.membership(SELF), '350');
+      expect(reset.generations).assertEqual(2);
+      await resetStore.open(ROOM, '', true);
+      expect(resetStore.page?.messages.length).assertEqual(100); expect(resetStore.page?.messages[99].seq).assertEqual('352');
+      const left = new ChatHistoryServer(), leftStore = await left.open();
+      await leftStore.open(ROOM, root); leftStore.closePage();
+      await leftStore.open(ROOM, root); await leftStore.open(ROOM, '', true);
+      expect(leftStore.page?.messages.length).assertEqual(100);
     });
     // Unit, bot-group-invite-public-link §群公开地址. Legacy fixtures only exercised tokens.
     // One /g/ URL must preview on Chat Server, retain a stable explicit join, and never resolve a share.

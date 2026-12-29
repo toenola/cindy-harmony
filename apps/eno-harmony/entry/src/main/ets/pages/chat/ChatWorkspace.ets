@@ -275,9 +275,8 @@ export struct ChatWorkspace {
     const page = store?.page;
     if (!store || !page?.threadRootId) return false;
     const anchor = page.threadRootId;
-    const reading = this.topicReturnRoom === page.snapshot.room.id ? this.topicReturnPosition?.id : undefined;
     void this.run(async (): Promise<void> => {
-      await store.open(page.snapshot.room.id, '', reading);
+      await store.open(page.snapshot.room.id, '', true);
       if (store.page?.snapshot.room.id === page.snapshot.room.id && !store.page.threadRootId && !this.readingPosition) {
         this.targetMessage = anchor;
       }

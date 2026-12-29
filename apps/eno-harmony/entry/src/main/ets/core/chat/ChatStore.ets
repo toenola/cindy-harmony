@@ -77,6 +77,7 @@ export class ChatStore {
   }
   private generation: number = 0;
   private navigation: number = 0;
+  private mainPage: ChatRoomPage | null = null;
   private olderRead: ChatOlderRead | null = null;
   private listeners: Array<() => void> = [];
   private reads: Map<string, Promise<void>> = new Map();
@@ -111,7 +112,7 @@ export class ChatStore {
     if (this.disposed) return;
     this.clearPanels();
     this.generation++; this.navigation++;
-    this.directoryVerified=false;this.rooms = []; this.actors = []; this.summaries = []; this.page = null; this.pending = []; this.me = null;
+    this.directoryVerified=false;this.rooms = []; this.actors = []; this.summaries = []; this.page = null; this.mainPage = null; this.pending = []; this.me = null;
     this.reads.clear(); this.summaryRequested.clear(); this.summaryFailures.clear(); this.listStates.clear(); this.management.clear(); this.invitations.clear(); this.notify(); this.disposed = true; this.listeners = [];
   }
   /** Await before AuthStore clears credentials so no older durable write survives logout. */
@@ -321,18 +322,21 @@ export class ChatStore {
       void this.loadSummaries(added.map((room: ChatRoom): string => room.id));
     });
   }
-  closePage():void{this.clearPanels();this.navigation++;this.page=null;this.unavailableRoomId='';this.loading=false;this.notify();}
-  async open(room: string, thread: string = '', reading: string = ''): Promise<void> {
+  closePage():void{this.clearPanels();this.navigation++;this.page=null;this.mainPage=null;this.unavailableRoomId='';this.loading=false;this.notify();}
+  async open(room: string, thread: string = '', resume: boolean = false): Promise<void> {
     chatId(room); if (thread) chatId(thread);
     this.clearPanels();
     const nav = ++this.navigation, g = this.generation;
     this.invalidateRead(); this.lastFullRead = 0;
+    const main = this.page && !this.page.threadRootId ? this.page : this.mainPage;
+    this.mainPage = thread && main?.snapshot.room.id === room ? main : null;
     this.page = null; this.loading = true; this.error = ''; this.unavailableRoomId = ''; this.notify();
     try {
       if (this.history) {
         const cached = await this.history.page(room, thread, '', true);
         if (!this.current(g) || nav !== this.navigation) return;
-        this.openRoomPage(reading ? this.history.cachedThrough(cached, reading) : cached, g, nav); this.fullRead(); return;
+        if (resume && main?.snapshot.room.id === room && this.joins(main, cached)) this.keepLoaded(main, cached, this.history);
+        this.openRoomPage(cached, g, nav); this.fullRead(); return;
       }
       const snapshot = await this.api.snapshot(room);
       if (!this.current(g) || nav !== this.navigation) return;
@@ -362,7 +366,7 @@ export class ChatStore {
         if (this.history) {
           const next = await this.history.page(room, page.threadRootId, '', true);
           if (!this.current(g) || nav !== this.navigation) return;
-          this.keepLoaded(next, this.history);
+          this.keepLoaded(this.page, next, this.history);
           this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.syncUnreadMentions(); this.notify(); return;
         }
         const snapshot = await this.api.snapshot(room);
@@ -378,12 +382,14 @@ export class ChatStore {
       }
     });
   }
-  private keepLoaded(next: ChatRoomPage, history: ChatHistory): void {
-    const page = this.page;
+  private joins(page: ChatRoomPage, next: ChatRoomPage): boolean {
+    const loaded = page.messages, latest = next.messages;
+    return latest.length > 0 && loaded.length > 0 && compareChatSequence(loaded[loaded.length - 1].seq, latest[0].seq) >= 0;
+  }
+  private keepLoaded(page: ChatRoomPage | null, next: ChatRoomPage, history: ChatHistory): void {
     if (!page || next.historyGeneration !== page.historyGeneration) return;
     const latest = next.messages, loaded = page.messages, before = page.before;
-    const joined = !!before && latest.length > 0 && loaded.length > 0 &&
-      compareChatSequence(loaded[loaded.length - 1].seq, latest[0].seq) >= 0;
+    const joined = !!before && this.joins(page, next);
     const shown = new Set(loaded.map((m: ChatMessage): string => m.id));
     const revised = history.revisions(page.snapshot.room.id).filter((m: ChatMessage): boolean => shown.has(m.id));
     next.messages = mergeChatMessages(mergeChatMessages(loaded, revised), history.messages(page.snapshot.room.id).filter((m: ChatMessage): boolean =>
@@ -883,7 +889,7 @@ export class ChatStore {
     await history.receive(room, batch, subscribedAfter);
     const next = await history.page(room, page.threadRootId);
     if (!this.current(g) || nav !== this.navigation) return;
-    this.keepLoaded(next, history);
+    this.keepLoaded(this.page, next, history);
     if (this.topicsVisible) {
       for (const message of history.messages(room)) this.noteLatestReply(message);
     }

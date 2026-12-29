@@ -102,7 +102,8 @@ function pane(store, entry = {}) {
     if (jump) layout()
   }
   const nodes = []
-  const list = { onDataAdd: index => nodes.splice(index, 0, null), onDataDelete: index => nodes.splice(index, 1),
+  const list = { onDataAdd: index => { nodes.splice(index, 0, null); geometry.splice(index, 0, null) },
+    onDataDelete: index => { nodes.splice(index, 1); geometry.splice(index, 1) },
     onDataChange: index => { nodes[index] = null } }
   Object.assign(view, { rows: new Rows(), author: message => message.authorId, canLock: () => false, canRename: () => false,
     scroller, timelineScroll: new Scroll(), visible: new Set(), viewerId: 'me', historyPulled: false, firstUnreadId: '',

@@ -91,7 +91,9 @@ export class ChatTimelineScroll {
     return ids;
   }
 
-  update(ids: string[], scroller: Scroller): boolean {
+  update(ids: string[], scroller: Scroller, replaceRows: () => void = (): void => {}): boolean {
+    const box = this.firstBox(scroller);
+    replaceRows();
     const old = this.ids;
     const oldTail = old[old.length - 1] ?? '';
     const tail = ids[ids.length - 1] ?? '';
@@ -104,15 +106,18 @@ export class ChatTimelineScroll {
       scroller.scrollToIndex(ids.length - 1, false, ScrollAlign.END);
       return false;
     }
-    if (moved) this.hold(index, scroller);
+    if (moved) this.hold(index, box, scroller);
     return appended;
   }
 
-  holdFirst(scroller: Scroller): void { if (this.first === 0) this.hold(0, scroller); }
+  holdFirst(scroller: Scroller): void { if (this.first === 0) this.hold(0, this.firstBox(scroller), scroller); }
 
-  private hold(index: number, scroller: Scroller): void {
-    const box = scroller.getItemRect(this.first);
-    if (box.height <= 0) return;
+  private firstBox(scroller: Scroller): RectResult | undefined {
+    return this.first >= 0 ? scroller.getItemRect(this.first) : undefined;
+  }
+
+  private hold(index: number, box: RectResult | undefined, scroller: Scroller): void {
+    if (!box || box.height <= 0) return;
     scroller.scrollToIndex(index, false, ScrollAlign.END,
       { extraOffset: LengthMetrics.vp(this.viewportHeight - box.y - box.height) });
     this.first = index;
