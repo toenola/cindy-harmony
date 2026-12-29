@@ -2,6 +2,8 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { hasReadableGroupMention } from '../../core/chat/groupCards';
 import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 
+const HISTORY_LOAD_DISTANCE = 160;
+
 export interface ChatReadingPosition {
   id: string;
   y: number;
@@ -91,22 +93,34 @@ export class ChatTimelineScroll {
     const appended = !!oldTail && tail !== oldTail && ids.includes(oldTail);
     if (tail !== oldTail) this.tailHeight = 0;
     this.ids = ids;
-    if (appended && this.pinned) {
+    const index = this.first >= 0 ? ids.indexOf(old[this.first]) : -1;
+    const moved = index >= 0 && index !== this.first;
+    if (this.pinned && (appended || moved)) {
       scroller.scrollToIndex(ids.length - 1, false, ScrollAlign.END);
       return false;
     }
-    if (this.first >= 0 && old[0] && ids.indexOf(old[0]) > 0) {
-      const index = ids.indexOf(old[this.first]);
-      if (index >= 0 && index !== this.first) {
-        const box = scroller.getItemRect(this.first);
-        if (box.height > 0) {
-          scroller.scrollToIndex(index, false, ScrollAlign.START,
-            { extraOffset: LengthMetrics.vp(CONVERSATION_LIST_TOP_INSET - box.y) });
-          this.first = index;
-        }
-      }
-    }
+    if (moved) this.hold(index, scroller);
     return appended;
+  }
+
+  holdFirst(scroller: Scroller): void { if (this.first === 0) this.hold(0, scroller); }
+
+  private hold(index: number, scroller: Scroller): void {
+    const box = scroller.getItemRect(this.first);
+    if (box.height <= 0) return;
+    scroller.scrollToIndex(index, false, ScrollAlign.END,
+      { extraOffset: LengthMetrics.vp(this.viewportHeight - box.y - box.height) });
+    this.first = index;
+  }
+
+  nearStart(offset: number, scroller: Scroller): boolean {
+    return scroller.currentOffset().yOffset + offset < HISTORY_LOAD_DISTANCE;
+  }
+
+  underfilled(scroller: Scroller): boolean {
+    if (this.first !== 0 || !scroller.isAtEnd()) return false;
+    const box = scroller.getItemRect(0);
+    return box.height > 0 && Math.round(box.y) >= CONVERSATION_LIST_TOP_INSET;
   }
 
   rowResized(id: string, oldHeight: number, height: number, scroller: Scroller): void {

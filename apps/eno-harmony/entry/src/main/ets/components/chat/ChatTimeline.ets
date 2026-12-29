@@ -8,7 +8,7 @@ import { CONVERSATION_LIST_TOP_INSET } from '../common/UiSurfaceTokens';
 import { DrawerGesture } from '../common/TaskDrawer';
 import { ChatThreadEntry } from './ChatThreadEntry';
 import { ThreadResponder, chatEntryIndex, latestThreadResponders } from '../../core/chat/ChatTimelinePresentation';
-import { ChatRead, compareChatSequence } from '../../core/chat/ChatModels';
+import { ChatOlderStatus, ChatRead, compareChatSequence } from '../../core/chat/ChatModels';
 import { ChatSwipeReply } from './ChatSwipeReply';
 import { ChatHostAttachmentRow } from './ChatHostAttachmentRow';
 import { ChatHostAttachment, ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
@@ -19,7 +19,7 @@ import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { TeammateAvatar } from '../TeammateAvatar';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
-import { UI_FONT_CAPTION, UI_SPACE_SECTION, UI_RADIUS_CONTROL } from '../UiKit';
+import { UI_FONT_CAPTION, UI_ICON_SIZE_COMPACT, UI_SPACE_SECTION, UI_RADIUS_CONTROL } from '../UiKit';
 import { GROUP_AVATAR_SIZE, GROUP_AUTHOR_GAP,
   GROUP_QUOTE_MAX_WIDTH, GROUP_QUOTE_STRIPE, GROUP_UNREAD_LINE_OPACITY } from '../common/UiSurfaceTokens';
 import { ChatReactionBar } from './ChatReactions';
@@ -73,6 +73,12 @@ export struct ChatTimeline {
   @Prop readingPosition?: ChatReadingPosition;
   @Prop firstUnreadId: string = '';
   @Prop hasEarlier: boolean = false;
+  @Prop @Watch('hasOlderChanged') hasOlder: boolean = false;
+  @Prop olderStatus: ChatOlderStatus = 'idle';
+  onOlder: (retry: boolean) => void = (_retry: boolean): void => {};
+  @State private historySlot: boolean = false;
+  @State private rowPositions: Map<string, number> = new Map();
+  private historyPulled: boolean = false;
   timelineScroll: ChatTimelineScroll = new ChatTimelineScroll();
   onNewMessages: () => void = () => {};
   @Prop @Watch('locate') targetMessage: string = '';
@@ -104,7 +110,9 @@ export struct ChatTimeline {
   }
   @Prop @Watch('messagesChanged') messages: ChatMessage[] = [];
   aboutToAppear(): void {
+    this.historySlot = this.hasOlder;
     this.timelineScroll.reset(this.messageIds());
+    this.trackRows();
     if (this.targetMessage && this.targetIndex() >= 0) {
       this.timelineScroll.release();
       this.highlight(this.targetMessage);
@@ -113,7 +121,43 @@ export struct ChatTimeline {
 
   private messageIds(): string[] { return this.messages.map((message: ChatMessage): string => message.id); }
 
+  private trackRows(): void {
+    this.rowPositions = new Map(this.messageIds().map((id: string, index: number): [string, number] => [id, index]));
+  }
+
+  private hasOlderChanged(): void {
+    if (!this.hasOlder || this.historySlot) return;
+    this.historySlot = true;
+    this.timelineScroll.holdFirst(this.scroller);
+  }
+
+  private pullHistory(offset: number): void {
+    if (!this.timelineScroll.nearStart(offset, this.scroller)) {
+      this.historyPulled = false;
+    } else if (!this.historyPulled && this.hasOlder && this.olderStatus === 'idle') {
+      this.historyPulled = true;
+      this.onOlder(false);
+    }
+  }
+
+  private fillHistory(): void {
+    if (this.hasOlder && this.olderStatus === 'idle' && this.timelineScroll.underfilled(this.scroller)) this.onOlder(false);
+  }
+
+  @Builder
+  historyStatus() {
+    Row() {
+      if (this.hasOlder && this.olderStatus === 'loading') {
+        LoadingProgress().width(UI_ICON_SIZE_COMPACT).height(UI_ICON_SIZE_COMPACT).color($r('app.color.text_secondary'))
+          .accessibilityText($r('app.string.v143_ui_question_loading'))
+      } else if (this.hasOlder && this.olderStatus === 'failed') {
+        UiActionButton({ label: this.labels.retry, compact: true, onAction: (): void => this.onOlder(true) })
+      }
+    }.width('100%').height(UI_TOUCH_TARGET_MIN).justifyContent(FlexAlign.Center)
+  }
+
   private messagesChanged(): void {
+    this.trackRows();
     if (this.timelineScroll.update(this.messageIds(), this.scroller)) this.onNewMessages();
   }
 
@@ -121,6 +165,7 @@ export struct ChatTimeline {
     const atEnd = this.scroller.isAtEnd();
     this.timelineScroll.viewport(atEnd);
     this.onViewport(this.timelineScroll.readIds(this.visible, atEnd), atEnd);
+    this.fillHistory();
   }
   @Prop labels: ChatStrings = new ChatStrings();
   canLock: (message: ChatMessage) => boolean = (): boolean => false;
@@ -159,10 +204,24 @@ export struct ChatTimeline {
     return member ? cloudMemberAvatar(member, name) : groupAvatarEntry(id, name, '');
   }
 
-  private continued(message: ChatMessage, index: number, includeReactions: boolean = true): boolean {
-    const previous = this.messages[index - 1];
+  private previous(message: ChatMessage): ChatMessage | undefined {
+    return this.messages[(this.rowPositions.get(message.id) ?? 0) - 1];
+  }
+
+  private startsDay(message: ChatMessage): boolean {
+    const previous = this.previous(message);
+    return !!previous && !chatSameDay(Date.parse(message.createdAt), Date.parse(previous.createdAt));
+  }
+
+  private rowGap(message: ChatMessage): number {
+    if (!this.previous(message)) return 0;
+    return this.continued(message) ? UI_SPACE_INLINE : UI_SPACE_SECTION;
+  }
+
+  private continued(message: ChatMessage): boolean {
+    const previous = this.previous(message);
     if (!previous || message.id === this.firstUnreadId || message.origin === 'system' || previous.origin === 'system' ||
-      previous.replyCount || (includeReactions && previous.reactions?.length) || message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote')) return false;
+      previous.replyCount || previous.reactions?.length || message.content.some((block: ChatBlock): boolean => block.namespace === 'cindy.quote')) return false;
     const at = Date.parse(message.createdAt), before = Date.parse(previous.createdAt);
     if (this.isOwn(message)) return this.isOwn(previous) && Math.floor(at / 60_000) === Math.floor(before / 60_000);
     return chatContinuesAuthor(previous.authorId, message.authorId, before, at);
@@ -317,12 +376,12 @@ export struct ChatTimeline {
     return name ? harmonyV12String(context, key + '_by', name) : harmonyV12String(context, key);
   }
 
-  private rowKey(message: ChatMessage, index: number): string {
+  private rowKey(message: ChatMessage): string {
     return JSON.stringify([message.id, message.seq, message.authorId, message.author, message.createdAt,
       message.locked, message.deleted, message.threadRootId, message.content, message.replyCount, message.origin,
       message.mentions, message.mentionAudience, this.memberRevision, this.canLock(message), message.title, this.canRename(message), this.author(message),
       this.viewerId, this.canReact, this.preference, this.mode, this.locale,
-      this.continued(message, index, false), this.firstUnreadId === message.id]);
+      this.firstUnreadId === message.id]);
   }
 
   private entryIndex(): number {
@@ -332,10 +391,11 @@ export struct ChatTimeline {
 
   build() {
     List({ scroller: this.scroller, initialIndex: this.entryIndex() < 0 ? this.messages.length - 1 : this.entryIndex() }) {
-      ForEach(this.messages, (message: ChatMessage, index: number) => {
+      ForEach(this.messages, (message: ChatMessage) => {
         ListItem() {
           Column({ space: UI_SPACE_INLINE }) {
-          if (index > 0 && !chatSameDay(Date.parse(message.createdAt), Date.parse(this.messages[index - 1].createdAt))) {
+          if (this.historySlot && !this.previous(message)) { this.historyStatus() }
+          if (this.startsDay(message)) {
             Text(localDateLabel(Date.parse(message.createdAt))).fontSize(UI_FONT_CAPTION)
               .fontColor($r('app.color.text_tertiary')).width('100%').textAlign(TextAlign.Center)
           }
@@ -353,7 +413,7 @@ export struct ChatTimeline {
           } else {
           Row({ space: GROUP_AUTHOR_GAP }) {
             if (!this.isOwn(message)) {
-              if (this.continued(message, index)) { Blank().width(GROUP_AVATAR_SIZE) }
+              if (this.continued(message)) { Blank().width(GROUP_AVATAR_SIZE) }
               else {
                 TeammateAvatar({ teammate: this.avatar(message), diameter: GROUP_AVATAR_SIZE })
                   .bindMenu(this.authorMenu(message))
@@ -361,7 +421,7 @@ export struct ChatTimeline {
               }
             }
             Column({ space: UI_SPACE_INLINE }) {
-              if (!this.continued(message, index)) {
+              if (!this.continued(message)) {
                 Row({ space: UI_SPACE_INLINE }) {
                   if (!this.isOwn(message)) { Text(this.author(message)).fontSize(UI_FONT_SECONDARY).maxLines(1) }
                   Text(this.time(message)).fontSize(UI_FONT_CAPTION)
@@ -446,22 +506,25 @@ export struct ChatTimeline {
 
           }
           }.width('100%')
-        }.padding({ top: index === 0 ? 0 : this.continued(message, index) ? UI_SPACE_INLINE : UI_SPACE_SECTION,
+        }.padding({ top: this.rowGap(message),
           left: UI_SPACE_PAGE, right: UI_SPACE_PAGE }).onVisibleAreaChange([0, 0.5, 1], (visible: boolean, ratio: number): void => {
           if (visible && ratio >= 0.5) this.visible.add(message.id); else this.visible.delete(message.id);
           this.reportViewport();
         }).onAreaChange((previous: Area, area: Area): void => {
           this.timelineScroll.rowResized(message.id, Number(previous.height), Number(area.height), this.scroller);
         })
-      }, (message: ChatMessage, index: number): string => this.rowKey(message, index))
+      }, (message: ChatMessage): string => this.rowKey(message))
     }.onScrollIndex((start: number, end: number): void => { this.timelineScroll.layout(start, end, this.entryIndex() < 0, this.scroller, this.readingPosition); this.reportViewport(); })
     .onDidScroll((): void => this.reportViewport())
-    .onWillScroll((_offset: number, _state: ScrollState, source: ScrollSource): void => {
+    .onScrollStart((): void => { this.historyPulled = false; })
+    .onWillScroll((offset: number, _state: ScrollState, source: ScrollSource): void => {
       const user = source === ScrollSource.DRAG || source === ScrollSource.SCROLL_BAR || source === ScrollSource.OTHER_USER_INPUT;
       if (user) {
         if (this.onUserScroll() && this.scroller.isAtEnd()) this.reportViewport();
         this.timelineScroll.userScroll();
       }
+      const pulled = user || source === ScrollSource.FLING || source === ScrollSource.SCROLL_BAR_FLING;
+      if (pulled && offset < 0) this.pullHistory(offset);
     })
     .parallelGesture(TapGesture().onAction((): void => this.onMessageTap()))
     .onAreaChange((_old: Area, area: Area): void => {

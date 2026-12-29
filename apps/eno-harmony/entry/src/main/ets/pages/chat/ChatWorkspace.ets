@@ -928,15 +928,13 @@ export struct ChatWorkspace {
           }
 
         }
-        if (this.store.page.before) {
-          UiActionButton({ label: chatStrings(this.locale).older, compact: true,
-            onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.loadOlder(); }); } })
-        }
         if (this.store.timelineMessages().length) {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
         ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
-          readingPosition: this.readingPosition, hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before, onNewMessages: (): void => { this.hasNewMessages = true; this.atLatest = false; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
+          readingPosition: this.readingPosition, hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before,
+          hasOlder: !!this.store.page.before, olderStatus: this.version >= 0 ? this.store.olderStatus() : 'idle',
+          onOlder: (retry: boolean): void => { void this.store?.loadOlder(retry); }, onNewMessages: (): void => { this.hasNewMessages = true; this.atLatest = false; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,
           richSendEnabled: !this.store.page.snapshot.room.archived && !this.store.threadRoot()?.locked,
           onDiagram: (source: string): void => { this.diagramSource = source; },
           onRichSend: (message: ChatMessage, value: string, id: string): Promise<boolean> => this.sendRich(message, value, id),

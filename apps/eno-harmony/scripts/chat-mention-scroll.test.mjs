@@ -36,7 +36,7 @@ test('only the first user drag after location rechecks an unchanged bottom viewp
   const calls = []
   const pane = Object.assign(new Pane(), { locatedTail: '30', visible: new Set(['mention', 'tail']),
     atEnd: true, timelineScroll: { viewport() {}, userScroll() {}, readIds: ids => Array.from(ids) }, onWillScroll(fn) { this.scroll = fn },
-    onUserScroll() { return this.resumeRoomReading() }, onViewport(...args) { calls.push(args) } })
+    onUserScroll() { return this.resumeRoomReading() }, fillHistory() {}, onViewport(...args) { calls.push(args) } })
   pane.scroller = { isAtEnd: () => pane.atEnd }
   pane.bind()
   pane.scroll(1, 0, 6)
@@ -127,7 +127,7 @@ test('a local link closing leaves the open cloud room alone and reports a host d
 });
 
 test('opening a direct chat stops history pagination at the companion clear time', async () => {
-  const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','loadOlder','syncUnreadMentions'].map(name => {
+  const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','olderStatus','loadOlder','syncUnreadMentions'].map(name => {
     const start = store.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'))
     assert.notEqual(start, -1)
     return store.slice(start, store.indexOf('\n  }', start) + 4)

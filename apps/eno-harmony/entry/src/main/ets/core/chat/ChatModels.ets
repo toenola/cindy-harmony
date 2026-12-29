@@ -84,6 +84,7 @@ export interface ChatOutboxStorage {
 export type ChatRequest = (path: string, method: string, body?: Object, actorId?: string) => Promise<Object>;
 export interface ChatTarget { kind: string; roomId: string; deviceId: string }
 export interface ChatMedia { name: string; type: string; size: number | string; url: string }
+export type ChatOlderStatus = 'idle' | 'loading' | 'failed';
 export interface ChatRoomPage { snapshot: ChatSnapshot; messages: ChatMessage[]; before: string | null; threadRootId: string; verified?: boolean; historyGeneration?: string }
 export function validChatId(id: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);

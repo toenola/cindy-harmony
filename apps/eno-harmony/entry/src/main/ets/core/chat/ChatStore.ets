@@ -8,13 +8,14 @@ import { ChatConversationSummary, ChatSummaryFailure, chatConversationSummary } 
 import { ChatInviteShares, parseChatInviteReference } from './ChatInvitationStore';
 import { ChatHistory } from './ChatHistory';
 import { chatQuoteBlock } from './ChatQuote';
-import { chatDisplayName, ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
+import { ChatOlderStatus, chatDisplayName, ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
   validChatId, chatId, chatManager, chatError, compareChatSequence, mergeChatMessages } from './ChatModels';
 import { ChatServerApi, ChatReactor } from './ChatServerApi';
 
 interface ChatPreparedManagement { room: string; suffix: string; method: string; body: Record<string, Object | null>; actor?: string; settled?: boolean }
 interface ChatPreparedInvitation { token: string; actor: string }
 interface ChatSummaryRead { id: string; head: string }
+interface ChatOlderRead { navigation: number; failed: boolean }
 /** Account-owned state, not a page-owned network connection. No polling and no blind write replay. */
 const FULL_READ_REUSE_MS = 30000;
 const SUMMARY_RETRY_DELAYS = [5000, 10000, 20000, 60000];
@@ -73,6 +74,7 @@ export class ChatStore {
   attachHistory(history: ChatHistory): void { this.history = history; }
   private generation: number = 0;
   private navigation: number = 0;
+  private olderRead: ChatOlderRead | null = null;
   private listeners: Array<() => void> = [];
   private reads: Map<string, Promise<void>> = new Map();
   private limitedUntil = new Map<string, number>();
@@ -380,16 +382,33 @@ export class ChatStore {
     }
   }
 
-  async loadOlder(): Promise<void> {
-    const page = this.page; if (!page?.before) return;
+  olderStatus(): ChatOlderStatus {
+    if (this.olderRead?.navigation !== this.navigation) return 'idle';
+    return this.olderRead.failed ? 'failed' : 'loading';
+  }
+
+  async loadOlder(retry: boolean = false): Promise<void> {
+    const page = this.page; if (!page?.before || (!retry && this.olderStatus() === 'failed')) return;
     const before = page.before, nav = this.navigation, g = this.generation;
-    return this.coalesce(`older:${page.snapshot.room.id}:${page.threadRootId}:${before}`, async (): Promise<void> => {
-      const loaded = this.history ? await this.history.page(page.snapshot.room.id, page.threadRootId, before) : null;
-      const rows = loaded?.messages ?? await this.api.messages(page.snapshot.room.id, page.threadRootId, before);
-      if (!this.current(g) || nav !== this.navigation) return;
-      page.messages = mergeChatMessages(page.messages, rows);
-      page.before = loaded ? loaded.before : rows.length === 100 ? rows[rows.length - 1].seq : null;
-      this.applyClearBoundary(page); this.notify();
+    return this.coalesce(`older:${nav}:${before}`, async (): Promise<void> => {
+      const read: ChatOlderRead = { navigation: nav, failed: false };
+      this.olderRead = read; this.notify();
+      try {
+        const loaded = this.history ? await this.history.page(page.snapshot.room.id, page.threadRootId, before) : null;
+        const rows = loaded?.messages ?? await this.api.messages(page.snapshot.room.id, page.threadRootId, before);
+        const current = this.page;
+        if (!this.current(g) || nav !== this.navigation || !current) return;
+        if (current.before === before) {
+          current.messages = mergeChatMessages(current.messages, rows);
+          current.before = loaded ? loaded.before : rows.length === 100 ? rows[rows.length - 1].seq : null;
+          this.applyClearBoundary(current);
+        }
+        this.olderRead = null;
+      } catch (_) {
+        if (!this.current(g) || nav !== this.navigation) return;
+        read.failed = true;
+      }
+      this.notify();
     });
   }
   /** Persist EXACT bytes before sending. onEnqueued transfers the immutable draft

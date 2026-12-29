@@ -265,13 +265,13 @@ test('my group messages preserve Markdown punctuation and whitespace and still h
 test('a reaction update refreshes the badges without replacing the process row', () => {
   const timeline = componentMethods('../components/chat/ChatTimeline', ['rowKey', 'liveReactions']);
   const message = { id: 'm', authorId: 'bot', revision: 1, content: [{ type: 'text', text: 'hello' }] };
-  Object.assign(timeline, { messages: [message], canLock: () => false, canRename: () => false, author: () => 'Bot', continued: () => false });
-  const key = timeline.rowKey(message, 0);
+  Object.assign(timeline, { messages: [message], canLock: () => false, canRename: () => false, author: () => 'Bot' });
+  const key = timeline.rowKey(message);
   const updated = { ...message, revision: 2, reactions: [{ emoji: '👍', count: 1, me: true }] };
   timeline.messages = [updated];
-  assert.equal(timeline.rowKey(updated, 0), key);
+  assert.equal(timeline.rowKey(updated), key);
   assert.deepEqual(timeline.liveReactions('m'), updated.reactions);
-  assert.notEqual(timeline.rowKey({ ...updated, content: [{ type: 'text', text: 'edited' }] }, 0), key);
+  assert.notEqual(timeline.rowKey({ ...updated, content: [{ type: 'text', text: 'edited' }] }), key);
 });
 
 test('returning to an expanded process retries an interrupted read but not an already loaded one', () => {
@@ -788,6 +788,7 @@ test('timeline follows append and tail growth, using the latest viewport when ea
     scrollToIndex: (...args) => calls.push(args),
     getItemRect: index => { assert.equal(index, 1); return { height: 120, y: 26 }; },
   };
+  timeline.viewportHeight = 600;
   timeline.reset(['a', 'b']);
   timeline.viewport(true);
   assert.equal(timeline.update(['a', 'b', 'c'], scroller), false);
@@ -798,7 +799,7 @@ test('timeline follows append and tail growth, using the latest viewport when ea
   timeline.layout(0, 1, false, scroller);
   timeline.layout(1, 2, false, scroller);
   assert.equal(timeline.update(['older', 'a', 'b', 'c', 'd'], scroller), false);
-  assert.deepEqual(calls[2], [2, false, 'start', { extraOffset: 22 }]);
+  assert.deepEqual(calls[2], [2, false, 'end', { extraOffset: 454 }]);
 });
 
 test('returning from a topic restores the visible row offset or resumes bottom following', () => {
@@ -890,7 +891,7 @@ test('an append while bottom following is suspended shows the new messages butto
   const messages = ['previous', 'incoming'];
   const cloud = { atLatest: true, hasNewMessages: false };
   Object.assign(cloudTimeline, { timelineScroll: timelineController(), scroller, messageIds: () => messages,
-    onNewMessages: () => notifyCloud.call(cloud) });
+    trackRows() {}, onNewMessages: () => notifyCloud.call(cloud) });
   Object.assign(host, { atEnd: true, hasNewMessages: false, timelineScroll: timelineController(),
     conversationScroller: scroller, messageIds: () => messages });
   for (const timeline of [cloudTimeline.timelineScroll, host.timelineScroll]) {

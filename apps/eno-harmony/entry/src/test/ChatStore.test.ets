@@ -148,6 +148,15 @@ function message(): ChatMessage {
   return { id: MESSAGE, seq: '90071992547409930001', authorId: SELF, author: { name: 'self', kind: 'human' },
     createdAt: '', deleted: false, threadRootId: null, content: [{ type: 'text', text: 'hello' }] };
 }
+function historyRows(newest: number): ChatMessage[] {
+  const rows: ChatMessage[] = [];
+  for (let seq = newest; seq > newest - 100; seq--) {
+    const row = message();
+    row.id = `00000000-0000-4000-8000-${String(seq + 1000).padStart(12, '0')}`; row.seq = String(seq);
+    rows.push(row);
+  }
+  return rows;
+}
 function whenChatChanges(store: ChatStore, ready: () => boolean): Promise<void> {
   if (ready()) return Promise.resolve();
   return new Promise<void>((resolve) => {
@@ -557,6 +566,47 @@ export default function chatStoreTests(): void {
       });
       const store = new ChatStore('account', api, new ChatMemoryStorage()); await store.open(ROOM);
       await Promise.all([store.loadOlder(), store.loadOlder()]); expect(reads).assertEqual(2);
+    });
+    it('failed_earlier_page_keeps_the_room_error_clear_and_reads_again_only_on_retry', 0, async () => {
+      let reads = 0;
+      let broken = true;
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (!path.includes('before=')) return historyRows(200);
+        reads++;
+        if (broken) throw new ChatHttpError(500);
+        return historyRows(100);
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); await store.open(ROOM);
+      await store.loadOlder(); await store.loadOlder();
+      expect(store.olderStatus()).assertEqual('failed'); expect(store.error).assertEqual(''); expect(reads).assertEqual(1);
+      broken = false;
+      const retry = store.loadOlder(true); expect(store.olderStatus()).assertEqual('loading'); await retry;
+      expect(store.olderStatus()).assertEqual('idle'); expect(reads).assertEqual(2);
+      expect(store.page?.messages.length).assertEqual(200); expect(store.page?.before).assertEqual('1');
+    });
+    it('earlier_page_survives_a_live_refresh_and_never_reaches_a_reopened_room', 0, async () => {
+      let release: () => void = (): void => {};
+      const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
+        if (path.endsWith('/snapshot')) return snapshot();
+        if (!path.includes('before=')) return historyRows(200);
+        await new Promise<void>((resolve: () => void): void => { release = resolve; });
+        return historyRows(100);
+      });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); await store.open(ROOM);
+      const opened = store.page;
+      const loading = store.loadOlder();
+      store.page = { snapshot: opened!.snapshot, messages: historyRows(200).concat([historyRows(201)[0]]), before: opened!.before, threadRootId: '' };
+      release(); await loading;
+      expect(store.page?.before).assertEqual('1');
+      expect(store.page?.messages[0].seq).assertEqual('1');
+      expect(store.page?.messages[store.page.messages.length - 1].seq).assertEqual('201');
+      await store.open(ROOM);
+      const abandoned = store.loadOlder(); const releaseOld = release;
+      await store.open(ROOM); expect(store.olderStatus()).assertEqual('idle');
+      releaseOld(); await abandoned;
+      expect(store.olderStatus()).assertEqual('idle'); expect(store.page?.messages.length).assertEqual(100);
+      expect(store.page?.before).assertEqual('101');
     });
     // Unit, bot-group-invite-public-link §群公开地址. Legacy fixtures only exercised tokens.
     // One /g/ URL must preview on Chat Server, retain a stable explicit join, and never resolve a share.

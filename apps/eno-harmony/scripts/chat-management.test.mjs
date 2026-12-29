@@ -207,7 +207,7 @@ test('a hidden notification before the dissolve response preserves success and t
 });
 
 test('leave and atomic transfer-and-leave succeed when a subscription refresh clears the page first', async () => {
-  const refresh = store.slice(store.indexOf('  async refresh()'), store.indexOf('  async loadOlder()'));
+  const refresh = store.slice(store.indexOf('  async refresh()'), store.indexOf('  olderStatus()'));
   class ChatHttpError extends Error { status = 403; }
   const makeRefresh = Function('ChatHttpError', 'chatError',
     stripTypeScriptTypes('class Store {' + refresh + '}') + '\nreturn new Store();');
