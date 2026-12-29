@@ -131,8 +131,8 @@ export class ChatServerApi {
     if (!value.room || value.room.id !== room || !Array.isArray(value.members) || !Array.isArray(value.messages)) throw new Error('INVALID_CHAT_SNAPSHOT');
     chatCursor(value.cursor); return value;
   }
-  async messages(room: string, thread: string = '', before: string = ''): Promise<ChatMessage[]> {
-    const rows = await this.request(`${this.room(room)}/messages?limit=100${thread ? `&threadRootId=${chatId(thread)}` : ''}${before ? `&before=${chatCursor(before)}` : ''}`, 'GET') as ChatMessage[];
+  async messages(room: string, thread: string = '', before: string = '', limit: number = 100): Promise<ChatMessage[]> {
+    const rows = await this.request(`${this.room(room)}/messages?limit=${limit}${thread ? `&threadRootId=${chatId(thread)}` : ''}${before ? `&before=${chatCursor(before)}` : ''}`, 'GET') as ChatMessage[];
     if (!Array.isArray(rows)) throw new Error('INVALID_CHAT_PAGE');
     rows.forEach((m: ChatMessage): void => { validateChatMessage(m); }); return rows;
   }

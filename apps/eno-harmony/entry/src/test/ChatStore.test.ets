@@ -174,7 +174,11 @@ class ChatHistoryServer {
   }
   thread: string = '';
   add(row: ChatMessage): void { row.threadRootId = this.thread || null; this.rows.unshift(row); }
-  replyTo(thread: string): void { this.thread = thread; this.rows.forEach((row: ChatMessage): void => { row.threadRootId = thread; }); }
+  replyTo(thread: string): void {
+    this.thread = thread; if (!thread) return;
+    this.rows.forEach((row: ChatMessage): void => { row.threadRootId = thread; });
+    const root = message(); root.id = thread; root.seq = '10'; this.rows.push(root);
+  }
   said(from: number, to: number = from): ChatDeltaBatch[] {
     const batches: ChatDeltaBatch[] = [];
     for (let seq = from; seq <= to; seq++) {
@@ -184,6 +188,11 @@ class ChatHistoryServer {
       else { batches[batches.length - 1].cursor = this.cursor; batches[batches.length - 1].changes.push(change); }
     }
     return batches;
+  }
+  reply(root: string, seq: number): ChatDeltaBatch {
+    const row = historyRows(seq)[0]; row.threadRootId = root; this.rows.unshift(row); this.cursor = String(seq);
+    this.rows.forEach((item: ChatMessage): void => { if (item.id === root) item.replyCount = (item.replyCount ?? 0) + 1; });
+    return { cursor: this.cursor, changes: [{ type: 'message.created', entityId: row.id, data: { message: row } }] };
   }
   async respond(path: string): Promise<Object> {
     if (path.endsWith('/snapshot')) {
@@ -202,11 +211,17 @@ class ChatHistoryServer {
       const batch: ChatDeltaBatch = { cursor: next[0].cursor, changes: next[0].changes, hasMore: next.length > 1 };
       return batch;
     }
-    if (!path.includes('/messages?')) { const root = message(); root.seq = '10'; return root; }
-    this.pages++;
+    if (!path.includes('/messages?')) {
+      const known = this.rows.find((row: ChatMessage): boolean => path.endsWith('/messages/' + row.id));
+      if (!known) { const root = message(); root.seq = '10'; return root; }
+      const single = JSON.parse(JSON.stringify(known)) as ChatMessage; single.replyCount = undefined;
+      return single;
+    }
+    const limit = Number(path.split('limit=')[1].split('&')[0]);
+    if (limit === 100) this.pages++;
     const thread = path.includes('threadRootId=') ? path.split('threadRootId=')[1].split('&')[0] : '';
     const before = path.includes('before=') ? path.split('before=')[1] : '9999';
-    return this.rows.filter((row: ChatMessage): boolean => (row.threadRootId ?? '') === thread && compareChatSequence(row.seq, before) < 0).slice(0, 100);
+    return this.rows.filter((row: ChatMessage): boolean => (row.threadRootId ?? '') === thread && compareChatSequence(row.seq, before) < 0).slice(0, limit);
   }
   async open(older: number = 2): Promise<ChatStore> {
     const api = new ChatServerApi((path: string, _method: string): Promise<Object> => this.respond(path));
@@ -856,6 +871,19 @@ export default function chatStoreTests(): void {
       expect(store.page?.messages[939].seq).assertEqual('1041'); expect(store.page?.before).assertEqual(before);
       await store.open(ROOM);
       expect(store.page?.messages.length).assertEqual(100);
+    });
+    it('an_early_topic_keeps_its_reply_count_after_a_visit_and_counts_replies_that_arrived_meanwhile', 0, async () => {
+      const server = new ChatHistoryServer();
+      server.disk = new ChatHistoryPreferences(new ChatPreferencesStore()); server.deepen(1000, 'x'.repeat(8000));
+      const root = historyRows(106)[0].id;
+      server.reply(root, 1001);
+      const store = await server.open(8);
+      const count = (): number | undefined => store.page?.messages.find((row: ChatMessage): boolean => row.id === root)?.replyCount;
+      expect(count()).assertEqual(1);
+      await store.open(ROOM, root); await store.open(ROOM, '', true);
+      expect(count()).assertEqual(1);
+      await store.open(ROOM, root); await store.receive(server.reply(root, 1002), '1001'); await store.open(ROOM, '', true);
+      expect(count()).assertEqual(2);
     });
     it('returning_from_a_topic_shows_only_the_latest_page_after_a_gap_a_reset_or_another_visit', 0, async () => {
       const root = historyRows(350)[0].id;

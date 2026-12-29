@@ -117,7 +117,11 @@ export function mergeChatMessages(old: ChatMessage[], incoming: ChatMessage[]): 
   old.forEach((m: ChatMessage): void => { rows.set(m.id, m); });
   incoming.forEach((m: ChatMessage): void => {
     const prior = rows.get(m.id);
-    if (!prior || (m.revision ?? 0) >= (prior.revision ?? 0)) rows.set(m.id, m);
+    if (prior && (m.revision ?? 0) < (prior.revision ?? 0)) return;
+    if (prior?.replyCount !== undefined && m.replyCount === undefined) {
+      const kept = JSON.parse(JSON.stringify(m)) as ChatMessage;
+      kept.replyCount = prior.replyCount; rows.set(m.id, kept);
+    } else rows.set(m.id, m);
   });
   return Array.from(rows.values()).sort((a: ChatMessage, b: ChatMessage): number => compareChatSequence(a.seq, b.seq));
 }

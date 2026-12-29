@@ -179,7 +179,11 @@ export class ChatHistory {
         state.snapshot.messages = mergeChatMessages(state.snapshot.messages, [message]).slice(-100);
         if (message.threadRootId && (created || change.type === 'message.deleted')) {
           const root = state.messages.find((m: ChatMessage): boolean => m.id === message.threadRootId);
-          if (root) { const fresh = await this.api.message(room, root.id); this.check(); state.messages = mergeChatMessages(state.messages, [fresh]); this.noteRevision(room, fresh); }
+          if (root) {
+            const fresh = (await this.api.messages(room, '', incrementSequence(root.seq), 1))[0]; this.check();
+            if (fresh?.id !== root.id) return false;
+            state.messages = mergeChatMessages(state.messages, [fresh]); this.noteRevision(room, fresh);
+          }
         }
         if (created) state.pages.slice().forEach((p: ChatCachedPage): void => {
           if (p.thread !== (message.threadRootId ?? '')) return;
