@@ -1,6 +1,6 @@
 import { ChatServerApi } from './ChatServerApi';
 import { SecureStore } from '../storage/SecureStore';
-import { ChatSnapshot, ChatMessage, ChatRoomPage, ChatHttpError, chatId, chatCursor, compareChatSequence, mergeChatMessages, validateChatMessage, ChatDelta, ChatDeltaBatch } from './ChatModels';
+import { ChatMember, ChatSnapshot, ChatMessage, ChatRoomPage, ChatHttpError, chatId, chatCursor, compareChatSequence, mergeChatMessages, validateChatMessage, ChatDelta, ChatDeltaBatch } from './ChatModels';
 
 export interface ChatCachedPage { thread: string; before: string; ids: string[] }
 export interface ChatHistoryState {
@@ -46,12 +46,14 @@ export class ChatHistory {
   private disk: ChatHistoryStorage;
   private current: () => boolean;
   private newId: () => string;
+  private reader: () => string = (): string => '';
   private states: Map<string, ChatHistoryState> = new Map();
   private chains: Map<string, Promise<void>> = new Map();
   private closed: boolean = false;
   constructor(owner: string, api: ChatServerApi, disk: ChatHistoryStorage, current: () => boolean, newId: () => string) {
     this.owner = owner; this.api = api; this.disk = disk; this.current = current; this.newId = newId;
   }
+  setReader(reader: () => string): void { this.reader = reader; }
   private check(): void { if (this.closed || !this.current()) throw new Error('OWNER_CHANGED'); }
   private async restore(room: string): Promise<ChatHistoryState | null> {
     const state = this.states.get(room) ?? await this.disk.read(this.owner, room); this.check(); return state ?? null;
@@ -84,14 +86,17 @@ export class ChatHistory {
     let state = await this.restore(room); if (!state) return this.bootstrap(room);
     // Stage a clone: a failed durable commit must not publish a cursor never written to disk.
     state = JSON.parse(JSON.stringify(state)) as ChatHistoryState;
+    let membership = false;
     try {
       for (let n = 0; n < 20; n++) {
         const batch = await this.api.changes(room, state.cursor); this.check();
         if (batch.hasMore && batch.cursor === state.cursor) throw new Error('CHAT_SYNC_STALLED');
         if (!await this.apply(room, state, batch)) return this.bootstrap(room);
+        membership = membership || this.membershipChanged(batch);
         if (!batch.hasMore) {
           // Actor read preferences can change outside the room stream; verify them on foreground sync.
           const snapshot = await this.api.snapshot(room); this.check();
+          if (membership && !this.readerUnchanged(state, snapshot)) return this.bootstrap(room);
           state.messages = mergeChatMessages(state.messages, snapshot.messages);
           snapshot.cursor = state.cursor; state.snapshot = snapshot; state.metadataDirty = false;
           await this.save(room, state); return state;
@@ -104,15 +109,31 @@ export class ChatHistory {
       throw e instanceof Error ? e : new Error('CHAT_SYNC_FAILED');
     }
   }
+  private membershipChanged(batch: ChatDeltaBatch): boolean {
+    return batch.changes.some((c: ChatDelta): boolean => c.type === 'membership.changed');
+  }
+  private readerRecord(snapshot: ChatSnapshot): ChatMember | undefined {
+    const id = this.reader();
+    return snapshot.members.find((m: ChatMember): boolean => m.id === id);
+  }
+  private onlyPeersChanged(room: string, state: ChatHistoryState, batch: ChatDeltaBatch): boolean {
+    return this.readerRecord(state.snapshot)?.state === 'joined' && batch.changes.every((c: ChatDelta): boolean =>
+      c.type !== 'membership.changed' || (!!c.entityId && c.entityId !== room && c.entityId !== this.reader()));
+  }
+  private readerUnchanged(state: ChatHistoryState, fresh: ChatSnapshot): boolean {
+    return compareChatSequence(fresh.cursor, state.cursor) >= 0 &&
+      JSON.stringify(this.readerRecord(fresh)) === JSON.stringify(this.readerRecord(state.snapshot));
+  }
   /** Metadata/membership changes require an authoritative snapshot, never infer grants from a card. */
   private async apply(room: string, state: ChatHistoryState, batch: ChatDeltaBatch): Promise<boolean> {
     chatCursor(batch.cursor); if (!Array.isArray(batch.changes)) throw new Error('INVALID_CHAT_DELTA');
     if (compareChatSequence(batch.cursor, state.cursor) <= 0) return true;
-    if (batch.changes.some((c: ChatDelta): boolean => c.type === 'membership.changed')) return false;
+    if (this.membershipChanged(batch) && !this.onlyPeersChanged(room, state, batch)) return false;
     for (let i = 0; i < batch.changes.length; i++) {
       const change = batch.changes[i];
       if (/^(message\.|reaction\.|pin\.)/.test(change.type)) {
         const delta = change.data?.message; if (!delta) return false;
+        const created = change.type === 'message.created' || change.type === 'message.system.created';
         let message: ChatMessage;
         if (change.type === 'reaction.changed') message = await this.api.message(room, delta.id);
         else {
@@ -134,11 +155,11 @@ export class ChatHistory {
         }
         this.check(); state.messages = mergeChatMessages(state.messages, [message]);
         state.snapshot.messages = mergeChatMessages(state.snapshot.messages, [message]).slice(-100);
-        if (message.threadRootId && (change.type === 'message.created' || change.type === 'message.deleted')) {
+        if (message.threadRootId && (created || change.type === 'message.deleted')) {
           const root = state.messages.find((m: ChatMessage): boolean => m.id === message.threadRootId);
           if (root) { const fresh = await this.api.message(room, root.id); this.check(); state.messages = mergeChatMessages(state.messages, [fresh]); }
         }
-        if (change.type === 'message.created') state.pages.slice().forEach((p: ChatCachedPage): void => {
+        if (created) state.pages.slice().forEach((p: ChatCachedPage): void => {
           if (p.thread !== (message.threadRootId ?? '')) return;
           if (p.before && compareChatSequence(message.seq, p.before) >= 0) return;
           if (!p.ids.includes(message.id)) {
@@ -182,6 +203,29 @@ export class ChatHistory {
     });
     if (!result) throw new Error('CHAT_NOT_READY'); return result as ChatRoomPage;
   }
+  cachedThrough(page: ChatRoomPage, id: string): ChatRoomPage {
+    const state = this.states.get(page.snapshot.room.id);
+    if (!state) return page;
+    const rows = new Map<string, ChatMessage>();
+    state.messages.forEach((m: ChatMessage): void => { rows.set(m.id, m); });
+    let messages = page.messages;
+    let before = page.before;
+    while (before && !messages.some((m: ChatMessage): boolean => m.id === id)) {
+      const floor = before;
+      let older: ChatMessage[] = [];
+      const cached = state.pages.find((p: ChatCachedPage): boolean => {
+        if (p.thread !== page.threadRootId || !p.before || compareChatSequence(p.before, floor) < 0) return false;
+        older = mergeChatMessages([], p.ids.map((row: string): ChatMessage | undefined => rows.get(row))
+          .filter((m: ChatMessage | undefined): boolean => m !== undefined) as ChatMessage[]);
+        return older.length === 0 || compareChatSequence(older[0].seq, floor) < 0;
+      });
+      if (!cached) return page;
+      messages = mergeChatMessages(messages, older);
+      before = cached.ids.length >= 100 && older.length ? older[0].seq : null;
+    }
+    if (!messages.some((m: ChatMessage): boolean => m.id === id)) return page;
+    return { snapshot: page.snapshot, messages, before, threadRootId: page.threadRootId, verified: page.verified, historyGeneration: page.historyGeneration };
+  }
   async receive(room: string, batch: ChatDeltaBatch, subscribedAfter: string): Promise<void> {
     await this.serial(room, async (): Promise<void> => {
       let state = await this.restore(room);
@@ -191,7 +235,16 @@ export class ChatHistory {
       state.snapshot.members = members;
       if (!await this.apply(room, state, batch)) { await this.bootstrap(room); return; }
       if (state.metadataDirty) {
-        const snapshot = await this.api.snapshot(room); this.check();
+        const membership = this.membershipChanged(batch);
+        let snapshot: ChatSnapshot;
+        try { snapshot = await this.api.snapshot(room); }
+        catch (error) {
+          this.check();
+          if (membership) { await this.bootstrap(room); return; }
+          throw error as Error;
+        }
+        this.check();
+        if (membership && !this.readerUnchanged(state, snapshot)) { await this.bootstrap(room); return; }
         state.messages = mergeChatMessages(state.messages, snapshot.messages); state.snapshot = snapshot; state.metadataDirty = false;
       }
       await this.save(room, state);

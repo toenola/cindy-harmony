@@ -77,10 +77,12 @@ test('returning through the cloud workspace preserves the reading position witho
   const position = { id: 'reading', y: 26, atEnd: false };
   const snapshot = { room: { id: 'group' }, members: [] };
   const main = { snapshot, threadRootId: '' };
+  const wanted = [];
   let navigation;
   const store = {
     page: main, me: { actor: { id: 'me' } },
-    async open(_id, threadRootId = '') {
+    async open(_id, threadRootId = '', reading) {
+      if (!threadRootId) wanted.push(reading);
       this.page = null; group.sync();
       this.page = { snapshot, threadRootId }; group.sync();
     },
@@ -98,6 +100,7 @@ test('returning through the cloud workspace preserves the reading position witho
   assert.equal(store.page.threadRootId, 'topic');
   assert.equal(group.handlePaneBack(), true);
   await navigation;
+  assert.deepEqual(wanted, ['reading']);
   assert.equal(group.readingPosition, position);
   assert.equal(group.targetMessage, '');
 

@@ -61,7 +61,7 @@ function pane(store, entry = {}) {
     for (const value of heights) starts.push(starts.at(-1) + value)
   }
   const rowHeight = message => (view.historySlot && !view.previous(message) ? SLOT : 0) + (view.startsDay(message) ? DAY : 0) +
-    (view.continued(message) ? 0 : HEADER) + view.rowGap(message) + BODY
+    (view.continued(message) || message.origin === 'system' ? 0 : HEADER) + view.rowGap(message) + BODY
   const total = () => starts.at(-1)
   const clamp = value => Math.max(0, Math.min(value, Math.max(0, total() - VIEWPORT)))
   let geometry = []
@@ -251,6 +251,18 @@ test('the message being read stays put through the spinner, a new tail, more dra
     await settle()
     chat.render()
     assert.equal(chat.view.messages.length, 202)
+    assert.deepEqual(['m201', 'm202', 'm203'].map(chat.bottom), reading)
+  }
+  const system = messages => messages.map(message => ({ ...message, origin: 'system' }))
+  for (const above of [rows(101, 200), system(rows(101, 200))]) {
+    const chat = room()
+    chat.store.page.messages.splice(0, 2, ...system(rows(201, 202)))
+    chat.render()
+    chat.drag(-20000)
+    const reading = ['m201', 'm202', 'm203'].map(chat.bottom)
+    chat.requests[0].succeed(above, '101')
+    await settle()
+    chat.render()
     assert.deepEqual(['m201', 'm202', 'm203'].map(chat.bottom), reading)
   }
   const failed = room()

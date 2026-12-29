@@ -131,6 +131,64 @@ class ChatMemoryHistory implements ChatHistoryStorage {
     if (!state) this.states.delete(`${owner}:${room}`); else this.states.set(`${owner}:${room}`, JSON.parse(JSON.stringify(state)) as ChatHistoryState);
   }
 }
+class ChatHistoryServer {
+  cursor: string = '350'; member: number = 1; state: string = 'joined'; peers: string = 'joined';
+  batches: ChatDeltaBatch[] = []; pages: number = 0; snapshots: number = 0; failing: number = 0; generations: number = 0;
+  private rows: ChatMessage[] = [350, 250, 150].map((newest: number): ChatMessage[] => historyRows(newest))
+    .reduce((all: ChatMessage[], part: ChatMessage[]): ChatMessage[] => all.concat(part), []);
+  thread: string = '';
+  add(row: ChatMessage): void { row.threadRootId = this.thread || null; this.rows.unshift(row); }
+  replyTo(thread: string): void { this.thread = thread; this.rows.forEach((row: ChatMessage): void => { row.threadRootId = thread; }); }
+  said(from: number, to: number = from): ChatDeltaBatch[] {
+    const batches: ChatDeltaBatch[] = [];
+    for (let seq = from; seq <= to; seq++) {
+      const row = historyRows(seq)[0]; this.add(row); this.cursor = String(seq);
+      const change: ChatDelta = { type: 'message.created', entityId: row.id, data: { message: row } };
+      if ((seq - from) % 100 === 0) batches.push({ cursor: this.cursor, changes: [change] });
+      else { batches[batches.length - 1].cursor = this.cursor; batches[batches.length - 1].changes.push(change); }
+    }
+    return batches;
+  }
+  async respond(path: string): Promise<Object> {
+    if (path.endsWith('/snapshot')) {
+      this.snapshots++;
+      if (this.failing > 0) { this.failing--; throw new ChatHttpError(500); }
+      const value = snapshot(); value.cursor = this.cursor; value.messages = this.rows.slice(0, 100);
+      value.members[0].accessRevision = this.member; value.members[0].state = this.state;
+      value.members.push({ id: MESSAGE, kind: 'human', name: 'peer', state: this.peers, ownerActorId: MESSAGE, role: 'member' });
+      return value;
+    }
+    if (path.includes('/changes?')) {
+      const after = path.split('after=')[1].split('&')[0];
+      const next = this.batches.filter((batch: ChatDeltaBatch): boolean => compareChatSequence(batch.cursor, after) > 0);
+      const empty: ChatDeltaBatch = { cursor: after, changes: [] };
+      if (!next.length) return empty;
+      const batch: ChatDeltaBatch = { cursor: next[0].cursor, changes: next[0].changes, hasMore: next.length > 1 };
+      return batch;
+    }
+    if (!path.includes('/messages?')) { const root = message(); root.seq = '10'; return root; }
+    this.pages++;
+    const thread = path.includes('threadRootId=') ? path.split('threadRootId=')[1].split('&')[0] : '';
+    const before = path.includes('before=') ? path.split('before=')[1] : '9999';
+    return this.rows.filter((row: ChatMessage): boolean => (row.threadRootId ?? '') === thread && compareChatSequence(row.seq, before) < 0).slice(0, 100);
+  }
+  async open(older: number = 2): Promise<ChatStore> {
+    const api = new ChatServerApi((path: string, _method: string): Promise<Object> => this.respond(path));
+    const store = new ChatStore('account', api, new ChatMemoryStorage());
+    store.me = identity();
+    store.attachHistory(new ChatHistory('account', api, new ChatMemoryHistory(), (): boolean => true, (): string => String(++this.generations)));
+    await store.open(ROOM, this.thread);
+    for (let page = 0; page < older; page++) await store.loadOlder();
+    return store;
+  }
+  membership(entity: string): ChatDeltaBatch {
+    const joined = historyRows(351)[0], said = historyRows(352)[0]; joined.origin = 'system';
+    this.add(joined); this.add(said); this.cursor = '353';
+    return { cursor: '353', changes: [{ type: 'membership.changed', entityId: entity },
+      { type: 'message.system.created', entityId: joined.id, data: { message: joined } },
+      { type: 'message.created', entityId: said.id, data: { message: said } }] };
+  }
+}
 class TestInviteShares implements ChatInviteShares {
   publicLink(address: string): string { return 'https://share.example/g/' + address; }
   async resolve(_id: string): Promise<string> { return 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; }
@@ -607,6 +665,131 @@ export default function chatStoreTests(): void {
       releaseOld(); await abandoned;
       expect(store.olderStatus()).assertEqual('idle'); expect(store.page?.messages.length).assertEqual(100);
       expect(store.page?.before).assertEqual('101');
+    });
+    it('a_peer_leaving_keeps_loaded_history_and_applies_the_same_batch_from_push_and_catch_up', 0, async () => {
+      for (const push of [true, false]) {
+        const server = new ChatHistoryServer(), store = await server.open();
+        const pages = server.pages, snapshots = server.snapshots;
+        server.peers = 'left';
+        const batch = server.membership(MESSAGE);
+        if (push) await store.receive(batch, '350');
+        else { server.batches = [batch]; await store.refresh(); }
+        expect(store.page?.messages.length).assertEqual(302); expect(store.page?.messages[0].seq).assertEqual('51');
+        expect(store.page?.messages[301].seq).assertEqual('352'); expect(store.page?.before).assertEqual('51');
+        expect(store.page?.snapshot.members[1].state).assertEqual('left');
+        expect(server.generations).assertEqual(1); expect(server.pages).assertEqual(pages); expect(server.snapshots).assertEqual(snapshots + 1);
+        await store.open(ROOM);
+        expect(store.page?.messages.slice(-2).map((row: ChatMessage): string => row.seq).join()).assertEqual('351,352');
+        expect(server.pages).assertEqual(pages);
+      }
+    });
+    it('membership_that_may_change_what_the_reader_can_see_still_resets_history', 0, async () => {
+      for (const push of [true, false]) {
+        for (const reason of ['self', 'room', 'empty', 'record', 'state', 'stale']) {
+          const server = new ChatHistoryServer(), store = await server.open();
+          const batch = server.membership(reason === 'self' ? SELF : reason === 'room' ? ROOM : reason === 'empty' ? '' : MESSAGE);
+          if (reason === 'record') server.member = 2;
+          if (reason === 'state') server.state = 'left';
+          if (reason === 'stale') server.cursor = '352';
+          if (push) await store.receive(batch, '350');
+          else { server.batches = [batch]; await store.refresh(); }
+          expect(server.generations).assertEqual(2); expect(store.page?.messages.length).assertEqual(100);
+        }
+      }
+    });
+    it('peer_membership_without_a_joined_reader_or_a_verifying_snapshot_is_not_trusted', 0, async () => {
+      const left = new ChatHistoryServer(); left.state = 'left';
+      const former = await left.open(); await former.receive(left.membership(MESSAGE), '350');
+      expect(left.generations).assertEqual(2);
+      const pushed = new ChatHistoryServer(), pushedStore = await pushed.open(); pushed.failing = 1;
+      await pushedStore.receive(pushed.membership(MESSAGE), '350');
+      expect(pushed.generations).assertEqual(2); expect(pushedStore.page?.messages.length).assertEqual(100);
+      const caught = new ChatHistoryServer(), caughtStore = await caught.open(); caught.failing = 1;
+      caught.batches = [caught.membership(MESSAGE)];
+      let rejected = false; try { await caughtStore.refresh(); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue(); expect(caughtStore.page?.messages.length).assertEqual(300);
+      await caughtStore.refresh();
+      expect(caught.generations).assertEqual(1); expect(caughtStore.page?.messages.length).assertEqual(302);
+    });
+    it('a_new_message_after_reentry_adds_only_itself_and_the_next_pull_shows_the_previous_page', 0, async () => {
+      for (const thread of ['', MESSAGE]) {
+        for (const push of [true, false]) {
+          const server = new ChatHistoryServer(); server.replyTo(thread);
+          const store = await server.open();
+          await store.open(ROOM, thread);
+          const pages = server.pages, batches = server.said(351);
+          if (push) await store.receive(batches[0], '350');
+          else { server.batches = batches; await store.refresh(); }
+          expect(store.page?.messages.length).assertEqual(101); expect(store.page?.messages[0].seq).assertEqual('251');
+          expect(store.page?.messages[100].seq).assertEqual('351'); expect(store.page?.before).assertEqual('251');
+          await store.loadOlder();
+          expect(store.page?.messages.length).assertEqual(201); expect(store.page?.messages[0].seq).assertEqual('151');
+          expect(server.pages).assertEqual(pages);
+        }
+      }
+    });
+    it('a_new_message_keeps_every_loaded_page_until_history_ends', 0, async () => {
+      for (const thread of ['', MESSAGE]) {
+        for (const older of [2, 3]) {
+          const server = new ChatHistoryServer(); server.replyTo(thread);
+          const store = await server.open(older);
+          await store.receive(server.said(351)[0], '350');
+          server.batches = server.said(352); await store.refresh();
+          expect(store.page?.messages.length).assertEqual(302); expect(store.page?.messages[0].seq).assertEqual('51');
+          expect(store.page?.before ?? '').assertEqual(older === 2 ? '51' : '');
+        }
+      }
+    });
+    it('a_page_loaded_while_a_refresh_and_a_push_overlap_is_not_lost', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0);
+      const refreshing = store.refresh(), receiving = store.receive(server.membership(MESSAGE), '350');
+      await refreshing;
+      await Promise.all([receiving, store.loadOlder()]);
+      expect(store.page?.messages.length).assertEqual(202); expect(store.page?.before).assertEqual('151');
+    });
+    it('cached_rows_that_do_not_connect_stay_out_of_the_main_group_and_topics', 0, async () => {
+      for (const thread of ['', MESSAGE]) {
+        const server = new ChatHistoryServer(); server.replyTo(thread);
+        const store = await server.open(0);
+        store.page!.before = '120'; await store.loadOlder();
+        await store.open(ROOM, MESSAGE); await store.open(ROOM, thread);
+        expect(store.cachedMessages().some((row: ChatMessage): boolean => row.seq === '119')).assertTrue();
+        await store.receive(server.said(351)[0], '350');
+        expect(store.page?.messages.length).assertEqual(101); expect(store.page?.messages[0].seq).assertEqual('251');
+      }
+    });
+    it('a_disconnected_latest_page_keeps_its_own_paging_start_so_the_gap_can_be_filled', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0);
+      server.batches = server.said(351, 500); await store.refresh();
+      expect(store.page?.before).assertEqual('401');
+      await store.loadOlder();
+      expect(store.page?.messages.length).assertEqual(250); expect(store.page?.messages[0].seq).assertEqual('251');
+    });
+    it('returning_from_a_topic_reaches_the_third_cached_page_without_paging_requests', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open();
+      const reading = store.page!.messages[20].id;
+      await store.open(ROOM, historyRows(350)[0].id);
+      await store.receive(server.membership(MESSAGE), '350');
+      const pages = server.pages;
+      await store.open(ROOM, '', reading);
+      expect(server.pages).assertEqual(pages); expect(store.page?.messages.length).assertEqual(302);
+      expect(store.page?.messages[20].id).assertEqual(reading); expect(store.page?.before).assertEqual('51');
+      await store.loadOlder();
+      expect(server.pages).assertEqual(pages + 1);
+      expect(store.page?.before === null).assertTrue();
+      await store.open(ROOM);
+      expect(store.page?.messages.length).assertEqual(100);
+    });
+    it('returning_from_a_topic_stays_at_the_latest_page_when_the_cache_does_not_reach_back', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(1);
+      const pages = server.pages;
+      await store.open(ROOM, '', historyRows(100)[0].id);
+      expect(server.pages).assertEqual(pages); expect(store.page?.messages.length).assertEqual(100);
+      const reading = historyRows(200)[0].id;
+      await store.open(ROOM, historyRows(350)[0].id);
+      await store.receive(server.membership(SELF), '350');
+      await store.open(ROOM, '', reading);
+      expect(store.page?.messages.length).assertEqual(100); expect(store.page?.messages[99].seq).assertEqual('352');
     });
     // Unit, bot-group-invite-public-link §群公开地址. Legacy fixtures only exercised tokens.
     // One /g/ URL must preview on Chat Server, retain a stable explicit join, and never resolve a share.
