@@ -7272,6 +7272,10 @@
       "value": "Removido"
     },
     {
+      "name": "v170_pending_remove",
+      "value": "Remover"
+    },
+    {
       "name": "v160_task_end",
       "value": "Encerrar equipe"
     },

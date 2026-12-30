@@ -62,6 +62,9 @@ export interface ChatMessage {
   deleted: boolean; threadRootId: string | null; content: ChatBlock[]; replyCount?: number;
   reactions?: ChatReaction[]; revision?: number; origin?: string; mentions?: string[]; mentionAudience?: string;
 }
+export interface ChatSendReceipt {
+  id: string; seq?: string; revision?: number; createdAt?: string; author?: ChatAuthor; authorId?: string; content?: ChatBlock[];
+}
 export interface ChatRead { thread_key: string; read_seq: string; muted?: boolean; following?: boolean; notification_scope?: string | null }
 export interface ChatAssistantComputer { id: string; name: string }
 export interface ChatSnapshot {
@@ -151,6 +154,14 @@ export function validateChatMessage(message: ChatMessage): ChatMessage {
       || (block.fallback !== undefined && typeof block.fallback !== 'string')
       || (block.caption !== undefined && typeof block.caption !== 'string')) throw new Error('INVALID_CHAT_CONTENT');
   }); return message;
+}
+
+export function postedChatMessage(receipt: ChatSendReceipt, body: ChatSendBody, self: ChatActor): ChatMessage | null {
+  if (receipt.author && receipt.authorId && Array.isArray(receipt.content)) return validateChatMessage(receipt as ChatMessage);
+  if (!/^\d{1,30}$/.test(receipt.seq ?? '')) return null;
+  return { id: receipt.id, seq: receipt.seq as string, revision: receipt.revision ?? 1, authorId: self.id,
+    author: { kind: self.kind, name: self.name }, createdAt: receipt.createdAt || new Date().toISOString(), deleted: false,
+    threadRootId: body.threadRootId ?? null, content: body.content, mentions: body.mentions, mentionAudience: body.mentionAudience };
 }
 
 export interface ChatDeltaData { conversationId?: string; hidden?: boolean; revision?: number; message?: ChatMessage; threadRootId?: string | null }

@@ -7272,6 +7272,10 @@
       "value": "Dihapus"
     },
     {
+      "name": "v170_pending_remove",
+      "value": "Hapus"
+    },
+    {
       "name": "v160_task_end",
       "value": "Akhiri tim"
     },

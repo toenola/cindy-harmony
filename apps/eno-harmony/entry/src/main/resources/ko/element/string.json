@@ -7272,6 +7272,10 @@
       "value": "제거"
     },
     {
+      "name": "v170_pending_remove",
+      "value": "제거"
+    },
+    {
       "name": "v160_task_end",
       "value": "팀 종료"
     },

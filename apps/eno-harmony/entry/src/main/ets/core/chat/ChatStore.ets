@@ -9,7 +9,7 @@ import { ChatInviteShares, parseChatInviteReference } from './ChatInvitationStor
 import { ChatHistory } from './ChatHistory';
 import { chatQuoteBlock } from './ChatQuote';
 import { ChatOlderStatus, chatDisplayName, ChatExecution, executionTopic, chatMessageText, ChatActor, ChatListState, ChatHttpError, ChatDelta, ChatDeltaBatch, ChatMember, ChatRead, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatPending, ChatOutboxStorage, ChatSendBody, ChatRoomPage,
-  validChatId, chatId, chatManager, chatError, compareChatSequence, mergeChatMessages } from './ChatModels';
+  validChatId, chatId, chatManager, chatError, compareChatSequence, mergeChatMessages, postedChatMessage } from './ChatModels';
 import { ChatServerApi, ChatReactor } from './ChatServerApi';
 
 interface ChatPreparedManagement { room: string; suffix: string; method: string; body: Record<string, Object | null>; actor?: string; settled?: boolean }
@@ -535,6 +535,11 @@ export class ChatStore {
     if (this.enqueuing.has(operationId)) throw new Error('CHAT_SEND_IN_PROGRESS');
     await this.persist(); await this.deliver(item);
   }
+  async discard(operationId: string): Promise<void> {
+    if (this.sends.has(operationId) || this.enqueuing.has(operationId)) throw new Error('CHAT_SEND_IN_PROGRESS');
+    this.pending = this.pending.filter((p: ChatPending): boolean => p.body.operationId !== operationId); this.notify();
+    await this.persist();
+  }
   private async deliver(item: ChatPending): Promise<void> {
     if (this.sends.has(item.body.operationId) || this.disposed) return;
     const bucket = this.bucket(item.roomId, item.body.threadRootId ?? '');
@@ -542,12 +547,14 @@ export class ChatStore {
     let accepted = false;
     this.sends.add(item.body.operationId); item.state = 'sending'; this.notify();
     try {
-      const message = await this.api.send(item.roomId, item.body);
+      const receipt = await this.api.send(item.roomId, item.body);
       if (!this.current(g)) return;
       accepted = true;
       this.lastSent.set(bucket, Date.now());
-      if (this.page?.snapshot.room.id === item.roomId && this.page.threadRootId === (item.body.threadRootId ?? '')) {
-        this.page.messages = mergeChatMessages(this.page.messages, [message]);
+      if (this.me && this.page?.snapshot.room.id === item.roomId && this.page.threadRootId === (item.body.threadRootId ?? '') &&
+        !this.page.messages.some((m: ChatMessage): boolean => m.id === receipt.id)) {
+        const posted = postedChatMessage(receipt, item.body, this.me.actor);
+        if (posted) this.page.messages = mergeChatMessages(this.page.messages, [posted]);
       }
       this.pending = this.pending.filter((p: ChatPending): boolean => p !== item);
       await this.persist();

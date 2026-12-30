@@ -7272,6 +7272,10 @@
       "value": "Retiré"
     },
     {
+      "name": "v170_pending_remove",
+      "value": "Retirer"
+    },
+    {
       "name": "v160_task_end",
       "value": "Terminer l’équipe"
     },

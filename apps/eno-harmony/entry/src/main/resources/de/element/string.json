@@ -7272,6 +7272,10 @@
       "value": "Entfernt"
     },
     {
+      "name": "v170_pending_remove",
+      "value": "Entfernen"
+    },
+    {
       "name": "v160_task_end",
       "value": "Team beenden"
     },

@@ -3,7 +3,7 @@ import { validGroupAddress } from './ChatInviteLink';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
 import { chatGroupMemberName } from './groupCards';
-import { ChatMember, ChatThreadPage, ChatExecution, ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
+import { ChatMember, ChatThreadPage, ChatExecution, ChatActor, ChatHttpError, ChatMe, ChatRoom, ChatSnapshot, ChatMessage, ChatRequest, ChatSendBody, ChatSendReceipt, ChatMedia, chatId, chatCursor, validateChatMessage, chatError, ChatDeltaBatch, ChatMentionsPage, ChatListState } from './ChatModels';
 
 export interface ChatReactor { id: string; name: string }
 interface ChatReactionRow { actor_id: string }
@@ -139,8 +139,9 @@ export class ChatServerApi {
   async message(room: string, id: string): Promise<ChatMessage> {
     return validateChatMessage(await this.request(`${this.room(room)}/messages/${chatId(id)}`, 'GET') as ChatMessage);
   }
-  async send(room: string, body: ChatSendBody): Promise<ChatMessage> {
-    return validateChatMessage(await this.request(`${this.room(room)}/messages`, 'POST', body) as ChatMessage);
+  async send(room: string, body: ChatSendBody): Promise<ChatSendReceipt> {
+    const receipt = await this.request(`${this.room(room)}/messages`, 'POST', body) as ChatSendReceipt;
+    chatId(receipt?.id); return receipt;
   }
   async read(room: string, seq: string, thread: string): Promise<Object> {
     const body: Record<string, Object> = {}; body['operationId'] = `read-${thread || 'main'}:${chatCursor(seq)}`; body['readSeq'] = chatCursor(seq);

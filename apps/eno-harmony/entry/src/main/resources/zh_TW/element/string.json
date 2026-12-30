@@ -2005,6 +2005,7 @@
     {"name": "v160_task_browse", "value": "瀏覽電腦目錄"},
     {"name": "v160_task_add", "value": "新增"},
     {"name": "v160_task_remove", "value": "移除"},
+    {"name": "v170_pending_remove", "value": "移除"},
     {"name": "v160_task_end", "value": "結束團隊"},
     {"name": "v160_task_message", "value": "給子任務的訊息"},
     {"name": "v160_task_assignment", "value": "指派任務給成員"},

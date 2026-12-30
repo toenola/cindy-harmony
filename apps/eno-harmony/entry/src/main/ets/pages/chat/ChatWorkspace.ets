@@ -850,6 +850,11 @@ export struct ChatWorkspace {
     return this.store?.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id) ?? [];
   }
 
+  private pendingText(item: ChatPending): string {
+    return item.body.content.filter((block: ChatBlock): boolean => block.namespace !== 'cindy.quote')
+      .map((block: ChatBlock): string => block.text ?? block.fallback ?? block.caption ?? '').join(' ').trim();
+  }
+
   @Builder
   mentionCandidates() {
     Column() {
@@ -1050,11 +1055,19 @@ export struct ChatWorkspace {
         this.conversationAccessories()
         ForEach(this.roomPending(), (p: ChatPending) => {
           Row({ space: UI_SPACE_INLINE }) {
-            Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+            Column() {
+              if (this.pendingText(p)) {
+                Text(this.pendingText(p)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              Text(p.state === 'unknown' ? chatStrings(this.locale).unknown : chatErrorText(this.locale, p.state)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            if (p.state !== 'sending') {
+              UiActionButton({ label: $r('app.string.v170_pending_remove'), compact: true, onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.discard(p.body.operationId); }); } })
+            }
             if (!this.remaining && p.state !== 'sending') {
               UiActionButton({ label: chatStrings(this.locale).retry, compact: true, onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); } })
             }
-          }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
+          }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_GROUP, right: UI_SPACE_INLINE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE }).attributeModifier(new FloatingGlass())
         }, (p: ChatPending): string => p.body.operationId)
         }
       }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })

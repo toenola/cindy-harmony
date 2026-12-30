@@ -1984,6 +1984,7 @@
     {"name": "v160_task_browse", "value": "Browse computer folders"},
     {"name": "v160_task_add", "value": "Add"},
     {"name": "v160_task_remove", "value": "Remove"},
+    {"name": "v170_pending_remove", "value": "Remove"},
     {"name": "v160_task_end", "value": "End team"},
     {"name": "v160_task_message", "value": "Message to subtask"},
     {"name": "v160_task_assignment", "value": "Assign a task to this member"},

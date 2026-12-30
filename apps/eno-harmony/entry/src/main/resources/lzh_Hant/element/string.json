@@ -7272,6 +7272,10 @@
       "value": "移除"
     },
     {
+      "name": "v170_pending_remove",
+      "value": "移除"
+    },
+    {
       "name": "v160_task_end",
       "value": "結束團隊"
     },

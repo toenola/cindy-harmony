@@ -639,6 +639,36 @@ export default function chatStoreTests(): void {
       body.content[0].text = 'changed draft'; await store.retry('stable-id');
       expect(sent[0]).assertEqual(sent[1]); expect(store.pending.length).assertEqual(0);
     });
+    it('a_compact_receipt_settles_a_message_whose_first_response_was_lost_and_shows_it_once', 0, async () => {
+      const disk = new ChatMemoryStorage(), sent: string[] = [];
+      const receipt: Record<string, Object> = {}; receipt['id'] = MESSAGE; receipt['seq'] = '7'; receipt['revision'] = 1;
+      const store = cloudSendFixture(disk, async (body: Object | undefined): Promise<Object> => {
+        sent.push(JSON.stringify(body)); if (sent.length === 1) throw new Error('NETWORK_TIMEOUT'); return receipt;
+      });
+      await store.loadConversations(); await store.open(ROOM);
+      await store.send({ operationId: 'lost', mentions: [], content: [{ type: 'text', text: 'hello' }] });
+      expect(store.pending[0].state).assertEqual('unknown');
+      await store.retry('lost');
+      expect(sent[0]).assertEqual(sent[1]); expect(store.pending.length).assertEqual(0); expect(disk.rows.length).assertEqual(0);
+      const shown = store.page!.messages;
+      expect(shown.length).assertEqual(1); expect(shown[0].seq).assertEqual('7'); expect(shown[0].authorId).assertEqual(SELF);
+      expect(shown[0].content[0].text).assertEqual('hello');
+      const pushed = message(); pushed.seq = '7'; pushed.replyCount = 2; store.page!.messages = [pushed];
+      await store.send({ operationId: 'pushed-first', mentions: [], content: [{ type: 'text', text: 'draft' }] });
+      expect(store.pending.length).assertEqual(0); expect(store.page?.messages.length).assertEqual(1);
+      expect(store.page?.messages[0].replyCount).assertEqual(2);
+    });
+    it('an_undelivered_message_can_be_removed_and_stays_removed_after_restart', 0, async () => {
+      const disk = new ChatMemoryStorage(); let sends = 0;
+      const store = cloudSendFixture(disk, async (_body: Object | undefined): Promise<Object> => { sends++; throw new Error('NETWORK_TIMEOUT'); });
+      await store.loadConversations(); await store.open(ROOM);
+      await store.send({ operationId: 'stuck', mentions: [], content: [{ type: 'text', text: 'hello' }] });
+      expect(disk.rows.length).assertEqual(1);
+      await store.discard('stuck');
+      expect(store.pending.length).assertEqual(0); expect(sends).assertEqual(1);
+      const restarted = cloudSendFixture(disk, async (_body: Object | undefined): Promise<Object> => message());
+      await restarted.restore(); expect(restarted.pending.length).assertEqual(0);
+    });
     it('manager_role_revoked_before_update_prevents_write', 0, async () => {
       let role = 'owner', writes = 0;
       const api = new ChatServerApi(async (path: string, method: string): Promise<Object> => {

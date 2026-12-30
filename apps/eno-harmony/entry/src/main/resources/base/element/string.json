@@ -2386,6 +2386,7 @@
     {"name": "v160_task_browse", "value": "浏览电脑目录"},
     {"name": "v160_task_add", "value": "添加"},
     {"name": "v160_task_remove", "value": "移除"},
+    {"name": "v170_pending_remove", "value": "移除"},
     {"name": "v160_task_end", "value": "结束团队"},
     {"name": "v160_task_message", "value": "给子任务的消息"},
     {"name": "v160_task_assignment", "value": "给成员派发任务"},
