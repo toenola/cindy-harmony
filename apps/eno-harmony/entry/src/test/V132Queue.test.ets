@@ -189,7 +189,8 @@ class MemoryOutboxFiles implements InputOutboxFilePort {
   }
   readText(path: string): string | undefined { return this.rows.get(path); }
   writeAtomic(_temp: string, path: string, raw: string): void { this.rows.set(path, raw); }
-  unlink(path: string): void { this.rows.delete(path); }
+  unlinks: string[] = [];
+  unlink(path: string): void { this.unlinks.push(path); this.rows.delete(path); }
 }
 
 function retainedProjection(generation: string, sessionId: string = 'session'): Object {
@@ -235,6 +236,22 @@ export default function v132QueueTests(): void {
       reader.initFilesDir('/fixture');
       reader.setAccountScope('account');
       expect(reader.forSession('device', 'session').map(row => row.item['clientId']).join(',')).assertEqual('one,two');
+    });
+
+    it('delivered_history_only_deletes_records_that_exist_including_ones_that_could_not_be_loaded', 0, () => {
+      const files = new MemoryOutboxFiles(), writer = new PersistentInputOutbox(files);
+      writer.initFilesDir('/fixture'); writer.setAccountScope('account');
+      for (const id of ['kept', 'broken']) writer.put('device', 'session', queuedRow(`{"clientId":"${id}"}`), false, true);
+      const broken = Array.from(files.rows.keys())[1]; files.rows.set(broken, '{');
+      const outbox = new PersistentInputOutbox(files);
+      outbox.initFilesDir('/fixture'); outbox.setAccountScope('account');
+      for (let round = 0; round < 3; round++) {
+        for (let i = 0; i < 80; i++) outbox.remove('device', 'session', `delivered-${i}`);
+        outbox.remove('device', 'session', 'broken');
+      }
+      expect(files.unlinks.join()).assertEqual(broken); expect(files.rows.size).assertEqual(1);
+      outbox.remove('device', 'session', 'kept');
+      expect(files.unlinks.length).assertEqual(2); expect(files.rows.size).assertEqual(0);
     });
 
     it('confirms_deletion_using_the_latest_retained_generation', 0, async () => {

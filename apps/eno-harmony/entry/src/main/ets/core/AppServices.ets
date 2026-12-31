@@ -102,6 +102,7 @@ import { SecureStore } from './storage/SecureStore';
 import { OnboardingStore } from './onboarding/OnboardingStore';
 import { ModelRoutingPort, ModelRoutingStore } from './model-routing/ModelRoutingStore';
 import { CloudChatRuntime } from './CloudChatRuntime';
+import { ChatHistoryFiles } from './chat/ChatHistoryFiles';
 import { createHarmonyUsageCardStore } from './usage-card/HarmonyUsageCards';
 import { scheduleUsageRefresh, refreshUsageCards } from './usage-card/UsageRefresh';
 import { UsageCardStore } from './usage-card/UsageCardStore';
@@ -119,6 +120,7 @@ export class AppModuleInvitation {
 const DOMAIN = 0x0000;
 const TAG = 'CindyApp';
 const KEY_SELF_DEVICE_NAME = 'settings.selfDeviceName';
+const RETIRED_CHAT_HISTORY_KEYS = ['chat.history.v1:', 'chat.history-index.v1:'];
 
 class AppModelRoutingPort implements ModelRoutingPort {
   invoke: (deviceId: string, channel: string, args: Object[]) => Promise<Object | undefined> =
@@ -267,7 +269,8 @@ export class AppServices {
     hilog.warn(DOMAIN, TAG, 'plugin display cache unavailable');
   }
   readonly onboarding: OnboardingStore = new OnboardingStore(this.settingsStore);
-  readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore,
+  private readonly chatHistoryFiles: ChatHistoryFiles = new ChatHistoryFiles();
+  readonly cloudChat: CloudChatRuntime = new CloudChatRuntime(this.auth, this.settingsStore, this.chatHistoryFiles,
     (): string => harmonyV12String(this.sharedContext ?? undefined, 'v165_group_untitled_attachment') || 'Attachment');
   usageCards: UsageCardStore | null = null;
   private usageInterval: number = -1;
@@ -549,6 +552,10 @@ export class AppServices {
       this.pendingSharedOpen = null; this.pendingSharedInvitation = ''; this.pendingModuleInvitation = null;
       this.client.clearScopedPeers();
       await this.cloudChat.shutdown();
+      let historyFailed = false;
+      if (!switching) {
+        try { await this.chatHistoryFiles.clear(); } catch (_) { historyFailed = true; }
+      }
       await this.usageCards?.setOwner('', this.auth.sessionEpoch);
       if (this.usageCards) void scheduleUsageRefresh(this.usageCards).catch((): void => {});
       await this.incomingShare?.setOwner('');
@@ -595,6 +602,7 @@ export class AppServices {
       await getVoiceHistoryStore().clear();
       await this.voiceDictionary.clear();
       if (this.taskAccountTransition.complete(accountEpoch)) this.tasks.clearAll();
+      if (historyFailed) throw new Error('CHAT_HISTORY_CLEAR_FAILED');
     });
     this.messages.attach(this.client);
     this.inputQueue.attach(this.client);
@@ -1142,10 +1150,14 @@ export class AppServices {
       getVoiceHistoryStore().init(context),
       this.voiceInputPreferences.init(context),
       this.readingAppearance.init(context),
+      Promise.resolve().then((): void => this.chatHistoryFiles.init(context.filesDir)).catch((): void => {}),
       this.settingsStore.init(context).then(async (): Promise<void> => {
         try {
           const cache = await preferences.getPreferences(context, { name: HOME_GROUP_CACHE_FILE });
           await this.homeGroupSnapshot.init(cache, this.settingsStore);
+        } catch (_) {}
+        try {
+          for (const prefix of RETIRED_CHAT_HISTORY_KEYS) await this.settingsStore.removeKeysWithPrefix(prefix);
         } catch (_) {}
       }),
       this.messages.initCache(context),

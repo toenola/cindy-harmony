@@ -173,6 +173,8 @@ export struct ChatWorkspace {
   private quoteRevision: number = 0;
   private mentionRevision: number = 0;
   private readGeneration: number = 0;
+  private unreadGeneration: number = -1;
+  private returnAnchor: string = '';
   private reading: boolean = false;
   private off: (() => void) | null = null;
   private alive: boolean = false;
@@ -221,9 +223,7 @@ export struct ChatWorkspace {
       this.readGeneration++; this.reading = false;
       this.draftKey = next; this.applyDraft(this.drafts.read(next));
       this.mentionDwell.clear(); this.visibleMessages = []; this.atLatest = true; this.hasNewMessages = false;
-      const read = page?.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page?.threadRootId || 'main'));
-      this.firstUnreadId = read && read.read_seq !== '0' ? messages.find((message: ChatMessage): boolean =>
-        !message.deleted && message.origin !== 'import' && message.authorId !== this.store?.me?.actor.id && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
+      this.firstUnreadId = '';
       this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.publicImages = []; this.thumbnails?.reset(); this.showMentionNotice = true;
       if (page && page.snapshot.room.id !== this.topicReturnRoom) {
         this.topicReturnRoom = '';
@@ -234,8 +234,16 @@ export struct ChatWorkspace {
         this.topicReturnPosition && messages.some((message: ChatMessage): boolean => message.id === this.topicReturnPosition?.id)
         ? this.topicReturnPosition : undefined;
       if (page && !page.threadRootId) this.topicReturnPosition = undefined;
-      this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.targetMessage = ''; this.renameTarget = null;
+      this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.renameTarget = null;
+      this.targetMessage = page && !page.threadRootId && !this.readingPosition ? this.returnAnchor : '';
       if (!this.store?.me) { this.drafts.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
+    }
+    if (page && page.verified !== false && this.unreadGeneration !== this.readGeneration) {
+      this.unreadGeneration = this.readGeneration;
+      const read = page.snapshot.reads?.find((row: ChatRead): boolean => row.thread_key === (page.threadRootId || 'main'));
+      this.firstUnreadId = read && read.read_seq !== '0' ? messages.find((message: ChatMessage): boolean =>
+        !message.deleted && message.origin !== 'import' && message.authorId !== this.store?.me?.actor.id && compareChatSequence(message.seq, read.read_seq) > 0)?.id ?? '' : '';
+      if (this.visibleMessages.length) void this.viewport(this.visibleMessages, this.atLatest);
     }
     this.syncCooldown();
     this.updateMentionRead();
@@ -276,10 +284,8 @@ export struct ChatWorkspace {
     if (!store || !page?.threadRootId) return false;
     const anchor = page.threadRootId;
     void this.run(async (): Promise<void> => {
-      await store.open(page.snapshot.room.id, '', true);
-      if (store.page?.snapshot.room.id === page.snapshot.room.id && !store.page.threadRootId && !this.readingPosition) {
-        this.targetMessage = anchor;
-      }
+      this.returnAnchor = anchor;
+      try { await store.open(page.snapshot.room.id, '', true); } finally { this.returnAnchor = ''; }
     });
     return true;
   }
@@ -395,12 +401,12 @@ export struct ChatWorkspace {
     if (this.store?.page?.snapshot.room.kind === 'group') {
       if (this.store.capability('personalMask')) {
         ConversationHeaderButton({ glyph: $r('sys.symbol.at'), label: chatActionStrings(this.locale).mentions,
-          unread: this.store.unreadMentionCount() > 0 || this.store.summaries.some((row: ChatConversationSummary): boolean =>
+          unread: (this.live()?.unreadMentionCount() ?? 0) > 0 || this.store.summaries.some((row: ChatConversationSummary): boolean =>
             row.roomId === this.store?.page?.snapshot.room.id && row.mentioned),
           onAction: (): void => this.openMenu('mentions') })
       }
       ConversationHeaderButton({ glyph: $r('sys.symbol.message'), label: chatActionStrings(this.locale).topics,
-        unread: this.store.unreadTopics().length > 0, onAction: (): void => this.openMenu('topics') })
+        unread: (this.live()?.unreadTopics().length ?? 0) > 0, onAction: (): void => this.openMenu('topics') })
       if (this.renamableRoot()) {
         Column() {
           ConversationHeaderButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.copy('home_list_more'),
@@ -846,8 +852,11 @@ export struct ChatWorkspace {
       .alignSelf(ItemAlign.Center)
   }
 
+  private live(): ChatStore | null { return this.version >= 0 ? this.store : null; }
+
   private roomPending(): ChatPending[] {
-    return this.store?.pending.filter((p: ChatPending): boolean => p.roomId === this.store?.page?.snapshot.room.id) ?? [];
+    const store = this.live();
+    return store?.pending.filter((p: ChatPending): boolean => p.roomId === store.page?.snapshot.room.id) ?? [];
   }
 
   private pendingText(item: ChatPending): string {
@@ -919,21 +928,21 @@ export struct ChatWorkspace {
 
   @Builder
   conversationMessages() {
-      if (this.error || this.store?.error) {
-        UiInlineError({ message: this.errorText(this.error || this.store?.error || ''),
+      if (this.error || this.live()?.error) {
+        UiInlineError({ message: this.errorText(this.error || this.live()?.error || ''),
           actionLabel: chatStrings(this.locale).retry,
           onAction: this.store?.loading ? undefined : this.store?.page ? (): void => this.refreshNow() : this.onRetryOpen })
       }
       if (this.version >= 0 && this.store?.loading) { LoadingProgress().width(32).height(32) }
     if (this.version >= 0 && this.store?.page) {
         if (this.store.page.threadRootId) {
-          if (this.store.capability('groupSingleSpeaker') && this.store.page.verified !== false) {
+          if (this.live()?.capability('groupSingleSpeaker') && this.live()?.page?.verified !== false) {
             ChatTextButton({ label: this.copy('v161_stop_topic'), enable: !this.stoppingTopic,
               onTap: (): void => { this.run(async (): Promise<void> => this.stopTopic()); } })
           }
 
         }
-        if (this.store.timelineMessages().length) {
+        if (this.live()?.timelineMessages().length) {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
         ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
@@ -998,19 +1007,19 @@ export struct ChatWorkspace {
   }
 
   private canShowEditor(): boolean {
-    return this.fullScreenInput || (!!this.store?.page && this.store.page.snapshot.room.kind !== 'direct'
-      && !this.store.threadRoot()?.locked);
+    const store = this.live();
+    return this.fullScreenInput || (!!store?.page && store.page.snapshot.room.kind !== 'direct' && !store.threadRoot()?.locked);
   }
 
   @Builder
   conversationDockAccessories() {
     if (this.fullScreenInput) {
       this.conversationAccessories()
-    } else if (this.version >= 0 && this.store?.page) {
+    } else if (this.live()?.page) {
       Column({ space: UI_SPACE_INLINE }) {
-        if (this.showMentionNotice && this.store.unreadMentionCount()) {
+        if (this.showMentionNotice && this.live()!.unreadMentionCount()) {
           Row({ space: UI_SPACE_INLINE }) {
-            UiActionButton({ label: chatActionStrings(this.locale).mentions + ' · ' + String(this.store.unreadMentionCount()), compact: true,
+            UiActionButton({ label: chatActionStrings(this.locale).mentions + ' · ' + String(this.live()!.unreadMentionCount()), compact: true,
               onAction: (): void => {
                 const message = this.store?.mentionMessages.find((item: ChatMessage): boolean => this.store?.mentionUnread(item.id) === true);
                 if (message) { this.menu = 'mentions'; void this.run((): Promise<void> => this.selectMention(message)); }
@@ -1019,8 +1028,8 @@ export struct ChatWorkspace {
               onAction: (): void => { this.showMentionNotice = false; } })
           }.attributeModifier(new FloatingGlass())
         }
-        if (this.store.unreadTopics().length) {
-          UiActionButton({ label: harmonyV12String(getContext(this), 'g1_topics_with_replies', String(this.store.unreadTopics().length)),
+        if (this.live()!.unreadTopics().length) {
+          UiActionButton({ label: harmonyV12String(getContext(this), 'g1_topics_with_replies', String(this.live()!.unreadTopics().length)),
             compact: true, onAction: (): void => {
               const store = this.store;
               const unread = store?.unreadTopics() ?? [];
@@ -1032,18 +1041,18 @@ export struct ChatWorkspace {
               }
             } }).attributeModifier(new FloatingGlass())
         }
-        if (this.store.threadRoot()?.locked) {
+        if (this.live()?.threadRoot()?.locked) {
           Text($r('app.string.link162_topicLocked')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
             .padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
-          if (this.store.canLock(this.store.threadRoot()!)) {
+          if (this.live()!.canLock(this.live()!.threadRoot()!)) {
             UiActionButton({ label: $r('app.string.link162_unlockTopic'), onAction: () => this.toggleLock(this.store!.threadRoot()!) })
           }
-        } else if (this.store.page.snapshot.room.kind !== 'direct') {
-        if (this.store.interval()) {
-          Text(harmonyV12String(getContext(this), this.store.topicPost() ?
+        } else if (this.live()?.page?.snapshot.room.kind !== 'direct') {
+        if (this.live()!.interval()) {
+          Text(harmonyV12String(getContext(this), this.live()!.topicPost() ?
             (this.remaining ? 'link162_slowmodeTopicCooldown' : 'link162_slowmodeTopicActive') :
             (this.remaining ? 'link162_slowmodeCooldown' : 'link162_slowmodeActive'),
-            slowDuration(getContext(this), this.remaining || this.store.interval()))).fontSize(UI_FONT_SECONDARY)
+            slowDuration(getContext(this), this.remaining || this.live()!.interval()))).fontSize(UI_FONT_SECONDARY)
             .fontColor($r('app.color.text_secondary')).padding(UI_SPACE_INLINE).attributeModifier(new FloatingGlass())
         }
         if (this.reactionId) {
@@ -1068,7 +1077,7 @@ export struct ChatWorkspace {
               UiActionButton({ label: chatStrings(this.locale).retry, compact: true, onAction: (): void => { this.run(async (): Promise<void> => { await this.store?.retry(p.body.operationId); }); } })
             }
           }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_GROUP, right: UI_SPACE_INLINE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE }).attributeModifier(new FloatingGlass())
-        }, (p: ChatPending): string => p.body.operationId)
+        }, (p: ChatPending): string => p.body.operationId + ':' + p.state)
         }
       }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
     }
@@ -1077,6 +1086,7 @@ export struct ChatWorkspace {
   build() {
     Stack() {
       if (this.version >= 0 && this.store?.page) {
+        ForEach([this.version >= 0 ? this.readGeneration : 0], (_visit: number) => {
         ConversationScaffold({ scroller: this.conversationScroller, keyboardInset: this.keyboardInset,
           onEditorViewportHeight: (height: number): void => { this.paneHeight = height; },
           onDockViewportHeight: (height: number): void => { this.dockViewport = height; },
@@ -1092,6 +1102,7 @@ export struct ChatWorkspace {
             this.pickerViewport = Number(area.height);
             this.paneWidth = Number(area.width);
           })
+        }, (visit: number): string => String(visit))
       } else {
         this.workspaceContent()
       }

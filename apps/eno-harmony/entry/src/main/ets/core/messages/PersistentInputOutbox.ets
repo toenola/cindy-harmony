@@ -92,6 +92,7 @@ export class PersistentInputOutbox {
   private directory: string = '';
   private accountId: string = '';
   private records: Map<string, PersistedInput> = new Map();
+  private unloaded: Set<string> = new Set();
 
   private readonly files: InputOutboxFilePort;
 
@@ -107,11 +108,13 @@ export class PersistentInputOutbox {
   setAccountScope(accountId: string): void {
     this.accountId = accountId;
     this.records.clear();
+    this.unloaded.clear();
     if (!accountId || !this.directory) return;
     let names: string[] = [];
     try { names = this.files.list(this.directory); } catch (_error) { return; }
     for (const name of names) {
       if (!/^[0-9a-f]+-[0-9a-f]+\.json$/.test(name)) continue;
+      this.unloaded.add(name);
       try {
         const path = `${this.directory}/${name}`;
         const raw = this.files.readText(path);
@@ -139,6 +142,7 @@ export class PersistentInputOutbox {
         }
         if (name !== recordName(accountId, record.deviceId, record.sessionId, source['clientId'] as string)) continue;
         this.records.set(name, record);
+        this.unloaded.delete(name);
       } catch (_error) { }
     }
   }
@@ -248,7 +252,8 @@ export class PersistentInputOutbox {
     if (!this.accountId || !this.directory) return;
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
     if (this.records.get(name)?.creation && !releaseCreation) return;
-    this.records.delete(name);
+    const recorded = this.records.delete(name);
+    if (!recorded && !this.unloaded.delete(name)) return;
     try { this.files.unlink(`${this.directory}/${name}`); } catch (_error) { }
   }
 

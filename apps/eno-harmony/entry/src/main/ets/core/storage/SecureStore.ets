@@ -86,10 +86,9 @@ export class SecureStore {
   async removeKeysWithPrefix(prefix: string): Promise<void> {
     const pref = this.pref;
     if (!pref || !prefix) return;
-    const keys = Object.keys(await pref.getAll());
-    for (const key of keys) {
-      if (key.startsWith(prefix)) await pref.delete(key);
-    }
+    const keys = Object.keys(await pref.getAll()).filter((key: string): boolean => key.startsWith(prefix));
+    if (!keys.length) return;
+    for (const key of keys) await pref.delete(key);
     await pref.flush();
   }
 

@@ -29,6 +29,7 @@ export class ChatSubscription {
   private generation: number = 0;
   private stopped: boolean = true;
   private retry: number = -1;
+  private connected: boolean = false;
   private deadline: number = -1;
   private poll: number = -1;
   private listFlag: boolean | null = null;
@@ -76,8 +77,9 @@ export class ChatSubscription {
             // Capture the head BEFORE the initial directory read so a join during it is not missed.
             const head = await this.store.actorHead(actor); if (!live()) return;
             if (this.listVisible() || !this.store.me) await this.store.loadConversations();
-            if (this.store.page) await this.store.refresh();
+            if (this.store.page) await this.store.refresh(!this.connected);
             if (!live()) return;
+            this.connected = true;
             if (this.store.me?.actor.id !== actor) throw new Error('OWNER_CHANGED');
             this.subscribe(socket, `actor:${actor}`, head);
             const page = this.store.page;

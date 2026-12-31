@@ -805,7 +805,7 @@ test('hosted restore preserves transient load failures and exits only on resourc
 
 test('a terminal authoritative refresh identifies the unavailable cached room', async () => {
   const source = read('chat/ChatStore');
-  const refresh = source.slice(source.indexOf('  async refresh()'), source.indexOf('  olderStatus()'));
+  const refresh = source.slice(source.indexOf('  async refresh('), source.indexOf('  olderStatus()'));
   class ChatHttpError extends Error { constructor(status) { super('HTTP_' + status); this.status = status; } }
   const makeStore = Function('ChatHttpError','chatError',
     stripTypeScriptTypes(`class Store { ${refresh} }`) + 'return () => new Store()')(ChatHttpError, failure => failure.message);

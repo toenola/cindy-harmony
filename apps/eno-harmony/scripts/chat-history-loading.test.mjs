@@ -46,7 +46,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve))
 
 function room({ from = 201, to = 300, before = String(from), entry = {} } = {}) {
   const requests = []
-  const store = Object.assign(new Store(), { navigation: 1, generation: 1, reads: new Map(), olderRead: null, companionClearTime: 0,
+  const store = Object.assign(new Store(), { navigation: 1, generation: 1, reads: new Map(), olderRead: null, companionClearTime: 0, settle() {},
     page: { snapshot: { room: { id: 'room' } }, threadRootId: '', messages: rows(from, to), before },
     current: () => true, notify() {},
     history: { page: (_room, thread, cursor) => new Promise((resolve, reject) => requests.push({ thread, cursor,

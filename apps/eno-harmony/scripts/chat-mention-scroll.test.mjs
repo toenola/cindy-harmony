@@ -55,7 +55,7 @@ test('back closes the group overlay before returning from a topic to its root in
   const visits = [];
   const page = { snapshot: { room: { id: 'group' } }, threadRootId: 'topic' };
   const store = { page, closeTopics() { visits.push('close topics'); }, async open(room, topic = '') {
-    visits.push([room, topic]); this.page = { snapshot: page.snapshot, threadRootId: topic };
+    visits.push([room, topic, group.returnAnchor]); this.page = { snapshot: page.snapshot, threadRootId: topic };
   } };
   let navigation;
   const group = Object.assign(new Group(), { store, menu: 'topics', gallery: [], publicImages: [], run(action) { navigation = action(); } });
@@ -64,8 +64,8 @@ test('back closes the group overlay before returning from a topic to its root in
   assert.deepEqual(visits, ['close topics']);
   assert.equal(group.handlePaneBack(), true);
   await navigation;
-  assert.deepEqual(visits, ['close topics', ['group', '']]);
-  assert.equal(group.targetMessage, 'topic');
+  assert.deepEqual(visits, ['close topics', ['group', '', 'topic']]);
+  assert.equal(group.returnAnchor, '');
   assert.equal(group.handlePaneBack(), false);
 });
 
@@ -130,7 +130,7 @@ test('a local link closing leaves the open cloud room alone and reports a host d
 });
 
 test('opening a direct chat stops history pagination at the companion clear time', async () => {
-  const methods = ['open','openRoomPage','applyClearBoundary','timelineMessages','olderStatus','loadOlder','syncUnreadMentions'].map(name => {
+  const methods = ['open','openRoomPage','companionPeer','applyClearBoundary','timelineMessages','olderStatus','loadOlder','syncUnreadMentions'].map(name => {
     const start = store.search(new RegExp('^  (?:private )?(?:async )?' + name + '\\(', 'm'))
     assert.notEqual(start, -1)
     return store.slice(start, store.indexOf('\n  }', start) + 4)
@@ -142,9 +142,9 @@ test('opening a direct chat stops history pagination at the companion clear time
   const boundary = Promise.withResolvers()
   let pages = 0
   const chat = Object.assign(new Chat(), {me:{actor:{id:'me'}}, navigation:0, current:()=>true,
-    clearPanels(){}, notify(){}, acceptSummary(){}, invalidateRead(){}, fullRead(){}, coalesce:(_,fn)=>fn(),
+    clearPanels(){}, notify(){}, acceptSummary(){}, invalidateRead(){}, fullRead(){}, keepLoaded(){}, settle(){}, coalesce:(_,fn)=>fn(),
     api:{cachedClearBoundary:()=>100,companionClearBoundary: id => {assert.equal(id,'bot');return boundary.promise}},
-    history:{page: async () => ({snapshot,before:'older',messages: ++pages === 1 ? [row(102)] : [row(101),row(100)]})}})
+    history:{cached: async () => null, page: async () => ({snapshot,before:'older',messages: ++pages === 1 ? [row(102)] : [row(101),row(100)]})}})
   await chat.open('room')
   await chat.loadOlder()
   await chat.loadOlder()

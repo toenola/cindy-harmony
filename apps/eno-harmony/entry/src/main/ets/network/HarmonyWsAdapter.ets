@@ -35,6 +35,7 @@ export class HarmonyWsAdapter implements WsAdapter {
   private ws: webSocket.WebSocket | undefined = undefined;
   private callbacks: WsCallbacks = new WsCallbacks();
   private closed = false;
+  private closing = false;
 
   setCallbacks(callbacks: WsCallbacks): void {
     this.callbacks = callbacks;
@@ -42,6 +43,7 @@ export class HarmonyWsAdapter implements WsAdapter {
 
   connect(url: string, headers: Record<string, string>): void {
     this.closed = false;
+    this.closing = false;
     const ws = webSocket.createWebSocket();
     this.ws = ws;
 
@@ -49,6 +51,10 @@ export class HarmonyWsAdapter implements WsAdapter {
       if (err) {
         hilog.error(DOMAIN, TAG, 'open error: %{public}s', safeErrorMessage(err));
         this.callbacks.onError(new Error(err.message));
+        return;
+      }
+      if (this.closing) {
+        ws.close();
         return;
       }
       hilog.info(DOMAIN, TAG, 'opened');
@@ -113,6 +119,7 @@ export class HarmonyWsAdapter implements WsAdapter {
     if (!ws) {
       return;
     }
+    this.closing = true;
     ws.close({ code: code ?? 1000, reason: reason ?? '' });
   }
 
@@ -121,6 +128,7 @@ export class HarmonyWsAdapter implements WsAdapter {
     if (!ws) {
       return;
     }
+    this.closing = true;
     // 等价于 rnWebSocket.terminate：鸿蒙无 destroy，用 close 尽力实现。
     try {
       ws.close();

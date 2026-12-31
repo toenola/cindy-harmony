@@ -75,6 +75,10 @@ export class ChatStore {
     this.history = history;
     history.setReader((): string => this.me?.actor.id ?? '');
   }
+  saveHistory(): Promise<void> { return this.history?.flush() ?? Promise.resolve(); }
+  private settling: boolean = false;
+  private settleRequested: boolean = false;
+  private memberTimer: number = -1;
   private generation: number = 0;
   private navigation: number = 0;
   private mainPage: ChatRoomPage | null = null;
@@ -110,7 +114,7 @@ export class ChatStore {
   /** Composition root must dispose on logout/realm change, before publishing the next identity. */
   dispose(): void {
     if (this.disposed) return;
-    this.clearPanels();
+    this.clearPanels(); clearTimeout(this.memberTimer);
     this.generation++; this.navigation++;
     this.directoryVerified=false;this.rooms = []; this.actors = []; this.summaries = []; this.page = null; this.mainPage = null; this.pending = []; this.me = null;
     this.reads.clear(); this.summaryRequested.clear(); this.summaryFailures.clear(); this.listStates.clear(); this.management.clear(); this.invitations.clear(); this.notify(); this.disposed = true; this.listeners = [];
@@ -200,9 +204,20 @@ export class ChatStore {
   }
   private companionClearTime: number = 0;
 
-  private openRoomPage(page: ChatRoomPage, generation: number, nav: number): void {
-    const peer = page.snapshot.room.kind === 'direct' ? page.snapshot.members.find((member: ChatMember): boolean =>
+  private showCached(page: ChatRoomPage): void {
+    const peer = this.companionPeer(page.snapshot);
+    this.companionClearTime = peer ? this.api.cachedClearBoundary(peer.id) : 0;
+    this.applyClearBoundary(page);
+    this.page = page; this.loading = false; this.notify();
+  }
+
+  private companionPeer(snapshot: ChatSnapshot): ChatMember | undefined {
+    return snapshot.room.kind === 'direct' ? snapshot.members.find((member: ChatMember): boolean =>
       member.kind === 'bot' && !member.assistant && member.ownerActorId === this.me?.actor.id) : undefined;
+  }
+
+  private openRoomPage(page: ChatRoomPage, generation: number, nav: number): void {
+    const peer = this.companionPeer(page.snapshot);
     this.companionClearTime = peer ? this.api.cachedClearBoundary(peer.id) : 0;
     this.applyClearBoundary(page);
     this.page = page;
@@ -322,7 +337,7 @@ export class ChatStore {
       void this.loadSummaries(added.map((room: ChatRoom): string => room.id));
     });
   }
-  closePage():void{this.clearPanels();this.navigation++;this.page=null;this.mainPage=null;this.unavailableRoomId='';this.loading=false;this.notify();}
+  closePage():void{this.clearPanels();clearTimeout(this.memberTimer);this.navigation++;this.page=null;this.mainPage=null;this.unavailableRoomId='';this.loading=false;this.notify();}
   async open(room: string, thread: string = '', resume: boolean = false): Promise<void> {
     chatId(room); if (thread) chatId(thread);
     this.clearPanels();
@@ -333,10 +348,15 @@ export class ChatStore {
     this.page = null; this.loading = true; this.error = ''; this.unavailableRoomId = ''; this.notify();
     try {
       if (this.history) {
-        const cached = await this.history.page(room, thread, '', true);
+        const resumed = (page: ChatRoomPage): ChatRoomPage | null =>
+          resume && main?.snapshot.room.id === room && this.joins(main, page) ? main : null;
+        const cached = await this.history.cached(room, thread);
         if (!this.current(g) || nav !== this.navigation) return;
-        if (resume && main?.snapshot.room.id === room && this.joins(main, cached)) this.keepLoaded(main, cached, this.history);
-        this.openRoomPage(cached, g, nav); this.fullRead(); return;
+        if (cached) { this.keepLoaded(resumed(cached), cached, this.history); this.showCached(cached); }
+        const page = await this.history.page(room, thread, '', true);
+        if (!this.current(g) || nav !== this.navigation) return;
+        this.keepLoaded(this.page ?? resumed(page), page, this.history);
+        this.openRoomPage(page, g, nav); this.fullRead(); this.settle(); return;
       }
       const snapshot = await this.api.snapshot(room);
       if (!this.current(g) || nav !== this.navigation) return;
@@ -348,6 +368,7 @@ export class ChatStore {
     } catch (e) {
       if (this.current(g) && nav === this.navigation) {
         this.noteRoomLoadFailure(room, e);
+        if (this.unavailableRoomId === room) this.page = null;
         if (this.history && !(e instanceof ChatHttpError && e.status >= 400 && e.status < 500)) {
           const offline = await this.history.offline(room, thread);
           if (offline && this.current(g) && nav === this.navigation) this.openRoomPage(offline, g, nav);
@@ -357,17 +378,17 @@ export class ChatStore {
     finally { if (this.current(g) && nav === this.navigation) { this.loading = false; this.notify(); } }
   }
   /** Push handlers must filter the authorized room, then call this; no timer fallback. */
-  async refresh(): Promise<void> {
+  async refresh(recent: boolean = false): Promise<void> {
     const page = this.page; if (!page) return;
     this.invalidateRead();
     return this.coalesce(`refresh:${page.snapshot.room.id}:${page.threadRootId}`, async (): Promise<void> => {
       const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
       try {
         if (this.history) {
-          const next = await this.history.page(room, page.threadRootId, '', true);
+          const next = await this.history.page(room, page.threadRootId, '', true, recent);
           if (!this.current(g) || nav !== this.navigation) return;
           this.keepLoaded(this.page, next, this.history);
-          this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.syncUnreadMentions(); this.notify(); return;
+          this.applyClearBoundary(next); this.page = next; this.fullRead(); this.acceptSummary(next.snapshot); this.error = ''; this.syncUnreadMentions(); this.notify(); this.settle(); return;
         }
         const snapshot = await this.api.snapshot(room);
         if (!this.current(g) || nav !== this.navigation) return;
@@ -389,12 +410,50 @@ export class ChatStore {
   private keepLoaded(page: ChatRoomPage | null, next: ChatRoomPage, history: ChatHistory): void {
     if (!page || next.historyGeneration !== page.historyGeneration) return;
     const latest = next.messages, loaded = page.messages, before = page.before;
-    const joined = !!before && this.joins(page, next);
+    const joined = !!before && (this.joins(page, next) || (loaded.length > 0
+      && history.reaches(page.snapshot.room.id, page.threadRootId, loaded[loaded.length - 1].seq)));
     const shown = new Set(loaded.map((m: ChatMessage): string => m.id));
     const revised = history.revisions(page.snapshot.room.id).filter((m: ChatMessage): boolean => shown.has(m.id));
     next.messages = mergeChatMessages(mergeChatMessages(loaded, revised), history.messages(page.snapshot.room.id).filter((m: ChatMessage): boolean =>
       (m.threadRootId ?? '') === page.threadRootId && (!joined || !before || compareChatSequence(m.seq, before) >= 0)));
     if (joined || loaded.length > latest.length) next.before = before;
+  }
+  private async republish(history: ChatHistory, room: string, generation: number, nav: number): Promise<boolean> {
+    const thread = this.page?.threadRootId ?? '';
+    const next = await history.page(room, thread);
+    if (!this.current(generation) || nav !== this.navigation) return false;
+    this.keepLoaded(this.page, next, history);
+    this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.notify();
+    return true;
+  }
+  private settle(): void {
+    this.settleRequested = true;
+    if (this.settling) return;
+    this.settling = true;
+    void this.settleShown().finally((): void => { this.settling = false; });
+  }
+  private async settleShown(): Promise<void> {
+    while (this.settleRequested) {
+      this.settleRequested = false;
+      const page = this.page, history = this.history, g = this.generation, nav = this.navigation;
+      if (!page || !history || page.verified === false) return;
+      const room = page.snapshot.room.id, root = this.threadRoot();
+      try {
+        if (await history.refreshAggregates(room, root ? page.messages.concat([root]) : page.messages)
+          && this.current(g) && nav === this.navigation) await this.republish(history, room, g, nav);
+      } catch (_) {}
+    }
+  }
+  private scheduleMembers(history: ChatHistory, room: string): void {
+    clearTimeout(this.memberTimer);
+    const delay = history.membersDelay(room), g = this.generation, nav = this.navigation;
+    if (delay < 0) return;
+    this.memberTimer = setTimeout((): void => {
+      if (!this.current(g) || nav !== this.navigation) return;
+      void history.verifyMembers(room).then(async (): Promise<void> => {
+        if (this.current(g) && nav === this.navigation) await this.republish(history, room, g, nav);
+      }).catch((): void => {});
+    }, delay);
   }
   private noteRoomLoadFailure(room: string, failure: Object): void {
     this.error = chatError(failure);
@@ -422,7 +481,7 @@ export class ChatStore {
         if (current.before === before) {
           current.messages = mergeChatMessages(current.messages, rows);
           current.before = loaded ? loaded.before : rows.length === 100 ? rows[rows.length - 1].seq : null;
-          this.applyClearBoundary(current);
+          this.applyClearBoundary(current); this.settle();
         }
         this.olderRead = null;
       } catch (_) {
@@ -442,7 +501,11 @@ export class ChatStore {
       .find((m: ChatMessage): boolean => m.id === page.threadRootId);
   }
 
-  canLock(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+  private verifiedSnapshot(): ChatSnapshot | undefined {
+    return this.page?.verified === false ? undefined : this.page?.snapshot;
+  }
+
+  canLock(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.verifiedSnapshot()): boolean {
     if (!snapshot || snapshot.room.kind !== 'group' || snapshot.room.archived || snapshot.room.dissolved_at) return false;
     const self = snapshot.members.find((m: ChatMember): boolean => m.id === this.me?.actor.id && m.state === 'joined');
     return canLockBotGroupTopic({ supportsTopicLock: this.capability('groupTopicLock'), chatMode: snapshot.room.chat_mode,
@@ -450,7 +513,7 @@ export class ChatStore {
       messageOrigin: message.origin, deleted: message.deleted, locked: message.locked });
   }
 
-  canRename(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+  canRename(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.verifiedSnapshot()): boolean {
     const id = this.me?.actor.id;
     if (!snapshot || !id || snapshot.room.kind !== 'group' || snapshot.room.archived || snapshot.room.dissolved_at) return false;
     const self = snapshot.members.find((m: ChatMember): boolean => m.id === id && m.state === 'joined');
@@ -499,9 +562,9 @@ export class ChatStore {
     if (this.threadRoot()?.locked) throw new Error('TOPIC_LOCKED');
     if (this.cooldownDeadline() > Date.now()) throw new Error('SLOWMODE_LIMITED');
     if (this.pending.some((p: ChatPending): boolean => p.body.operationId === body.operationId)) throw new Error('CHAT_OPERATION_EXISTS');
-    const g = this.generation, room = page.snapshot.room.id;
+    const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
     const snapshot = await this.api.snapshot(room);
-    if (!this.current(g) || page !== this.page) throw new Error('OWNER_CHANGED');
+    if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
     this.assertSend(snapshot);
     if (body.mentionAudience && (!this.capability('groupMentionAudiences') || snapshot.room.kind === 'direct')) throw new Error('UNSUPPORTED_OPERATION');
     if (body.mentionAudience && !chatManager(snapshot, this.me.actor.id) && snapshot.room.allow_member_mention_all !== true) throw new Error('ROLE_REQUIRED');
@@ -512,7 +575,7 @@ export class ChatStore {
     exact.replyToId = undefined;
     if (quoteId) {
       const source = await this.api.message(room, chatId(quoteId));
-      if (!this.current(g) || page !== this.page) throw new Error('OWNER_CHANGED');
+      if (!this.current(g) || nav !== this.navigation) throw new Error('OWNER_CHANGED');
       const topic = page.threadRootId ? source.threadRootId ?? source.id : source.threadRootId ?? '';
       if (source.id !== quoteId || topic !== page.threadRootId) throw new Error('QUOTE_UNAVAILABLE');
       if (page.threadRootId) exact.replyToId = source.id;
@@ -576,7 +639,7 @@ export class ChatStore {
     return true;
   }
   async markRead(visibleIds: string[], atEnd: boolean, foreground: boolean): Promise<void> {
-    const page = this.page; if (!page || !foreground || !atEnd || !page.snapshot.reads) return;
+    const page = this.page; if (!page || page.verified === false || !foreground || !atEnd || !page.snapshot.reads) return;
     const key = page.threadRootId || 'main';
     const prior = page.snapshot.reads.find((r: ChatRead): boolean => r.thread_key === key);
     let seq = prior?.read_seq ?? '0';
@@ -615,11 +678,12 @@ export class ChatStore {
     if (!this.current(g) || nav !== this.navigation) return;
     const saved = await this.api.message(page.snapshot.room.id, message);
     if (!this.current(g) || nav !== this.navigation) return;
-    if (Date.parse(saved.createdAt) <= this.companionClearTime) return;
-    page.messages = mergeChatMessages(page.messages, [saved]); this.notify();
+    const shown = this.page;
+    if (!shown || Date.parse(saved.createdAt) <= this.companionClearTime) return;
+    shown.messages = mergeChatMessages(shown.messages, [saved]); this.notify();
   }
   /** Managers are reselected from a NEW authorized snapshot before each write. */
-  canDeleteMessage(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.page?.snapshot): boolean {
+  canDeleteMessage(message: ChatMessage, snapshot: ChatSnapshot | undefined = this.verifiedSnapshot()): boolean {
     const self = this.me?.actor.id;
     if (!snapshot || !self || message.deleted || message.origin === 'system' || message.author.kind === 'system' ||
       snapshot.room.kind !== 'group' || snapshot.room.archived || snapshot.room.dissolved_at || !this.capability('groupMessageDelete')) return false;
@@ -635,14 +699,14 @@ export class ChatStore {
   }
 
   canInviteMembers(): boolean {
-    const snapshot = this.page?.snapshot, self = this.me?.actor.id;
+    const snapshot = this.verifiedSnapshot(), self = this.me?.actor.id;
     if (!snapshot || !self) return false;
     if (!this.supportsJoinControl(snapshot)) return !!this.groupPublicAddress() || !!chatManager(snapshot, self) || snapshot.room.allow_member_invites === true;
     return !!this.groupPublicAddress() || !!chatInvitationActor(snapshot, self, true, false);
   }
 
   canAddBots(): boolean {
-    const snapshot = this.page?.snapshot, self = this.me?.actor.id;
+    const snapshot = this.verifiedSnapshot(), self = this.me?.actor.id;
     return !!snapshot && !!self && (!this.supportsJoinControl(snapshot) || !!chatBotInvitationActor(snapshot, self, true));
   }
 
@@ -894,13 +958,12 @@ export class ChatStore {
     if (!history) { await this.refresh(); return; }
     const g = this.generation, nav = this.navigation, room = page.snapshot.room.id;
     await history.receive(room, batch, subscribedAfter);
-    const next = await history.page(room, page.threadRootId);
     if (!this.current(g) || nav !== this.navigation) return;
-    this.keepLoaded(this.page, next, history);
     if (this.topicsVisible) {
       for (const message of history.messages(room)) this.noteLatestReply(message);
     }
-    this.applyClearBoundary(next); this.page = next; this.acceptSummary(next.snapshot); this.notify();
+    if (!await this.republish(history, room, g, nav)) return;
+    this.settle(); this.scheduleMembers(history, room);
     const self = this.me?.actor.id ?? '';
     if (batch.changes.some((delta: ChatDelta): boolean => !!delta.data?.message && isUnreadGroupMentionForSelf(delta.data.message, self))) {
       this.syncUnreadMentions();

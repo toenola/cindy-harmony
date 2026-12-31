@@ -115,17 +115,19 @@ export function chatMessageText(message: ChatMessage): string {
   if (message.deleted) return '';
   return message.content.map((b: ChatBlock): string => b.text ?? b.fallback ?? b.caption ?? '').join('\n');
 }
+export function putChatMessage(rows: Map<string, ChatMessage>, m: ChatMessage): void {
+  const prior = rows.get(m.id);
+  if (prior && (m.revision ?? 0) < (prior.revision ?? 0)) return;
+  if (!prior || ((prior.replyCount === undefined || m.replyCount !== undefined) && (prior.reactions === undefined || m.reactions !== undefined))) {
+    rows.set(m.id, m); return;
+  }
+  const kept = JSON.parse(JSON.stringify(m)) as ChatMessage;
+  kept.replyCount = m.replyCount ?? prior.replyCount; kept.reactions = m.reactions ?? prior.reactions; rows.set(m.id, kept);
+}
 export function mergeChatMessages(old: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const rows = new Map<string, ChatMessage>();
   old.forEach((m: ChatMessage): void => { rows.set(m.id, m); });
-  incoming.forEach((m: ChatMessage): void => {
-    const prior = rows.get(m.id);
-    if (prior && (m.revision ?? 0) < (prior.revision ?? 0)) return;
-    if (prior?.replyCount !== undefined && m.replyCount === undefined) {
-      const kept = JSON.parse(JSON.stringify(m)) as ChatMessage;
-      kept.replyCount = prior.replyCount; rows.set(m.id, kept);
-    } else rows.set(m.id, m);
-  });
+  incoming.forEach((m: ChatMessage): void => { putChatMessage(rows, m); });
   return Array.from(rows.values()).sort((a: ChatMessage, b: ChatMessage): number => compareChatSequence(a.seq, b.seq));
 }
 export function chatError(error: Object): string {

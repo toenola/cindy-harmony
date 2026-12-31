@@ -11,8 +11,7 @@ import { ChatCloudAuth, ChatCloudHttp, createAuthenticatedCloudRequest } from '.
 import { ChatSubscription, ChatSubscriptionClock } from '../main/ets/core/chat/ChatSubscription';
 import { HttpMethod, HttpResponseData } from '../main/ets/network/HarmonyHttp';
 import { WsAdapter, WsCallbacks, WsMessage } from '../main/ets/network/WsAdapter';
-import { SecureStore } from '../main/ets/core/storage/SecureStore';
-import { ChatHistory, ChatHistoryPreferences, ChatHistoryState, ChatHistoryStorage } from '../main/ets/core/chat/ChatHistory';
+import { ChatHistory, ChatHistoryState, ChatHistoryStorage } from '../main/ets/core/chat/ChatHistory';
 import { ChatInvitationStore, ChatInviteShares, ChatInvitationPreview, parseChatInviteReference } from '../main/ets/core/chat/ChatInvitationStore';
 import { describe, expect, it } from '@ohos/hypium';
 import { ChatStore } from '../main/ets/core/chat/ChatStore';
@@ -126,10 +125,12 @@ class ChatDeferredOutbox implements ChatOutboxStorage {
 }
 class FailingChatHistory extends ChatHistory { async shutdown(): Promise<void> { throw new Error('HISTORY_SHUTDOWN_FAILED'); } }
 class ChatMemoryHistory implements ChatHistoryStorage {
-  states: Map<string, ChatHistoryState> = new Map(); fail: boolean = false;
+  states: Map<string, ChatHistoryState> = new Map(); fail: boolean = false; writes: number = 0;
+  largest(): number { return Math.max(...Array.from(this.states.values()).map((value: ChatHistoryState): number => JSON.stringify(value).length)); }
   async read(owner: string, room: string): Promise<ChatHistoryState | null> { return this.states.get(`${owner}:${room}`) ?? null; }
   async write(owner: string, room: string, state: ChatHistoryState | null): Promise<void> {
     if (this.fail) throw new Error('DISK_FULL');
+    this.writes++;
     if (!state) this.states.delete(`${owner}:${room}`); else this.states.set(`${owner}:${room}`, JSON.parse(JSON.stringify(state)) as ChatHistoryState);
   }
 }
@@ -148,15 +149,8 @@ class ChatRowListener implements DataChangeListener {
   onDataChange(index: number): void { this.seen.push('change ' + index); }
   onDatasetChange(_operations: DataOperation[]): void { this.seen.push('dataset'); }
 }
-class ChatPreferencesStore extends SecureStore {
-  values: Map<string, string> = new Map();
-  async get(key: string, fallback: string): Promise<string> { return this.values.get(key) ?? fallback; }
-  async set(key: string, value: string): Promise<void> { this.values.set(key, value); }
-  async remove(key: string): Promise<void> { this.values.delete(key); }
-  largest(): number { return Math.max(...Array.from(this.values.values()).map((value: string): number => value.length)); }
-}
 class ChatHistoryServer {
-  disk: ChatHistoryStorage = new ChatMemoryHistory();
+  disk: ChatMemoryHistory = new ChatMemoryHistory(); now: number = 0; requests: string[] = []; hold: Promise<void> | null = null; broken: string = '';
   cursor: string = '350'; member: number = 1; state: string = 'joined'; peers: string = 'joined';
   batches: ChatDeltaBatch[] = []; pages: number = 0; snapshots: number = 0; failing: number = 0; generations: number = 0;
   private rows: ChatMessage[] = [350, 250, 150].map((newest: number): ChatMessage[] => historyRows(newest))
@@ -171,6 +165,23 @@ class ChatHistoryServer {
     row.revision = 2; row.deleted = type === 'message.deleted'; row.content = [{ type: 'text', text: 'edited' }];
     this.cursor = String(Number(this.cursor) + 1);
     return { cursor: this.cursor, changes: [{ type, entityId: row.id, data: { message: row } }] };
+  }
+  react(seq: number, count: number): ChatDelta {
+    const row = this.rows.find((item: ChatMessage): boolean => item.seq === String(seq))!;
+    row.reactions = [{ emoji: '👍', count, me: false }];
+    const bare = message(); bare.id = row.id; bare.seq = row.seq;
+    return { type: 'reaction.changed', entityId: row.id, data: { message: bare } };
+  }
+  busyNight(changes: number, roots: number[]): void {
+    const all: ChatDelta[] = [];
+    for (let i = 0; i < changes; i++) {
+      if (i % 3 === 0) all.push(this.react(roots[i % roots.length], i));
+      else if (i % 3 === 1) all.push(this.reply(historyRows(roots[i % roots.length])[0].id, 1000 + i).changes[0]);
+      else all.push({ type: 'membership.changed', entityId: MESSAGE });
+    }
+    this.batches = [];
+    for (let i = 0; i < all.length; i += 100) this.batches.push({ cursor: String(2000 + i), changes: all.slice(i, i + 100) });
+    this.cursor = this.batches[this.batches.length - 1].cursor;
   }
   thread: string = '';
   add(row: ChatMessage): void { row.threadRootId = this.thread || null; this.rows.unshift(row); }
@@ -195,10 +206,15 @@ class ChatHistoryServer {
     return { cursor: this.cursor, changes: [{ type: 'message.created', entityId: row.id, data: { message: row } }] };
   }
   async respond(path: string): Promise<Object> {
+    this.requests.push(path);
+    if (this.hold) await this.hold;
+    if (this.broken && path.includes(this.broken)) throw new Error('NETWORK_TIMEOUT');
     if (path.endsWith('/snapshot')) {
       this.snapshots++;
       if (this.failing > 0) { this.failing--; throw new ChatHttpError(500); }
-      const value = snapshot(); value.cursor = this.cursor; value.messages = this.rows.slice(0, 100);
+      const value = snapshot(); value.cursor = this.cursor; value.messages = this.rows.slice(0, 100).map((row: ChatMessage): ChatMessage => {
+        const bare = JSON.parse(JSON.stringify(row)) as ChatMessage; bare.reactions = undefined; bare.replyCount = undefined; return bare;
+      });
       value.members[0].accessRevision = this.member; value.members[0].state = this.state;
       value.members.push({ id: MESSAGE, kind: 'human', name: 'peer', state: this.peers, ownerActorId: MESSAGE, role: 'member' });
       return value;
@@ -227,7 +243,7 @@ class ChatHistoryServer {
     const api = new ChatServerApi((path: string, _method: string): Promise<Object> => this.respond(path));
     const store = new ChatStore('account', api, new ChatMemoryStorage());
     store.me = identity();
-    store.attachHistory(new ChatHistory('account', api, this.disk, (): boolean => true, (): string => String(++this.generations)));
+    store.attachHistory(new ChatHistory('account', api, this.disk, (): boolean => true, (): string => String(++this.generations), (): number => this.now));
     await store.open(ROOM, this.thread);
     for (let page = 0; page < older; page++) await store.loadOlder();
     return store;
@@ -753,7 +769,12 @@ export default function chatStoreTests(): void {
         const pages = server.pages, snapshots = server.snapshots;
         server.peers = 'left';
         const batch = server.membership(MESSAGE);
-        if (push) await store.receive(batch, '350');
+        server.now = 30000;
+        if (push) {
+          await store.receive(batch, '350');
+          expect(store.page?.messages.length).assertEqual(302);
+          await whenChatChanges(store, (): boolean => store.page?.snapshot.members[1].state === 'left');
+        }
         else { server.batches = [batch]; await store.refresh(); }
         expect(store.page?.messages.length).assertEqual(302); expect(store.page?.messages[0].seq).assertEqual('51');
         expect(store.page?.messages[301].seq).assertEqual('352'); expect(store.page?.before).assertEqual('51');
@@ -772,8 +793,11 @@ export default function chatStoreTests(): void {
           if (reason === 'record') server.member = 2;
           if (reason === 'state') server.state = 'left';
           if (reason === 'stale') server.cursor = '352';
-          if (push) await store.receive(batch, '350');
-          else { server.batches = [batch]; await store.refresh(); }
+          server.now = 30000;
+          if (push) {
+            await store.receive(batch, '350');
+            await whenChatChanges(store, (): boolean => store.page?.historyGeneration === '2');
+          } else { server.batches = [batch]; await store.refresh(); }
           expect(server.generations).assertEqual(2); expect(store.page?.messages.length).assertEqual(100);
         }
       }
@@ -782,8 +806,9 @@ export default function chatStoreTests(): void {
       const left = new ChatHistoryServer(); left.state = 'left';
       const former = await left.open(); await former.receive(left.membership(MESSAGE), '350');
       expect(left.generations).assertEqual(2);
-      const pushed = new ChatHistoryServer(), pushedStore = await pushed.open(); pushed.failing = 1;
+      const pushed = new ChatHistoryServer(), pushedStore = await pushed.open();
       await pushedStore.receive(pushed.membership(MESSAGE), '350');
+      pushed.member = 2; await pushedStore.refresh();
       expect(pushed.generations).assertEqual(2); expect(pushedStore.page?.messages.length).assertEqual(100);
       const caught = new ChatHistoryServer(), caughtStore = await caught.open(); caught.failing = 1;
       caught.batches = [caught.membership(MESSAGE)];
@@ -822,8 +847,8 @@ export default function chatStoreTests(): void {
       }
     });
     it('a_full_room_cache_keeps_paging_receiving_and_refreshing_without_touching_what_is_on_screen', 0, async () => {
-      const server = new ChatHistoryServer(), saved = new ChatPreferencesStore();
-      server.disk = new ChatHistoryPreferences(saved); server.deepen(1000, 'x'.repeat(8000));
+      const server = new ChatHistoryServer(), saved = server.disk;
+      server.deepen(1000, 'x'.repeat(8000));
       const store = await server.open(9);
       expect(store.olderStatus()).assertEqual('idle');
       expect(store.page?.messages.length).assertEqual(1000); expect(store.page?.before).assertEqual('1');
@@ -835,8 +860,9 @@ export default function chatStoreTests(): void {
       expect(store.page?.messages[4].content[0].text).assertEqual('edited');
       server.batches = [server.revise(6, 'message.deleted')]; await store.refresh();
       expect(store.page?.messages[5].deleted).assertTrue(); expect(store.page?.messages.length).assertEqual(1002);
-      expect(saved.largest() <= 4 * 1024 * 1024).assertTrue(); expect(server.generations).assertEqual(1);
-      server.batches = [];
+      await store.saveHistory();
+      expect(saved.largest() > 3 * 1024 * 1024).assertTrue(); expect(saved.largest() <= 4 * 1024 * 1024).assertTrue(); expect(server.generations).assertEqual(1);
+      server.batches = []; await store.shutdown();
       const pages = server.pages, restarted = await server.open(0);
       expect(server.pages).assertEqual(pages); expect(server.generations).assertEqual(1);
       while (restarted.page?.before && restarted.page.before !== '1') await restarted.loadOlder();
@@ -880,14 +906,131 @@ export default function chatStoreTests(): void {
     });
     it('a_disconnected_latest_page_keeps_its_own_paging_start_so_the_gap_can_be_filled', 0, async () => {
       const server = new ChatHistoryServer(), store = await server.open(0);
-      server.batches = server.said(351, 500); await store.refresh();
-      expect(store.page?.before).assertEqual('401');
+      store.page!.messages = historyRows(150).reverse(); store.page!.before = '51'; await store.refresh();
+      expect(store.page?.before).assertEqual('251');
       await store.loadOlder();
-      expect(store.page?.messages.length).assertEqual(250); expect(store.page?.messages[0].seq).assertEqual('251');
+      expect(store.page?.messages.length).assertEqual(300); expect(store.page?.messages[0].seq).assertEqual('51');
+    });
+    it('a_long_catch_up_joins_what_was_loaded_and_the_next_pull_goes_straight_to_older_messages', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0), pages = server.pages;
+      server.batches = server.said(351, 650); await store.refresh();
+      expect(store.page?.messages.length).assertEqual(400); expect(store.page?.messages[0].seq).assertEqual('251');
+      expect(store.page?.before).assertEqual('251'); expect(server.pages).assertEqual(pages);
+      await store.loadOlder();
+      expect(store.page?.messages.length).assertEqual(500); expect(store.page?.messages[0].seq).assertEqual('151');
+      expect(store.page?.messages.map((row: ChatMessage): string => row.seq).join())
+        .assertEqual(Array.from(new Array<number>(500), (_: number, index: number): number => index + 151).join());
+    });
+    it('catching_up_asks_once_per_batch_and_reads_reactions_and_reply_counts_by_what_is_shown', 0, async () => {
+      const roots = [260, 280, 300, 320, 340], counts: number[] = [];
+      for (const changes of [300, 1500]) {
+        const first = new ChatHistoryServer(), opened = await first.open(0); await opened.shutdown();
+        const server = new ChatHistoryServer(); server.disk = first.disk; server.busyNight(changes, roots);
+        const store = await server.open(0), opening = server.requests.length;
+        expect(opening).assertEqual(changes / 100 + 1);
+        const shown = (seq: number): ChatMessage => store.page!.messages.find((row: ChatMessage): boolean => row.seq === String(seq))!;
+        await whenChatChanges(store, (): boolean => (shown(260).replyCount ?? 0) > 0);
+        for (const seq of roots) {
+          expect(shown(seq).replyCount).assertEqual(changes / 15); expect((shown(seq).reactions![0].count) >= changes - 15).assertTrue();
+        }
+        counts.push(server.requests.length - opening);
+        await store.refresh();
+        expect(shown(260).reactions?.length).assertEqual(1); expect(shown(260).replyCount).assertEqual(changes / 15);
+        expect(server.requests.filter((path: string): boolean => path.includes('/messages')).length).assertEqual(1);
+      }
+      expect(counts.join()).assertEqual('1,1');
+    });
+    it('a_cached_group_is_shown_before_the_sync_and_stays_read_only_until_it_is_verified', 0, async () => {
+      const server = new ChatHistoryServer(), first = await server.open(0); await first.shutdown();
+      let release: () => void = (): void => {};
+      server.batches = server.said(351, 352); server.requests = [];
+      server.hold = new Promise<void>((resolve: () => void): void => { release = resolve; });
+      const api = new ChatServerApi((path: string, _method: string): Promise<Object> => server.respond(path));
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity(); store.me.capabilities = { 'groupMessageDelete': 1 };
+      store.attachHistory(new ChatHistory('account', api, server.disk, (): boolean => true, (): string => 'next'));
+      const opening = store.open(ROOM);
+      await whenChatChanges(store, (): boolean => store.page !== null);
+      const last = store.page!.messages[99];
+      expect(last.seq).assertEqual('350'); expect(store.page?.verified).assertFalse(); expect(store.loading).assertFalse();
+      expect(store.canDeleteMessage(last)).assertFalse(); expect(store.canInviteMembers()).assertFalse();
+      await store.markRead([last.id], true, true);
+      server.hold = null; release(); await opening;
+      expect(server.requests.map((path: string): string => path.split('?')[0].split('/').pop() ?? '').join()).assertEqual('changes,snapshot');
+      expect(store.page?.messages.length).assertEqual(102); expect(store.page?.messages[101].seq).assertEqual('352');
+      expect(store.page?.verified).assertTrue(); expect(store.canDeleteMessage(last)).assertTrue();
+      expect(store.page?.historyGeneration).assertEqual('1');
+    });
+    it('losing_access_while_the_cached_group_is_shown_clears_it_and_reports_the_group_unavailable', 0, async () => {
+      const server = new ChatHistoryServer(), first = await server.open(0); await first.shutdown();
+      const api = new ChatServerApi(async (_path: string, _method: string): Promise<Object> => { throw new ChatHttpError(403); });
+      const store = new ChatStore('account', api, new ChatMemoryStorage()); store.me = identity();
+      store.attachHistory(new ChatHistory('account', api, server.disk, (): boolean => true, (): string => 'next'));
+      let shown = false; store.onChanged((): void => { shown = shown || store.page !== null; });
+      await store.open(ROOM);
+      expect(shown).assertTrue(); expect(store.page === null).assertTrue(); expect(store.unavailableRoomId).assertEqual(ROOM);
+      expect(server.disk.states.size).assertEqual(0);
+    });
+    it('a_sync_that_breaks_half_way_continues_from_the_last_batch_instead_of_starting_over', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0);
+      server.batches = server.said(351, 550); server.requests = []; server.broken = 'after=450';
+      let rejected = false; try { await store.refresh(); } catch (_) { rejected = true; }
+      expect(rejected).assertTrue(); server.broken = ''; server.requests = [];
+      await store.refresh();
+      expect(server.requests[0].includes('after=450')).assertTrue(); expect(server.requests.length).assertEqual(2);
+      expect(store.page?.messages.length).assertEqual(300); expect(store.page?.messages[299].seq).assertEqual('550');
+    });
+    it('peers_joining_in_a_row_show_their_messages_at_once_and_share_one_member_read', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0), snapshots = server.snapshots;
+      for (let i = 0; i < 20; i++) {
+        const said = server.said(351 + i)[0]; said.changes.push({ type: 'membership.changed', entityId: MESSAGE });
+        await store.receive(said, String(350 + i));
+        expect(store.page?.messages.length).assertEqual(101 + i);
+      }
+      expect(server.snapshots).assertEqual(snapshots);
+      server.now = 30000; server.peers = 'left';
+      const last = server.said(371)[0]; last.changes.push({ type: 'membership.changed', entityId: MESSAGE });
+      await store.receive(last, '370');
+      await whenChatChanges(store, (): boolean => store.page?.snapshot.members[1].state === 'left');
+      expect(server.snapshots).assertEqual(snapshots + 1); expect(server.generations).assertEqual(1);
+    });
+    it('marks_that_were_not_read_before_leaving_are_read_after_a_restart', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0); server.broken = '/messages';
+      const change = server.react(300, 4); server.cursor = '351';
+      await store.receive({ cursor: '351', changes: [change] }, '350'); await store.shutdown();
+      server.broken = ''; server.requests = [];
+      const next = await server.open(0);
+      await whenChatChanges(next, (): boolean => next.page?.messages.find((row: ChatMessage): boolean => row.seq === '300')?.reactions?.[0].count === 4);
+      expect(server.requests.filter((path: string): boolean => path.includes('/messages')).length).assertEqual(1);
+    });
+    it('pulling_in_a_cached_older_page_reads_its_marked_messages_once_and_nothing_when_none_are_marked', 0, async () => {
+      for (const marked of [true, false]) {
+        const server = new ChatHistoryServer(), store = await server.open(1);
+        if (marked) {
+          server.broken = '/messages'; server.cursor = '351';
+          await store.receive({ cursor: '351', changes: [server.react(200, 4)] }, '350');
+        }
+        await store.shutdown(); server.broken = '';
+        const next = await server.open(0); server.requests = [];
+        const count = (): number => next.page?.messages.find((row: ChatMessage): boolean => row.seq === '200')?.reactions?.[0]?.count ?? 0;
+        await next.loadOlder();
+        expect(next.page?.messages.length).assertEqual(200);
+        if (marked) await whenChatChanges(next, (): boolean => count() === 4);
+        await next.shutdown();
+        expect(server.requests.length).assertEqual(marked ? 1 : 0);
+      }
+    });
+    it('a_burst_of_messages_is_written_once_and_leaving_the_app_saves_it', 0, async () => {
+      const server = new ChatHistoryServer(), store = await server.open(0); await store.saveHistory();
+      const writes = server.disk.writes;
+      for (const batch of server.said(351, 390)) await store.receive(batch, '350');
+      await store.receive(server.said(391)[0], '390'); await store.receive(server.said(392)[0], '391');
+      expect(server.disk.writes).assertEqual(writes);
+      await store.saveHistory();
+      expect(server.disk.writes).assertEqual(writes + 1);
+      expect(Array.from(server.disk.states.values())[0].cursor).assertEqual('392');
     });
     it('returning_from_a_topic_keeps_the_loaded_pages_with_new_messages_and_edits_even_after_the_cache_dropped_them', 0, async () => {
-      const server = new ChatHistoryServer(), saved = new ChatPreferencesStore();
-      server.disk = new ChatHistoryPreferences(saved); server.deepen(1000, 'x'.repeat(8000));
+      const server = new ChatHistoryServer(); server.deepen(1000, 'x'.repeat(8000));
       const store = await server.open(8);
       const reading = store.page!.messages[5].id, before = store.page?.before;
       expect(store.page?.messages.length).assertEqual(900);
@@ -896,7 +1039,7 @@ export default function chatStoreTests(): void {
       for (const batch of server.said(1002, 1041)) await store.receive(batch, '1001');
       const pages = server.pages;
       await store.open(ROOM, '', true);
-      expect(server.pages).assertEqual(pages + 1); expect(store.page?.messages.length).assertEqual(940);
+      expect(server.pages).assertEqual(pages); expect(store.page?.messages.length).assertEqual(940);
       expect(store.page?.messages[5].id).assertEqual(reading); expect(store.page?.messages[5].revision).assertEqual(2);
       expect(store.page?.messages[939].seq).assertEqual('1041'); expect(store.page?.before).assertEqual(before);
       await store.open(ROOM);
@@ -904,7 +1047,7 @@ export default function chatStoreTests(): void {
     });
     it('an_early_topic_keeps_its_reply_count_after_a_visit_and_counts_replies_that_arrived_meanwhile', 0, async () => {
       const server = new ChatHistoryServer();
-      server.disk = new ChatHistoryPreferences(new ChatPreferencesStore()); server.deepen(1000, 'x'.repeat(8000));
+      server.deepen(1000, 'x'.repeat(8000));
       const root = historyRows(106)[0].id;
       server.reply(root, 1001);
       const store = await server.open(8);
@@ -913,6 +1056,7 @@ export default function chatStoreTests(): void {
       await store.open(ROOM, root); await store.open(ROOM, '', true);
       expect(count()).assertEqual(1);
       await store.open(ROOM, root); await store.receive(server.reply(root, 1002), '1001'); await store.open(ROOM, '', true);
+      await whenChatChanges(store, (): boolean => count() === 2);
       expect(count()).assertEqual(2);
     });
     it('returning_from_a_topic_shows_only_the_latest_page_after_a_gap_a_reset_or_another_visit', 0, async () => {
@@ -1058,22 +1202,22 @@ export default function chatStoreTests(): void {
       await history.receive(ROOM, edit, '10'); expect((await history.page(ROOM, '')).messages[0].content[0].text).assertEqual('edited');
       const deleted = message(); deleted.deleted = true; deleted.revision = 3;
       const tombstone: ChatDeltaBatch = { cursor: '12', changes: [{ type: 'message.deleted', data: { message: deleted } }] };
-      await history.receive(ROOM, tombstone, '11');
+      await history.receive(ROOM, tombstone, '11'); await history.shutdown();
       const restarted = new ChatHistory('account', api, disk, (): boolean => true, (): string => 'next');
       expect((await restarted.offline(ROOM, ''))?.messages[0].deleted).assertTrue();
       const otherAccount = new ChatHistory('other', api, disk, (): boolean => true, (): string => 'next');
       expect(await otherAccount.offline(ROOM, '') === null).assertTrue();
     });
-    it('delta_durable_commit_failure_does_not_publish_or_ack_new_cursor', 0, async () => {
+    it('a_failed_cache_write_keeps_the_previous_file_whole_and_does_not_block_messages', 0, async () => {
       const disk = new ChatMemoryHistory();
       const api = new ChatServerApi(async (path: string, _method: string): Promise<Object> => {
         if (path.endsWith('/snapshot')) { const snap = snapshot(); snap.messages = [message()]; snap.cursor = '10'; return snap; } return [message()];
       });
-      const history = new ChatHistory('account', api, disk, (): boolean => true, (): string => 'generation'); await history.page(ROOM, '', '', true);
+      const history = new ChatHistory('account', api, disk, (): boolean => true, (): string => 'generation'); await history.page(ROOM, '', '', true); await history.flush();
       disk.fail = true; const edited = message(); edited.revision = 2;
       const batch: ChatDeltaBatch = { cursor: '11', changes: [{ type: 'message.updated', data: { message: edited } }] };
-      let rejected = false; try { await history.receive(ROOM, batch, '10'); } catch (_) { rejected = true; }
-      expect(rejected).assertTrue(); expect(history.cursor(ROOM)).assertEqual('10');
+      await history.receive(ROOM, batch, '10'); await history.flush();
+      expect(history.cursor(ROOM)).assertEqual('11'); expect(Array.from(disk.states.values())[0].cursor).assertEqual('10');
     });
     it('explicit_lost_membership_purges_durable_room_before_offline_read', 0, async () => {
       const disk = new ChatMemoryHistory(); let revoked = false;

@@ -6,7 +6,7 @@ import { createChatAuthenticatedRequest } from './chat/ChatAuthenticatedRequest'
 import { ChatServerApi } from './chat/ChatServerApi';
 import { ChatStore } from './chat/ChatStore';
 import { ChatOutbox } from './chat/ChatOutbox';
-import { ChatHistory, ChatHistoryPreferences } from './chat/ChatHistory';
+import { ChatHistory, ChatHistoryStorage } from './chat/ChatHistory';
 import { ChatRosterPreferences } from './chat/ChatRosterCache';
 import { ChatSubscription } from './chat/ChatSubscription';
 
@@ -16,6 +16,7 @@ export class CloudChatRuntime {
   api: ChatServerApi | null = null;
   private auth: AuthStore;
   private storage: SecureStore;
+  private history: ChatHistoryStorage;
   private generation: number = 0;
   private navigationOwner: number = 0;
   private epoch: number = -1;
@@ -30,8 +31,8 @@ export class CloudChatRuntime {
   private closeTail: Promise<void> = Promise.resolve();
   private listeners: Set<() => void> = new Set();
   private readonly attachmentLabel: () => string;
-  constructor(auth: AuthStore, storage: SecureStore, attachmentLabel: () => string) {
-    this.auth = auth; this.storage = storage;
+  constructor(auth: AuthStore, storage: SecureStore, history: ChatHistoryStorage, attachmentLabel: () => string) {
+    this.auth = auth; this.storage = storage; this.history = history;
     this.attachmentLabel = attachmentLabel;
   }
   onChanged(listener: () => void): () => void {
@@ -82,7 +83,7 @@ export class CloudChatRuntime {
     const api = new ChatServerApi(createChatAuthenticatedRequest(this.auth, AppConfig.chatApiBaseUrl, current));
     const store = new ChatStore(owner, api, new ChatOutbox(this.storage), this.attachmentLabel);
     store.attachRoster(new ChatRosterPreferences(this.storage));
-    store.attachHistory(new ChatHistory(owner, api, new ChatHistoryPreferences(this.storage), current,
+    store.attachHistory(new ChatHistory(owner, api, this.history, current,
       (): string => util.generateRandomUUID()));
     try {
       await store.restore();
@@ -121,7 +122,10 @@ export class CloudChatRuntime {
     this.syncSocket((): boolean => generation === this.generation && owner === this.ownerKey()
       && epoch === this.auth.sessionEpoch);
   }
-  setForeground(foreground: boolean): void { this.foreground = foreground; this.setVisible(this.visible); }
+  setForeground(foreground: boolean): void {
+    this.foreground = foreground; this.setVisible(this.visible);
+    if (!foreground) void this.store?.saveHistory();
+  }
   private syncSocket(current: () => boolean): void {
     const store = this.store;
     const page = store?.page;
