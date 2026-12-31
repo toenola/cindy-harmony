@@ -70,3 +70,20 @@ test('an interrupted question awaiting an answer does not show an exit banner', 
   const session=models.parseSession({activeTurnStartedAt:9,interruptedTurnStartedAt:9,interruptedAwaitingAnswerAt:9})
   assert.equal(tail.deriveSessionTailPresentation([],session,'',false,false,false,false,[]),null)
 })
+
+function denseTaskPage() {
+  const methods = read('pages/TaskPage').match(/  private (?:historyPreviewLines|workRhythm)\([\s\S]*?\n  }/g)
+  const Page = Function('historyWorkPreviewLines', 'projectWorkRhythm',
+    stripTypeScriptTypes('class Page {\n' + methods.join('\n') + '\n}', {mode:'transform'}) + ';return Page')(
+    api(['messages/WorkGroupPresentation'],'historyWorkPreviewLines',models).historyWorkPreviewLines,
+    api(['messages/WorkRhythmPresentation'],'projectWorkRhythm',models).projectWorkRhythm)
+  return Object.assign(new Page(), { historyPresentations: () => [{lines:many}] })
+}
+
+test('task page previews a dense phase without expanding its steps as arguments', () => {
+  assert.equal(denseTaskPage().historyPreviewLines({}).length, api(['messages/WorkGroupPresentation'],'WORK_PREVIEW_LIMIT').WORK_PREVIEW_LIMIT)
+})
+
+test('task page counts every step in a dense phase', () => {
+  assert.equal(denseTaskPage().workRhythm({children:[{type:'work_group'}]}).totalSteps, many.length)
+})

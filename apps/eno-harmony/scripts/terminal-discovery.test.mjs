@@ -223,3 +223,14 @@ test('terminal clipboard cancellation preserves the draft and never writes to a 
   assert.equal(view.draft,'first')
   assert.equal(f.calls.some(r=>r.op==='write'),false)
 })
+
+test('secure multiline input exits privacy mode only on successful submission with a key', async () => {
+  const page = await readFile(new URL('../entry/src/main/ets/pages/TerminalPage.ets',import.meta.url),'utf8')
+  const method = page.match(/  private async sendDraft\([\s\S]*?\n  }/)[0]
+  const Page = Function(stripTypeScriptTypes('class Page {\n'+method+'\n}',{mode:'transform'})+';return Page')()
+  for (const [key, sent] of [['',true],['\r',false],['\r',true]]) {
+    const view = Object.assign(new Page(), {secure:true,draft:'a\nb',session:{sendDraft:async()=>sent}})
+    await view.sendDraft(view.draft,key)
+    assert.equal(view.secure, !(sent && key))
+  }
+})

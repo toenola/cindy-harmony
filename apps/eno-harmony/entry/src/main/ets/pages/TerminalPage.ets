@@ -102,6 +102,7 @@ struct TerminalPage {
         preview, $r('app.string.v171_terminal_send'), $r('app.string.v160_action_cancel')));
       return accepted && this.active && pending === this.draft;
     });
+    if (sent && key.length > 0) this.secure = false;
     if (sent && pending === this.draft) {
       this.draft = '';
       this.ctrl = false;

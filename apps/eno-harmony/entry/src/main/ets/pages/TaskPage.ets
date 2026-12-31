@@ -8173,14 +8173,18 @@ export struct TaskPageContent {
 
   private historyPreviewLines(item: RenderItem): Record<string, Object>[] {
     const lines: Record<string, Object>[] = [];
-    for (const work of this.historyPresentations(item)) lines.push(...work.lines);
+    for (const work of this.historyPresentations(item)) {
+      for (const line of work.lines) lines.push(line);
+    }
     return historyWorkPreviewLines(lines);
   }
 
   private workRhythm(item: RenderWorkGroupItem): WorkRhythmPresentation {
     return projectWorkRhythm(item, (phase: RenderWorkGroupItem): Record<string, Object>[] => {
       const lines: Record<string, Object>[] = [];
-      for (const work of this.historyPresentations(phase)) lines.push(...work.lines);
+      for (const work of this.historyPresentations(phase)) {
+        for (const line of work.lines) lines.push(line);
+      }
       return lines;
     });
   }

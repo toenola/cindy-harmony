@@ -1278,6 +1278,9 @@ export class InputQueueStore {
     for (const bubble of visible) {
       bubble.deliveryState = this.getInputDeliveryState(sessionId, bubble.clientId, ownerDeviceId);
       bubble.deliveryRetryAllowed = this.canRetryInputDelivery(sessionId, bubble.clientId, ownerDeviceId);
+      if (bubble.phase === 'failed' && bubble.deliveryState === 'unknown' && !bubble.deliveryRetryAllowed) {
+        bubble.errorText = '';
+      }
       bubble.deliveryCheckAndRetry = this.showDeliveryCheckAndRetry(ownerDeviceId, sessionId, bubble.clientId);
     }
     return visible;

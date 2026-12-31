@@ -374,7 +374,7 @@ async function reviewedQueue(deliveryStatus) {
       if (options.channel === 'maker:input:get-projection') {
         reads++
         if (deliveryStatus) {
-          const deliveryReceipts = options.args[1].deliveryClientIds.map(clientId => ({ clientId, state: deliveryStatus }))
+          const deliveryReceipts = (options.args[1]?.deliveryClientIds ?? []).map(clientId => ({ clientId, state: deliveryStatus }))
           return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue, inputDeliveryVersion: 1, deliveryReceipts } } }
         }
       } else if (options.channel === 'maker:input:remove') {
@@ -698,7 +698,7 @@ function relayRequest(sharedTaskTransport = '') {
   return {
     result,
     id, receive,
-    lost: (code, count, src) => receive('relay-error', src, { code, dst: 'a', neverWritten: count === null ? undefined : count === 0 ? {} : { [id]: count } }),
+    lost: (code, count, src) => receive('relay-error', src, { code, message: code, dst: 'a', neverWritten: count === null ? undefined : count === 0 ? {} : { [id]: count } }),
     unreachable: src => receive('relay-error', src, { code: 'PEER_UNREACHABLE', dst: 'a' }),
     answer: () => receive('invoke-result', 'a', { ok: true, result: 'accepted' }),
   }
@@ -783,6 +783,7 @@ for (const code of ['DEVICE_OFFLINE','PEER_UNREACHABLE']) {
     const send = run.queue.enqueueText('a', run.session, 'draft', [], 'guest')
     request.lost(code, 0)
     await assert.rejects(send)
+    assert.equal(run.queue.getBubbles('a-session', 'a')[0].errorText, '')
     assert.ok(run.reads() > 0)
     run.offline()
     run.holdNextSend(undefined)
@@ -819,4 +820,20 @@ test('the guest socket cannot attest non-delivery once any bytes reach the chann
     assert.equal(written > 0,mode !== 'none')
     await assert.rejects(request.result,{inFlight:mode !== 'none'})
   }
+})
+
+test('a guest resends once with the original id after a delivery-aware host reports a miss', async t => {
+  const run = await reviewedQueue('unknown')
+  t.after(() => run.queue.clearAll())
+  await run.queue.refresh('a', 'a-session')
+  const request = relayRequest('agent-net')
+  run.holdNextSend(request.result)
+  const send = run.queue.enqueueText('a', run.session, 'draft', [], 'guest')
+  request.lost('DEVICE_OFFLINE', 0)
+  await assert.rejects(send)
+  run.offline()
+  run.holdNextSend(undefined)
+  await run.recover()
+  await run.queue.resyncDevice('a')
+  assert.deepEqual(run.writes, ['guest', 'guest'])
 })
