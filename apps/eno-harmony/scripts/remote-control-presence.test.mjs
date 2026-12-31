@@ -29,7 +29,7 @@ const build = (source, dependencies, exports) => Function(...Object.keys(depende
 const clientPath = 'core/device-link/DlClient'
 const appPath = 'core/AppServices'
 const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SerializedComposerDocument } = build(
-  paths.concat(['core/device-link/ReadPresence', 'core/shared-tasks/SharedCooldown',
+  paths.concat(['core/device-link/ReadPresence', 'core/shared-tasks/SharedCooldown', 'core/tasks/TaskReadState',
     'core/messages/RemoteReadRetries', 'core/messages/PersistentInputOutbox', 'core/messages/InputDeliveryProjection',
     'core/messages/UsageLimitWait', 'core/messages/InputLanguage', 'core/messages/ComposerDocument', 'core/messages/InputQueueStore'])
     .map(path => clean(read(path))).join('\n') + '\n' +
@@ -38,11 +38,16 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
   clean(extract(clientPath, 'export class DlEvents', 'export class DlClientOptions')) +
   clean(extract(clientPath, 'export function isSafeUnsentDlError', '/**')) +
   clean(extract('core/device-link/InvokeScheduler', 'export function invokePhysicalPeerId', '\n}')) + '\n}\n' +
+  extract(clientPath, 'const SESSION_READS', 'const READ_BUFFER_BYTES') +
+  extract(clientPath, 'class PendingRequest', 'export class DlClient') +
+  extract(clientPath, 'class InvokePayloadForSend', '\n}') + '\n}\n' +
   'class PresenceClient {\n' +
-  methods(clientPath, ['handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
+  methods(clientPath, ['handleFrame', 'handleRelayError', 'handleInvokeResult', 'requestEnvelope', 'sendEnvelope',
+    'nextId', 'nextSeq', 'clearTimer', 'takePending', 'handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
   'class PresenceApp {\n' + methods(appPath, ['onLocalNetworkChanged', 'buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
   {
     ...homeActions,
+    isControllerCoalescibleListingChannel: () => false,
     hilog: { info() {}, warn() {} },
     DOMAIN: 0,
     TAG: '',
@@ -344,7 +349,7 @@ test('closing a revoked shared scope clears its task while keeping the owner tas
   assert.deepEqual(closed, [[peer, 'link-closed', 'ACCESS_REVOKED']])
 })
 
-async function reviewedQueue() {
+async function reviewedQueue(deliveryStatus) {
   const files = new Map()
   const queue = new InputQueueStore({
     mkdir() {}, list: () => [], readText: path => files.get(path),
@@ -366,8 +371,13 @@ async function reviewedQueue() {
     connectionIdentity: () => 'owner-link',
     async invoke(_peer, options) {
       options.preSend?.()
-      if (options.channel === 'maker:input:get-projection') reads++
-      else if (options.channel === 'maker:input:remove') {
+      if (options.channel === 'maker:input:get-projection') {
+        reads++
+        if (deliveryStatus) {
+          const deliveryReceipts = options.args[1].deliveryClientIds.map(clientId => ({ clientId, state: deliveryStatus }))
+          return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue, inputDeliveryVersion: 1, deliveryReceipts } } }
+        }
+      } else if (options.channel === 'maker:input:remove') {
         removals.push(options.args[1])
         pendingQueue = pendingQueue.filter(row => row.clientId !== options.args[1])
         if (removeReply) return removeReply
@@ -675,4 +685,60 @@ test('the offline queue delete action is enabled only for a locally owned failed
     upload.finish()
     run.queue.clearAll()
   }
+})
+
+function relayRequest() {
+  let id
+  const client = Object.assign(new PresenceClient(), {
+    status: 'online', requestSeq: 0, pending: new Map(),
+    ws: { send(text) { id = JSON.parse(text).id; return true } },
+  })
+  const result = client.requestEnvelope('invoke', 'a', 'maker:input:enqueue', [], 30000)
+  const receive = (kind, src, payload) => client.handleFrame(JSON.stringify({ v: 1, id, kind, src, payload }))
+  return {
+    result,
+    unreachable: src => receive('relay-error', src, { code: 'PEER_UNREACHABLE', dst: 'a' }),
+    answer: () => receive('invoke-result', 'a', { ok: true, result: 'accepted' }),
+  }
+}
+
+test('an unreachable relay keeps the queued message locally until the host confirms it was not received', async t => {
+  const run = await reviewedQueue('unknown')
+  t.after(() => run.queue.clearAll())
+  const request = relayRequest()
+  run.holdNextSend(request.result)
+  const send = run.queue.enqueueText('a', run.session, 'draft', [], 'local')
+  request.unreachable()
+  assert.equal(await send, 'local')
+  assert.equal(run.queue.getBubbles('a-session', 'a')[0]?.phase, 'connection-waiting')
+  assert.equal(run.queue.hasBackgroundSend(), true)
+  run.offline()
+  run.holdNextSend(undefined)
+  await run.recover()
+  assert.deepEqual(run.writes, ['local', 'local'])
+  assert.equal(run.queue.hasBackgroundSend(), false)
+})
+
+test('peer-sourced unreachable frames cannot settle the pending request', async () => {
+  const request = relayRequest()
+  request.unreachable('a')
+  request.answer()
+  assert.equal((await request.result).payload.result, 'accepted')
+})
+
+test('shared tasks distinguish a connection failure from a confirmed offline host', async () => {
+  const { sharedTaskFailure, Panel } = build(
+    ['core/tasks/TaskModels', 'core/shared-tasks/SharedCooldown', 'core/shared-tasks/SharedTaskModels']
+      .map(path => clean(read(path))).join('\n') +
+    '\nclass Panel {\n' + methods('components/shared-tasks/SharedTasksPanel', ['transportIssue']) + '\n}',
+    { $r: key => key.slice('app.string.'.length) }, 'sharedTaskFailure, Panel')
+  const panel = Object.assign(new Panel(), { labels: { issue: () => 'failed' } })
+  const request = relayRequest()
+  request.unreachable()
+  panel.issue = await request.result.catch(sharedTaskFailure)
+  const resource = panel.transportIssue()
+  const strings = JSON.parse(readFileSync(new URL('../resources/base/element/string.json', root), 'utf8')).string
+  assert.equal(strings.find(item => item.name === resource)?.value, '无法连接共享服务或房主电脑，请检查网络后重试')
+  panel.issue = sharedTaskFailure({ code: 'DEVICE_OFFLINE' })
+  assert.equal(panel.transportIssue(), 'v151_shared_host_offline')
 })

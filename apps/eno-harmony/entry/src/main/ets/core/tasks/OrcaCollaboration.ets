@@ -86,7 +86,8 @@ export function parseOrcaWorkers(value: Object | undefined, leadDevice: string):
   return workers;
 }
 
-const ORCA_WORKER_START_TIMEOUT_MS = 65000;
+export const ORCA_WORKER_START_TIMEOUT_MS = 120000;
+const ORCA_DISPATCH_TIMEOUT_MS = 65000;
 
 class OrcaRejection extends Error {}
 
@@ -381,7 +382,7 @@ export class OrcaCollaboration {
     try {
       if (action === 'end') await this.invoke(device, 'maker:session:disable-orca', [lead], 15000, active);
       else if (action === 'dispatch') await this.invoke(device, 'maker:worker:dispatch-ui-assignment',
-        [lead, worker.leadSideSessionId, patch['task'], patch['snapshot'], false], ORCA_WORKER_START_TIMEOUT_MS, active);
+        [lead, worker.leadSideSessionId, patch['task'], patch['snapshot'], false], ORCA_DISPATCH_TIMEOUT_MS, active);
       else await this.invoke(device, 'maker:worker:' + action, [request], 15000, active);
     } catch (error) {
       if (!orcaReplyLost(error as Error)) throw error as Error;

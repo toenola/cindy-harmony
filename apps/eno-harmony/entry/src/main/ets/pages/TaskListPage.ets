@@ -5689,7 +5689,6 @@ struct TaskListPage {
     const live = app.tasks.isSessionStarting(row.session.id, row.deviceId)
       ? null : app.tasks.getLiveActivity(row.session.id, row.deviceId);
     facts.policy = live?.turnInboxPolicy || row.session.lastTurnInboxPolicy;
-    if (live?.phase === 'running') facts.autoRunStartedAtMs = live.autoRunStartedAtMs;
     facts.automation = this.inboxAutomation.get(row.key) ?? this.inboxAutomation.get(canonical);
     return facts;
   }

@@ -4540,6 +4540,10 @@
       "value": "分享者的電腦目前離線。請等它上線後再試。"
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "不能連共享服務或房主之機，請察網路後再試"
+    },
+    {
       "name": "v151_shared_update",
       "value": "此共享任務使用 Agent-Net。請更新應用程式後再進入。"
     },

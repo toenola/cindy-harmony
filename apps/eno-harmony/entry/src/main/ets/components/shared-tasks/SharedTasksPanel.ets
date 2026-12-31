@@ -25,6 +25,7 @@ export struct SharedTasksPanel {
   private transportIssue(): Resource | string {
     switch (this.issue) {
       case 'host-offline': return $r('app.string.v151_shared_host_offline');
+      case 'connection-failed': return $r('app.string.v171_shared_connection_failed');
       case 'agent-net-update': return $r('app.string.v151_shared_update');
       case 'agent-net-required': return $r('app.string.v151_shared_required');
       case 'legacy-blocked': return $r('app.string.v151_shared_legacy_blocked');

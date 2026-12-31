@@ -90,7 +90,6 @@ export interface InboxTaskSignals {
   teammate: boolean
   projectMuted: boolean
   turnInboxPolicy?: string
-  autoRunStartedAtMs?: number
   autoRuns?: AutoRunTiming[]
 }
 export function taskInboxSection(task: InboxTaskState, signals: InboxTaskSignals, nowMs: number): string | null
@@ -102,7 +101,6 @@ export interface InboxOwner {
   workingDir: string
 }
 export function isTeammateOwnInboxTask(session: InboxOwner): boolean
-export function parseAutoRunStartedAt(value: Object | undefined): number | undefined
 export interface InboxActivityTimes {
   lastActivityAt?: string | null
   userSendAt: string | null

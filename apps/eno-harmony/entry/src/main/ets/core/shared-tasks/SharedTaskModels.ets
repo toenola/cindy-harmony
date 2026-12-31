@@ -99,6 +99,7 @@ export function sharedTaskFailure(error: Object): string {
   const row = recordOrEmpty(error), code = sharedCommandCode(error), status = readNum(row, 'status', 0);
   if ((status === 404 && code === 'NOT_FOUND') || /^(DEVICE_LINK_)?ACCESS_REVOKED$/.test(code) || code === 'SHARED_TASK_CLOSED') return 'ended';
   if (code === 'DEVICE_OFFLINE') return 'host-offline';
+  if (code === 'NOT_CONNECTED') return 'connection-failed';
   if (code === 'AGENT_NET_ENGINE_REQUIRED') return 'agent-net-update';
   if (code === 'AGENT_NET_SHARING_RETIRED') return 'agent-net-required';
   if (code === 'AGENT_NET_SHARING_ROUTE_REQUIRED') return 'legacy-blocked';

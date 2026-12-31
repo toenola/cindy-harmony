@@ -11,12 +11,12 @@ const clean = source => source.replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?
 const build = (paths, deps, output) => Function(...Object.keys(deps),
   stripTypeScriptTypes(paths.map(path => clean(read(path))).join('\n')) + '\nreturn ' + output)(...Object.values(deps))
 const channels = { SESSION_ACTIVITY: 'activity', SESSIONS_PATCHED: 'patch', MAKER_LIST_ACTIVE: 'active' }
-const { TaskStore, parseSession, inboxGroup, inboxActivity, InboxSignals, liveActivityKey } = build(
+const { TaskStore, parseSession, inboxGroup, inboxActivity, inboxSections, InboxSignals, liveActivityKey } = build(
   ['core/tasks/ModelSpeed', 'core/tasks/ErrorAttention', 'core/tasks/TaskModels', 'core/tasks/TaskOrcaVisibility',
     'core/tasks/TaskReadState', 'core/tasks/TaskStore', 'pages/HomeTaskProjection'],
   { ...homeActions, autoRunHoldUntil, DlChannels: channels, DlInvokeOptions: class {},
     taskVisibleInTaskList: () => true, taskActivityAt: session => session.lastActivityAt || session.userSendAt || session.updatedAt },
-  '{ TaskStore, parseSession, inboxGroup, inboxActivity, InboxSignals, liveActivityKey }')
+  '{ TaskStore, parseSession, inboxGroup, inboxActivity, inboxSections, InboxSignals, liveActivityKey }')
 
 const key = liveActivityKey('pc', 'task')
 function setup(row = {}) {
@@ -106,26 +106,35 @@ test('losing the computer drops the starting mark but keeps the group until fres
   }
 })
 
-test('the automatic run start is read from pushes and snapshots and survives a detail update', async () => {
+test('running snapshots preserve live details and can start a task without a push', async () => {
   const app = setup()
-  app.activity({ phase: 'running', compactDetail: 'Reading', autoRunStartedAtMs: 5 })
-  assert.equal(app.tasks.getLiveActivity('task', 'pc').autoRunStartedAtMs, 5)
-  await app.snapshot([{ sessionId: 'task', isTurnRunning: true, activityPhase: 'running', activityAutoRunStartedAtMs: 7 }])
-  const live = app.tasks.getLiveActivity('task', 'pc')
-  assert.deepEqual([live.autoRunStartedAtMs, live.compactDetail], [7, 'Reading'])
+  const running = [{ sessionId: 'task', isTurnRunning: true, activityPhase: 'running' }]
+  await app.snapshot(running)
+  assert.equal(app.tasks.getLiveActivity('task', 'pc').phase, 'running')
   app.activity({ phase: 'running', compactDetail: 'Reading' })
-  assert.equal(app.tasks.getLiveActivity('task', 'pc').autoRunStartedAtMs, undefined)
+  await app.snapshot(running)
+  assert.equal(app.tasks.getLiveActivity('task', 'pc').compactDetail, 'Reading')
 })
 
-test('a background automatic run keeps the task in its group and position', () => {
+test('an automatic run moves to working and returns to its original pending position', () => {
   const now = Date.parse('2026-01-01T12:00:00Z')
-  const session = parseSession({ id: 'task', status: 'active', inboxHandledAt: null, createdAt: '2026-01-01T00:00:00Z',
-    lastActivityAt: '2026-01-01T08:00:00Z', updatedAt: '2026-01-01T11:59:00Z' })
-  const signals = Object.assign(new InboxSignals(), { status: 'running' })
-  assert.equal(inboxGroup(session, signals, now), 'working')
-  signals.autoRunStartedAtMs = Date.parse('2026-01-01T11:00:00Z')
-  assert.equal(inboxGroup(session, signals, now), 'pending')
-  assert.equal(inboxActivity(session), '2026-01-01T08:00:00Z')
+  const entry = (id, hour) => ({ key: id, session: parseSession({ id, status: 'active', inboxHandledAt: null,
+    lastActivityAt: '2026-01-01T' + hour + ':00:00Z', updatedAt: '2026-01-01T11:59:00Z' }) })
+  const task = entry('task', '08')
+  const entries = [task, entry('newer', '09'), entry('older', '07')]
+  const signals = Object.assign(new InboxSignals(), { policy: 'silent', automation: { autoRuns: [{ nextFireAt: now + 86400000 }] } })
+  const groups = status => {
+    signals.status = status
+    return inboxSections(entries, now, row => row === task ? signals : new InboxSignals())
+      .slice(0, 2).map(section => section.rows.map(row => row.key))
+  }
+  const pending = [['newer', 'task', 'older'], []]
+  assert.deepEqual(groups('time'), pending)
+  assert.deepEqual(groups('running'), [['newer', 'older'], ['task']])
+  assert.deepEqual(groups('done'), pending)
+  assert.deepEqual(groups('waiting'), pending)
+  assert.deepEqual(groups('error'), pending)
+  assert.equal(inboxActivity(task.session), '2026-01-01T08:00:00Z')
   assert.equal(inboxActivity(parseSession({ createdAt: 'created', lastActivityAt: null, updatedAt: 'updated' })), 'created')
   assert.equal(inboxActivity(parseSession({ createdAt: 'created', updatedAt: 'updated' })), 'updated')
 })

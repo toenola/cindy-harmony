@@ -773,7 +773,9 @@ export class DlClient {
 
   private handleRelayError(env: Envelope): void {
     const p = this.payloadObj(env);
-    const code = this.readStr(p, 'code');
+    const relayCode = this.readStr(p, 'code');
+    if (relayCode === 'PEER_UNREACHABLE' && env.src) return;
+    const code = relayCode === 'PEER_UNREACHABLE' ? 'NOT_CONNECTED' : relayCode;
     const message = this.readStr(p, 'message');
     const req = this.takePending(env.id);
     if (req !== undefined) {

@@ -1533,6 +1533,7 @@
     {"name": "v151_trust_share_action", "value": "Trust this share"},
     {"name": "v151_trust_share_confirm", "value": "Confirm trust"},
     {"name": "v151_shared_host_offline", "value": "The host computer is offline. Try again when it is back online."},
+    {"name": "v171_shared_connection_failed", "value": "Cannot connect to the sharing service or the host computer. Check your network and try again."},
     {"name": "v151_shared_update", "value": "This shared task uses Agent-Net. Update the app to enter it."},
     {"name": "v151_shared_required", "value": "This task requires Agent-Net. Check Connection Settings and try again."},
     {"name": "v151_shared_legacy_blocked", "value": "Your current connection settings or relay block the legacy channel used by this task."},

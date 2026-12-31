@@ -6024,6 +6024,10 @@
       "value": "Der Computer der freigebenden Person ist offline. Versuchen Sie es erneut, sobald er online ist."
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "Keine Verbindung zum Freigabedienst oder zum Computer des Hosts möglich. Prüfe dein Netzwerk und versuche es erneut."
+    },
+    {
       "name": "v151_shared_update",
       "value": "Diese geteilte Aufgabe verwendet Agent-Net. Aktualisieren Sie die App, bevor Sie sie öffnen."
     },

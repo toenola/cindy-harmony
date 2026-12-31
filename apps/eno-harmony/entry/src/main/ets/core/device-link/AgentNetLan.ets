@@ -16,7 +16,15 @@ export class AgentNetLan implements NativeLan {
   private peers: Map<string, mdns.LocalServiceInfo> = new Map();
   private refresh: number = -1;
 
-  constructor(context: common.Context) { this.context = context; }
+  foreground: () => boolean;
+  onForeground: (listener: (active: boolean) => void) => Subscription;
+
+  constructor(context: common.Context, foreground: () => boolean,
+    onForeground: (listener: (active: boolean) => void) => Subscription) {
+    this.context = context;
+    this.foreground = foreground;
+    this.onForeground = onForeground;
+  }
 
   addListener(name: string, receive: (event: LanEvent) => void): Subscription {
     this.receive = receive;
@@ -37,6 +45,7 @@ export class AgentNetLan implements NativeLan {
   }
 
   async startLan(port: number, txt: string): Promise<string> {
+    if (this.name) void this.stopLan(this.name).catch((): void => {});
     const id = 'cindy-' + util.generateRandomUUID();
     this.name = id;
     this.port = port;
@@ -84,6 +93,14 @@ export class AgentNetLan implements NativeLan {
     });
     if (id === this.name) this.published = service;
     else await mdns.removeLocalService(this.context, service);
+  }
+
+  withdrawLan(id: string): Promise<void> {
+    const next = this.publishing.then(async (): Promise<void> => {
+      if (id === this.name) await this.unpublish();
+    });
+    this.publishing = next.catch((): void => {});
+    return next;
   }
 
   private async unpublish(): Promise<void> {

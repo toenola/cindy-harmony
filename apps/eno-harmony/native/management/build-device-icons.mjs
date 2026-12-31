@@ -21,7 +21,7 @@ function save(id, body, viewBox = '0 0 24 24') {
     `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 ${width} ${height}">${placed}</svg>\n`);
 }
 
-const line = d => `<path d="${d}" fill="none" stroke="#000000" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const line = d => `<path d="${d}" fill="none" fill-opacity="0" stroke="#000000" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"/>`;
 for (const [id, glyph] of Object.entries(DEVICE_HARDWARE_GLYPHS)) {
   save(id, [
     glyph.line ? line(glyph.line) : '',
@@ -42,6 +42,6 @@ const extent = Number((24 / ROLE_SCALE).toFixed(3));
 for (const [id, name] of Object.entries(roles)) {
   const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(readFileSync(lucide + name + '.svg', 'utf8'))[1]
     .replace(/\s+/g, ' ').trim();
-  save(id, `<g fill="none" stroke="#000000" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`,
+  save(id, `<g fill="none" fill-opacity="0" stroke="#000000" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`,
     `${-Number(inset.toFixed(3))} ${-Number(inset.toFixed(3))} ${extent} ${extent}`);
 }

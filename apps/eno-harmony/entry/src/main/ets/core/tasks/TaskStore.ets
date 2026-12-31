@@ -24,7 +24,7 @@ import {
   readStr, readObj, readNum, recordOrEmpty, remoteControlDecision, resolveRemoteControlDecision,
 } from './TaskModels';
 import { CachedTaskListDevice } from './TaskListSnapshotStore';
-import { createSessionStartingTracker, parseAutoRunStartedAt, SessionStartingSink, SessionStartingTracker,
+import { createSessionStartingTracker, SessionStartingSink, SessionStartingTracker,
   setSessionStartingSink, StartingBaseline } from './homeActions';
 
 export class SessionMetaPatch {
@@ -41,7 +41,6 @@ export class SessionLiveActivity {
   compactDetail: string = '';
   completionToken: string = '';
   interactionKind: string = '';
-  autoRunStartedAtMs?: number;
 }
 
 interface IncomingTurn { epoch: number; token: string }
@@ -1002,15 +1001,9 @@ export class TaskStore {
           this.liveActivityBySession.set(key, activity);
           changed = true;
         } else if (current || phase === 'running') {
-          const autoRunStartedAtMs = phase === 'running' ? parseAutoRunStartedAt(row['activityAutoRunStartedAtMs']) : undefined;
-          if (previous?.phase === 'running' && (phase !== 'running' || previous.autoRunStartedAtMs === autoRunStartedAtMs)) continue;
+          if (previous?.phase === 'running') continue;
           const activity = new SessionLiveActivity();
           activity.phase = 'running';
-          activity.autoRunStartedAtMs = autoRunStartedAtMs;
-          if (previous?.phase === 'running') {
-            activity.compactDetail = previous.compactDetail;
-            activity.completionToken = previous.completionToken;
-          }
           this.liveActivityBySession.set(key, activity);
           changed = true;
         } else if (previous?.phase === 'running' || (complete && previous?.phase === 'needs-interaction')
@@ -1393,7 +1386,6 @@ export class TaskStore {
     }
     this.noteIncoming(activityKey, phase, readStr(p, 'completionToken'), previous, attention);
     const policy = phase === 'completed' ? readStr(p, 'turnInboxPolicy') : '';
-    const autoRunStartedAtMs = phase === 'running' ? parseAutoRunStartedAt(p['autoRunStartedAtMs']) : undefined;
     let startingChanged = this.startingBeforeOffline.delete(activityKey);
     if (phase === 'running' || phase === 'needs-interaction') {
       if (this.startingSessions.settle(activityKey)) startingChanged = true;
@@ -1406,7 +1398,7 @@ export class TaskStore {
     } else if ((phase === 'running' || phase === 'needs-interaction' || phase === 'completed' || phase === 'error')
       && (phase === 'error' || previous === undefined || previous.phase !== phase || previous.attention !== attention
         || previous.turnInboxPolicy !== policy || previous.compactDetail !== detail || previous.interactionKind !== interactionKind
-        || previous.completionToken !== readStr(p, 'completionToken') || previous.autoRunStartedAtMs !== autoRunStartedAtMs)) {
+        || previous.completionToken !== readStr(p, 'completionToken'))) {
       const activity = new SessionLiveActivity();
       activity.phase = phase;
       activity.attention = attention;
@@ -1414,7 +1406,6 @@ export class TaskStore {
       activity.compactDetail = detail;
       activity.completionToken = readStr(p, 'completionToken');
       activity.interactionKind = interactionKind;
-      activity.autoRunStartedAtMs = autoRunStartedAtMs;
       if (phase === 'error') {
         activity.errorAttention = errorDeadline(readNum(p, 'lastActivityAtMs', 0),
           this.findSessionById(sessionId, deviceId)?.activeTurnStartedAt ?? 0, previous?.errorAttention);

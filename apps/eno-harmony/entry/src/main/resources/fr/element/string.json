@@ -6024,6 +6024,10 @@
       "value": "L’ordinateur de la personne qui partage est hors ligne. Réessayez lorsqu’il sera en ligne."
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "Impossible de se connecter au service de partage ou à l'ordinateur de l'hôte. Vérifiez votre réseau et réessayez."
+    },
+    {
       "name": "v151_shared_update",
       "value": "Cette tâche partagée utilise Agent-Net. Mettez l’application à jour avant de l’ouvrir."
     },

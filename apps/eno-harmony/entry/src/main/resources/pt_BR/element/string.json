@@ -6024,6 +6024,10 @@
       "value": "O computador de quem compartilhou está offline. Aguarde até ficar online e tente novamente."
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "Não foi possível conectar ao serviço de compartilhamento ou ao computador do anfitrião. Verifique sua rede e tente novamente."
+    },
+    {
       "name": "v151_shared_update",
       "value": "Esta tarefa compartilhada usa Agent-Net. Atualize o aplicativo antes de abri-la."
     },

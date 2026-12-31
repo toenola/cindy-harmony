@@ -1,3 +1,4 @@
+import { Subscription as LanSubscription } from './device-link/portable/discovery';
 import { knownDeviceName } from './tasks/DeviceDisplayName';
 import { preferences } from '@kit.ArkData';
 import { harmonyV12String } from './HarmonyStrings';
@@ -347,7 +348,13 @@ export class AppServices {
         }, (reason: string): void => route.noteAgentNetIdentity(socket, generation, reason),
         (): number => this.lastForegroundAt);
         const context = this.sharedContext;
-        if (context) socket.createLan = (): AgentNetLan => new AgentNetLan(context);
+        if (context) socket.createLan = (): AgentNetLan => new AgentNetLan(context, (): boolean => this.appInForeground,
+          (listener: (active: boolean) => void): LanSubscription => {
+            const remove = this.onModulePush((_device: string, channel: string, payload: Object | undefined): void => {
+              if (channel === 'app-foreground') listener(payload === true);
+            });
+            return { remove: remove };
+          });
         socket.invokeFile = async (device: string, request: Record<string, Object>, check: () => void): Promise<Object | undefined> => {
           const options = new DlInvokeOptions();
           options.channel = 'device-link:file-peer';

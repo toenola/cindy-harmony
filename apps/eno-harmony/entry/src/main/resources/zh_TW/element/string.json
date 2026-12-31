@@ -1554,6 +1554,7 @@
     {"name": "v151_trust_share_action", "value": "信任此分享"},
     {"name": "v151_trust_share_confirm", "value": "確認信任"},
     {"name": "v151_shared_host_offline", "value": "分享者的電腦目前離線。請等它上線後再試。"},
+    {"name": "v171_shared_connection_failed", "value": "無法連接共享服務或房主電腦，請檢查網路後重試"},
     {"name": "v151_shared_update", "value": "此共享任務使用 Agent-Net。請更新應用程式後再進入。"},
     {"name": "v151_shared_required", "value": "此共享任務需要 Agent-Net。請檢查連線設定後再試。"},
     {"name": "v151_shared_legacy_blocked", "value": "目前的連線設定或中繼阻擋了此任務使用舊版通道。"},

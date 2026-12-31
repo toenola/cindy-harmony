@@ -1953,6 +1953,7 @@
     {"name": "v151_trust_share_action", "value": "信任此分享"},
     {"name": "v151_trust_share_confirm", "value": "确认信任"},
     {"name": "v151_shared_host_offline", "value": "分享者的电脑目前离线。请等它上线后再试。"},
+    {"name": "v171_shared_connection_failed", "value": "无法连接共享服务或房主电脑，请检查网络后重试"},
     {"name": "v151_shared_update", "value": "此共享任务使用 Agent-Net。请更新应用后再进入。"},
     {"name": "v151_shared_required", "value": "此共享任务需要 Agent-Net。请检查连接设置后再试。"},
     {"name": "v151_shared_legacy_blocked", "value": "当前连接设置或中转阻止了此任务使用旧版通道。"},

@@ -102,7 +102,7 @@ test('changing quality keeps preferred direct on its recovered TURN route until 
   assert.deepEqual(offers(run), ['direct', 'relay', 'relay', 'direct']);
 });
 
-test('a first-frame timeout retries the same route three times and stopping clears the picture', async () => {
+test('two direct first-frame timeouts switch preferred video to relay and stopping clears the picture', async () => {
   const run = viewer();
   run.init('preferDirect');
   await flush();
@@ -113,7 +113,7 @@ test('a first-frame timeout retries the same route three times and stopping clea
     run.advance(5000);
     if (delay !== null) { run.advance(delay); await flush(); }
   }
-  assert.deepEqual(offers(run), ['direct', 'direct', 'direct', 'direct']);
+  assert.deepEqual(offers(run), ['direct', 'direct', 'relay', 'relay']);
   assert.ok(![...run.timers.values()].some(({delay}) => [1000, 3000, 8000].includes(delay)));
   run.image.src = 'last-image';
   run.video.srcObject = {};

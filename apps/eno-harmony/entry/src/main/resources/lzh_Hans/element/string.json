@@ -6024,6 +6024,10 @@
       "value": "分享者的电脑目前离线。请等它上线后再试。"
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "不能连共享服务或房主之机，请察网络后再试"
+    },
+    {
       "name": "v151_shared_update",
       "value": "此共享任务使用 Agent-Net。请更新应用后再进入。"
     },

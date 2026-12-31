@@ -6024,6 +6024,10 @@
       "value": "Komputer pembagi sedang offline. Coba lagi setelah online."
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "Tidak bisa terhubung ke layanan berbagi atau komputer host. Periksa jaringan lalu coba lagi."
+    },
+    {
       "name": "v151_shared_update",
       "value": "Tugas bersama ini menggunakan Agent-Net. Perbarui aplikasi sebelum membukanya."
     },

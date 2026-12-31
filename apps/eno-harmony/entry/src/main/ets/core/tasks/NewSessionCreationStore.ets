@@ -1,3 +1,4 @@
+import { ORCA_WORKER_START_TIMEOUT_MS } from './OrcaCollaboration';
 import { OrcaWorkerDraft } from './OrcaWorkerCreation';
 import { applyInputLanguage } from '../messages/InputLanguage';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -848,7 +849,8 @@ export class NewSessionCreationStore {
         let failure = atomic ? readStr(atomic, 'orcaError') : '';
         if (!atomic && task.session.orcaRole !== 'lead') {
           try {
-            await this.invoke(task, 'maker:session:enable-orca', [task.sessionId, task.params.orcaEnable]);
+            await this.invoke(task, 'maker:session:enable-orca', [task.sessionId, task.params.orcaEnable],
+              ORCA_WORKER_START_TIMEOUT_MS);
           } catch (error) {
             if (!this.isCurrent(task)) return;
             if (!this.creationReady(task)) throw error as Error;
@@ -1383,6 +1385,7 @@ export class NewSessionCreationStore {
     task: NewSessionCreationTask,
     channel: string,
     args: Object[],
+    timeoutMs?: number,
   ): Promise<Object | undefined> {
     if (this.client === undefined) throw new Error('Device Link 未连接');
     if (this.linkOpener !== undefined) await this.linkOpener(task.deviceId);
@@ -1390,6 +1393,7 @@ export class NewSessionCreationStore {
     const options = new DlInvokeOptions();
     options.channel = channel;
     options.args = args;
+    options.timeoutMs = timeoutMs;
     options.preSend = (): void => {
       if (!this.isCurrent(task)) throw new Error('新任务创建已取消');
       if ((channel === DlChannels.MAKER_CREATE_SESSION || channel === DlChannels.CREATE_AND_ENQUEUE) && task.params.intent !== null) {

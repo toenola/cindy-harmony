@@ -6024,6 +6024,10 @@
       "value": "El ordenador de quien comparte está desconectado. Inténtalo de nuevo cuando vuelva a estar conectado."
     },
     {
+      "name": "v171_shared_connection_failed",
+      "value": "No se puede conectar con el servicio de uso compartido ni con la computadora anfitriona. Revisa tu red y vuelve a intentarlo."
+    },
+    {
       "name": "v151_shared_update",
       "value": "Esta tarea compartida usa Agent-Net. Actualiza la aplicación antes de abrirla."
     },

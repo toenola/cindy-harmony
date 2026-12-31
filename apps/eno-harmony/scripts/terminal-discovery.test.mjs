@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {stripTypeScriptTypes} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {generateKeyPairSync,sign,verify} from 'node:crypto';
 
@@ -103,8 +104,10 @@ test('signed discovery requires live certificate, port, private address, clock a
     if(req.op==='sign')return signText(req.text);
     if(req.op==='verify')return req.key===key&&verify(null,Buffer.from(req.text),keys.publicKey,Buffer.from(req.signature,'base64url'));
   };
-  const lan=discovery({networkId:'net',port:13000,certificateFor:id=>id==='peer'?{networkId:'net',transportKey:'peerKey',signingKey:key}:undefined,
+  const lan=discovery({networkId:'net',port:13000,peers:()=>new Map([['peer','online']]),certificateFor:id=>id==='peer'?{networkId:'net',transportKey:'peerKey',signingKey:key}:undefined,
     onCandidate:(...args)=>candidates.push(args)},command,()=>{},()=>({
+      foreground:()=>true,
+      onForeground:()=>({remove(){}}),
       addListener(name,cb){receive=cb;return {remove(){}}},
       async startLan(port,txt){publication=JSON.parse(txt);return 'one'},
       async stopLan(){stops++}
@@ -129,3 +132,43 @@ test('signed discovery requires live certificate, port, private address, clock a
   assert.equal(candidates.length,1);
   assert.equal(stops,1);
 });
+
+const lanSource=await readFile(new URL('../entry/src/main/ets/core/device-link/AgentNetLan.ets',import.meta.url),'utf8');
+const createLanClass=Function('mdns','util','setInterval','clearInterval',
+  stripTypeScriptTypes(lanSource.replace(/^import .*$/gm,'').replace('export class','class'))+'\nreturn AgentNetLan');
+
+for(const restart of ['port change','background and foreground']){
+  test('discovery releases the previous search when registration overlaps a '+restart,async t=>{
+    const registering=Promise.withResolvers(),release=Promise.withResolvers();
+    let searches=0,seq=0,active=true,foreground;
+    const intervals=new Set();
+    const mdns={
+      createDiscoveryService:()=>({on(){},off(){},startSearchingMDNS(){searches++},stopSearchingMDNS(){searches--}}),
+      async addLocalService(_context,service){
+        if(service.serviceName==='cindy-1'){registering.resolve();await release.promise}
+        return service;
+      },
+      async removeLocalService(){}
+    };
+    const NativeLan=createLanClass(mdns,{generateRandomUUID:()=>String(++seq)},(_fn,ms)=>{
+      assert.equal(ms,5000);
+      const timer=Symbol();
+      intervals.add(timer);
+      return timer;
+    },timer=>intervals.delete(timer));
+    const lan=discovery({networkId:'net',port:13000,peers:()=>new Map([['peer','online']])},
+      req=>req.op==='identity'?{deviceId:'self',transportKey:'key'}:'0123456789abcdef',()=>{},
+      ()=>new NativeLan({},()=>active,listener=>{foreground=listener;return {remove(){}}}));
+    t.after(()=>lan.close());
+    lan.start();
+    await registering.promise;
+    if(restart==='port change')lan.updatePort(13001);
+    else {active=false;foreground(false);active=true;foreground(true)}
+    release.resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(seq,2);
+    assert.deepEqual([searches,intervals.size],[1,1]);
+    lan.close();
+    assert.deepEqual([searches,intervals.size],[0,0]);
+  });
+}

@@ -114,7 +114,6 @@ export class InboxSignals {
   muted: boolean = false;
   policy: string = '';
   automation?: InboxAutomationFacts;
-  autoRunStartedAtMs?: number;
 }
 
 export function inboxAutoRunWakeAt(s: RemoteSession, signals: InboxSignals): number {
@@ -142,7 +141,6 @@ export function inboxGroup(s: RemoteSession, signals: InboxSignals, now: number)
     teammate: isTeammateOwnInboxTask(owner),
     projectMuted: signals.muted,
     turnInboxPolicy: signals.policy || undefined,
-    autoRunStartedAtMs: signals.autoRunStartedAtMs,
     autoRuns: signals.automation?.failed ? undefined : signals.automation?.autoRuns,
   };
   const section = taskInboxSection(task, facts, now);
