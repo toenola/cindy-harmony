@@ -6,7 +6,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
 import { TerminalLine, TerminalSpan, TerminalFrame, TerminalSession, shortcut, terminal } from '../core/device-link/portable/terminal';
-import { uiToast } from '../components/common/UiOverlay';
+import { uiConfirm, uiConfirmCopy, uiToast } from '../components/common/UiOverlay';
 
 const TONES: Record<string, string> = { 'default': '#EBEFF4', 'muted': '#9DA8B8', 'red': '#FF8787', 'green': '#80DBA2',
   'yellow': '#FFD66B', 'blue': '#89B9FF', 'magenta': '#E4A3FC', 'cyan': '#85E4E2' };
@@ -50,7 +50,7 @@ struct TerminalPage {
       if (!this.active) return;
       this.frame = frame;
       if (this.follow) this.getUIContext().postFrameCallback(new TailFrame(this.scroll));
-    });
+    }, harmonyV12String(getContext(this), 'v171_closedIdle'));
     this.unsub.push(app.onModulePush((id: string, channel: string, data: Object | undefined): void => {
       if (!current() || id !== this.device) return;
       if (channel === 'device-link:remote-terminal:event' && data) this.session?.push(data);
@@ -73,8 +73,11 @@ struct TerminalPage {
   }
 
   private sendKey(key: string): void {
-    const text = key === 'ctrlC' ? '' : this.draft;
-    if (this.session?.write(text + shortcut(key))) {
+    if (key !== 'ctrlC' && /[\r\n]/.test(this.draft)) {
+      void this.sendDraft(this.draft, shortcut(key));
+      return;
+    }
+    if (this.session?.write((key === 'ctrlC' ? '' : this.draft) + shortcut(key))) {
       this.draft = '';
       this.ctrl = false;
       this.secure = false;
@@ -92,10 +95,27 @@ struct TerminalPage {
     this.draft = text;
   }
 
+  private async sendDraft(text: string, key: string): Promise<void> {
+    const pending = this.draft;
+    const sent = await this.session?.sendDraft(text, key, this.secure, async (preview: string): Promise<boolean> => {
+      const accepted = await uiConfirm(this.getUIContext(), uiConfirmCopy($r('app.string.v171_confirmMultiline'),
+        preview, $r('app.string.v171_terminal_send'), $r('app.string.v160_action_cancel')));
+      return accepted && this.active && pending === this.draft;
+    });
+    if (sent && pending === this.draft) {
+      this.draft = '';
+      this.ctrl = false;
+    }
+  }
+
   private async pasteInput(): Promise<void> {
+    const epoch = this.session?.inputEpoch();
+    const pending = this.draft;
     try {
       const value = (await pasteboard.getSystemPasteboard().getData()).getPrimaryText();
-      if (this.active && value && this.session?.write(this.draft + value)) this.draft = '';
+      if (this.active && value && pending === this.draft && epoch === this.session?.inputEpoch()) {
+        await this.sendDraft(pending + value, '');
+      }
     } catch (_) { uiToast(this.getUIContext(), harmonyV12String(getContext(this), 'v160_terminal_clipboard')); }
   }
 

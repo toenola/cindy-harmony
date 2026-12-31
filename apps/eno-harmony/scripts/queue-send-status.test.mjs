@@ -213,3 +213,14 @@ test('a run starting with an empty queue or in a conversation that is not open r
   await settle()
   assert.equal(host.reads, 0)
 })
+
+test('live policy refusal suppresses retry and continuation even with a retained draft', t => {
+  const {queue,page}=setup(t)
+  queue.handleProjectionPush({sessionId:'session',pendingQueue:[],error:'Blocked',errorReason:'acp-policy-refusal',
+    errorRetryText:'original'},'pc')
+  assert.equal(page.queueProjectionError,'Blocked')
+  assert.equal(page.queueErrorRetryText,'')
+  queue.handleProjectionPush({sessionId:'session',pendingQueue:[],error:'Blocked',errorReason:'acp-policy-refusal',
+    errorCanContinue:true},'pc')
+  assert.equal(page.queueCanContinueError,false)
+})

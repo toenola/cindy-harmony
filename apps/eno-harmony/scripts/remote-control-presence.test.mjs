@@ -687,16 +687,18 @@ test('the offline queue delete action is enabled only for a locally owned failed
   }
 })
 
-function relayRequest() {
+function relayRequest(sharedTaskTransport = '') {
   let id
   const client = Object.assign(new PresenceClient(), {
-    status: 'online', requestSeq: 0, pending: new Map(),
+    opts: { sharedTaskTransport }, status: 'online', requestSeq: 0, pending: new Map(),
     ws: { send(text) { id = JSON.parse(text).id; return true } },
   })
   const result = client.requestEnvelope('invoke', 'a', 'maker:input:enqueue', [], 30000)
   const receive = (kind, src, payload) => client.handleFrame(JSON.stringify({ v: 1, id, kind, src, payload }))
   return {
     result,
+    id, receive,
+    lost: (code, count, src) => receive('relay-error', src, { code, dst: 'a', neverWritten: count === null ? undefined : count === 0 ? {} : { [id]: count } }),
     unreachable: src => receive('relay-error', src, { code: 'PEER_UNREACHABLE', dst: 'a' }),
     answer: () => receive('invoke-result', 'a', { ok: true, result: 'accepted' }),
   }
@@ -741,4 +743,80 @@ test('shared tasks distinguish a connection failure from a confirmed offline hos
   assert.equal(strings.find(item => item.name === resource)?.value, '无法连接共享服务或房主电脑，请检查网络后重试')
   panel.issue = sharedTaskFailure({ code: 'DEVICE_OFFLINE' })
   assert.equal(panel.transportIssue(), 'v151_shared_host_offline')
+})
+
+for (const code of ['DEVICE_OFFLINE', 'PEER_UNREACHABLE']) {
+  test(code + ' parks an unwritten guest enqueue and resumes the original id', async t => {
+    const run = await reviewedQueue('unknown')
+    t.after(() => run.queue.clearAll())
+    const request = relayRequest('agent-net')
+    run.holdNextSend(request.result)
+    const send = run.queue.enqueueText('a', run.session, 'draft', [], 'guest')
+    request.lost(code, 1)
+    await send
+    assert.equal(run.queue.getBubbles('a-session', 'a')[0]?.phase, 'connection-waiting')
+    run.offline()
+    run.holdNextSend(undefined)
+    await run.recover()
+    assert.deepEqual(run.writes, ['guest', 'guest'])
+  })
+  test(code + ' does not trust empty, missing or mismatched guest counts', async () => {
+    for (const count of [0, null, 2]) {
+      const request = relayRequest('agent-net')
+      request.lost(code, count)
+      await assert.rejects(request.result, { code: 'NOT_CONNECTED', inFlight: true })
+    }
+  })
+}
+test('a guest cannot forge local proof of non-delivery', async () => {
+  const request = relayRequest('agent-net')
+  request.lost('DEVICE_OFFLINE', 1, 'a')
+  await assert.rejects(request.result, { code: 'NOT_CONNECTED', inFlight: true })
+})
+
+for (const code of ['DEVICE_OFFLINE','PEER_UNREACHABLE']) {
+  test(code + ' reconciles uncertain guest delivery before any further write', async t => {
+    const run = await reviewedQueue()
+    t.after(() => run.queue.clearAll())
+    const request = relayRequest('agent-net')
+    run.holdNextSend(request.result)
+    const send = run.queue.enqueueText('a', run.session, 'draft', [], 'guest')
+    request.lost(code, 0)
+    await assert.rejects(send)
+    assert.ok(run.reads() > 0)
+    run.offline()
+    run.holdNextSend(undefined)
+    await run.recover()
+    assert.deepEqual(run.writes, ['guest'])
+  })
+}
+test('a forwarded scoped relay cannot provide a local socket write count', async () => {
+  const request = relayRequest('official-scoped')
+  request.lost('DEVICE_OFFLINE', 1)
+  await assert.rejects(request.result, { code: 'NOT_CONNECTED', inFlight: true })
+})
+
+test('the guest socket cannot attest non-delivery once any bytes reach the channel', async () => {
+  const source = readFileSync(new URL('core/shared-tasks/portable/sharing.js',root),'utf8')
+  const {AgentNetSocket} = await import('data:text/javascript;base64,'+
+    Buffer.from(source+'\nexport { AgentNetSocket }').toString('base64'))
+  for (const mode of ['none','partial','complete']) {
+    const request = relayRequest('agent-net')
+    const frame = {v:1,kind:'invoke',id:request.id,dst:'a',sharedTask:{sharedTaskId:'task',target:{role:'host'}}}
+    const delegation = {kind:'shared-task',resourceId:'task',scope:{memberId:'member'},hostDeviceId:'a',guestDeviceId:'guest',issuerCertificate:{}}
+    const socket = Object.assign(Object.create(AgentNetSocket.prototype), {
+      ownDelegation:delegation,options:{client:{delegation}},writtenRequests:new Set(),sentRequests:new Map(),
+      peers:new Map(),pendingBytes:0,deliver:env=>request.receive(env.kind,env.src,env.payload),
+    })
+    let written = 0
+    const peer = {deviceId:'a',channel:{send(bytes){
+      written = mode === 'partial' ? 1 : bytes.length
+      if (mode === 'partial') throw new Error('channel lost')
+    }}}
+    if (mode === 'partial') assert.throws(()=>socket.write(peer,frame),/channel lost/)
+    if (mode === 'complete') socket.write(peer,frame)
+    socket.reject(frame,'DEVICE_OFFLINE')
+    assert.equal(written > 0,mode !== 'none')
+    await assert.rejects(request.result,{inFlight:mode !== 'none'})
+  }
 })

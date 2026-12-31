@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "Envoyer plusieurs lignes ? Les commandes peuvent s’exécuter immédiatement."
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "Fermé après inactivité"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "Envoyer"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "L’autorisation permanente couvre : {{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": ", "
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "la modification des fichiers dans « {{path}} »"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "l’accès aux fichiers dans « {{path}} » (modifications selon les autorisations actuelles)"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "Fichiers : {{total}}"
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "Ajouter"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "Modifier"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "Supprimer"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "Caractères non affichés : {{hidden}}"
+    },
+    {
+      "name": "v171_details",
+      "value": "Détails"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "Réduire"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "Limite des modèles tiers atteinte"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "Erreur réseau : le service est temporairement injoignable."
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "Le fournisseur de modèles est temporairement saturé et sans capacité disponible. Réessayez plus tard ou changez de modèle."
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} est temporairement saturé et sans capacité disponible. Réessayez plus tard ou changez de modèle."
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "L’exécution a été interrompue et ne reprendra pas automatiquement. Vérifiez les résultats existants, puis poursuivez la conversation d’origine manuellement."
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "L’exécution a été interrompue. En attente du rétablissement de l’ordinateur utilisé ; la conversation d’origine reprendra ensuite."
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "L’exécution a été interrompue. Si elle ne reprend pas automatiquement, vous pouvez poursuivre la conversation d’origine manuellement."
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "D’après une estimation locale, les résultats des outils risquent de faire dépasser la limite de contexte du modèle. Cette requête n’a donc pas été envoyée au modèle. Compactez le contexte et réessayez, ou créez une tâche avec moins de contenu."
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "Le moteur n’a pas pu lire un fichier ou un média de la conversation. Envoyez un message contenant uniquement du texte pour continuer. Si le problème persiste, créez une tâche."
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "Le moteur a refusé ce tour selon sa politique d’accès."
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "Le fournisseur limite le débit des requêtes. Patientez un instant, puis réessayez."
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "Quota ou solde insuffisant sur votre compte de fournisseur de modèles. Vérifiez votre compte."
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "Votre compte {{provider}} n’a plus assez de quota ou de solde. Vérifiez l’état de votre compte."
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "Votre compte actuel chez le fournisseur de modèles n’a pas accès à ce modèle. Changez de modèle ou vérifiez les droits d’accès."
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "Votre compte {{provider}} n’a pas accès à ce modèle. Changez de modèle ou vérifiez vos droits d’accès."
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex a arrêté ce tour après plusieurs compactages sans baisse suffisante de la taille de contexte signalée. La cause reste inconnue. Avant de continuer, vérifiez les messages en attente et consultez l’état des actions externes en lecture seule. En cas de doute, ne les relancez pas."
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex a arrêté ce tour après plusieurs compactages du contexte. Le modèle a changé en cours de tâche. Vous pouvez revenir au modèle initial. Avant de continuer, vérifiez les messages en attente et consultez l’état des actions externes en lecture seule. En cas de doute, ne les relancez pas."
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "Trop de tâches partagées ont été lancées en peu de temps. Réessayez plus tard. Vous pouvez continuer à utiliser les tâches existantes."
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "« {{name}} » n'a pour l'instant aucune source utilisable par cette tâche. Le modèle n'a pas changé."
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "La route sélectionnée n’a pas de source disponible pour le moment. Le message n’a pas été envoyé."
+    },
+    {
+      "name": "v171_off",
+      "value": "Désactivée dans cette route"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "Non connectée, ou ce modèle ne peut pas être choisi pour l'instant"
+    },
+    {
+      "name": "v171_limited",
+      "value": "Quota épuisé"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "Réserve minimale de quota atteinte"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "Quota de ce modèle illisible pour le moment ; rien n’a été envoyé afin de protéger la réserve minimale de quota. Réessayez plus tard"
+    },
+    {
+      "name": "v171_tight",
+      "value": "Son quota de 5 heures est presque plein : ignorée pour l'instant"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "Le message contient des images et cette source ne peut pas les voir"
+    }
+  ]
+}

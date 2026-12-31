@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "여러 줄을 보낼까요? 명령이 바로 실행될 수 있습니다."
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "비활성 상태로 종료됨"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "보내기"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "항상 허용 범위: {{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": ", "
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "“{{path}}” 안의 파일 수정"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "“{{path}}” 안의 파일 접근(수정은 현재 권한에 따름)"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "파일 {{total}}개:"
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "추가"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "수정"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "삭제"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "표시되지 않은 글자 {{hidden}}자"
+    },
+    {
+      "name": "v171_details",
+      "value": "세부 정보"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "접기"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "외부 모델 사용 한도에 도달했습니다"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "네트워크 오류: 서비스에 일시적으로 연결할 수 없습니다."
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "모델 프로바이더가 일시적으로 혼잡해 가용 용량이 없습니다. 잠시 후 다시 시도하거나 다른 모델로 전환하세요."
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}}가 일시적으로 혼잡해 가용 용량이 없습니다. 잠시 후 다시 시도하거나 다른 모델로 전환하세요."
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "실행이 중단되었으며 자동으로 계속되지 않습니다. 기존 결과를 확인한 후 원래 대화를 직접 이어가세요."
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "실행이 중단되었습니다. 실행 중이던 컴퓨터가 복구되기를 기다리고 있으며, 이후 원래 대화를 이어갑니다."
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "실행이 중단되었습니다. 자동으로 계속되지 않으면 원래 대화를 직접 이어갈 수 있습니다."
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "로컬에서 추정한 결과, 도구 결과를 포함하면 모델의 컨텍스트 한도를 초과할 수 있어 이번 요청은 모델에 전송하지 않았습니다. 컨텍스트를 압축한 후 다시 시도하거나 입력을 줄여 새 작업을 시작하세요."
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "엔진이 대화의 파일이나 미디어를 읽지 못했습니다. 텍스트만 보내 대화를 계속하세요. 그래도 실패하면 새 작업을 시작하세요."
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "엔진의 접근 정책에 따라 이번 요청이 거부되었습니다."
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "제공자가 요청 속도를 제한하고 있습니다. 잠시 후 다시 시도하세요."
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "모델 프로바이더 계정의 할당량 또는 잔액이 부족합니다. 프로바이더 계정을 확인하세요."
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "{{provider}} 계정의 할당량 또는 잔액이 부족합니다. 계정 상태를 확인하세요."
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "현재 모델 프로바이더 계정에 이 모델에 대한 접근 권한이 없습니다. 모델을 전환하거나 접근 권한을 확인하세요."
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "현재 {{provider}} 계정에 이 모델에 대한 접근 권한이 없습니다. 모델을 전환하거나 접근 권한을 확인하세요."
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex가 컨텍스트를 반복해서 압축해도 보고된 크기가 충분히 줄지 않아 이번 턴을 자동으로 중단했습니다. 원인은 아직 확인되지 않았습니다. 계속하기 전에 대기 중인 메시지를 확인하고 외부 작업 상태를 읽기 전용으로 조회하세요. 상태가 불분명하면 다시 제출하지 마세요."
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex가 컨텍스트 압축을 반복한 뒤 이번 턴을 중단했습니다. 작업 중 모델이 변경되었으니 원래 모델로 돌아가는 것도 고려해 보세요. 계속하기 전에 대기 중인 메시지를 확인하고 외부 작업 상태를 읽기 전용으로 조회하세요. 상태가 불분명하면 다시 제출하지 마세요."
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "짧은 시간에 너무 많은 공유 작업을 시작했습니다. 잠시 후 다시 시도하세요. 기존 작업은 계속 사용할 수 있습니다."
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "'{{name}}'에 지금 이 작업에서 쓸 수 있는 소스가 없습니다. 모델을 바꾸지 않았습니다."
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "선택한 경로에 지금 사용할 수 있는 소스가 없어 메시지를 보내지 않았습니다."
+    },
+    {
+      "name": "v171_off",
+      "value": "이 라우트에서 꺼짐"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "연결되지 않았거나 지금 이 모델을 선택할 수 없음"
+    },
+    {
+      "name": "v171_limited",
+      "value": "할당량을 다 씀"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "최소 할당량 보존선에 도달했습니다"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "지금 이 모델의 할당량을 읽을 수 없어 최소 할당량 보존을 위해 보내지 않았습니다. 잠시 후 다시 시도하세요"
+    },
+    {
+      "name": "v171_tight",
+      "value": "5시간 할당량이 거의 차서 지금은 쓰지 않음"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "메시지에 이미지가 있는데 이 소스는 이미지를 볼 수 없음"
+    }
+  ]
+}

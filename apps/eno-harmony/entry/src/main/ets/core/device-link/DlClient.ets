@@ -153,6 +153,7 @@ export class DlEvents {
 }
 
 export class DlClientOptions {
+  sharedTaskTransport: string = '';
   readBufferBytes: number = 32 * 1024 * 1024;
   invokeTransfers: InvokeTransfers = createInvokeTransfers(gunzipInvokeResult);
   subscriptionCapabilities: string[] = OWNER_CONTROLLER_CAPABILITIES.slice();
@@ -200,6 +201,7 @@ class LinkOpenRetry {
 }
 
 class PendingRequest {
+  guestSocket?: WsAdapter;
   opening?: LinkOpenRetry;
   resolve: (env: Envelope) => void = () => {
   };
@@ -781,6 +783,13 @@ export class DlClient {
     if (req !== undefined) {
       this.clearTimer(req.timer);
       req.trace?.('relay_error', env.id);
+      if (req.guestSocket && (relayCode === 'DEVICE_OFFLINE' || relayCode === 'PEER_UNREACHABLE')) {
+        const counts = p['neverWritten'] as Record<string, number> | undefined;
+        if (env.src || this.opts.sharedTaskTransport !== 'agent-net' || req.guestSocket !== this.ws || counts?.[env.id] !== 1) {
+          req.reject(new DlError('NOT_CONNECTED', message, true));
+          return;
+        }
+      }
       req.reject(new DlError(code.length > 0 ? code : 'RELAY_ERROR', message));
     }
   }
@@ -1065,6 +1074,7 @@ export class DlClient {
         this.pending.set(id, req);
         // 在进入 send 前先按“可能已发出”处理；即使适配器同步触发 close，
         // failAllPending 也不能把这次写请求误判为可自动重放。
+        if (this.opts.sharedTaskTransport && kind === EnvelopeKind.INVOKE) req.guestSocket = this.ws;
         req.inFlight = true;
         let sent = false;
         try {

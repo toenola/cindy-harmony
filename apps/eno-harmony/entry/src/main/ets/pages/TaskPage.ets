@@ -98,6 +98,7 @@ import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, repla
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
+import { PermissionEvidence, permissionEvidence, modelGroupText } from '../core/messages/portable/taskPresentation';
 import { PermissionRequestCard } from '../components/PermissionRequestCard';
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../components/common/PaneSheetScroll';
 import { paneSheetNodeId, UiPaneSheet } from '../components/common/UiPaneSheet';
@@ -2726,26 +2727,28 @@ export struct TaskPageContent {
     this.queueNetworkRecoveryWaiting = projection.networkRecoveryWaiting;
     const recovery = !this.queueNetworkRecoveryWaiting && hasPendingModelRecovery(projection.autoResumePending);
     const contextOverflow = isAgentContextOverflow(projection.error, projection.errorReason);
-    const guidance = agentErrorGuidance(projection.error, projection.errorReason);
     const session = this.session();
+    const provider = !projection.error || session === undefined ? '' : this.effectiveProviderId(session);
+    const guidance = agentErrorGuidance(projection.error, projection.errorReason, provider, projection.networkRecoveryWaiting,
+      projection.queuedModelUnavailable);
+    const policyRefusal = projection.errorReason === 'acp-policy-refusal';
     const previousError = this.queueProjectionError;
-    this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String('v142_context_overflow')
+    this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String(guidance)
       : projection.errorReason === 'acp-auth-required' && AppServices.instance.pluginEngines.find(this.deviceId, this.composerEngineProvider())?.pluginOwnLogin
         ? this.v12String('v162_boundByokPluginSignIn').replace('{{plugin}}', AppServices.instance.pluginEngines.find(this.deviceId, this.composerEngineProvider())?.name ?? '')
       : projection.errorReason === 'acp-action-required' ? this.pluginActionText(projection.actionMessages, projection.error)
       : projection.piRestoreTimeoutQueued ? this.v12String('v151_pi_restore_timeout_queued')
       : this.piContextReselectionError(projection.error, projection.errorReason)
         ? this.v12String('v151_pi_context_reselect')
-      : guidance ? this.agentErrorGuidanceText(guidance, session === undefined ? '' : this.effectiveProviderId(session),
-        projection.error)
+      : guidance ? this.agentErrorGuidanceText(guidance, provider, projection.error)
       : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
     if (previousError !== this.queueProjectionError || this.queueTailRecoveryId !== projection.tailRecoveryId) this.waitDetailsExpanded = false;
-    this.queueErrorRetryText = recovery || contextOverflow || guidance === 'v151_companion_model_required'
+    this.queueErrorRetryText = recovery || policyRefusal || contextOverflow || guidance === 'v151_companion_model_required'
       ? '' : projection.errorRetryText;
     this.queueTailRecoveryId = projection.tailRecoveryId;
     this.queueRecoveryClientId = projection.recoveryClientId;
     this.queueTailRecoveryAction = projection.tailRecoveryAction;
-    this.queueCanContinueError = !recovery && !contextOverflow && guidance !== 'v151_companion_model_required'
+    this.queueCanContinueError = !recovery && !policyRefusal && !contextOverflow && guidance !== 'v151_companion_model_required'
       && projection.canContinueAfterError
       && projection.pendingQueue.length === 0 && !projection.queueAbortPending
       && !projection.credentialSwitchWaiting
@@ -7367,11 +7370,15 @@ export struct TaskPageContent {
   }
 
   private agentErrorGuidanceText(guidance: string, providerId: string, message: string): string {
-    if (guidance === 'v151_upstream_server_error') {
+    if (guidance === 'v171_modelGroup') return modelGroupText(message, (key: string): string => this.v12String(key));
+    if (guidance === 'v171_acpPolicyRefusal' && message.trim()) return message.trim();
+    if (guidance === 'v151_upstream_server_error' || guidance === 'v171_providerQuotaExhausted'
+      || guidance === 'v171_modelAccessDenied' || guidance === 'v171_overloadBusy') {
       const providerName = providerId ? this.providerModelOptions.find((option: ComposerModelOption): boolean =>
         option.providerId === providerId)?.providerName ?? '' : '';
       const provider = externalErrorProviderName(providerId, providerName);
-      if (provider) return this.v12String('v151_upstream_server_error_provider', provider);
+      if (provider && guidance === 'v151_upstream_server_error') return this.v12String('v151_upstream_server_error_provider', provider);
+      if (provider) return this.v12String(guidance + 'WithProvider').replace('{{provider}}', provider);
     }
     if (guidance === 'v166_group_cooling') {
       return groupCoolingGuidance(message, Date.now(), (ms: number): string => new Date(ms).toLocaleString(),
@@ -7390,7 +7397,7 @@ export struct TaskPageContent {
     if (projection.networkRecoveryWaiting.length > 0 || hasPendingModelRecovery(projection.autoResumePending)) return null;
     return deriveSessionTailPresentation(
       AppServices.instance.messages.getMessages(this.sessionId, this.deviceId),
-      this.session(),
+      this.sessionOpenResolved ? this.session() : undefined,
       projection.error,
       projection.credentialSwitchWaiting,
       this.sessionStreaming,
@@ -11847,8 +11854,7 @@ export struct TaskPageContent {
   sessionTailBanner() {
     if (this.tailPresentation() !== null) {
       Column({ space: 9 }) {
-        Text(this.tailPresentation()?.contextOverflow === true
-          ? $r('app.string.v142_context_overflow') : this.tailPresentation()?.guidance
+        Text(this.tailPresentation()?.guidance
             ? this.agentErrorGuidanceText(this.tailPresentation()?.guidance ?? '', this.tailPresentation()?.providerId ?? '',
               this.tailPresentation()?.text ?? '') : this.tailPresentation()?.text ?? '')
           .fontSize(uiFontSize(12))
@@ -15043,7 +15049,7 @@ export struct TaskPageContent {
       requestId: $$.item.requestId, viewportHeight: this.interactionViewportHeight, paneSurface: this.paneSurface,
       toolName: this.permissionToolName($$.item), description: permissionDescription($$.item.raw),
       source: permissionSourceDescription($$.item.raw), reviewNotice: this.permissionAutoReviewNoticeText($$.item),
-      code: this.permissionInputSummary($$.item), warning: this.permissionIsArmed($$.item)
+      evidence: this.permissionInputSummary($$.item), warning: this.permissionIsArmed($$.item)
         ? this.v12String('permission_card_armed') : this.permissionRiskText($$.item),
       error: this.interactionResolveError($$.item), busy: this.interactionBusy($$.item), armed: this.permissionIsArmed($$.item),
       alwaysAvailable: this.permissionCanAlwaysAllow($$.item),
@@ -18079,7 +18085,7 @@ export struct TaskPageContent {
       && ((item as RenderMessageItem).kind === 'user' || (item as RenderMessageItem).kind === 'assistant'));
     let text = projected === undefined ? '' : (projected as RenderMessageItem).body;
     if (readBool(recordOrEmpty(message.content), 'quotesEncoded', false)) {
-      text = text.split('\n').filter((line: string) => line.trimStart() !== '> <!-- cindy-composer-quote -->').join('\n');
+      text = text.split(/\r?\n/).filter((line: string) => line.trimStart() !== '> <!-- cindy-composer-quote -->').join('\n');
     }
     const label = sentSessionMessageChipLabel(text) || this.v12String('v132_message_chip_fallback');
     if (!message.isStreaming) {
@@ -19533,13 +19539,8 @@ export struct TaskPageContent {
     return toolName.length > 0 ? toolName : '工具调用';
   }
 
-  private permissionInputSummary(item: PendingInteraction): string {
-    const input = item.raw['input'];
-    if (input === undefined || input === null) return '';
-    if (typeof input === 'string') return input;
-    const fields = this.requestObj(item, 'input');
-    if (typeof fields['command'] === 'string' && Object.keys(fields).length === 1) return fields['command'] as string;
-    return JSON.stringify(input, null, 2);
+  private permissionInputSummary(item: PendingInteraction): PermissionEvidence {
+    return permissionEvidence(item.raw, this.permissionCanAlwaysAllow(item), (key: string): string => this.v12String(key));
   }
 
   private permissionCanAlwaysAllow(item: PendingInteraction): boolean {

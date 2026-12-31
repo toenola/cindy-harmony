@@ -224,6 +224,21 @@ export default function v132RenderingTests() {
       expect(tools.tools[0].processMedia[0].kind).assertEqual('video');
     });
 
+    it('keeps structured rate limits and policy refusal consistent in tail and history', 0, () => {
+      const content = renderingRecord('{}');
+      content['message'] = 'OpenAI API error (429): {"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}';
+      const rate = renderingMessage('rate', 'error', content);
+      const policy = renderingMessage('policy', 'error', renderingRecord('{"reason":"acp-policy-refusal","message":"Blocked"}'));
+      const explain = (row: RemoteMessage) => deriveSessionTailPresentation(
+        [row], undefined, '', false, false, false, false, []);
+      expect(explain(rate)?.guidance).assertEqual('v171_providerRateLimited');
+      expect(explain(policy)?.retryable).assertFalse();
+      expect(explain(policy)?.safetyRefusal).assertFalse();
+      const historical = buildRenderItems([rate, policy, renderingMessage('later', 'user', 'Next')]);
+      expect(rootRenderingMessage(historical, 'rate')?.errorGuidance).assertEqual('v171_providerRateLimited');
+      expect(rootRenderingMessage(historical, 'policy')?.errorGuidance).assertEqual('v171_acpPolicyRefusal');
+    });
+
     it('selects model guidance only for the explicit terminal reason or exact companion refusal', 0, () => {
       const upstream = renderingMessage('error', 'error',
         renderingRecord('{"reason":"upstream-server-error","message":"Turn interrupted"}'));

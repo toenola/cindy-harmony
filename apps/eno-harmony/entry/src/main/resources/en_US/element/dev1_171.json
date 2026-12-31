@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "Send multiple lines? Commands may run immediately."
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "Closed after inactivity"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "Send"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "Always allow covers: {{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": ", "
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "edits to files in “{{path}}”"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "accessing files in “{{path}}” (edits follow the current permissions)"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "Files: {{total}}"
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "Add"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "Edit"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "Delete"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "Characters not shown: {{hidden}}"
+    },
+    {
+      "name": "v171_details",
+      "value": "Details"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "Collapse"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "Third-party model limit reached"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "Network error: the service is temporarily unreachable."
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "The model provider is temporarily busy and has no available capacity. Try again later or switch to another model."
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} is temporarily busy and has no available capacity. Try again later or switch to another model."
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "The run was interrupted and will not continue on its own. Check the existing results, then continue the original conversation manually."
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "The run was interrupted. Waiting for the computer it was running on to recover, then the original conversation will continue."
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "The run was interrupted. If it does not continue on its own, you can continue the original conversation manually."
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "A local check estimated that including the tool results might exceed the model’s context limit, so this request wasn’t sent to the model. Compact the context and try again, or start a new session with less input."
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "The engine couldn’t read a file or media in this conversation. Send a text-only message to continue. If that fails, start a new session."
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "The engine declined this turn under its access policy."
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "The provider is rate-limiting requests. Wait a moment, then try again."
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "Insufficient quota or balance on your model provider account. Check your provider account."
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "Your {{provider}} account has insufficient quota or balance. Check your account."
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "Your current model provider account does not have access to this model. Switch models or verify access with the provider."
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "Your {{provider}} account does not have access to this model. Switch models or verify model access."
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex stopped this turn after repeated compaction didn’t reduce the reported context size enough. The cause is unknown. Before continuing, review queued messages and check external actions in read-only mode. Don’t resubmit if their status is unclear."
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex stopped this turn after repeated context compaction. The model changed during this session. Consider switching back. Before continuing, review queued messages and check external actions in read-only mode. Don’t resubmit if their status is unclear."
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "Too many shared sessions started in a short time. Try again later. You can keep using existing sessions."
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "“{{name}}” has no source this session can use right now. The model was not changed."
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "The selected route has no available sources right now. The message was not sent."
+    },
+    {
+      "name": "v171_off",
+      "value": "Off in this route"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "Not connected, or this model cannot be selected now"
+    },
+    {
+      "name": "v171_limited",
+      "value": "Out of quota"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "Reached the minimum quota reserve"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "Can't read this model's quota right now, so nothing was sent to protect the minimum quota reserve. Try again later"
+    },
+    {
+      "name": "v171_tight",
+      "value": "Its 5-hour quota is almost full, so it is skipped for now"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "The message has images and it cannot see images"
+    }
+  ]
+}

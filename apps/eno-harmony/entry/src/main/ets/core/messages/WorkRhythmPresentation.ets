@@ -150,7 +150,9 @@ function compressClusters(clusters: WorkRhythmBeat[][], total: number): WorkRhyt
   if (total <= cap) return clusters;
   if (clusters.length > cap) {
     const flat: WorkRhythmBeat[] = [];
-    for (const cluster of clusters) flat.push(...cluster);
+    for (const cluster of clusters) {
+      for (const beat of cluster) flat.push(beat);
+    }
     return [sampleBeats(flat, cap)];
   }
   const remaining = cap - clusters.length;

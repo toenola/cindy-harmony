@@ -7,6 +7,8 @@ export interface TerminalSession {
   connect(shell:string,restart:boolean):Promise<void>;
   resize(width:number,height:number):void;
   push(payload:Object):void;
+  inputEpoch():number;
+  sendDraft(text:string,key:string,secure:boolean,confirm:(preview:string)=>Promise<boolean>):Promise<boolean>;
   write(data:string):boolean;
   clear():void;
   ping():Promise<void>;
@@ -15,4 +17,4 @@ export interface TerminalSession {
   close():void;
 }
 export function shortcut(key:string):string;
-export function terminal(invoke:(input:Record<string,Object>)=>Promise<Object|undefined>,changed:(frame:TerminalFrame)=>void):TerminalSession;
+export function terminal(invoke:(input:Record<string,Object>)=>Promise<Object|undefined>,changed:(frame:TerminalFrame)=>void,closedIdle:string):TerminalSession;

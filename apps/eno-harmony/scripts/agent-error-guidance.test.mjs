@@ -1,3 +1,4 @@
+import { taskErrorKey, contextOverflow, piSubscriptionCatalogMissModel } from '../entry/src/main/ets/core/messages/portable/taskPresentation.js'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -17,8 +18,8 @@ const stripped = stripTypeScriptTypes(
     .replace(/import .*/g, '')
 )
 
-const create = Function(stripped + '\nreturn { agentErrorGuidance, isNonRetryableError, requiresAgentErrorConfigurationChange }')
-const { agentErrorGuidance, isNonRetryableError, requiresAgentErrorConfigurationChange } = create()
+const create = Function('taskErrorKey', 'contextOverflow', 'piSubscriptionCatalogMissModel', stripped + '\nreturn { agentErrorGuidance, isNonRetryableError, requiresAgentErrorConfigurationChange }')
+const { agentErrorGuidance, isNonRetryableError, requiresAgentErrorConfigurationChange } = create(taskErrorKey, contextOverflow, piSubscriptionCatalogMissModel)
 
 test('OWNER_TOKEN_LIMIT_PAUSED: positive — guidance key returned', () => {
   const msg = 'Error: [REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED] remote requests paused'
@@ -163,4 +164,29 @@ test('every new guidance key has text in all thirteen languages', () => {
     const rows = JSON.parse(readFileSync(new URL(language + '/element/dev1_168.json', resources), 'utf8')).string
     for (const key of keys) assert.ok(rows.find(row => row.name === key)?.value, language + ' ' + key)
   }
+})
+
+for (const [message,reason,key] of [
+  ['stop','codex_compaction_not_converging','codexCompactionNotConverging'],
+  ['stop','codex_compaction_not_converging_model_switch','codexCompactionNotConvergingModelSwitch'],
+  ['OpenAI API error (429): {"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}','', 'providerRateLimited'],
+  ['insufficient_quota','', 'providerQuotaExhausted'],
+  ['[REMOTE_AGENT_UNAVAILABLE] ended','remote_agent_run_ended','remoteRunEnded'],
+  ['','acp-policy-refusal','acpPolicyRefusal'],
+  ['[MODEL_SELECTION_UNAVAILABLE] Access denied: this connection cannot access the selected model. Choose another available model and retry.','', 'modelAccessDenied'],
+  ['INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.', 'acp-request-failed','acpUnreadableMedia'],
+  ['[MODEL_SELECTION_UNAVAILABLE] Route unavailable: {"name":"route","reasons":["belowReserve","quotaUnreadable"]}', '', 'modelGroup'],
+]) test('agent guidance for '+key,()=>assert.equal(agentErrorGuidance(message,reason),'v171_'+key))
+
+test('a member limit takes precedence over generic provider quota text',()=>{
+  assert.equal(agentErrorGuidance('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED] quota exhausted',''),'v165_share_token_limit')
+  assert.equal(agentErrorGuidance('OpenAI API error (429): {"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}','','xd'),'')
+})
+
+test('provider failures distinguish congestion, network, reserve and subscription limits', () => {
+  assert.equal(agentErrorGuidance('ACP session/prompt failed (-1): third-party quota exhausted','acp-usage-limit'),'v171_thirdPartyUsageLimit')
+  assert.equal(agentErrorGuidance('model availability is currently degraded',''),'v171_networkUnreachable')
+  assert.equal(agentErrorGuidance('currently overloaded',''),'v171_overloadBusy')
+  assert.equal(agentErrorGuidance('- Free space on that volume: 529',''),'')
+  assert.equal(agentErrorGuidance("LAZY_CREATE_FAILED: Model 'chatgpt/gpt-5' is unavailable in the current Pi catalog.",''),'v152_pool_unavailable')
 })

@@ -172,3 +172,54 @@ for(const restart of ['port change','background and foreground']){
     assert.deepEqual([searches,intervals.size],[0,0]);
   });
 }
+
+test('multiline terminal paste strips escapes, masks secure previews and respects cancellation',async t=>{
+  const f=fixture()
+  t.after(()=>f.session.close())
+  await f.session.connect('auto',false)
+  let preview
+  await f.session.sendDraft('a\r\n\x1b[200~b\x1b[201~\x03','',true,async text=>{preview=text;return false})
+  assert.equal(preview,'•\n•')
+  assert.equal(f.calls.some(r=>r.op==='write'),false)
+  await f.session.sendDraft('a\nb','',false,async()=>true)
+  assert.equal(f.calls.at(-1).data,'a\rb')
+})
+test('terminal clear sends Ctrl+L, keeps bracketed paste and replacement keeps prior output',async t=>{
+  const f=fixture()
+  t.after(()=>f.session.close())
+  await f.session.connect('auto',false)
+  f.session.push(data(1,'\x1b[?2004h'))
+  f.session.clear()
+  assert.equal(f.calls.at(-1).data,'\x0c')
+  await f.session.sendDraft('a\nb','',false,async()=>assert.fail())
+  assert.equal(f.calls.at(-1).data,'\x1b[200~a\rb\x1b[201~')
+  f.session.push(data(2,'previous'))
+  f.session.disconnect('offline')
+  await f.session.connect('auto',false)
+  assert.match(f.text(),/previous/)
+  await f.session.sendDraft('a\nb','',false,async()=>false)
+  assert.equal(f.calls.at(-1).op,'open')
+})
+
+test('terminal clipboard cancellation preserves the draft and never writes to a reconnected shell',async t=>{
+  const page = await readFile(new URL('../entry/src/main/ets/pages/TerminalPage.ets',import.meta.url),'utf8')
+  const methods = page.match(/  private async (?:sendDraft|pasteInput)\([\s\S]*?\n  }/g)
+  const gate=Promise.withResolvers()
+  const clipboard={getSystemPasteboard:()=>({getData:async()=>({getPrimaryText:()=>'\r\nsecond'})})}
+  const Page=Function('pasteboard','uiConfirm','uiConfirmCopy','$r',
+    stripTypeScriptTypes('class Page {\n'+methods.join('\n')+'\n}',{mode:'transform'})+';return Page')(
+      clipboard,()=>gate.promise,(...args)=>args,key=>key)
+  const f=fixture()
+  t.after(()=>f.session.close())
+  await f.session.connect('auto',false)
+  const view=Object.assign(new Page(),{session:f.session,active:true,draft:'first',getUIContext(){}})
+  const pending=view.pasteInput()
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(f.calls.some(r=>r.op==='write'),false)
+  f.session.disconnect('offline')
+  await f.session.connect('auto',false)
+  gate.resolve(true)
+  await pending
+  assert.equal(view.draft,'first')
+  assert.equal(f.calls.some(r=>r.op==='write'),false)
+})

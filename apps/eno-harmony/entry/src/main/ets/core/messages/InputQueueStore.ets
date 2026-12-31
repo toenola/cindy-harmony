@@ -1,6 +1,7 @@
 import { taskReadFailure } from '../tasks/TaskReadState';
 import { CompanionTopic } from '../tasks/CompanionTopic';
 import { applyInputLanguage } from './InputLanguage';
+import { queuedModelUnavailable } from './portable/taskPresentation';
 import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation';
 import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
@@ -148,6 +149,7 @@ export class InputProjectionState {
   tailRecoveryTarget: string = '';
   tailRecoveryId: string = '';
   tailRecoveryAction: string = '';
+  queuedModelUnavailable: boolean = false;
   piRestoreTimeoutQueued: boolean = false;
   actionMessages: Record<string, Object> = {};
   errorReason: string = '';
@@ -478,6 +480,7 @@ export function parseInputProjection(
   state.queueAbortPending = readBool(raw, 'queueAbortPending', false);
   state.error = readStr(raw, 'error');
   state.errorReason = readStr(raw, 'errorReason');
+  if (state.error.includes('current Pi catalog')) state.queuedModelUnavailable = queuedModelUnavailable(state.error, raw);
   if (state.errorReason === 'acp-action-required') state.actionMessages = readObj(readObj(raw, 'actionRequired'), 'userMessages');
   state.errorInstanceId = readStr(raw, 'errorInstanceId');
   state.errorPersistId = readStr(raw, 'errorPersistId');

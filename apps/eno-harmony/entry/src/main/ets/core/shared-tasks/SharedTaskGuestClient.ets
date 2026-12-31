@@ -63,6 +63,7 @@ export class SharedTaskGuestClient implements SharedTaskReadyTransport, SharedTa
       guest: true, transport: ports.transport };
     const identity: SharedTaskSocketIdentity = { sharedTaskId: detail.sharedTaskId, hostDeviceId: detail.hostDeviceId, memberId };
     const options = new DlClientOptions(), events = new DlEvents();
+    options.sharedTaskTransport = ports.transport;
     options.subscriptionCapabilities = GUEST_CONTROLLER_CAPABILITIES.slice();
     options.getWsUrl = (): string => ports.wsUrl;
     options.getToken = async (): Promise<string | null> => { this.assertCurrent(); return ports.getToken(); };

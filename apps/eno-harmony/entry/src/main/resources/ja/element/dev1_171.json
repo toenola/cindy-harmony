@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "複数行を送信しますか？コマンドがすぐに実行される場合があります。"
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "無操作により終了しました"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "送信"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "常に許可する範囲：{{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": "、"
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "「{{path}}」内のファイルの編集"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "「{{path}}」内のファイルへのアクセス（編集は現在の権限に従う）"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "ファイル {{total}} 件："
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "追加"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "変更"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "削除"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "残り {{hidden}} 文字は未表示"
+    },
+    {
+      "name": "v171_details",
+      "value": "詳細を表示"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "折りたたむ"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "サードパーティモデルの利用上限に達しました"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "ネットワークエラー:サービスに一時的に接続できません。"
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "モデルプロバイダーが一時的に混雑しており、空き容量がありません。しばらくしてから再試行するか、別のモデルに切り替えてください。"
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} が一時的に混雑しており、空き容量がありません。しばらくしてから再試行するか、別のモデルに切り替えてください。"
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "実行が中断されました。自動では続行されません。既存の結果を確認してから、元の会話を手動で続行してください。"
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "実行が中断されました。実行していたコンピューターの復旧を待っており、その後、元の会話を続行します。"
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "実行が中断されました。自動で続行されない場合は、元の会話を手動で続行できます。"
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "ローカルでの見積もりでは、ツールの結果を含めるとモデルのコンテキスト上限を超える可能性があるため、今回のリクエストはモデルに送信されませんでした。コンテキストを圧縮して再試行するか、入力を短くして新しいタスクを開始してください。"
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "エンジンが会話内のファイルまたはメディアを読み取れませんでした。テキストのみのメッセージを送信して続けてください。再び失敗する場合は、新しいタスクを開始してください。"
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "エンジンのアクセスポリシーにより、このターンは拒否されました。"
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "プロバイダーがリクエストを制限しています。少し待ってから再試行してください。"
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "モデルプロバイダーアカウントのクォータまたは残高が不足しています。プロバイダーのアカウントを確認してください。"
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "{{provider}} アカウントのクォータまたは残高が不足しています。アカウント状態を確認してください。"
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "現在のモデルプロバイダーアカウントはこのモデルへのアクセス権がありません。モデルを切り替えるか、プロバイダーの権限を確認してください。"
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "現在の {{provider}} アカウントはこのモデルへのアクセス権がありません。モデルを切り替えるか、アクセス権を確認してください。"
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex が何度コンテキストを圧縮しても報告サイズが十分に減らず、このターンを自動停止しました。原因は不明です。続行前に送信待ちのメッセージを確認し、外部操作の状態を読み取り専用で照会してください。状態が不明な場合は再送信しないでください。"
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex がコンテキストの圧縮を繰り返し、このターンを停止しました。途中でモデルを変更したため、元のモデルに戻すこともできます。続行前に送信待ちのメッセージを確認し、外部操作の状態を読み取り専用で照会してください。状態が不明な場合は再送信しないでください。"
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "短時間に開始した共有タスクが多すぎます。しばらくしてからもう一度お試しください。既存のタスクは引き続き使用できます。"
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "「{{name}}」には、今このタスクで使えるソースがありません。モデルは変更していません。"
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "選択したルートには現在利用できるソースがないため、メッセージは送信されていません。"
+    },
+    {
+      "name": "v171_off",
+      "value": "このルートではオフ"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "未接続、またはこのモデルは今選べません"
+    },
+    {
+      "name": "v171_limited",
+      "value": "クォータを使い切りました"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "最低保留クォータに達しました"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "現在このモデルのクォータを読み取れません。最低保留クォータを守るため送信しませんでした。しばらくしてからもう一度お試しください"
+    },
+    {
+      "name": "v171_tight",
+      "value": "5 時間のクォータがほぼ上限のため、今は使いません"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "メッセージに画像があり、このソースは画像を扱えません"
+    }
+  ]
+}

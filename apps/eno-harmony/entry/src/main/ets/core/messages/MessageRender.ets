@@ -2290,8 +2290,8 @@ function buildLinearRenderItems(
     }
     if (item.kind === 'error') {
       const error = errorContent(m.content);
-      item.errorGuidance = agentErrorGuidance(error.text, error.reason);
       item.errorProviderId = error.providerId || readStr(m.agentMeta, 'errorProviderId').trim();
+      item.errorGuidance = agentErrorGuidance(error.text, error.reason, item.errorProviderId);
     }
     if (item.kind === 'error' && errorTailClientId.length > 0
       && (m.clientId === errorTailClientId || m.id === errorTailClientId)) item.hidden = true;
@@ -2993,19 +2993,21 @@ function foldFinishedWorkPhases(items: RenderItem[], turnStartMs: number, active
     }
     const children = items.slice(start, stop);
     if (children.length < 2 || !children.some((child: RenderItem): boolean => child.type === 'work_group')) {
-      out.push(...items.slice(start, end));
+      for (let i = start; i < end; i++) out.push(items[i]);
       return;
     }
     const flat: RenderItem[] = [];
     for (const child of children) {
-      if (child.type === 'work_group') flat.push(...(child as RenderWorkGroupItem).children);
-      else flat.push(child);
+      if (child.type === 'work_group') {
+        for (const step of (child as RenderWorkGroupItem).children) flat.push(step);
+      } else flat.push(child);
     }
     const group = createWorkGroup(flat, items[stop], false,
       start === 0 ? turnStartMs : boundaryTimestamp(items[start - 1]), activeTurn);
     group.key = 'work-summary-' + workChildKey(flat[0]);
     group.children = children;
-    out.push(group, ...items.slice(stop, end));
+    out.push(group);
+    for (let i = stop; i < end; i++) out.push(items[i]);
   };
   for (let index = 0; index < items.length; index++) {
     if (foldable(index)) continue;

@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "发送多行内容？命令可能会立即执行。"
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "空闲超时已关闭"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "发送"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "本任务总是允许的范围：{{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": "、"
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "修改「{{path}}」中的文件"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "访问「{{path}}」中的文件（修改按当前权限）"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "共 {{total}} 个文件："
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "新增"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "修改"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "删除"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "还有 {{hidden}} 个字没有显示"
+    },
+    {
+      "name": "v171_details",
+      "value": "查看详情"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "收起"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "第三方模型额度已用完"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "网络异常，服务暂时不可达。"
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "模型供应商暂时繁忙，当前没有可用容量。可稍后重试，或换一个模型。"
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} 暂时繁忙，当前没有可用容量。可稍后重试，或换一个模型。"
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "运行已中断，不会自动继续。请先检查已有结果，再手动接着原对话继续。"
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "运行已中断，正在等待运行所在的电脑恢复，之后会接着原对话继续。"
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "运行已中断。如果没有自动继续，可以手动接着原对话继续。"
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "本地预估，加入工具结果后可能超过模型的上下文上限，因此未向模型发送这次请求。可以先压缩上下文再试，或新建任务并精简输入。"
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "引擎无法读取对话中的文件或媒体。请先发送纯文字消息继续。如果仍然失败，请新建任务。"
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "引擎根据其访问策略拒绝了本轮请求。"
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "供应商已限制请求频率。请稍后再试。"
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "模型供应商账户配额或余额不足，请检查供应商账户"
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "{{provider}} 账户配额或余额不足，请检查账户状态"
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "当前模型供应商账号无权访问此模型。请切换模型，或向供应商确认模型访问权限"
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "当前 {{provider}} 账号无权访问此模型。请切换模型，或确认模型访问权限"
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex 反复压缩上下文后，上报的占用仍未明显降低，本轮已自动停止。原因尚未确定。继续前先检查排队消息，以只读方式核对外部操作状态。状态不明时不要重复提交。"
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex 反复压缩上下文后已停止本轮。任务中途切换过模型，可考虑切回原模型。继续前先检查排队消息，以只读方式核对外部操作状态。状态不明时不要重复提交。"
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "短时间内新建的共享任务过多。请稍后再试，已有任务可以继续使用。"
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "「{{name}}」里现在没有能给这个任务用的来源，模型没换。"
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "所选路由暂时没有可用来源，消息未发送。"
+    },
+    {
+      "name": "v171_off",
+      "value": "已在这个路由里停用"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "没有连接，或这个模型现在不可选"
+    },
+    {
+      "name": "v171_limited",
+      "value": "配额用完了"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "已触及最低保留配额"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "暂时读不到这个模型的配额，为守住最低保留配额先不发送，请稍后再试"
+    },
+    {
+      "name": "v171_tight",
+      "value": "5 小时配额快满了，先不用"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "消息里有图片，它看不了图"
+    }
+  ]
+}

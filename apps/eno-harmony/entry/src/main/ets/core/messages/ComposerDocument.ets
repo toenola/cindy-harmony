@@ -555,7 +555,8 @@ function collectQuoteRanges(text: string, target: ComposerSemanticRange[]): void
     while (cursor < text.length) {
       let lineEnd = text.indexOf('\n', cursor);
       if (lineEnd < 0) lineEnd = text.length;
-      const line = text.slice(cursor, lineEnd);
+      const hasCr = lineEnd < text.length && text[lineEnd - 1] === '\r';
+      const line = text.slice(cursor, hasCr ? lineEnd - 1 : lineEnd);
       if (!line.startsWith('>')) break;
       lines.push(line.startsWith('> ') ? line.slice(2) : line.slice(1));
       end = lineEnd;
@@ -578,8 +579,10 @@ function collectQuoteRanges(text: string, target: ComposerSemanticRange[]): void
     }
     if (lines.length > 0) {
       let start = markerAt;
-      if (start >= 2 && text.slice(start - 2, start) === '\n\n') start -= 2;
-      if (end + 2 <= text.length && text.slice(end, end + 2) === '\n\n') end += 2;
+      if (start >= 4 && text.slice(start - 4, start) === '\r\n\r\n') start -= 4;
+      else if (start >= 2 && text.slice(start - 2, start) === '\n\n') start -= 2;
+      if (text.slice(end, end + 3) === '\n\r\n') end += 3;
+      else if (end + 2 <= text.length && text.slice(end, end + 2) === '\n\n') end += 2;
       const range = new ComposerSemanticRange();
       range.start = start;
       range.end = end;

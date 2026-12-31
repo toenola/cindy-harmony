@@ -1,0 +1,79 @@
+import { permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
+  sessionScopedPermissionSuggestions } from '../../../../packages/maker-shared/src/interaction';
+import { describeSessionPermissionScope } from '../../../../packages/maker-shared/src/permissionSuggestionScope';
+import { mobileProviderLimitFromMessage, isMobileOverloadError, isMobileNetworkError } from '../../../mobile/src/session/chatErrorExplain';
+import { inputProjectionErrorNotice } from '../../../mobile/src/session/inputProjectionError';
+import { piSubscriptionCatalogMissModel } from '../../../../packages/maker-shared/src/subscriptionSelection';
+import { parseAgentErrorCode, isAccountUsageLimitReachedText,
+  isRemoteCompactEncryptedContentError, localizeUnavailableModelGroup } from '../../../../packages/maker-shared/src/errorRedaction';
+import { isContextOverflowReason, isContextOverflowErrorMessage, PI_CONTEXT_WINDOW_ESTIMATE_MESSAGE } from '../../../../packages/maker-shared/src/contextOverflowError';
+import { remoteRunInterruptionKey } from '../../../../packages/maker-shared/src/syntheticTrigger';
+import { shouldExplainUnreadableAcpMedia } from '../../../../packages/maker-shared/src/messagePresentation';
+import { isCodexModelAccessDeniedMessage } from '../../../../packages/maker-shared/src/modelAccessError';
+
+type Label = (key:string)=>string;
+
+export function permissionEvidence(request:Record<string,unknown>, always:boolean, label:Label) {
+  const text = (key:string, value:string='') => label('v171_'+key).replace(/\{\{\w+\}\}/g,()=>value);
+  const scopes = always && describeSessionPermissionScope(sessionScopedPermissionSuggestions(request.suggestions), {
+    editFolder:path=>text('scopeEditFolder',path), accessFolder:path=>text('scopeAccessFolder',path),
+  });
+  const scope = scopes ? text('sessionAllowScope',scopes.join(text('sessionAllowScopeSeparator'))) : '';
+  const input = request.input;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {scope,code:typeof input === 'string' ? input : input == null ? '' : JSON.stringify(input,null,2),details:''};
+  }
+  const fields = input as Record<string,unknown>;
+  const action = describePermissionAction(permissionToolName(request),fields);
+  const raw = JSON.stringify(fields,null,2);
+  if (action.kind === 'tool') return {scope,code:raw,details:''};
+  const code = permissionPreviewText(action,{
+    maxLength:permissionActionShownWhole(action) ? Infinity : 20000,
+    listAllFiles:true,
+    localizer:{translate:(key,_,values)=>text(key.split('.').pop()!,String(values?.total ?? values?.hidden ?? ''))},
+  });
+  const single = Object.keys(fields).length === 1 && [fields.command,fields.file_path,fields.path].includes(code);
+  return {scope,code,details:single ? '' : raw};
+}
+
+export function modelGroupText(message:string, label:Label) {
+  return localizeUnavailableModelGroup(message,(key,options)=>
+    label('v171_'+key.split('.').pop()).replace('{{name}}',()=>options?.name ?? '')) ?? '';
+}
+
+export function contextOverflow(message:string, reason:string) {
+  return (isContextOverflowReason(reason) || (!reason && isContextOverflowErrorMessage(message)))
+    && !isRemoteCompactEncryptedContentError(message,reason);
+}
+
+export function queuedModelUnavailable(message:string, projection:Record<string,unknown>) {
+  return inputProjectionErrorNotice(message,projection as Parameters<typeof inputProjectionErrorNotice>[1]).key === 'models.unified.draftModelUnavailable';
+}
+
+export { piSubscriptionCatalogMissModel };
+
+export function taskErrorKey(message:string, reason:string, providerId:string, waiting:string) {
+  const remote = remoteRunInterruptionKey(reason,message,{reason:waiting});
+  if (remote) return 'v171_'+remote;
+  if (shouldExplainUnreadableAcpMedia(message,reason)) return 'v171_acpUnreadableMedia';
+  if (localizeUnavailableModelGroup(message,()=> 'route')) return 'v171_modelGroup';
+  if (reason === 'context-overflow' && message.startsWith(PI_CONTEXT_WINDOW_ESTIMATE_MESSAGE)) {
+    const details=message.slice(PI_CONTEXT_WINDOW_ESTIMATE_MESSAGE.length);
+    if (!details || /^ Estimated input: \d+ tokens\. Available input: \d+ tokens \(\d+ window, \d+ reserved for output\)\.$/.test(details)) return 'v171_piContextWindowEstimate';
+  }
+  if (contextOverflow(message,reason)) return 'v142_context_overflow';
+  if (reason === 'user_model_access_denied' || isCodexModelAccessDeniedMessage(message)) return 'v171_modelAccessDenied';
+  if (reason === 'codex_compaction_not_converging') return 'v171_codexCompactionNotConverging';
+  if (reason === 'codex_compaction_not_converging_model_switch') return 'v171_codexCompactionNotConvergingModelSwitch';
+  if (message.includes('[REMOTE_AGENT_BUSY] [MEMBER_RELAY_RATE]')) return 'v171_memberRelayRate';
+  if (/^(?:ACP [^\n:]+ failed \(-?\d+\): )?third[- ]party quota (?:reached|exhausted)\b/i.test(message.trim())
+    && (reason === 'acp-usage-limit' || isAccountUsageLimitReachedText(message))) return 'v171_thirdPartyUsageLimit';
+  if (isMobileOverloadError(message,reason)) return 'v171_overloadBusy';
+  if (!parseAgentErrorCode(message) && isMobileNetworkError(message)) return 'v171_networkUnreachable';
+  if (providerId.trim() !== 'xd' && !isAccountUsageLimitReachedText(message)) {
+    const limit=mobileProviderLimitFromMessage(message);
+    if (limit === 'RATE_LIMITED') return 'v171_providerRateLimited';
+    if (limit === 'QUOTA_EXCEEDED') return 'v171_providerQuotaExhausted';
+  }
+  return '';
+}

@@ -35,7 +35,7 @@ export class QuestionEntry {
 }
 
 export function questionPreviewLine(visibleText: string, isOwn: boolean): string {
-  const lines = visibleText.split('\n').filter((line: string): boolean => line.trimStart() !== QUOTE_MARKER_LINE);
+  const lines = visibleText.split(/\r?\n/).filter((line: string): boolean => line.trimStart() !== QUOTE_MARKER_LINE);
   const ownLines = lines.filter((line: string): boolean => line.trim().length > 0 && !line.trimStart().startsWith('>'));
   const own = isOwn ? ownLines.join(' ') : (ownLines.length > 0 ? ownLines[0] : '');
   const anyLine = lines.find((line: string): boolean => line.trim().length > 0) ?? '';

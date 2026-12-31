@@ -122,7 +122,8 @@ export function historyWorkPreviewLines(lines: Record<string, Object>[]): Record
 export function runningHistoryWorkLines(works: HistoryWorkPresentation[]): Record<string, Object>[] {
   const lines: Record<string, Object>[] = [];
   for (const work of works) {
-    if (readBool(work.summary, 'hasRunningTools', false)) lines.push(...work.lines.filter(isRunningHistoryWorkLine));
+    if (!readBool(work.summary, 'hasRunningTools', false)) continue;
+    for (const line of work.lines) if (isRunningHistoryWorkLine(line)) lines.push(line);
   }
   return lines.slice(-WORK_PREVIEW_LIMIT);
 }

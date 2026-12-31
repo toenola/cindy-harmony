@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "Mehrere Zeilen senden? Befehle können sofort ausgeführt werden."
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "Wegen Inaktivität geschlossen"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "Senden"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "„Immer erlauben“ umfasst: {{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": ", "
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "Bearbeiten von Dateien in „{{path}}“"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "Zugriff auf Dateien in „{{path}}“ (Änderungen gemäß den aktuellen Berechtigungen)"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "Dateien: {{total}}"
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "Hinzufügen"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "Ändern"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "Löschen"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "Nicht angezeigte Zeichen: {{hidden}}"
+    },
+    {
+      "name": "v171_details",
+      "value": "Details"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "Einklappen"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "Limit für Drittanbietermodelle erreicht"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "Netzwerkfehler: Der Dienst ist vorübergehend nicht erreichbar."
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "Der Modellanbieter ist vorübergehend ausgelastet und hat keine freie Kapazität. Versuche es später erneut oder wechsle das Modell."
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} ist vorübergehend ausgelastet und hat keine freie Kapazität. Versuche es später erneut oder wechsle das Modell."
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "Die Ausführung wurde unterbrochen und läuft nicht automatisch weiter. Prüfe die vorhandenen Ergebnisse und setze die ursprüngliche Unterhaltung dann manuell fort."
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "Die Ausführung wurde unterbrochen. Sobald der ausführende Computer wieder verfügbar ist, wird die ursprüngliche Unterhaltung fortgesetzt."
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "Die Ausführung wurde unterbrochen. Falls sie nicht automatisch weiterläuft, kannst du die ursprüngliche Unterhaltung manuell fortsetzen."
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "Laut lokaler Schätzung könnte die Anfrage mit den Werkzeugergebnissen das Kontextlimit des Modells überschreiten. Sie wurde daher nicht an das Modell gesendet. Komprimiere den Kontext und versuche es erneut oder starte eine neue Aufgabe mit weniger Eingaben."
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "Die Engine konnte eine Datei oder einen Medieninhalt im Chat nicht lesen. Sende eine reine Textnachricht, um fortzufahren. Falls das fehlschlägt, starte eine neue Aufgabe."
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "Die Engine hat diesen Durchgang gemäß ihrer Zugriffsrichtlinie abgelehnt."
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "Der Anbieter begrenzt die Anfragerate. Warte einen Moment und versuche es erneut."
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "Nicht genügend Kontingent oder Guthaben im Modellanbieter-Konto. Bitte prüfe dein Konto."
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "Dein {{provider}}-Konto hat nicht genügend Kontingent oder Guthaben. Bitte prüfe dein Konto."
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "Dein aktuelles Modellanbieter-Konto hat keinen Zugriff auf dieses Modell. Wechsle das Modell oder prüfe die Zugriffsrechte."
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "Dein {{provider}}-Konto hat keinen Zugriff auf dieses Modell. Wechsle das Modell oder prüfe die Zugriffsrechte."
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex hat diese Runde automatisch gestoppt. Trotz mehrfacher Komprimierung sank die gemeldete Kontextgröße kaum. Die Ursache ist unklar. Prüfe vor dem Fortfahren die Nachrichten in der Warteschlange und den Status externer Aktionen im Lesemodus. Sende bei unklarem Status nichts erneut."
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex hat diese Runde nach mehrfacher Kontextkomprimierung gestoppt. Das Modell wurde gewechselt. Du kannst zum ursprünglichen Modell zurückkehren. Prüfe vor dem Fortfahren die Nachrichten in der Warteschlange und den Status externer Aktionen im Lesemodus. Sende bei unklarem Status nichts erneut."
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "In kurzer Zeit wurden zu viele geteilte Aufgaben gestartet. Versuche es später erneut. Bestehende Aufgaben kannst du weiter nutzen."
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "„{{name}}“ hat gerade keine Quelle, die diese Aufgabe nutzen kann. Das Modell wurde nicht geändert."
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "Die ausgewählte Route hat derzeit keine verfügbaren Quellen. Die Nachricht wurde nicht gesendet."
+    },
+    {
+      "name": "v171_off",
+      "value": "In dieser Route deaktiviert"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "Nicht verbunden, oder dieses Modell ist gerade nicht wählbar"
+    },
+    {
+      "name": "v171_limited",
+      "value": "Kontingent aufgebraucht"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "Mindest-Kontingentreserve erreicht"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "Kontingent derzeit nicht lesbar; zum Schutz der Mindest-Kontingentreserve wird nicht gesendet. Bitte später erneut versuchen"
+    },
+    {
+      "name": "v171_tight",
+      "value": "Das 5-Stunden-Kontingent ist fast voll und wird vorerst übersprungen"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "Die Nachricht enthält Bilder, und diese Quelle kann keine Bilder sehen"
+    }
+  ]
+}

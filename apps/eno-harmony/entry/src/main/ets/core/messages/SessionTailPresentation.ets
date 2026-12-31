@@ -1,3 +1,4 @@
+import { taskErrorKey, contextOverflow, piSubscriptionCatalogMissModel } from './portable/taskPresentation';
 import { providerGroupCoolingModel } from '../device-link/portable/index';
 import { isProviderSafetyRefusalError } from './portable/safety';
 import { invokeErrorCode } from '../device-link/InvokeError';
@@ -84,18 +85,20 @@ export function deriveSessionTailPresentation(
     out.clientId = clientId;
     out.text = content.text;
     out.safetyRefusal = isProviderSafetyRefusalError(content.text, content.reason);
-    out.guidance = agentErrorGuidance(content.text, content.reason);
-    out.providerId = content.providerId || readStr(message.agentMeta, 'errorProviderId').trim();
+    out.providerId = content.providerId || readStr(message.agentMeta, 'errorProviderId').trim() || session?.providerId || '';
+    out.guidance = agentErrorGuidance(content.text, content.reason, out.providerId);
     out.interrupted = content.reason === 'app-exit-interrupted';
     out.contextOverflow = isAgentContextOverflow(content.text, content.reason);
-    out.retryable = !out.safetyRefusal && !out.contextOverflow && !isNonRetryableError(content.text) && out.guidance !== 'v151_companion_model_required';
+    out.retryable = content.reason !== 'acp-policy-refusal' && !out.safetyRefusal && !out.contextOverflow && !isNonRetryableError(content.text) && out.guidance !== 'v151_companion_model_required';
     if (!out.safetyRefusal && !out.retryable && !out.contextOverflow && !out.guidance) out.text = nonRetryableGuidance(content.text);
     return out;
   }
-  if (interruptAcked || session === undefined || session.activeTurnStartedAt <= 0) return null;
+  if (interruptAcked || session === undefined || session.status !== 'active'
+    || session.interruptedAwaitingAnswerAt === session.interruptedTurnStartedAt
+    || session.interruptedTurnStartedAt <= 0 || session.interruptedTurnStartedAt !== session.activeTurnStartedAt) return null;
   const clearedAt = session.clearedAt.length > 0 ? Date.parse(session.clearedAt) : 0;
   if (session.activeTurnStartedAt > session.lastTurnEndedAt
-    && session.activeTurnStartedAt > (Number.isFinite(clearedAt) ? clearedAt : 0)) {
+    && session.activeTurnStartedAt > clearedAt) {
     const out = new SessionTailPresentation();
     out.kind = 'interrupted';
     out.interrupted = true;
@@ -146,9 +149,7 @@ export function errorContent(value: Object | undefined): ErrorTailContent {
 
 /** Match the provider's context limit, not output caps, quota or a generic invalid input. */
 export function isAgentContextOverflow(text: string, reason: string): boolean {
-  if (/invalid_encrypted_content/i.test(text)) return false;
-  if (reason.length > 0) return reason === 'context-overflow' || reason === 'context_length_exceeded';
-  return /prompt is too long|maximum (?:context|prompt) length|context.{0,20}(length|window).{0,40}(exceed|too)|(input|request|message).{0,20}exceeds?.{0,40}context.{0,20}(length|window)|context_length_exceeded/i.test(text);
+  return contextOverflow(text, reason);
 }
 
 function isNonRetryableError(text: string): boolean {
@@ -207,7 +208,9 @@ function isPiCatalogMissError(message: string): boolean {
 
 const ATTACHMENT_TRANSFER_REASON_RE = /^Attachment transfer failed \((download_timeout|download_http_403|download_http_503|integrity_mismatch|peer_denied|peer_unavailable|local_storage_failed|source_unavailable)\)$/;
 
-export function agentErrorGuidance(message: string, reason: string): string {
+export function agentErrorGuidance(message: string, reason: string, providerId: string = '', waiting: string = '',
+  queuedModelUnavailable: boolean = false): string {
+  if (reason === 'acp-policy-refusal') return 'v171_acpPolicyRefusal';
   const refusal = '[PRECONDITION_FAILED] 请先选择已开启的伙伴模型';
   const text = message.trim();
   if (text === refusal || text === '[IPC_ERROR] ' + refusal) return 'v151_companion_model_required';
@@ -216,6 +219,7 @@ export function agentErrorGuidance(message: string, reason: string): string {
   if (message.startsWith('WORKDIR_MISSING: ')) return 'v168_workdir_missing';
   if (isTargetModelWindowUnverifiedError(message)) return 'v168_target_model_window_unverified';
   if (isAcpModelNotOfferedStartupError(message)) return 'v168_acp_model_not_offered';
+  if (!queuedModelUnavailable && piSubscriptionCatalogMissModel(message)) return 'v152_pool_unavailable';
   if (isPiCatalogMissError(message)) return 'v168_draft_model_unavailable';
   if (reason === 'worktree-reservation-conflict') return 'v166_worktree_reservation_conflict';
   if (reason === 'request_budget_exceeded') return 'v152_request_budget_exceeded';
@@ -235,7 +239,7 @@ export function agentErrorGuidance(message: string, reason: string): string {
     if (rejection === 'cooling') return 'v152_pool_cooling';
     return 'v152_pool_unavailable';
   }
-  return reason === 'upstream-server-error' ? 'v151_upstream_server_error' : '';
+  return reason === 'upstream-server-error' ? 'v151_upstream_server_error' : taskErrorKey(message, reason, providerId, waiting);
 }
 
 export function pluginPoolRetryAtMs(guidance: string, message: string, now: number): number {

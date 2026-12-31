@@ -1,3 +1,4 @@
+import { PermissionEvidence } from '../core/messages/portable/taskPresentation';
 import { LengthMetrics } from '@kit.ArkUI';
 import { UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, uiLineHeight } from './UiKit';
 import { UiActionButton, UiActionKind } from './common/UiActions';
@@ -6,14 +7,15 @@ import { UiActionButton, UiActionKind } from './common/UiActions';
 export struct PermissionRequestCard {
   @Require @Prop viewportHeight: number;
   @Require @Prop paneSurface: Resource;
-  @Require @Prop @Watch('resetScroll') requestId: string;
+  @Require @Prop @Watch('resetEvidence') requestId: string;
   @Prop toolName: string = '';
   @Prop description: string = '';
   @Prop source: string = '';
   @Prop reviewNotice: string = '';
   @Prop @Watch('resetScroll') warning: string = '';
   @Prop @Watch('resetScroll') error: string = '';
-  @Prop code: string = '';
+  @Require @Prop evidence: PermissionEvidence;
+  @State private detailsOpen: boolean = false;
   @Prop alwaysAvailable: boolean = false;
   @Prop trustLabel: string = '';
   @Prop trustArmed: boolean = false;
@@ -28,13 +30,18 @@ export struct PermissionRequestCard {
   @State private footerHeight: number = 44;
   @State private evidenceHeight: number = 0;
 
+  private resetEvidence(): void {
+    this.detailsOpen = false;
+    this.resetScroll();
+  }
+
   private resetScroll(): void {
     if (!this.hasEvidence()) return;
     this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
   }
 
   private hasEvidence(): boolean {
-    return !!(this.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
+    return !!(this.evidence.code || this.evidence.scope || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
   }
 
   // Keep verbose host explanations available in full without expanding the fixed header.
@@ -89,8 +96,16 @@ export struct PermissionRequestCard {
               Text($r('app.string.v151_trust_share_scope')).fontSize(UI_FONT_CAPTION)
                 .fontColor($r('app.color.text_secondary'))
             }
-            if (this.code) {
-              Text(this.code).fontFamily('monospace').fontSize(UI_FONT_CAPTION).lineHeight(uiLineHeight(18))
+            if (this.evidence.scope) {
+              Text(this.evidence.scope).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+                .copyOption(CopyOptions.LocalDevice)
+            }
+            if (this.evidence.details) {
+              UiActionButton({ label: this.detailsOpen ? $r('app.string.v171_collapse') : $r('app.string.v171_details'),
+                onAction: () => { this.detailsOpen = !this.detailsOpen; } })
+            }
+            if (this.evidence.code || this.detailsOpen) {
+              Text(this.detailsOpen ? this.evidence.details : this.evidence.code).fontFamily('monospace').fontSize(UI_FONT_CAPTION).lineHeight(uiLineHeight(18))
                 .fontColor($r('app.color.code_text')).copyOption(CopyOptions.LocalDevice)
                 .wordBreak(WordBreak.BREAK_WORD).width('100%')
             }

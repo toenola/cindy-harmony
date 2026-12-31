@@ -1537,6 +1537,8 @@ export class TaskStore {
     out['createdAt'] = s.createdAt;
     out['updatedAt'] = s.updatedAt;
     out['clearedAt'] = s.clearedAt;
+    out['interruptedAwaitingAnswerAt'] = s.interruptedAwaitingAnswerAt;
+    out['interruptedTurnStartedAt'] = s.interruptedTurnStartedAt;
     out['activeTurnStartedAt'] = s.activeTurnStartedAt;
     out['lastTurnEndedAt'] = s.lastTurnEndedAt;
     out['preview'] = s.preview;

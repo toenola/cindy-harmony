@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "Kirim beberapa baris? Perintah bisa langsung dijalankan."
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "Ditutup karena tidak aktif"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "Kirim"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "Cakupan “Selalu izinkan”: {{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": ", "
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "mengubah file di “{{path}}”"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "mengakses file di “{{path}}” (perubahan mengikuti izin saat ini)"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "File: {{total}}"
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "Tambah"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "Ubah"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "Hapus"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "Karakter yang tidak ditampilkan: {{hidden}}"
+    },
+    {
+      "name": "v171_details",
+      "value": "Lihat detail"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "Ciutkan"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "Batas penggunaan model pihak ketiga tercapai"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "Kesalahan jaringan: layanan untuk sementara tidak dapat dijangkau."
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "Penyedia model sementara sibuk dan tidak ada kapasitas. Coba lagi nanti atau beralih ke model lain."
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} sementara sibuk dan tidak ada kapasitas. Coba lagi nanti atau beralih ke model lain."
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "Proses terhenti dan tidak akan berlanjut otomatis. Periksa hasil yang sudah ada, lalu lanjutkan percakapan asli secara manual."
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "Proses terhenti. Menunggu komputer yang menjalankannya pulih, lalu percakapan asli akan dilanjutkan."
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "Proses terhenti. Jika tidak berlanjut otomatis, Anda dapat melanjutkan percakapan asli secara manual."
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "Menurut perkiraan lokal, menyertakan hasil alat dapat melampaui batas konteks model. Karena itu, permintaan ini tidak dikirim ke model. Ringkas konteks lalu coba lagi, atau mulai tugas baru dengan masukan yang lebih singkat."
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "Mesin tidak dapat membaca file atau media dalam percakapan ini. Kirim pesan berisi teks saja untuk melanjutkan. Jika masih gagal, buat tugas baru."
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "Engine menolak giliran ini berdasarkan kebijakan aksesnya."
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "Penyedia membatasi frekuensi permintaan. Tunggu sebentar lalu coba lagi."
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "Kuota atau saldo akun penyedia modelmu tidak cukup. Periksa akun penyedia."
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "Akun {{provider}}-mu kekurangan kuota atau saldo. Periksa akunmu."
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "Akun penyedia modelmu saat ini tidak punya akses ke model ini. Ganti model atau verifikasi akses ke penyedia."
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "Akun {{provider}}-mu tidak punya akses ke model ini. Ganti model atau periksa akses model."
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex menghentikan giliran ini karena ukuran konteks yang dilaporkan hampir tidak berkurang setelah beberapa kali pemadatan. Penyebabnya belum diketahui. Sebelum melanjutkan, periksa antrean pesan dan lihat status tindakan eksternal dalam mode baca saja. Jangan kirim ulang jika statusnya belum jelas."
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex menghentikan giliran ini setelah berulang kali memadatkan konteks. Model berubah selama tugas ini. Anda bisa kembali ke model awal. Sebelum melanjutkan, periksa antrean pesan dan lihat status tindakan eksternal dalam mode baca saja. Jangan kirim ulang jika statusnya belum jelas."
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "Terlalu banyak tugas bersama dimulai dalam waktu singkat. Coba lagi nanti. Anda tetap dapat menggunakan tugas yang sudah ada."
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "“{{name}}” saat ini tidak punya sumber yang bisa dipakai tugas ini; model tidak diganti."
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "Rute yang dipilih tidak punya sumber yang tersedia untuk saat ini. Pesan tidak terkirim."
+    },
+    {
+      "name": "v171_off",
+      "value": "Nonaktif di rute ini"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "Belum tersambung, atau model ini tidak bisa dipilih sekarang"
+    },
+    {
+      "name": "v171_limited",
+      "value": "Kuota habis"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "Mencapai cadangan kuota minimum"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "Kuota model ini belum bisa dibaca; pesan tidak dikirim demi menjaga cadangan kuota minimum. Coba lagi nanti"
+    },
+    {
+      "name": "v171_tight",
+      "value": "Kuota 5 jam hampir penuh, jadi untuk sementara dilewati"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "Pesan berisi gambar, dan model ini tidak bisa melihat gambar"
+    }
+  ]
+}

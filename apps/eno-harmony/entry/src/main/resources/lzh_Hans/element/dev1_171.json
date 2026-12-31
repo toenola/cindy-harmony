@@ -1,0 +1,168 @@
+{
+  "string": [
+    {
+      "name": "v171_confirmMultiline",
+      "value": "欲发送多行文字乎？命令或即行。"
+    },
+    {
+      "name": "v171_closedIdle",
+      "value": "久闲已闭"
+    },
+    {
+      "name": "v171_terminal_send",
+      "value": "发"
+    },
+    {
+      "name": "v171_sessionAllowScope",
+      "value": "本差事常许之范围：{{scope}}"
+    },
+    {
+      "name": "v171_sessionAllowScopeSeparator",
+      "value": "、"
+    },
+    {
+      "name": "v171_scopeEditFolder",
+      "value": "改「{{path}}」内之文件"
+    },
+    {
+      "name": "v171_scopeAccessFolder",
+      "value": "取用「{{path}}」内之文件（改动循现行权限）"
+    },
+    {
+      "name": "v171_fileCount",
+      "value": "凡 {{total}} 文件："
+    },
+    {
+      "name": "v171_fileAdd",
+      "value": "增"
+    },
+    {
+      "name": "v171_fileUpdate",
+      "value": "改"
+    },
+    {
+      "name": "v171_fileDelete",
+      "value": "删"
+    },
+    {
+      "name": "v171_hiddenCharacters",
+      "value": "尚有 {{hidden}} 字未示"
+    },
+    {
+      "name": "v171_details",
+      "value": "观详情"
+    },
+    {
+      "name": "v171_collapse",
+      "value": "收"
+    },
+    {
+      "name": "v171_thirdPartyUsageLimit",
+      "value": "他方模型之额已尽"
+    },
+    {
+      "name": "v171_networkUnreachable",
+      "value": "网络有异，服暂不可达。"
+    },
+    {
+      "name": "v171_overloadBusy",
+      "value": "模型供方暂繁，无余力可承。可少顷再试，或更他型。"
+    },
+    {
+      "name": "v171_overloadBusyWithProvider",
+      "value": "{{provider}} 暂繁，无余力可承。可少顷再试，或更他型。"
+    },
+    {
+      "name": "v171_remoteRunManual",
+      "value": "运行已断，不复自续。请先阅已有之果，再手动续前对话。"
+    },
+    {
+      "name": "v171_remoteRunWaiting",
+      "value": "运行已断，方待所在之机复原，而后续前对话。"
+    },
+    {
+      "name": "v171_remoteRunEnded",
+      "value": "运行已断。若未自续，可手动续前对话。"
+    },
+    {
+      "name": "v171_piContextWindowEstimate",
+      "value": "本机估之，附工具所得，恐逾模型上下文之限，故此请未发。可先压缩上下文再试，或另立任务，略述其要。"
+    },
+    {
+      "name": "v171_acpUnreadableMedia",
+      "value": "引擎未能读取对话中文件或影音。可先发文字以续，若仍不成，另起差事。"
+    },
+    {
+      "name": "v171_acpPolicyRefusal",
+      "value": "引擎依其准入之规，拒此一轮之请。"
+    },
+    {
+      "name": "v171_providerRateLimited",
+      "value": "供方今限请求之频。请稍后再试。"
+    },
+    {
+      "name": "v171_providerQuotaExhausted",
+      "value": "模型供方账中限额或余资不足，请察供方账户"
+    },
+    {
+      "name": "v171_providerQuotaExhaustedWithProvider",
+      "value": "{{provider}} 账中限额或余资不足，请察账户"
+    },
+    {
+      "name": "v171_modelAccessDenied",
+      "value": "今所用模型供方账号无权用此型。请更他型，或向供方核权"
+    },
+    {
+      "name": "v171_modelAccessDeniedWithProvider",
+      "value": "今所用 {{provider}} 账号无权用此型。请更他型，或核其权限"
+    },
+    {
+      "name": "v171_codexCompactionNotConverging",
+      "value": "Codex 屡压上下文，所报占用未显减，故自止此轮。其因未明。欲续，先察待发之信，只读核验外事之进度。未明勿重提。"
+    },
+    {
+      "name": "v171_codexCompactionNotConvergingModelSwitch",
+      "value": "Codex 屡压上下文而止此轮。中途曾易模型，可酌情易回原模型。欲续，先察待发之信，只读核验外事之进度。未明勿重提。"
+    },
+    {
+      "name": "v171_memberRelayRate",
+      "value": "顷刻新建共享差事过多，稍候再试。旧事可续。"
+    },
+    {
+      "name": "v171_switchUnavailable",
+      "value": "「{{name}}」今无可供此差事之源，模型未易。"
+    },
+    {
+      "name": "v171_selectedRouteUnavailable",
+      "value": "所择路由暂无可用之源，消息未发。"
+    },
+    {
+      "name": "v171_off",
+      "value": "已于此路停用"
+    },
+    {
+      "name": "v171_unavailable",
+      "value": "未连线，或此模型今不可择"
+    },
+    {
+      "name": "v171_limited",
+      "value": "限额已尽"
+    },
+    {
+      "name": "v171_belowReserve",
+      "value": "已及最低留额"
+    },
+    {
+      "name": "v171_quotaUnreadable",
+      "value": "暂不能读此模型之额，为守最低留额，姑不发，请稍后再试"
+    },
+    {
+      "name": "v171_tight",
+      "value": "五小时限额将满，姑不用"
+    },
+    {
+      "name": "v171_noVision",
+      "value": "讯中有图，彼不能观图"
+    }
+  ]
+}
