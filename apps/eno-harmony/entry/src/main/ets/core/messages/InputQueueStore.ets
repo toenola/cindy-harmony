@@ -1278,7 +1278,7 @@ export class InputQueueStore {
     for (const bubble of visible) {
       bubble.deliveryState = this.getInputDeliveryState(sessionId, bubble.clientId, ownerDeviceId);
       bubble.deliveryRetryAllowed = this.canRetryInputDelivery(sessionId, bubble.clientId, ownerDeviceId);
-      if (bubble.phase === 'failed' && bubble.deliveryState === 'unknown' && !bubble.deliveryRetryAllowed) {
+      if (bubble.errorText === 'DEVICE_OFFLINE' || bubble.errorText === 'PEER_UNREACHABLE') {
         bubble.errorText = '';
       }
       bubble.deliveryCheckAndRetry = this.showDeliveryCheckAndRetry(ownerDeviceId, sessionId, bubble.clientId);

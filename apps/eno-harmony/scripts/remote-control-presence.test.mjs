@@ -837,3 +837,26 @@ test('a guest resends once with the original id after a delivery-aware host repo
   await run.queue.resyncDevice('a')
   assert.deepEqual(run.writes, ['guest', 'guest'])
 })
+
+test('an attachment rejection from the account computer keeps the failure reason', async t => {
+  const run = await reviewedQueue()
+  t.after(() => run.queue.clearAll())
+  run.refuseEnqueue('attachment')
+  await assert.rejects(run.queue.enqueueText('a', run.session, 'draft', [], 'attachment'))
+  const bubble = run.queue.getBubbles('a-session', 'a')[0]
+  assert.equal(bubble.phase, 'failed')
+  assert.equal(bubble.errorText, '[INVALID_PARAMS] attachment rejected')
+})
+
+test('legacy relay offline text becomes a code internally and leaves a failed guest bubble without raw text', async t => {
+  const run = await reviewedQueue()
+  t.after(() => run.queue.clearAll())
+  const request = relayRequest('agent-net')
+  run.holdNextSend(request.result)
+  const send = run.queue.enqueueText('a', run.session, 'draft', [], 'guest')
+  request.receive('relay-error', undefined, { code:'DEVICE_OFFLINE', dst:'a', message:'target device is offline' })
+  await assert.rejects(send, { message:'DEVICE_OFFLINE' })
+  const bubble = run.queue.getBubbles('a-session', 'a')[0]
+  assert.equal(bubble.phase, 'failed')
+  assert.equal(bubble.errorText, '')
+})

@@ -786,7 +786,7 @@ export class DlClient {
       if (req.guestSocket && (relayCode === 'DEVICE_OFFLINE' || relayCode === 'PEER_UNREACHABLE')) {
         const counts = p['neverWritten'] as Record<string, number> | undefined;
         if (env.src || this.opts.sharedTaskTransport !== 'agent-net' || req.guestSocket !== this.ws || counts?.[env.id] !== 1) {
-          req.reject(new DlError('NOT_CONNECTED', message, true));
+          req.reject(new DlError('NOT_CONNECTED', relayCode, true));
           return;
         }
       }
