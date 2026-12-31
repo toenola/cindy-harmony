@@ -58,7 +58,7 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
     ticket = selected;
     if (!current()) { app.modelRouting.cancel(selected); return; }
     const route = app.modelRouting.routeFor(selected);
-    if (!route && selected.result.blocksFallback(params.session.agentKind, params.session.providerId, params.session.agentDeviceId)) {
+    if (!intent.createAttempted && !route && selected.result.blocksFallback(params.session.agentKind, params.session.providerId, params.session.agentDeviceId)) {
       app.modelRouting.cancel(selected);
       ticket = null;
       throw new NewSessionModelUnavailable(harmonyV12String(context, 'v171_selectedRouteUnavailable'));

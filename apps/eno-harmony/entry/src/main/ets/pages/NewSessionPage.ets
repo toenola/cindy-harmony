@@ -34,7 +34,6 @@ import { bindDurableCreation } from '../core/tasks/NewSessionCreationBindings';
 import { NewSessionRuntimePreparation } from '../core/tasks/NewSessionRuntimePreparation';
 import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
-import { versionNotice } from '../core/messages/portable/taskPresentation';
 import { routeDefaultEffort, routeEffortOverride } from '../core/model-routing/ModelRoutingModels';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import {
@@ -2244,7 +2243,7 @@ export struct NewSessionPageContent {
     if (device === undefined || !device.remoteControlEnabled) return false;
     if (this.workspaceKind === 'project' && (this.worktreeLoading || this.preferenceBusy || this.checkoutBusy || !!this.checkout.branch
       || (this.worktreeEnabled && (!this.worktreeTarget.supported || this.sparseMissing())))) return false;
-    if (this.selectedDraftRoute() !== undefined) return true;
+    if (this.selectedDraftRouteId().length > 0) return true;
     if (this.hasPluginTarget()) return this.selectedPickerPlugin()?.availability === 'available';
     const model = this.findModelOption(this.model, this.providerId);
     return this.model.length > 0 && model !== undefined && !model.suspended && model.availability !== 'requires_payment'
@@ -2263,7 +2262,7 @@ export struct NewSessionPageContent {
       return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && (voiceContent || this.hasComposerContent());
     }
     if (this.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(this.agentDeviceId, this.providerId, this.model)) return false;
-    const routeChosen = this.selectedDraftRoute() !== undefined;
+    const routeChosen = this.selectedDraftRouteId().length > 0;
     const plugin = this.selectedPickerPlugin();
     if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
     if (this.runtimeCatalogScope !== this.currentRuntimeScope()
@@ -3220,6 +3219,12 @@ export struct NewSessionPageContent {
     else this.setModelRowSpeed(option, rowSpeedFromPill(choice.id));
   }
 
+  private selectedDraftRouteId(): string {
+    if (this.selectedRouteDevice !== this.selectedDeviceId) return '';
+    if (!this.routingSnapshot.catalog) return this.selectedRouteId;
+    return this.selectedDraftRoute()?.id ?? '';
+  }
+
   private selectedDraftRoute(): ModelRouteRow | undefined {
     if (this.selectedRouteDevice !== this.selectedDeviceId || !this.selectedRouteId) return undefined;
     return this.routingSnapshot.catalog?.routes.concat(this.routingSnapshot.catalog.expandedRoutes)
@@ -3740,7 +3745,7 @@ export struct NewSessionPageContent {
       this.error = '当前插件引擎暂不能与 worktree 一同创建';
       return;
     }
-    const routeChosen = this.selectedDraftRoute() !== undefined;
+    const routeChosen = this.selectedDraftRouteId().length > 0;
     if (!offline && !pluginChosen && !routeChosen && !this.runtimeCatalogReady) {
       this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
       if (!this.runtimeToolbarLoadActive) void this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
@@ -3866,7 +3871,7 @@ export struct NewSessionPageContent {
     preparation.unavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
     params.prepareRecoveryModel = (selection: ModelRoute, current: () => boolean): Promise<void> =>
       preparation.applyRoutingCreation(params, selection, current);
-    const selectedRoute = this.selectedDraftRoute()?.id ?? '';
+    const selectedRoute = this.selectedDraftRouteId();
     const routeContext = new ModelRoutingContext(); routeContext.hasImages = readyImages.length > 0;
     routeContext.effort = this.routeTaskEffort;
     if (this.routingSnapshot.catalog?.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === selectedRoute)) {
@@ -4974,8 +4979,6 @@ export struct NewSessionPageContent {
           GlassListDivider()
         }
         ModelPickerListRow({
-          versionWarning: versionNotice(AppServices.instance.tasks.deviceList, this.selectedDeviceId, option.agentDeviceId,
-            this.pickerString('v171_remoteModelVersions')),
           modelName: option.label, contextUnverified: option.piContextUnverified, providerName: option.providerName, providerKind: modelProviderKind(option),
           remote: !!option.agentDeviceId && option.agentDeviceId !== this.selectedDeviceId,
           harness: option.pickerHarness || this.selectedAgentKind,
@@ -5219,7 +5222,7 @@ export struct NewSessionPageContent {
             snapshot: searchedRoutes(this.routingSnapshot, this.pickerModelSearch),
             quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.selectedDeviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             labels: modelRoutingLabels(this.getUIContext().getHostContext()),
-            activeId: this.selectedDraftRoute()?.id ?? '',
+            activeId: this.selectedDraftRouteId(),
             busy: this.creating,
             editDraftEffort: true,
             draftEffort: this.routeTaskEffort,

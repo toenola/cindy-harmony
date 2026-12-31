@@ -93,7 +93,7 @@ for (const recovered of [false, true]) test(recovered ? 'offline creation keeps 
   ModelRoutingContext:class{},AppServices:{instance:t.app},util:{generateRandomUUID:()=> 'session'},
   harmonyV12String:()=> 'preparation failed',serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),
   NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
- const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+canSend+'}')+';return Page')(...Object.values(globals));
+ const Page=Function(...Object.keys(globals),stripTypeScriptTypes('class Page {'+method+canSend+pageMethod('selectedDraftRouteId')+pageMethod('canQueueOfflineCreation')+'}')+';return Page')(...Object.values(globals));
  t.app.newSessionPreferences={rememberDevice(){}};
  t.app.newSessionWorktreeLedgerKey=()=> 'scope';
  t.app.inputQueue.hasPersistedDocument=()=>true;
@@ -115,12 +115,14 @@ for (const recovered of [false, true]) test(recovered ? 'offline creation keeps 
  let saved
  if(recovered){
   Object.assign(page,{collabDraft:{initialTask:'review'},collabAllowed:false,composerFiles:[],
-   canCreateOnDevice:()=>false,canQueueOfflineCreation:()=>true,hasComposerContent:()=>true})
+   canCreateOnDevice:()=>false,selectedRouteDevice:'pc',selectedRouteId:'r',
+   devices:[{deviceId:'pc',remoteControlEnabled:true}],findModelOption:()=>undefined,hasComposerContent:()=>true})
   assert.equal(page.canSend(),true)
   t.app.newSessionCreations={start(params){saved=params.intent}}
  }
  await page.send();assert.ok(t.events.some(e=>e[0]==='open'));
  if(recovered){
+  assert.equal(saved.routeId,'r')
   assert.deepEqual(saved.collabDraft,{initialTask:'review'})
   assert.deepEqual(saved.orcaEnable,{initialTask:'review'})
   upload.resolve()
@@ -614,7 +616,7 @@ function remoteCreationPage(t,localCatalog){
   harmonyV12String:(_,key)=>key,serializeComposerDocument:d=>d,emptyComposerDocument:()=>({text:''}),deriveOptimisticSessionTitle:text=>text,
   NEW_SESSION_COMPOSER_DRAFT_ID:'new',MAX_COMPOSER_IMAGES:20,fastModeWireValue:()=>false};
  const catalogs=source('core/tasks/RemoteAgentCatalogs.ets'),pendingAt=catalogs.indexOf('function remoteCatalogNamePending(');
- const Page=Function(...Object.keys(globals),stripTypeScriptTypes(catalogs.slice(pendingAt,catalogs.indexOf('\n}',pendingAt)+2)+'\nclass Page {'+['send','createOptions','buildOptimisticSession','applyPendingEditRuntime','currentModelLabel'].map(pageMethod).join('\n')+'}')+';return Page;')(...Object.values(globals));
+ const Page=Function(...Object.keys(globals),stripTypeScriptTypes(catalogs.slice(pendingAt,catalogs.indexOf('\n}',pendingAt)+2)+'\nclass Page {'+['send','selectedDraftRouteId','createOptions','buildOptimisticSession','applyPendingEditRuntime','currentModelLabel'].map(pageMethod).join('\n')+'}')+';return Page;')(...Object.values(globals));
  const open=()=>Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'eno-home',
   agentDeviceId:'',selectedAgentKind:'claude-code',model:'',providerId:'',effort:'',permissionMode:'auto',workingDir:'',fastMode:false,fastModeTier:'',
   composerImages:[],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],runtimeLoadGeneration:1,

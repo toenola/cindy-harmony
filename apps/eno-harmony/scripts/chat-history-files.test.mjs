@@ -78,7 +78,7 @@ test('one history file that cannot be deleted stops neither the other files nor 
   const app = source('core/AppServices')
   const start = app.indexOf('    this.auth.setLogoutCleanup(')
   const wire = Function('scheduleUsageRefresh', 'RelayRoute', 'getVoiceHistoryStore', 'return ' + stripTypeScriptTypes(
-    "(function () { const departingOwner = 'account', departingDrafts = this.composerDrafts;" + app.slice(start, app.indexOf('\n    });', start) + 8) + '})'))
+    "(function () { const departingOwner = 'account', departingAccountId = 'a', departingDrafts = this.composerDrafts;" + app.slice(start, app.indexOf('\n    });', start) + 8) + '})'))
   for (const switching of [false, true]) {
     const calls = []
     const service = name => new Proxy({}, { get: (_target, key) => (...args) => {
@@ -130,4 +130,28 @@ test('a connection closed while still connecting is closed on open and never rep
     sockets.at(-1).handlers.open()
     assert.equal(opened, opens); assert.equal(sockets.at(-1).closes, closes)
   }
+})
+
+test('draft write and cleanup failures cannot skip remaining logout steps',async()=>{
+  const app=source('core/AppServices')
+  const start=app.indexOf("    let departingOwner = ''")
+  const end=app.indexOf('\n    });',app.indexOf('    this.auth.setLogoutCleanup(',start))
+  const wire=Function('scheduleUsageRefresh','RelayRoute','getVoiceHistoryStore','return '+stripTypeScriptTypes(
+    '(function(){'+app.slice(start,end+8)+'})'))
+  const calls=[]
+  const service=name=>new Proxy({}, {get:(_,key)=>async(...args)=>{
+    const step=name+'.'+String(key)
+    calls.push([step,...args])
+    if(['composerDrafts.flushAll','composerDraftSync.flushOwner','composerDrafts.clearOwner'].includes(step))throw Error('storage')
+  }})
+  let cleanup
+  const own={auth:{cacheAccountId:'a',sessionEpoch:1,setLogoutCleanup(run){cleanup=run}},usageCardOwner:'account',
+    taskCompletionPush:{bridge:service('bridge')},clearCreationAssets(){},resetSessionSubscriptions(){}}
+  wire(async()=>{},{instance:service('relay')},()=>service('voiceHistory')).call(new Proxy(own,{get:(t,k)=>k in t?t[k]:service(String(k)),set:()=>true}))
+  await own.auth.beforeSessionEnd()
+  own.auth.cacheAccountId=''
+  await assert.rejects(cleanup(false),/CLEANUP_FAILED/)
+  for(const name of ['composerDrafts.flushAll','composerDraftSync.flushOwner','composerDraftSync.clearOwner','composerDrafts.clearExisting',
+    'composerAttachmentDrafts.clearOwner','messages.clearAllCachedSessions','taskAccountTransition.complete'])assert.ok(calls.some(([k])=>k===name),name)
+  assert.deepEqual(calls.find(([k])=>k==='voiceDictionary.clear'),['voiceDictionary.clear','a'])
 })

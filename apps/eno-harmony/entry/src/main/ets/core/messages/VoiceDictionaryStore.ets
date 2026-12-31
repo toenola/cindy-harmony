@@ -333,11 +333,12 @@ export class VoiceDictionaryStore {
     return out;
   }
 
-  async clear(): Promise<void> {
-    const accountId = this.accountId;
-    this.accountGeneration += 1;
-    this.memory.clear();
-    this.emitChanged();
+  async clear(accountId: string): Promise<void> {
+    if (accountId === this.accountId) {
+      this.accountGeneration += 1;
+      this.memory.clear();
+      this.emitChanged();
+    }
     await this.store.removeKeysWithPrefix(storageKey(accountId, ''));
   }
 }

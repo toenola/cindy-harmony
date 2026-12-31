@@ -25,6 +25,8 @@ struct Index {
     try {
       await AppServices.instance.init(getContext(this));
       const restored = await AppServices.instance.auth.restoreSession();
+      if (!restored) await AppServices.instance.composerDrafts.clearExisting();
+      else if (AppServices.instance.usageCardOwner) await AppServices.instance.composerDrafts.claimExisting();
       await AppServices.instance.accountClientsReady();
       if (restored) {
         await AppServices.instance.restoreTaskListSnapshot();

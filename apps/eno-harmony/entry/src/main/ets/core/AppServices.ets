@@ -562,10 +562,13 @@ export class AppServices {
     });
     let departingOwner = '';
     let departingDrafts = this.localDrafts;
+    let departingAccountId = '';
     this.auth.beforeSessionEnd = async (): Promise<void> => {
       departingOwner = this.usageCardOwner;
+      departingAccountId = this.auth.cacheAccountId;
       departingDrafts = this.composerDrafts;
-      await Promise.all([departingDrafts.flushAll(), this.composerDraftSync.flushOwner(departingOwner),
+      await Promise.all([departingDrafts.flushAll().catch((): void => {}),
+        this.composerDraftSync.flushOwner(departingOwner).catch((): void => {}),
         this.taskCompletionPush.bridge.leave()]);
     };
     this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
@@ -578,9 +581,16 @@ export class AppServices {
         this.localDrafts = departingDrafts.forOwner('');
         this.draftAccount = '';
       }
-      if (!switching && departingOwner) {
-        await Promise.all([departingDrafts.clearOwner(), this.composerDraftSync.clearOwner(departingOwner),
-          this.composerAttachmentDrafts.clearOwner(departingOwner), this.voiceDictionary.clear()]);
+      let cleanupFailed = false;
+      if (!switching) {
+        const failed = (): void => { cleanupFailed = true; };
+        await departingDrafts.clearExisting().catch(failed);
+        if (departingOwner) {
+          await Promise.all([departingDrafts.clearOwner().catch(failed),
+            this.composerDraftSync.clearOwner(departingOwner).catch(failed),
+            this.composerAttachmentDrafts.clearOwner(departingOwner).catch(failed),
+            this.voiceDictionary.clear(departingAccountId).catch(failed)]);
+        }
       }
       this.accountClientsRestored = true;
       this.teammateDisplayEpoch = -1;
@@ -639,6 +649,7 @@ export class AppServices {
       await getVoiceHistoryStore().clear();
       if (this.taskAccountTransition.complete(accountEpoch)) this.tasks.clearAll();
       if (historyFailed) throw new Error('CHAT_HISTORY_CLEAR_FAILED');
+      if (cleanupFailed) throw new Error('ACCOUNT_CLEANUP_FAILED');
     });
     this.messages.attach(this.client);
     this.inputQueue.attach(this.client);
@@ -1213,7 +1224,6 @@ export class AppServices {
       }),
       this.messages.initCache(context),
     ]);
-    if (this.usageCardOwner) await this.composerDrafts.claimExisting();
     this.selfDeviceName = (await this.settingsStore.get(KEY_SELF_DEVICE_NAME, '')).trim();
     await this.newSessionPreferences.setAccountScope(this.auth.cacheAccountId);
     await this.remoteModelPreferences.setAccountScope(this.auth.cacheAccountId);

@@ -8,7 +8,7 @@ const read = path => readFileSync(new URL('../entry/src/main/ets/'+path+'.ets',i
 function build(paths,names,deps={},extra=''){
   const code=paths.map(p=>read('core/'+p)).join('\n')+'\n'+extra
   const source=code.replace(/^import\s[\s\S]*?from ['"][^'"\n]+['"];?\r?\n/gm,'').replace(/^export /gm,'')
-  const scope={...portable,recordOrEmpty:x=>x??{},readNum:(o,k,d)=>o[k]??d,readStr:(o,k)=>o[k]??'',WsCallbacks:class {onOpen(){}},installPlatformUrl(){},...deps}
+  const scope={...portable,recordOrEmpty:x=>x??{},readNum:(o,k,d)=>o[k]??d,readStr:(o,k)=>o[k]??'',WsCallbacks:class {onOpen(){}},ChatHttpError:class extends Error{},installPlatformUrl(){},...deps}
   return Function(...Object.keys(scope),stripTypeScriptTypes(source,{mode:'transform'})+'\nreturn {'+names+'}')(...Object.values(scope))
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
@@ -36,8 +36,7 @@ test('logout removes unhydrated voice dictionaries for the departing account onl
     async removeKeysWithPrefix(prefix){await settle();for(const key of keys)if(key.startsWith(prefix))keys.delete(key)}
   }})
   const store=new VoiceDictionaryStore()
-  store.setAccountScope('a')
-  const cleared=store.clear()
+  const cleared=store.clear('a')
   store.setAccountScope('b')
   await cleared
   assert.deepEqual([...keys],['voice.dictionary.v1.b.host'])
@@ -213,4 +212,99 @@ test('a restored creation must stop before ordinary validation when its account 
   await assert.rejects(params.prepareRuntime(()=>true),Unavailable)
   assert.equal(ordinary,0)
   assert.equal(cancelled,1)
+  params.intent.createAttempted=true
+  await params.prepareRuntime(()=>true)
+  assert.equal(ordinary,0)
+})
+
+test('only a completed signed-out restore discards both generations of unscoped drafts',async()=>{
+  const keys=new Set(['composer.document.v1.old','composer.document.v2.old','composer.owner.other'])
+  const boot=read('pages/Index').match(/  private async bootstrap\([\s\S]*?\n  }/)[0]
+  let result=Promise.withResolvers(),claims=0
+  const app={init:async()=>{},auth:{restoreSession:()=>result.promise},accountClientsReady:async()=>{},usageCardOwner:'',
+    restoreTaskListSnapshot(){},client:{start(){}},landingPage(){}}
+  const {Page,ComposerDraftStore}=build(['messages/ComposerDraftStore'],'Page,ComposerDraftStore',{
+    AppServices:{instance:app},coldStartup:{finish(){},handOff(){}},getContext(){},harmonyV12String:()=>'',router:{replaceUrl(){}},
+    SecureStore:class{async removeKeysWithPrefix(prefix){for(const key of keys)if(key.startsWith(prefix))keys.delete(key)}
+      async moveKeysToScope(){claims++}}},'class Page {\n'+boot+'\n}')
+  app.composerDrafts=new ComposerDraftStore()
+  const page=Object.assign(new Page(),{bootError:''})
+  const pending=page.bootstrap()
+  await settle()
+  assert.equal(keys.size,3)
+  result.reject(Error('read failed'))
+  await pending
+  assert.equal(keys.size,3)
+  result=Promise.withResolvers()
+  result.resolve(true)
+  await page.bootstrap()
+  assert.equal(keys.size,3)
+  app.usageCardOwner='account'
+  await page.bootstrap()
+  assert.equal(claims,1)
+  app.usageCardOwner=''
+  result=Promise.withResolvers()
+  result.resolve(false)
+  await page.bootstrap()
+  assert.deepEqual([...keys],['composer.owner.other'])
+})
+
+for(const from of ['token','ready']) for(const ms of [0,23000]) test('chat '+from+' honors 429 delay '+ms,async t=>{
+  let delay,callbacks
+  t.mock.method(Math,'random',()=>0)
+  class ChatHttpError extends Error {status=429;retryAt=ms?ms+1000:0}
+  const fail=async()=>{throw new ChatHttpError()}
+  const {ChatSubscription}=build(['chat/ChatSubscription'],'ChatSubscription',{ChatHttpError,Date:{now:()=>1000},chatId:x=>x})
+  const store={invalidateRead(){},actorHead:fail,page:null}
+  const sub=new ChatSubscription(store,'https://chat.test',from==='token'?fail:async()=>'ok',()=>true,
+    ()=>({setCallbacks:c=>callbacks=c,connect(){},close(){}}),{once:(_,ms)=>{delay=ms},repeat(){},cancelRepeat(){},cancelOnce(){}})
+  sub.start()
+  await settle()
+  if(from==='ready'){callbacks.onMessage(JSON.stringify({type:'ready',actorId:'a'}));await settle()}
+  assert.equal(delay,ms||5000)
+})
+
+test('offline creation persists its selected route and ignores a confirmed mismatch',()=>{
+  const page=read('pages/NewSessionPage')
+  const routeMethods=page.match(/  private selectedDraftRoute(?:Id)?\([\s\S]*?\n  }/g)
+  const selected=page.match(/    const selectedRoute = this.selectedDraftRoute.*;/)[0]
+  const intent=page.match(/intent.routeId = selectedRoute;/)[0]
+  const {Page}=build([],'Page',{},'class Page {\n'+routeMethods.join('\n')+'\ncreate(intent){'+selected+intent+'}}')
+  const view=Object.assign(new Page(),{selectedRouteDevice:'host',selectedDeviceId:'host',selectedRouteId:'r',
+    routingSnapshot:{catalog:{routes:[{id:'r'}],expandedRoutes:[]}}})
+  const value={}
+  view.create(value)
+  assert.equal(value.routeId,'r')
+  view.routingSnapshot.catalog=null
+  view.create(value)
+  assert.equal(value.routeId,'r')
+  view.routingSnapshot.catalog={routes:[],expandedRoutes:[]}
+  view.create(value)
+  assert.equal(value.routeId,'')
+})
+
+for(const count of [1,40]) test('tool start signals add no phantom steps for '+count+' saved commands',()=>{
+  const source=read('core/messages/MessageStore')
+  const methods=source.match(/  (?:private )?(?:handleMakerEvent|ensureStreaming|materializeStreamingProjection)\([\s\S]*?\n  }/g)
+  const {Store,projectWorkRhythm}=build(['messages/WorkRhythmPresentation'],'Store,projectWorkRhythm',{
+    readObj:(o,k)=>o[k]??{},hasTurnContinuation:()=>false,sortMessagesAsc:()=>0,copyToolPresentationHints(){},
+    RemoteMessage:class{},StreamingToolRow:class{},StreamingMessage:class{tools=[];text=''},sanitizeInternalOutput:v=>v,summarizeText:v=>v},
+    'class Store {\n'+methods.join('\n')+'\n}')
+  const rows=new Map(),stream=new Map([['s',{tools:[],text:'before',persistId:'intro'}]])
+  let running
+  const store=Object.assign(new Store(),{acceptDeviceScopedSessionEvent:()=>true,hostTurns:{observe:()=>''},generationStatusBySession:new Map(),
+    bumpRunningStateRevision(){},makerTurnRunningBySession:new Map(),markSessionRunning:(_,value)=>running=value,applyLivePlanToolUse(){},
+    consumePendingTextDeltaNotification(){},notify(){},streamingBySession:stream,messagesBySession:rows,
+    setSessionMessages:(s,list)=>rows.set(s,list),rememberPendingStreamingProjection(){}})
+  for(let i=0;i<count;i++){
+    store.handleMakerEvent('s',{type:'tool_use',data:{toolUseId:'signal'+i,toolName:'exec',input:null}})
+    rows.get('s').push({role:'tool_use',toolUseId:'saved'+i,content:{input:{cmd:'pwd'}}})
+  }
+  if(stream.has('s'))store.materializeStreamingProjection('s',stream.get('s'))
+  assert.equal(running,true)
+  assert.equal(rows.get('s')[0].content,'before')
+  const steps=rows.get('s').filter(m=>m.role==='tool_use')
+  assert.equal(projectWorkRhythm({children:[{type:'work_group'}]},()=>steps.map(()=>({kind:"tool",level:1,status:"running"}))).totalSteps,count)
+  store.handleMakerEvent('s',{type:'tool_use',data:{toolUseId:'full',toolName:'exec',input:{cmd:'pwd'}}})
+  assert.equal(stream.get('s').tools[0].input.cmd,'pwd')
 })

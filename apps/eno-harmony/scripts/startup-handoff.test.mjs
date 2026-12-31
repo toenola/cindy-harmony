@@ -20,7 +20,7 @@ function startup(authenticated, replaceUrl = async () => {}) {
     { setOrCreate: (_key, phase) => phases.push([now, phase]) },
     (run, delay) => { timers.set(++next, { at: now + delay, run }); return next }, id => timers.delete(id))
   const index = read('pages/Index.ets')
-  const app = { init() {}, auth: { restoreSession: async () => authenticated }, accountClientsReady() {}, restoreTaskListSnapshot() {},
+  const app = { init() {}, composerDrafts:{clearExisting(){}}, auth: { restoreSession: async () => authenticated }, accountClientsReady() {}, restoreTaskListSnapshot() {},
     landingPage: async () => 'pages/TaskListPage', client: { start() {} } }
   const Index = Function('getContext', 'coldStartup', 'AppServices', 'router', 'harmonyV12String', stripTypeScriptTypes('class Index {'
     + index.slice(index.indexOf('  private async bootstrap'), index.indexOf('  onBackPress')) + '}') + ';return Index')(

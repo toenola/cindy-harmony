@@ -257,7 +257,7 @@ export function selectRemoteAgentDevices(devices: PresenceSnapshot[], controlled
  * 让用户看到 Agent 在哪台，不能选。
  */
 export function remoteAgentModelOptions(catalogs: RemoteAgentCatalog[], agent: string,
-  selection: ModelSelectionHint | undefined, selectionDeviceId: string | null): ComposerModelOption[] {
+  selection: ModelSelectionHint | undefined, selectionDeviceId: string | null, existingHost: string = ''): ComposerModelOption[] {
   const out: ComposerModelOption[] = [];
   for (const catalog of catalogs) {
     if (catalog.payload === undefined) continue;
@@ -267,7 +267,7 @@ export function remoteAgentModelOptions(catalogs: RemoteAgentCatalog[], agent: s
     for (const option of options) {
       option.agentDeviceId = catalog.deviceId;
       option.agentDeviceName = catalog.name;
-      if (!catalog.shareProvider) {
+      if (agent === 'claude-code' && existingHost && catalog.deviceId !== existingHost && !catalog.shareProvider) {
         const stale = recordOrEmpty(recordOrEmpty(catalog.payload)['providerContinuity'])['stale'] === true;
         option.piContextUnverified = stale || !option.contextVerified || option.contextWindow <= 0;
       }

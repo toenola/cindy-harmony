@@ -302,6 +302,7 @@ export class PendingQueueBubble {
   errorText: string = '';
   deliveryState: InputDeliveryState = 'unknown';
   deliveryRetryAllowed: boolean = true;
+  workdirMissing: boolean = false;
   deliveryCheckAndRetry: boolean = false;
   images: RemoteImageRef[] = [];
   files: RemoteSerializedAttachment[] = [];
@@ -319,7 +320,7 @@ export function pendingQueueBubbleRenderKey(item: PendingQueueBubble): string {
     contentHash = ((contentHash * 31) + content.charCodeAt(i)) >>> 0;
   }
   return `message-${item.clientId}-${item.phase}-${item.queueIndex}-${contentHash}`
-    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.deliveryCheckAndRetry}-${item.unsentGeneration}-${item.hold}`;
+    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.deliveryCheckAndRetry}-${item.unsentGeneration}-${item.hold}-${item.workdirMissing}`;
 }
 
 function readStringArray(value: Object | undefined): string[] {
@@ -1245,7 +1246,8 @@ export class InputQueueStore {
       bubble.images = item.images;
       bubble.files = item.files;
       bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';
-      bubble.phase = item.clientId === projection.workdirBlockedId ? 'workdir-missing' : pendingInputPhase(bubble.errorText.length > 0,
+      bubble.workdirMissing = item.clientId === projection.workdirBlockedId;
+      bubble.phase = pendingInputPhase(bubble.errorText.length > 0,
         this.enqueueingClientIds.has(item.clientId) || projection.steeringQueueClientIds.includes(item.clientId),
         projection.queueEditLocks.includes(item.clientId), isQueueEffectivelyPaused(projection));
       bubbles.push(bubble);

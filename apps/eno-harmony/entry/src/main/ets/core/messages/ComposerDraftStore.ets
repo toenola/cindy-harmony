@@ -54,6 +54,10 @@ export class ComposerDraftStore {
     await this.store.moveKeysToScope([LEGACY_KEY_PREFIX, SCOPED_KEY_PREFIX], this.prefix);
   }
 
+  async clearExisting(): Promise<void> {
+    await Promise.all([this.store.removeKeysWithPrefix(LEGACY_KEY_PREFIX), this.store.removeKeysWithPrefix(SCOPED_KEY_PREFIX)]);
+  }
+
   private storageKey(session: string, device: string = ''): string {
     return this.prefix + composerDraftStorageKey(session, device);
   }

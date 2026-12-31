@@ -326,3 +326,13 @@ test('a share without its catalog keeps its provider mark in the source rail', a
   await t.open();
   assert.equal(t.api.addReceivedShareTiles([], t.view.remoteAgentCatalogList, '', '')[0].mark, 'claude');
 });
+
+test('only existing remote Claude and user-added Pi sources warn about unverified windows',()=>{
+  const {api}=phone()
+  for(const agent of ['claude-code','codex','pi'])for(const source of ['user','builtin'])for(const host of ['','host','other']){
+    const payload=provider(agent,[['m','Model']])
+    payload.providers[0].source=source
+    const [row]=api.remoteAgentModelOptions([{deviceId:'host',payload}],agent,undefined,null,host)
+    assert.equal(row.piContextUnverified,agent==='pi'?source==='user':agent==='claude-code'&&host==='other',[agent,source,host].join('/'))
+  }
+})

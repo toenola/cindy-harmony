@@ -924,7 +924,16 @@ test('a missing workdir blocks the first unheld item only', async t=>{
   t.after(()=>run.queue.clearAll())
   run.queue.handleProjectionPush({sessionId:'a-session',queueHoldPerMessage:true,error:'WORKDIR_MISSING: /work',
     recovery:{kind:'queue-head',clientId:'b'},pendingQueue:[{clientId:'a',text:'held',held:true},{clientId:'b',text:'blocked'},{clientId:'c',text:'later'}].map(queuedRow)},'a')
-  assert.deepEqual(run.queue.getBubbles('a-session','a').map(row=>row.phase),['queued','workdir-missing','queued'])
+  const rows=run.queue.getBubbles('a-session','a')
+  const item=rows[1]
+  const handler=read('pages/TaskPage').match(/\.onClick\(\(\) => \{\n      if \(!this\.isCreationBlockingRemoteOps\(\)[\s\S]*?\n    }\)/)[0]
+  const page={isCreationBlockingRemoteOps:()=>false}
+  Function('item','return '+handler.slice(9,-1)).call(page,item)()
+  assert.equal(page.selectedQueueClientId,'b')
+  assert.deepEqual(rows.map(row=>row.workdirMissing),[false,true,false])
+  const intent=run.queue.describePendingDeletion('a','a-session','b')
+  assert.equal(await run.queue.confirmPendingDeletion(intent,()=>true),'submitted')
+  assert.deepEqual(run.removals,['b'])
 })
 
 function editingQueue(files, owner, writes, loseAck=false) {
@@ -976,7 +985,7 @@ test('leaving a task suspends queue text and attachments while preserving the le
   const tray=value=>({value,swapTray(next){const old=this.value;this.value=next;return old}})
   const make=()=>Object.assign(new Page(),{paneAccountEpoch:1,deviceId:'pc',sessionId:'task',editingQueueClientId:'',
     composerDocument:'original',imageQueue:tray(['old']),fileQueue:tray([]),queueEditRevision:1,borrowedQueueEditIds:new Set(),
-    setComposerDocument(doc){this.composerDocument=doc},expandComposerForEditing(){}})
+    queueItem:()=>({}),setComposerDocument(doc){this.composerDocument=doc},expandComposerForEditing(){}})
   const view=Object.assign(make(),{editingQueueClientId:'item',composerDocument:'changed',queueLease:new QueueEditLease('lease'),
     queueEditLockReady:Promise.resolve(),queueEditWrite:Promise.resolve(),stashedComposerDocument:'original',stashedQueueEditImages:['old'],
     stashedQueueEditFiles:[],imageQueue:tray(['added']),fileQueue:tray(['file'])})
@@ -992,6 +1001,10 @@ test('leaving a task suspends queue text and attachments while preserving the le
   assert.deepEqual(back.imageQueue.value,['added'])
   assert.deepEqual(back.fileQueue.value,['file'])
   back.suspendQueueEdit()
+  const gone=Object.assign(make(),{queueItem:()=>null,cancelQueueEdit(){this.editingQueueClientId='';this.composerDocument='original'}})
+  gone.resumeQueueEdit()
+  assert.equal(gone.editingQueueClientId,'')
+  assert.equal(gone.composerDocument,'original')
   inputQueue.clearAll()
   const switched=make()
   switched.resumeQueueEdit()

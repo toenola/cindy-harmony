@@ -2,7 +2,7 @@ import { createChatReconnectBackoff, ChatReconnectBackoff } from '../messages/po
 import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HarmonyWsAdapter } from '../../network/HarmonyWsAdapter';
 import { ChatStore } from './ChatStore';
-import { chatId, chatCursor, ChatDeltaBatch, ChatDelta } from './ChatModels';
+import { ChatHttpError, chatId, chatCursor, ChatDeltaBatch, ChatDelta } from './ChatModels';
 interface ChatSocketCommand { type: string; token?: string; scope?: string; cursor?: string; after?: string }
 interface ChatFrameError { code: string; details?: Record<string, Object> }
 interface ChatFrame { type: string; actorId?: string; scope?: string; cursor?: string; changes?: ChatDelta[]; error?: ChatFrameError }
@@ -105,24 +105,26 @@ export class ChatSubscription {
             if (frame.error?.code === 'RESET_REQUIRED' && typeof head === 'string') this.subscribe(socket, frame.scope, head);
             else this.scopes.delete(frame.scope);
           } else if (frame.type === 'error') this.schedule(g);
-        }).catch((): void => { if (live()) this.schedule(g); }).finally((): void => { this.queued = Math.max(0, this.queued - 1); });
+        }).catch((error: Object): void => { if (live()) this.schedule(g, undefined, error); }).finally((): void => { this.queued = Math.max(0, this.queued - 1); });
       };
       callbacks.onClose = (code: number, _reason: string): void => { if (live()) this.schedule(g, code); };
       callbacks.onError = (_error: Error): void => { if (live()) this.schedule(g); };
       socket.setCallbacks(callbacks);
       this.deadline = this.clock.once((): void => { if (live()) this.schedule(g); }, 15000);
       socket.connect(`${this.endpoint.replace(/^https:/, 'wss:').replace(/\/$/, '')}/v1/ws`, {});
-    } catch (_) { if (live()) this.schedule(g); }
+    } catch (error) { if (live()) this.schedule(g, undefined, error); }
   }
   private subscribe(socket: WsAdapter, scope: string, after: string): void {
     const cursor = chatCursor(after); this.scopes.set(scope, cursor); this.send(socket, { type: 'subscribe', scope, after: cursor });
   }
   private send(socket: WsAdapter, command: ChatSocketCommand): void { socket.send(JSON.stringify(command)); }
-  private schedule(g: number, closeCode?: number): void {
+  private schedule(g: number, closeCode?: number, error?: Object): void {
     if (this.stopped || !this.current() || g !== this.generation) return;
     this.store.invalidateRead();
     this.generation++; this.clock.cancelOnce(this.deadline); this.clock.cancelOnce(this.retry); this.socket?.close(); this.socket=null;
+    const wait = error instanceof ChatHttpError
+      ? (error.retryAt > 0 ? Math.min(600000, error.retryAt - Date.now()) : error.status === 429 ? 5000 : 0) : 0;
     this.retry=this.clock.once((): void => { if (!this.stopped && this.current()) this.connect(); },
-      this.backoff.nextDelay({ closeCode, healthySince: this.healthySince }));
+      Math.max(wait, this.backoff.nextDelay({ closeCode, healthySince: this.healthySince })));
   }
 }

@@ -553,7 +553,7 @@ test('a failed accessibility lookup still starts the splash deadline and failed 
   const Index=Function('accessibility','coldStartup','AppServices','getContext','harmonyV12String','router',
     stripTypeScriptTypes('class Index {'+methods+'}')+';return Index')(
     {isAnimationReduceEnabledSync(){throw Error('unavailable')}},gate,
-    {instance:{init(){return fail? Promise.reject(Error('startup')):new Promise(resolve=>{resolveInit=resolve})},auth:{restoreSession:async()=>false},accountClientsReady(){}}},
+    {instance:{init(){return fail? Promise.reject(Error('startup')):new Promise(resolve=>{resolveInit=resolve})},auth:{restoreSession:async()=>false},composerDrafts:{clearExisting(){}},accountClientsReady(){}}},
     ()=>null,()=> 'Failed',{replaceUrl:route=>routes.push(route)})
   const page=Object.assign(new Index(),{phase:'waiting',bootError:''})
   page.aboutToAppear()

@@ -3443,7 +3443,7 @@ export struct TaskPageContent {
       current ?? '']);
     if (key !== this.remoteOptionsKey) {
       this.remoteOptionsKey = key;
-      this.remoteOptionsCache = remoteAgentModelOptions(this.remoteAgentCatalogList, agent, hint, current);
+      this.remoteOptionsCache = remoteAgentModelOptions(this.remoteAgentCatalogList, agent, hint, current, this.deviceId);
     }
     return this.remoteOptionsCache;
   }
@@ -3800,7 +3800,7 @@ export struct TaskPageContent {
       if (harness !== this.composerAgentKind() && !this.canSwitchSessionAgent()) continue;
       const rows = harness === this.composerAgentKind() ? this.visibleModelOptions()
         : parseProviderModelOptions(this.pickerCatalogPayload, harness, this.modelVisibilityOverrides, undefined, false).concat(
-          remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null));
+          remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null, this.deviceId));
       for (const row of rows) {
         row.pickerHarness = harness;
         options.push(row);
@@ -4133,7 +4133,7 @@ export struct TaskPageContent {
       ? this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device) : undefined;
     const pending = device ? remoteCatalogNamePending(remote)
       : !this.modelNameCatalogReady && !this.modelNameCatalogFailed;
-    const options = device ? remoteAgentModelOptions(remote === undefined ? [] : [remote], agent, hint, device)
+    const options = device ? remoteAgentModelOptions(remote === undefined ? [] : [remote], agent, hint, device, this.deviceId)
       : parseProviderModelOptions(this.pickerCatalogPayload, agent, this.modelVisibilityOverrides, hint, true);
     const option = options.find((row: ComposerModelOption): boolean => row.id === model
       && (providerId.length > 0 ? row.providerId === providerId : row.selectedRoute || row.providerId.length === 0));
@@ -4861,14 +4861,7 @@ export struct TaskPageContent {
           : [session.id, option.id];
         result = await this.invokeContextRpc('maker:set-model', args);
         let runtimeSettingsFailed = false;
-        const modelReply = recordOrEmpty(result);
-        const effectiveEffort = modelReply['effectiveEffort'];
-        if (typeof effectiveEffort === 'string') {
-          if (this.isCurrentPageLifecycle(lifecycleGeneration) && this.session()?.effort === session.effort
-            && modelReply['accepted'] !== false && modelReply['superseded'] !== true && modelReply['previousSettingsRetained'] !== true) {
-            AppServices.instance.tasks.applyHomePatch(this.deviceId, session.id, { 'effort': effectiveEffort });
-          }
-        } else if (nextEffort !== session.effort && (route !== null || nextEffort.length > 0)) {
+        if (nextEffort !== session.effort && (route !== null || nextEffort.length > 0)) {
           try {
             await this.invokeContextRpc('maker:set-effort', [session.id, nextEffort]);
           } catch (e) {
@@ -5740,6 +5733,10 @@ export struct TaskPageContent {
     this.borrowedQueueEditIds = edit.borrowed;
     this.queueEditWriteAttempted = edit.attempted;
     this.voiceEditDictation = edit.voice;
+    if (this.queueItem(edit.client) === null) {
+      this.cancelQueueEdit();
+      return;
+    }
     this.setComposerDocument(edit.document, false);
     this.expandComposerForEditing(true);
     const revision = ++this.queueEditRevision;
@@ -11050,7 +11047,7 @@ export struct TaskPageContent {
     const options: ComposerModelOption[] = [];
     for (const harness of MODEL_AGENT_KINDS) {
       const rows = orcaWorkerHostModelOptions(this.pickerCatalogPayload, harness, this.modelVisibilityOverrides, lead)
-        .concat(remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null));
+        .concat(remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null, this.deviceId));
       for (const row of rows) {
         row.pickerHarness = harness;
         options.push(row);
@@ -11560,7 +11557,7 @@ export struct TaskPageContent {
     if (item.phase === 'waiting') return '等待任务创建后发送…';
     if (item.phase === 'connection-waiting') return '等待连接恢复后发送…';
     if (item.phase === 'previous-waiting') return '等待上一条消息发送…';
-    if (item.phase === 'workdir-missing') return this.v12String('v171_workdirMissingStatus');
+    if (item.workdirMissing) return this.v12String('v171_workdirMissingStatus');
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
     if (item.phase === 'queued' || item.phase === 'paused') {
@@ -12914,8 +12911,9 @@ export struct TaskPageContent {
           GlassListDivider()
         }
         ModelPickerListRow({
-          versionWarning: versionNotice(AppServices.instance.tasks.deviceList, this.deviceId, option.agentDeviceId,
-            this.v12String('v171_remoteModelVersions')),
+          versionWarning: (option.pickerHarness || this.composerAgentKind()) === 'claude-code' && option.agentDeviceId !== this.deviceId
+            ? versionNotice(AppServices.instance.tasks.deviceList, this.deviceId, option.agentDeviceId,
+              this.v12String('v171_remoteModelVersions')) : '',
           modelName: option.label, contextUnverified: option.piContextUnverified, providerName: option.providerName, providerKind: modelProviderKind(option),
           remote: !!option.agentDeviceId && option.agentDeviceId !== this.deviceId,
           harness: option.pickerHarness || this.composerAgentKind(),
@@ -13057,7 +13055,7 @@ export struct TaskPageContent {
       if (harness === this.composerAgentKind()) continue;
       if (!this.canSwitchSessionAgent()) continue;
       const rows = option.agentDeviceId
-        ? remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null)
+        ? remoteAgentModelOptions(this.remoteAgentCatalogList, harness, undefined, null, this.deviceId)
         : parseProviderModelOptions(this.pickerCatalogPayload, harness, this.modelVisibilityOverrides, undefined, false);
       const matched = rows.find((row: ComposerModelOption): boolean => row.id === option.id
         && row.providerId === option.providerId && row.agentDeviceId === option.agentDeviceId

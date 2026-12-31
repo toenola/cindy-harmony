@@ -2362,6 +2362,10 @@ export class MessageStore {
         this.materializeStreamingProjection(sessionId, active);
         this.streamingBySession.delete(sessionId);
       }
+      if (data['input'] === null) {
+        this.notify();
+        return true;
+      }
       const s = this.ensureStreaming(sessionId, persistId);
       // 同 toolUseId 原地更新（不重复建行）。
       let row = s.tools.find((t: StreamingToolRow) => t.toolUseId === toolUseId);
