@@ -27,6 +27,7 @@ export class PersistedInput {
   sessionId: string = '';
   item: Record<string, Object> = {};
   sendStarted: boolean = false;
+  connectionRecovery: string = '';
   sendAtMs: number = 0;
   deferredOrdinal: number = 0;
   creation: string = '';
@@ -41,6 +42,7 @@ class PersistedInputWire {
   sessionId: string = '';
   item: Record<string, Object> = {};
   sendStarted: boolean = false;
+  connectionRecovery: string = '';
   sendAtMs: number = 0;
   deferredOrdinal: number = 0;
   creation: string = '';
@@ -161,6 +163,7 @@ export class PersistentInputOutbox {
         record.item = source;
         record.topic = parsed['topic'] as CompanionTopic;
         record.sendStarted = parsed['sendStarted'] === true;
+        if (typeof parsed['connectionRecovery'] === 'string') record.connectionRecovery = parsed['connectionRecovery'] as string;
         record.creation = typeof parsed['creation'] === 'string' ? parsed['creation'] as string : '';
         record.firstAccepted = parsed['firstAccepted'] === true;
         if (typeof parsed['sendAtMs'] === 'number') record.sendAtMs = parsed['sendAtMs'] as number;
@@ -201,7 +204,8 @@ export class PersistentInputOutbox {
   }
 
   put(deviceId: string, sessionId: string, item: Record<string, Object>, sendStarted: boolean,
-    deferred: boolean = false, creation: string = '', firstAccepted: boolean = false, sendAtMs: number = 0): void {
+    deferred: boolean = false, creation: string = '', firstAccepted: boolean = false, sendAtMs: number = 0,
+    connectionRecovery: string = ''): void {
     // 独立的纯逻辑 Local Test 不启动 Ability，也不装配文件存储。
     // 正式 AppServices.init 总是先调用 init，落盘错误仍会阻止发送前清空输入。
     if (!this.directory) return;
@@ -215,6 +219,7 @@ export class PersistentInputOutbox {
     record.sessionId = sessionId;
     record.item = item;
     record.sendStarted = sendStarted;
+    record.connectionRecovery = connectionRecovery;
     const name = recordName(this.accountId, deviceId, sessionId, clientId);
     const previous = this.records.get(name);
     record.topic = previous ? previous.topic : this.topicFor?.(deviceId, sessionId);
@@ -233,6 +238,7 @@ export class PersistentInputOutbox {
     wire.item = item;
     wire.topic = record.topic;
     wire.sendStarted = sendStarted;
+    wire.connectionRecovery = connectionRecovery;
     wire.sendAtMs = record.sendAtMs;
     wire.creation = record.creation;
     wire.firstAccepted = record.firstAccepted;

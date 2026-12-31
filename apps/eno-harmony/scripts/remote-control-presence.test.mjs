@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
+import { projectionContainsInput } from '../entry/src/main/ets/core/messages/portable/taskPresentation.js'
 import * as homeActions from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const root = new URL('../entry/src/main/ets/', import.meta.url)
@@ -46,7 +47,7 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
     'nextId', 'nextSeq', 'clearTimer', 'takePending', 'handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
   'class PresenceApp {\n' + methods(appPath, ['onLocalNetworkChanged', 'buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
   {
-    ...homeActions,
+    ...homeActions, projectionContainsInput,
     delay:ms=>new Promise(resolve=>setTimeout(resolve,ms)),
     isControllerCoalescibleListingChannel: () => false,
     hilog: { info() {}, warn() {} },
@@ -350,10 +351,9 @@ test('closing a revoked shared scope clears its task while keeping the owner tas
   assert.deepEqual(closed, [[peer, 'link-closed', 'ACCESS_REVOKED']])
 })
 
-async function reviewedQueue(deliveryStatus) {
-  const files = new Map()
+async function reviewedQueue(deliveryStatus, files = new Map()) {
   const queue = new InputQueueStore({
-    mkdir() {}, list: () => [], readText: path => files.get(path),
+    mkdir() {}, list: () => [...files.keys()].map(path=>path.split('/').pop()), readText: path => files.get(path),
     writeAtomic: (_temp, path, data) => files.set(path, data), unlink: path => files.delete(path),
   }, '/outbox-review')
   queue.setAccountScope('account')
@@ -363,6 +363,11 @@ async function reviewedQueue(deliveryStatus) {
   let reads = 0
   let pendingQueue = []
   let nextSend
+  const sent = []
+  const historyReads = []
+  let history = []
+  let snapshot = {}
+  let projectionGate
   let projectAccepted = true
   let enqueueRefusal = ''
   let removeReply
@@ -374,10 +379,14 @@ async function reviewedQueue(deliveryStatus) {
       options.preSend?.()
       if (options.channel === 'maker:input:get-projection') {
         reads++
+        if (projectionGate) await projectionGate
         if (deliveryStatus) {
-          const deliveryReceipts = (options.args[1]?.deliveryClientIds ?? []).map(clientId => ({ clientId, state: deliveryStatus }))
+          const deliveryReceipts = deliveryStatus==='omitted' ? [] : (options.args[1]?.deliveryClientIds ?? []).map(clientId => ({ clientId, state: deliveryStatus }))
           return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue, inputDeliveryVersion: 1, deliveryReceipts } } }
         }
+      } else if (options.channel === 'local-db:messages:around-client-id') {
+        historyReads.push(options.args[1])
+        return { payload: { ok:true, result:await history } }
       } else if (options.channel === 'maker:input:remove') {
         removals.push(options.args[1])
         pendingQueue = pendingQueue.filter(row => row.clientId !== options.args[1])
@@ -387,12 +396,13 @@ async function reviewedQueue(deliveryStatus) {
         writes.push(options.args[1].clientId)
         sendTimes.push(options.args[2].sendAtMs)
         if (nextSend) await nextSend
+        sent.push(options.args[1].clientId)
         if (enqueueRefusal === options.args[1].clientId) {
           return { payload: { ok: false, error: { code: 'INVALID_PARAMS', message: 'attachment rejected' } } }
         }
         if (projectAccepted) pendingQueue = pendingQueue.concat(options.args[1])
       }
-      return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue } } }
+      return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue, ...snapshot } } }
     },
   })
   presence('a', true, true)
@@ -406,6 +416,7 @@ async function reviewedQueue(deliveryStatus) {
     return work
   }
   return {
+    sent, historyReads, setSnapshot:value=>{snapshot=value}, setHistory:rows=>{history=rows}, holdRead:p=>{projectionGate=p},
     queue, session, writes, sendTimes, files, removals, reads: () => reads,
     refuseEnqueue: id => { enqueueRefusal = id },
     replyToRemove: reply => { removeReply = reply },
@@ -653,7 +664,7 @@ test('the offline queue delete action is enabled only for a locally owned failed
   const upload = uploadFixture()
   upload.batch.discardUploads = async () => {}
   const action = read('pages/TaskPage').match(
-    /label: this\.v12String\('v143_ui_delete_message'\)[^\n]*\n\s*actionEnabled: (.*),\n\s*action: \(\) => void this\.confirmPendingDelete\(item\)/)
+    /label: this\.v12String\(item\.deliveryUnconfirmed \? 'v171_deliveryDelete' : 'v143_ui_delete_message'\)[^\n]*\n\s*actionEnabled: (.*),\n\s*action: \(\) => void this\.confirmPendingDelete\(item\)/)
   assert.ok(action)
   const source = methods('pages/TaskPage', ['confirmPendingDelete'])
   const permission = read('pages/TaskPage').match(/  private canDeletePendingInput\([\s\S]*?\n  }/)?.[0] ?? ''
@@ -1031,4 +1042,190 @@ test('leaving a task suspends queue text and attachments while preserving the le
   const switched=make()
   switched.resumeQueueEdit()
   assert.equal(switched.editingQueueClientId,'')
+})
+
+const deliveryBubble = (run,id='local') => run.queue.getBubbles('a-session','a').find(row=>row.clientId===id)
+async function interruptedDelivery(t, version, offlineFirst=true) {
+  const run=await reviewedQueue(version)
+  t.after(()=>run.queue.clearAll())
+  const request=relayRequest()
+  run.holdNextSend(request.result)
+  const send=run.queue.enqueueText('a',run.session,'draft',[],'local')
+  if(offlineFirst) run.offline()
+  request.unreachable()
+  await send
+  if(!offlineFirst) run.offline()
+  run.holdNextSend(undefined)
+  assert.deepEqual(run.sent,[])
+  return run
+}
+for(const version of ['unknown',undefined]){
+  const name=version?'receipt':'legacy'
+  for(const offlineFirst of [true,false]) test(name+' host, offline '+(offlineFirst?'before':'after')+' send failure',async t=>{
+    const run=await interruptedDelivery(t,version,offlineFirst)
+    assert.equal(deliveryBubble(run)?.phase,'connection-waiting')
+    await run.recover()
+    await run.queue.resyncDevice('a')
+    assert.deepEqual(run.sent,version?['local']:[])
+    assert.equal(deliveryBubble(run)?.phase,version?'queued':'failed')
+    if(!version){
+      assert.equal(deliveryBubble(run).deliveryUnconfirmed,true)
+      assert.equal(deliveryBubble(run).deliveryCheckAndRetry,true)
+      assert.equal(deliveryBubble(run).deliveryRetryAllowed,false)
+      assert.ok(run.historyReads.includes('local'))
+      assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),true)
+      assert.deepEqual(run.sent,['local'])
+      assert.equal(deliveryBubble(run)?.phase,'queued')
+    }
+  })
+  test(name+' host disconnects during reconciliation',async t=>{
+    const run=await interruptedDelivery(t,version,false)
+    const gate=Promise.withResolvers()
+    run.holdRead(gate.promise)
+    const recovering=run.recover()
+    await new Promise(resolve=>setImmediate(resolve))
+    run.offline()
+    gate.resolve()
+    await recovering
+    assert.deepEqual(run.sent,[])
+    assert.equal(deliveryBubble(run)?.phase,'connection-waiting')
+    await run.recover()
+    assert.deepEqual(run.sent,version?['local']:[])
+    assert.equal(deliveryBubble(run)?.phase,version?'queued':'failed')
+  })
+  test(name+' host recovers a parked send after restart',async t=>{
+    const first=await interruptedDelivery(t,version,false)
+    const run=await reviewedQueue(version,first.files)
+    t.after(()=>run.queue.clearAll())
+    run.queue.getBubbles('a-session','a')
+    run.queue.activateSession('a','a-session')
+    await run.queue.resyncDevice('a')
+    assert.deepEqual(run.sent,version?['local']:[])
+    assert.equal(deliveryBubble(run)?.phase,version?'queued':'failed')
+    if(!version) assert.equal(deliveryBubble(run).deliveryUnconfirmed,true)
+  })
+}
+test('a legacy history miss releases followers and permits local deletion',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  await run.queue.enqueueText('a',run.session,'next',[],'next')
+  await run.recover()
+  assert.deepEqual(run.sent,['next'])
+  assert.equal(deliveryBubble(run)?.phase,'failed')
+  const intent=run.queue.describePendingDeletion('a','a-session','local')
+  assert.equal(intent.effect,'local')
+  await run.queue.confirmPendingDeletion(intent,()=>true)
+  assert.equal(deliveryBubble(run),undefined)
+  assert.deepEqual(run.sent,['next'])
+})
+test('legacy history finds the original before retry and never sends a duplicate',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  await run.recover()
+  run.setHistory([{sessionId:'a-session',role:'user',clientId:'local'}])
+  await run.queue.retryDeliveryWithCheck('a','a-session','local')
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run),undefined)
+})
+
+test('legacy history interrupted by another disconnect cannot release or retry the item',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  const gate=Promise.withResolvers()
+  run.setHistory(gate.promise)
+  const work=run.recover()
+  await new Promise(resolve=>setImmediate(resolve))
+  run.offline()
+  gate.resolve([])
+  await work
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.phase,'connection-waiting')
+  await run.recover()
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+  assert.deepEqual(run.sent,[])
+})
+test('a legacy history timeout is not a miss and cannot authorize retry',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  await run.recover()
+  run.setHistory(Promise.reject(new Error('invoke timeout')))
+  assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),false)
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+})
+test('a legacy queue that acquired the item after the history miss prevents retry',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  await run.recover()
+  const row=JSON.parse([...run.files.values()][0]).item
+  run.setProjection([row])
+  assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),false)
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.phase,'queued')
+})
+test('an offline notification cannot turn an ambiguous legacy write into a confirmed send',async t=>{
+  const run=await reviewedQueue()
+  t.after(()=>run.queue.clearAll())
+  const request=relayRequest('agent-net')
+  run.holdNextSend(request.result)
+  const send=run.queue.enqueueText('a',run.session,'draft',[],'local')
+  run.offline()
+  request.lost('DEVICE_OFFLINE',0)
+  await send
+  run.holdNextSend(undefined)
+  await run.recover()
+  assert.deepEqual(run.writes,['local'])
+  assert.equal(deliveryBubble(run)?.phase,'failed')
+})
+
+test('a dispatched legacy message cannot be retried while its history is still missing',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  await run.recover()
+  run.setSnapshot({queueSnapshot:{dispatchClientId:'local'}})
+  assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),false)
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+})
+test('a history miss stays manual after reopening even when the new connection supports receipts',async t=>{
+  const run=await interruptedDelivery(t,undefined,false)
+  await run.recover()
+  const next=await reviewedQueue('unknown',run.files)
+  t.after(()=>next.queue.clearAll())
+  next.queue.activateSession('a','a-session')
+  await next.queue.resyncDevice('a')
+  assert.deepEqual(next.sent,[])
+  assert.equal(deliveryBubble(next)?.deliveryUnconfirmed,true)
+  assert.equal(deliveryBubble(next)?.deliveryRetryAllowed,false)
+})
+
+test('a receipt capable host omitting the requested receipt never authorizes replay',async t=>{
+  const run=await interruptedDelivery(t,'omitted')
+  await run.recover()
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.phase,'connection-waiting')
+})
+test('a host without direct history lookup can show an unconfirmed bubble but a partial view never authorizes replay',async t=>{
+  const run=await interruptedDelivery(t,undefined)
+  let reads=0
+  run.queue.refreshSettlingHistory=async()=>{reads++;return true}
+  run.setHistory(Promise.reject(new Error('[CHANNEL_NOT_ALLOWED] unsupported')))
+  await run.recover()
+  assert.equal(reads,1)
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+  run.setHistory(Promise.reject(new Error('[CHANNEL_NOT_ALLOWED] unsupported')))
+  assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),false)
+  assert.deepEqual(run.sent,[])
+})
+
+for(const save of [true,false])test('legacy recovery after '+(save?'saving':'cancelling')+' a connection-waiting edit stays manual',async t=>{
+  const run=await interruptedDelivery(t,undefined)
+  const lease=new QueueEditLease('edit')
+  await run.queue.setEditLock('a','a-session','local',true,lease)
+  await run.recover()
+  assert.deepEqual(run.sent,[])
+  if(save){
+    const doc=Object.assign(new SerializedComposerDocument(),{text:'edited'})
+    await run.queue.updateDocument('a','a-session','local',doc,[],[])
+  }
+  await run.queue.setEditLock('a','a-session','local',false,lease)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+  assert.equal(deliveryBubble(run)?.text,save?'edited':'draft')
 })

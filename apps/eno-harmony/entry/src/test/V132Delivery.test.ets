@@ -139,6 +139,7 @@ class DeliveryClient extends DlClient {
       if (this.enqueueFailure !== undefined) return Promise.reject(this.enqueueFailure);
       return this.delayedEnqueue?.promise ?? Promise.resolve(deliveryEnvelope(this.enqueueResult));
     }
+    if (options.channel === 'local-db:messages:around-client-id') return deliveryEnvelope([]);
     if (options.channel === 'maker:input:remove') {
       if (this.removeFailure !== undefined) return Promise.reject(this.removeFailure);
       return Promise.resolve(deliveryEnvelope(this.removeResult));
@@ -649,20 +650,26 @@ export default function v132DeliveryTests(): void {
       }
     });
 
-    it('safe_unsent_transport_error_preserves_retry_proof_on_legacy_and_new_hosts', 0, async () => {
+    it('safe_unsent_resumes_only_with_a_negative_receipt_and_holds_legacy_for_manual_retry', 0, async () => {
       for (const version of [0, 1]) {
         const client = new DeliveryClient();
-        client.projection = deliveryProjection('own', 'unknown', version);
+        client.projection = deliveryProjection(version === 1 ? 'own' : '', 'unknown', version);
         client.enqueueFailure = new DlError('BACKPRESSURE', 'not sent', false);
         client.enqueueResult = deliveryProjection('', 'unknown', version);
-        const store = new InputQueueStore();
+        const store = new InputQueueStore(new DeliveryOutboxFiles(), '/fixture');
+        store.setAccountScope('owner');
         store.attach(client);
         await store.enqueueText('device', deliverySession(), 'original', [], 'own');
         expect(client.writes()).assertEqual(1);
         client.enqueueFailure = undefined;
         store.activateSession('device', 'session');
         await store.resyncDevice('device');
-        expect(client.writes()).assertEqual(2);
+        expect(client.writes()).assertEqual(version === 1 ? 2 : 1);
+        if (version === 0) {
+          const bubble = store.getBubbles('session', 'device')[0];
+          expect(bubble.phase).assertEqual('failed');
+          expect(bubble.deliveryUnconfirmed).assertTrue();
+        }
         store.clearAll();
       }
     });

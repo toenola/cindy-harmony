@@ -237,7 +237,7 @@ test('confirmed side-chat startup restores and releases deferred input only afte
  let queued=false;
  const queue={activateSession:()=>{},restoreCreationFollowers:()=>calls.push('restore'),
   shouldDeferNewInput:()=>queued,enableDeferredDispatch:(_device,session)=>calls.push(session.id),
-  refresh:async()=>{}};
+  refreshThenPumpConnection:async()=>{}};
  const app={auth:{sessionEpoch:1},inputQueue:queue,interactions:{activateSession:()=>{},refreshPending:async()=>{}},
   goals:{refresh:async()=>{}},newSessionCreations:{takeOrcaFailure:()=>'',getTask:()=>undefined,getRecoveryPresentation:()=>undefined,shouldBlockSessionSync:()=>false}};
  const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')

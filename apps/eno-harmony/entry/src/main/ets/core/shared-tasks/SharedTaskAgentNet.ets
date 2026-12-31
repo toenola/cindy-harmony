@@ -67,6 +67,21 @@ class SharingText implements WsMessage {
   constructor(text: string) { this.text = text; }
   toString(): string { return this.text; }
 }
+const HOST_UNAVAILABLE_DELAYS_MS: number[] = [15000, 60000, 120000, 300000, 900000, 1800000, 3600000];
+
+class GuestHostBackoff {
+  failures: number = 0;
+  until: number = 0;
+  unavailable(): void {
+    const delay = HOST_UNAVAILABLE_DELAYS_MS[Math.min(this.failures++, HOST_UNAVAILABLE_DELAYS_MS.length - 1)];
+    this.until = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP) + delay;
+  }
+  remaining(): number {
+    return Math.max(0, this.until - systemDateTime.getUptime(systemDateTime.TimeType.STARTUP));
+  }
+  connected(): void { this.failures = 0; this.until = 0; }
+}
+
 export class AgentNetSharingSocket implements WsAdapter {
   private ports: SharedTaskAgentNetPorts;
   private config: SharedAgentNetConfig;
@@ -77,9 +92,11 @@ export class AgentNetSharingSocket implements WsAdapter {
   private closed: boolean = false;
   private deadlines: Map<string, number>;
   private key: string;
+  private hostBackoff: GuestHostBackoff;
   private retryTimer: number = -1;
   constructor(ports: SharedTaskAgentNetPorts, config: SharedAgentNetConfig, current: () => boolean,
-    deadlines: Map<string, number>) {
+    deadlines: Map<string, number>, hostBackoff: GuestHostBackoff = new GuestHostBackoff()) {
+    this.hostBackoff = hostBackoff;
     this.ports = ports; this.config = config; this.current = current;
     this.deadlines = deadlines;
     this.key = JSON.stringify([config.accountId, routeKey(config), config.memberId]);
@@ -101,6 +118,9 @@ export class AgentNetSharingSocket implements WsAdapter {
     }
     this.deadlines.delete(this.key);
     void this.open().catch((error: Object): void => {
+      if (!this.closed && this.current() && error instanceof Error && error.message === 'AGENT_NET_SHARING_HOST_UNAVAILABLE') {
+        this.hostBackoff.unavailable();
+      }
       const deadline = (error as Record<string, Object>)['retryAt'];
       if (typeof deadline === 'number') this.defer(deadline);
       const notify = !this.closed && this.current(); this.close();
@@ -121,6 +141,7 @@ export class AgentNetSharingSocket implements WsAdapter {
     if (this.closed || !this.current()) { connection.close(); this.close(); return; }
     this.connection = connection; await connection.connect();
     if (this.closed || !this.current()) { this.close(); return; }
+    this.hostBackoff.connected();
     this.callbacks.onOpen();
   }
   async upload(size: number, contentType: string, read: (offset: number, length: number) => Promise<string>): Promise<string> {
@@ -337,9 +358,10 @@ class ActualAgentNetSharing implements SharedTaskAgentNetAdapter {
     const config = this.config(route);
     const current = (): boolean => this.current(scope) && !route.retired && this.routes.some((candidate: SharedAgentNetRoute): boolean => candidate.memberId === route.memberId && routeKey(candidate) === routeKey(route) && !candidate.retired);
     let socket: AgentNetSharingSocket | null = null;
-    const ports: SharedTaskGuestClientPorts = { accountId: this.ports.accountId(), wsUrl: route.server.replace(/^http/, 'ws') + '/api/agent-net/guest/ws',
+    const hostBackoff = new GuestHostBackoff();
+    const ports: SharedTaskGuestClientPorts = { reconnectWaitMs: (): number => hostBackoff.remaining(), accountId: this.ports.accountId(), wsUrl: route.server.replace(/^http/, 'ws') + '/api/agent-net/guest/ws',
       getToken: async (): Promise<string> => 'agent-net-scoped-native', getHello: this.ports.getHello,
-      createWs: (): WsAdapter => { socket = new AgentNetSharingSocket(this.ports, config, current, this.deadlines); return socket; }, current, refreshAuth: (): void => {}, media: this.ports.media, transport: 'agent-net' };
+      createWs: (): WsAdapter => { socket = new AgentNetSharingSocket(this.ports, config, current, this.deadlines, hostBackoff); return socket; }, current, refreshAuth: (): void => {}, media: this.ports.media, transport: 'agent-net' };
     const guest = await createSharedTaskGuestClient(detail, route.memberId, ports); this.guests.add(guest);
     const media: SharedTaskAgentNetMedia = {
       upload: async (size: number, mime: string, read: (offset: number, length: number) => Promise<string>): Promise<string> => {

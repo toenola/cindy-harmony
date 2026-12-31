@@ -2654,7 +2654,7 @@ export struct TaskPageContent {
     }
     AppServices.instance.interactions.activateSession(this.deviceId, this.sessionId);
     this.interactionSessionActivated = true;
-    void AppServices.instance.inputQueue.refresh(this.deviceId, this.sessionId);
+    void inputQueue.refreshThenPumpConnection(this.deviceId, this.sessionId);
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
     void this.loadComposerCapabilities();
@@ -11569,6 +11569,7 @@ export struct TaskPageContent {
       if (item.hold === 'behind') return this.v12String('v142_queue_behind_stop', item.queueIndex);
     }
     if (item.phase === 'paused') return `队列 ${item.queueIndex} · 已暂停`;
+    if (item.deliveryUnconfirmed) return this.v12String('v171_deliveryUnconfirmed');
     if (item.phase === 'failed') return '发送失败';
     return this.v12String('vh_queued');
   }
@@ -11696,7 +11697,7 @@ export struct TaskPageContent {
           .width('100%')
       }
 
-      if (item.phase === 'failed' && !this.isCreateFailureBubble(item) && !item.deliveryRetryAllowed) {
+      if (item.phase === 'failed' && !this.isCreateFailureBubble(item) && !item.deliveryRetryAllowed && !item.deliveryUnconfirmed) {
         Text(this.v12String(item.deliveryCheckAndRetry ? 'v166_delivery_unknown' : 'v132_delivery_unknown'))
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
@@ -11759,7 +11760,7 @@ export struct TaskPageContent {
                 actionEnabled: !this.queueBusy, action: () => this.editMaintenance(item.clientId) })
             }
             if (item.deliveryRetryAllowed || item.deliveryCheckAndRetry) {
-              TaskQueueInlineAction({ label: this.v12String('v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
+              TaskQueueInlineAction({ label: this.v12String(item.deliveryUnconfirmed ? 'v171_deliveryRetry' : 'v132_delivery_retry'), symbol: $r('sys.symbol.arrow_clockwise'), cta: true,
                 actionEnabled: !this.queueBusy, action: () => this.retryQueueItem(item.clientId) })
             } else {
               TaskQueueInlineAction({ label: this.v12String('v132_delivery_check'), symbol: $r('sys.symbol.arrow_clockwise'), cta: false,
@@ -11787,7 +11788,7 @@ export struct TaskPageContent {
               actionEnabled: item.hold !== 'held' && item.hold !== 'stop' && this.sessionStreaming && !this.queueExecutionPaused && !this.remoteControlsUnavailable && !this.queueActionBlocked(), action: () => this.steerQueueItem(item.clientId) })
           }
           if (!this.isCreateFailureBubble(item)) {
-            TaskQueueInlineAction({ label: this.v12String('v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
+            TaskQueueInlineAction({ label: this.v12String(item.deliveryUnconfirmed ? 'v171_deliveryDelete' : 'v143_ui_delete_message'), symbol: $r('sys.symbol.trash'), cta: false, danger: true,
               actionEnabled: this.canDeletePendingInput(item),
               action: () => void this.confirmPendingDelete(item) })
           }

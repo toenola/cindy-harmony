@@ -259,6 +259,18 @@
     {
       "name": "v171_titlePluginRemote",
       "value": "Permitir a utilização do plugin {{plugin}} em {{device}}?"
+    },
+    {
+      "name": "v171_deliveryUnconfirmed",
+      "value": "Envio não confirmado"
+    },
+    {
+      "name": "v171_deliveryRetry",
+      "value": "Tentar novamente"
+    },
+    {
+      "name": "v171_deliveryDelete",
+      "value": "Eliminar"
     }
   ]
 }

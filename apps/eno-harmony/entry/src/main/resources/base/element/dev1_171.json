@@ -259,6 +259,18 @@
     {
       "name": "v171_titlePluginRemote",
       "value": "允许在「{{device}}」上使用插件「{{plugin}}」？"
+    },
+    {
+      "name": "v171_deliveryUnconfirmed",
+      "value": "发送结果未确认"
+    },
+    {
+      "name": "v171_deliveryRetry",
+      "value": "重试"
+    },
+    {
+      "name": "v171_deliveryDelete",
+      "value": "删除"
     }
   ]
 }

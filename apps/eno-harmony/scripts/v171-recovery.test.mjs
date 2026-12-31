@@ -342,3 +342,64 @@ test('a missing workdir only changes queued and paused labels',()=>{
   assert.deepEqual(['failed','editing','queued','paused'].map(phase=>new Page().pendingQueueStatusText({clientId:'a',phase,workdirMissing:true})),
     ['发送失败','正在编辑','v171_workdirMissingStatus','v171_workdirMissingStatus'])
 })
+
+for (const latest of ['pending','answered']) test('history keeps answered cards when the phone has '+latest,()=>{
+  const source=read('core/messages/MessageStore')
+  const methods=source.match(/  private (?:mergeHistoryRows|mergeWithoutDuplicates)\([\s\S]*?\n  }/g)
+  const helpers=source.match(/function (?:messageIdentity|askContentRecord)\([\s\S]*?\n}/g)
+  const {Store}=build([],'Store',{sortMessagesAsc:()=>0,mergeToolMessageHints(){},mergeAgentTaskTerminalStatus(){}},
+    helpers.join('\n')+'\nclass Store {\n'+methods.join('\n')+'\n}')
+  const row=status=>({id:'question',role:'ask_user',content:{requestId:'id',status},agentTaskStatus:''})
+  const rows=new Map([['s',[row(latest)]]])
+  const store=Object.assign(new Store(),{messagesBySession:rows,setSessionMessages:(id,value)=>rows.set(id,value)})
+  store.mergeHistoryRows('s',[row(latest==='pending'?'answered':'pending')])
+  assert.deepEqual(rows.get('s'),[row('answered')])
+})
+
+test('guest host backoff slows automatic reconnects, opens manually and resets on success',async()=>{
+  let now=0,fail=true,attempts=0
+  const {ActualAgentNetSharing}=build(['shared-tasks/SharedTaskAgentNet'],'ActualAgentNetSharing',{
+    systemDateTime:{getUptime:()=>now,TimeType:{STARTUP:0}},
+    createSharedTaskGuestClient:async(_detail,_member,ports)=>({...ports,onClosed(){}})})
+  const route={resourceId:'r',hostDeviceId:'h',server:'https://local',memberId:'m'}
+  const ports={scope:()=>'',accountId:()=>'a',createNative:async()=>({destroy(){}}),
+    bridge:{createAgentNetSharing:async()=>({connect(){attempts++;if(fail)throw new Error('AGENT_NET_SHARING_HOST_UNAVAILABLE')},close(){}})}}
+  const agent=Object.assign(new ActualAgentNetSharing(ports),{load:async()=>{},ports,config:()=>route,current:()=>true,
+    routes:[route],deadlines:new Map(),guests:new Set()})
+  const open=()=>agent.open({sharedTaskId:'r',hostDeviceId:'h'})
+  const connect=async guest=>{
+    const ws=guest.createWs()
+    ws.setCallbacks({onOpen(){},onError(){},onClose(){}})
+    ws.connect('',{})
+    await settle()
+  }
+  const first=await open()
+  const methods=read('core/device-link/DlClient').match(/  (?:private )?(?:connectNow|scheduleReconnect)\([\s\S]*?\n  }/g)
+  const delays=[]
+  const {Client}=build([],'Client',{hilog:{info(){}},DOMAIN:0,TAG:'',setTimeout:(_,ms)=>delays.push(ms)},
+    'class Client {setStatus(){} ownerConnectionAttemptFailed(){return false}\n'+methods.join('\n')+'\n}')
+  const client=Object.assign(new Client(),{opts:first,stability:{getCongestionStreak:()=>0,nextReconnectDelayMs:()=>500}})
+  for(const seconds of [15,60,120,300,900,1800,3600,3600]){
+    await connect(first)
+    client.reconnectTimer=-1
+    client.scheduleReconnect('sharing-unavailable')
+    client.connectNow('wait-until-online')
+    assert.equal(delays.at(-1),seconds*1000)
+    now+=seconds*1000
+  }
+  assert.equal(delays.length,8)
+  fail=false
+  await connect(first)
+  assert.equal(first.reconnectWaitMs(),0)
+  fail=true
+  await connect(first)
+  assert.equal(first.reconnectWaitMs(),15000)
+  const manual=await open()
+  assert.equal(manual.reconnectWaitMs(),0)
+  fail=false
+  await connect(manual)
+  assert.equal(attempts,11)
+  fail=true
+  await connect(manual)
+  assert.equal(manual.reconnectWaitMs(),15000)
+})

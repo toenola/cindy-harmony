@@ -1,7 +1,7 @@
 import { taskReadFailure } from '../tasks/TaskReadState';
 import { CompanionTopic } from '../tasks/CompanionTopic';
 import { applyInputLanguage } from './InputLanguage';
-import { queuedModelUnavailable } from './portable/taskPresentation';
+import { projectionContainsInput, queuedModelUnavailable } from './portable/taskPresentation';
 import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation';
 import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
@@ -133,6 +133,7 @@ export class PendingInputDeleteIntent {
 export class InputProjectionState {
   unsentInputs: UnsentInput[] = [];
   sessionId: string = '';
+  legacyMisses: Set<string> = new Set();
   heldByHost: boolean = false;
   pendingQueue: QueuedInputItem[] = [];
   steeringQueueClientIds: string[] = [];
@@ -231,6 +232,7 @@ class LocalInputDelivery {
   hostConfirmedAbsent: boolean = false;
   absenceConnection: string = '';
   autoRetryUntil: number = 0;
+  connectionRecovery: string = '';
   durableSendAttempt: boolean = false;
   attemptToken: number = 0;
   sendingAttempts: number = 0;
@@ -304,6 +306,7 @@ export class PendingQueueBubble {
   deliveryRetryAllowed: boolean = true;
   workdirMissing: boolean = false;
   deliveryCheckAndRetry: boolean = false;
+  deliveryUnconfirmed: boolean = false;
   images: RemoteImageRef[] = [];
   files: RemoteSerializedAttachment[] = [];
 }
@@ -320,7 +323,7 @@ export function pendingQueueBubbleRenderKey(item: PendingQueueBubble): string {
     contentHash = ((contentHash * 31) + content.charCodeAt(i)) >>> 0;
   }
   return `message-${item.clientId}-${item.phase}-${item.queueIndex}-${contentHash}`
-    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.deliveryCheckAndRetry}-${item.unsentGeneration}-${item.hold}-${item.workdirMissing}`;
+    + `-${item.images.length}-${item.files.length}-${item.deliveryState}-${item.deliveryRetryAllowed}-${item.deliveryCheckAndRetry}-${item.deliveryUnconfirmed}-${item.unsentGeneration}-${item.hold}-${item.workdirMissing}`;
 }
 
 function readStringArray(value: Object | undefined): string[] {
@@ -700,7 +703,8 @@ export class InputQueueStore {
       if (delivery !== undefined && !this.enqueueingClientIds.has(item.clientId)
         && delivery.sendingAttempts === 0 && !delivery.hostObserved) {
         delivery.versionKnown = true;
-        delivery.locallyProvenUnsent = !record.sendStarted;
+        delivery.connectionRecovery = record.connectionRecovery;
+        delivery.locallyProvenUnsent = !record.sendStarted && !record.connectionRecovery;
       }
       rows.push(item);
     }
@@ -927,6 +931,7 @@ export class InputQueueStore {
   canRetryInputDelivery(sessionId: string, clientId: string, deviceId: string): boolean {
     this.recoveredInputs(deviceId, sessionId);
     return this.sessionDeviceMatches(sessionId, deviceId) && !this.enqueueingClientIds.has(clientId)
+      && this.localDeliveries.get(sessionId)?.get(clientId)?.connectionRecovery !== 'unconfirmed'
       && this.canSendInputDelivery(deviceId, sessionId, clientId);
   }
 
@@ -1321,6 +1326,9 @@ export class InputQueueStore {
       if (bubble.errorText === 'DEVICE_OFFLINE' || bubble.errorText === 'PEER_UNREACHABLE') {
         bubble.errorText = '';
       }
+      bubble.deliveryUnconfirmed = bubble.phase === 'failed'
+        && this.localDeliveries.get(sessionId)?.get(bubble.clientId)?.connectionRecovery === 'unconfirmed';
+      if (bubble.deliveryUnconfirmed) bubble.errorText = '';
       bubble.deliveryCheckAndRetry = this.showDeliveryCheckAndRetry(ownerDeviceId, sessionId, bubble.clientId);
     }
     return visible;
@@ -1694,6 +1702,15 @@ export class InputQueueStore {
       if (scopeGeneration !== this.usageLimitScopeGeneration || client !== this.client) return false;
       const projection = parseInputProjection(result, sessionId);
       if (projection.sessionId !== sessionId) return false;
+      const raw = recordOrEmpty(result);
+      if (projection.inputDeliveryVersion !== 1 && raw['sessionId'] === sessionId && Array.isArray(raw['pendingQueue'])) {
+        const deliveries = this.localDeliveries.get(sessionId);
+        for (const id of Array.from(absenceCandidates.keys())) {
+          if (deliveries?.get(id)?.connectionRecovery === 'unconfirmed' && !projectionContainsInput(raw, id)) {
+            projection.legacyMisses.add(id);
+          }
+        }
+      }
       const accepted = this.applyProjectionIfCurrent(
         sessionId, projection, expectedEpoch, deviceId);
       if (accepted) {
@@ -1751,6 +1768,15 @@ export class InputQueueStore {
     if (deviceId.length === 0 || sessionId.length === 0) return;
     this.rememberSessionDevice(deviceId, sessionId);
     if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return;
+    for (const record of this.outbox(deviceId).forSession(deviceId, sessionId)) {
+      if (record.connectionRecovery !== 'waiting') continue;
+      const item = parseQueuedInputItem(record.item);
+      if (item && !this.connectionWaitingBySession.get(sessionId)?.some((row: QueuedInputItem): boolean =>
+        row.clientId === item.clientId) && !this.enqueueingClientIds.has(item.clientId)) {
+        this.ownInputDelivery(deviceId, sessionId, item.clientId);
+        this.parkForConnection(deviceId, sessionId, item);
+      }
+    }
     const target = this.activeTargets.get(sessionId) ?? new ActiveInputTarget();
     target.deviceId = deviceId;
     target.references += 1;
@@ -1811,7 +1837,7 @@ export class InputQueueStore {
     await Promise.all(pending);
   }
 
-  private async refreshThenPumpConnection(deviceId: string, sessionId: string): Promise<void> {
+  async refreshThenPumpConnection(deviceId: string, sessionId: string): Promise<void> {
     const refreshed = await this.refresh(deviceId, sessionId);
     if (!refreshed) return;
     if (this.supportsDeliveryCheckAndRetry(deviceId, sessionId)) {
@@ -1820,6 +1846,20 @@ export class InputQueueStore {
         if (delivery.deviceId !== deviceId || delivery.autoRetryUntil <= Date.now()
           || !this.failedByClientId.has(delivery.clientId) || !delivery.hostConfirmedAbsent) continue;
         await this.retry(deviceId, sessionId, delivery.clientId, delivery.autoRetryUntil).catch(() => undefined);
+      }
+    } else {
+      const waiting = this.connectionWaitingBySession.get(sessionId) ?? [];
+      for (const item of waiting) {
+        const delivery = this.localDeliveries.get(sessionId)?.get(item.clientId);
+        if (delivery?.connectionRecovery !== 'waiting' || this.connectionEditLeases.has(item.clientId)) continue;
+        if (!delivery.hostObserved) {
+          if (!await this.legacyHistoryMissing(deviceId, sessionId, delivery)) continue;
+          this.outbox(deviceId).put(deviceId, sessionId, item.raw, false, false, '', false, 0, 'unconfirmed');
+          delivery.connectionRecovery = 'unconfirmed';
+        }
+        this.replaceConnectionWaiting(sessionId, (this.connectionWaitingBySession.get(sessionId) ?? [])
+          .filter((row: QueuedInputItem): boolean => row.clientId !== item.clientId));
+        this.notify();
       }
     }
     const head = this.connectionWaitingBySession.get(sessionId)?.[0];
@@ -2232,10 +2272,14 @@ export class InputQueueStore {
         this.restoreFailedQueueItem(deviceId, session.id, item.clientId, e.message, item);
         throw e;
       }
-      if (isSafeUnsentDlError(e) || e instanceof TopicValidationFailure) {
+      if (isSafeUnsentDlError(e)) {
+        this.parkInterruptedSend(deviceId, session.id, item, delivery, session);
+        return item.clientId;
+      }
+      if (e instanceof TopicValidationFailure) {
         this.removeLocalProjectionItem(deviceId, session.id, item.clientId);
         this.parkForConnection(deviceId, session.id, item, session);
-        if (e instanceof TopicValidationFailure) this.scheduleTopicRetry(deviceId, session.id, item.clientId);
+        this.scheduleTopicRetry(deviceId, session.id, item.clientId);
         return item.clientId;
       }
       // NOT_CONNECTED 可能发生在 host 已接收之后；先权威对账再决定是否标失败。
@@ -2349,9 +2393,65 @@ export class InputQueueStore {
     return true;
   }
 
+  private parkInterruptedSend(deviceId: string, sessionId: string, item: QueuedInputItem,
+    delivery: LocalInputDelivery | undefined, session?: RemoteSession): void {
+    if (!delivery || this.localDeliveries.get(sessionId)?.get(item.clientId) !== delivery
+      || this.sessionDevices.get(sessionId) !== deviceId || delivery.cancelled || delivery.hostObserved
+      || delivery.state !== 'unknown' || this.taskMoveBlocked(deviceId, sessionId)) return;
+    this.removeLocalProjectionItem(deviceId, sessionId, item.clientId);
+    this.deferredDispatchClientIds.delete(item.clientId);
+    this.outbox(deviceId).put(deviceId, sessionId, item.raw, false, false, '', false, 0, 'waiting');
+    delivery.connectionRecovery = 'waiting';
+    delivery.locallyProvenUnsent = false;
+    delivery.versionKnown = true;
+    delivery.hostConfirmedAbsent = false;
+    this.parkForConnection(deviceId, sessionId, item, session);
+  }
+
+  private async legacyHistoryMissing(deviceId: string, sessionId: string, delivery: LocalInputDelivery): Promise<boolean> {
+    const epoch = this.captureDispatchEpoch(sessionId);
+    const connection = this.client?.connectionIdentity(deviceId);
+    const clientId = delivery.clientId;
+    const token = delivery.attemptToken;
+    const current = (): boolean => this.dispatchEpochIsCurrent(sessionId, epoch)
+      && this.client?.connectionIdentity(deviceId) === connection && this.client?.getStatus(deviceId) === 'online'
+      && this.localDeliveries.get(sessionId)?.get(clientId) === delivery && delivery.attemptToken === token
+      && !delivery.cancelled && !delivery.hostObserved && !this.enqueueingClientIds.has(clientId)
+      && !this.connectionEditLeases.has(clientId) && this.sessionDeviceMatches(sessionId, deviceId);
+    const radius: Record<string, Object> = { 'radius': 1 };
+    let rows: Object | undefined;
+    try {
+      rows = await this.invoke(deviceId, 'local-db:messages:around-client-id', [sessionId, clientId, radius], (): void => {
+        if (!current()) throw new DlError('CANCELLED', 'Input history scope changed', false);
+      });
+    } catch (error) {
+      if (!current() || !((error instanceof DlError && error.code === 'CHANNEL_NOT_ALLOWED')
+        || safeErrorMessage(error).startsWith('[CHANNEL_NOT_ALLOWED]'))) return false;
+      const refreshed = await this.refreshSettlingHistory?.(deviceId, sessionId);
+      return refreshed === true && current() && delivery.connectionRecovery === 'waiting';
+    }
+    if (!current() || !Array.isArray(rows)) return false;
+    if (rows.length === 0) return true;
+    if ((rows as Object[]).some((row: Object): boolean => {
+      const value = recordOrEmpty(row);
+      return value['role'] === 'user' && value['sessionId'] === sessionId && value['clientId'] === clientId;
+    })) {
+      this.setDeliveredClientIds(sessionId, new Set<string>([clientId]), deviceId);
+      void this.refreshSettlingHistory?.(deviceId, sessionId);
+    }
+    return false;
+  }
+
   private recoverInterruptedEnqueue(deviceId: string, sessionId: string, item: QueuedInputItem,
     delivery: LocalInputDelivery | undefined, error: Object, wasWaiting: boolean = false): void {
-    if (this.noteUnconfirmedEnqueue(deviceId, sessionId, item.clientId, delivery, error)) {
+    if (isSafeUnsentDlError(error)) {
+      this.parkInterruptedSend(deviceId, sessionId, item, delivery);
+      return;
+    }
+    if (this.noteUnconfirmedEnqueue(deviceId, sessionId, item.clientId, delivery, error)
+      || (error instanceof DlError && error.inFlight && delivery !== undefined && !delivery.durableSendAttempt
+        && this.localDeliveries.get(sessionId)?.get(item.clientId) === delivery && !delivery.hostObserved
+        && !delivery.cancelled && delivery.state === 'unknown')) {
       if (wasWaiting) this.consumeConnectionWaitingHead(sessionId, item.clientId);
       this.restoreFailedQueueItem(deviceId, sessionId, item.clientId, safeErrorMessage(error), item, true);
       return;
@@ -2364,15 +2464,27 @@ export class InputQueueStore {
     this.recoveredInputs(deviceId, sessionId);
     const delivery = this.localDeliveries.get(sessionId)?.get(clientId);
     if (delivery === undefined || delivery.deviceId !== deviceId) return false;
-    if (!await this.refresh(deviceId, sessionId)) return false;
+    const legacy = delivery.connectionRecovery === 'unconfirmed';
+    const token = delivery.attemptToken;
+    const epoch = this.captureDispatchEpoch(sessionId);
+    const connection = this.client?.connectionIdentity(deviceId);
+    if (legacy && !await this.legacyHistoryMissing(deviceId, sessionId, delivery)) return false;
+    if (!await this.refresh(deviceId, sessionId, epoch)) return false;
     if (this.localDeliveries.get(sessionId)?.get(clientId) !== delivery
-      || !this.supportsDeliveryCheckAndRetry(deviceId, sessionId)
-      || !this.canRetryInputDelivery(sessionId, clientId, deviceId)) return false;
-    await this.retry(deviceId, sessionId, clientId);
+      || !this.dispatchEpochIsCurrent(sessionId, epoch) || connection !== this.client?.connectionIdentity(deviceId)) return false;
+    if (!this.supportsDeliveryCheckAndRetry(deviceId, sessionId)) {
+      if (!legacy || !connection || delivery.hostObserved || delivery.cancelled || token !== delivery.attemptToken
+        || this.enqueueingClientIds.has(clientId) || !this.getProjection(sessionId, deviceId).legacyMisses.has(clientId)) return false;
+      delivery.hostConfirmedAbsent = true;
+      delivery.absenceConnection = connection;
+    }
+    if (this.enqueueingClientIds.has(clientId) || !this.canSendInputDelivery(deviceId, sessionId, clientId)) return false;
+    await this.retry(deviceId, sessionId, clientId, 0, legacy);
     return true;
   }
 
-  async retry(deviceId: string, sessionId: string, clientId: string, autoRetryUntil: number = 0): Promise<void> {
+  async retry(deviceId: string, sessionId: string, clientId: string, autoRetryUntil: number = 0,
+    historyChecked: boolean = false): Promise<void> {
     if (this.preparingUploads.has(clientId)) return;
     const pending = this.outbox(deviceId).forSession(deviceId, sessionId)
       .find((row: PersistedInput): boolean => row.item['clientId'] === clientId && row.item['pendingUpload'] === true);
@@ -2394,6 +2506,7 @@ export class InputQueueStore {
       return;
     }
     this.recoveredInputs(deviceId, sessionId);
+    if (!historyChecked && this.localDeliveries.get(sessionId)?.get(clientId)?.connectionRecovery === 'unconfirmed') return;
     if (!this.canSendInputDelivery(deviceId, sessionId, clientId)) return;
     let item = this.findItem(sessionId, clientId, deviceId);
     if (item === null) {
@@ -2453,7 +2566,7 @@ export class InputQueueStore {
           || delivery.attemptToken !== resendToken + 1
           || readStr(rawInput, 'clientId') !== clientId
           || delivery.state !== 'unknown' || delivery.historyConfirmed || delivery.hostObserved || delivery.cancelled
-          || !this.supportsDeliveryCheckAndRetry(deviceId, sessionId)
+          || (!historyChecked && !this.supportsDeliveryCheckAndRetry(deviceId, sessionId))
           || (autoRetryUntil > 0 && Date.now() >= autoRetryUntil))) {
           throw new DlError('CANCELLED', 'Input delivery confirmation changed', false);
         }
@@ -2748,7 +2861,13 @@ export class InputQueueStore {
     }
     if (!locked && this.connectionEditLeases.get(clientId) === lease) {
       this.connectionEditLeases.delete(clientId);
-      if (this.client?.getStatus(deviceId) === 'online') void this.pumpConnectionWaiting(sessionId);
+      if (this.client?.getStatus(deviceId) === 'online') {
+        if (this.localDeliveries.get(sessionId)?.get(clientId)?.connectionRecovery === 'waiting') {
+          void this.refreshThenPumpConnection(deviceId, sessionId);
+        } else {
+          void this.pumpConnectionWaiting(sessionId);
+        }
+      }
       return;
     }
     const scope = this.usageLimitScopeGeneration;
@@ -2817,7 +2936,8 @@ export class InputQueueStore {
     const waiting = this.editableConnectionInput(deviceId, sessionId, clientId);
     if (waiting !== undefined) {
       const next = this.cloneItemWithDocument(waiting, serialized, images, files);
-      this.outbox(deviceId).put(deviceId, sessionId, next.raw, false);
+      const recovery = this.localDeliveries.get(sessionId)?.get(clientId)?.connectionRecovery ?? '';
+      this.outbox(deviceId).put(deviceId, sessionId, next.raw, false, false, '', false, 0, recovery);
       this.replaceConnectionWaiting(sessionId, (this.connectionWaitingBySession.get(sessionId) ?? [])
         .map((item: QueuedInputItem): QueuedInputItem => item === waiting ? next : item));
       this.notify();
@@ -3323,7 +3443,7 @@ export class InputQueueStore {
     sessionId: string,
     clientId: string,
   ): void {
-    if (!this.sessionDeviceMatches(sessionId, deviceId)) return;
+    if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return;
     const projection = this.projections.get(sessionId);
     if (projection !== undefined) {
       projection.pendingQueue = projection.pendingQueue.filter(
@@ -3440,8 +3560,12 @@ export class InputQueueStore {
             }
             return;
           }
-          if (isSafeUnsentDlError(e) || e instanceof TopicValidationFailure) {
-            if (e instanceof TopicValidationFailure) this.scheduleTopicRetry(currentTarget.deviceId, sessionId, item.clientId);
+          if (isSafeUnsentDlError(e)) {
+            this.parkInterruptedSend(currentTarget.deviceId, sessionId, item, delivery, currentTarget.session);
+            return;
+          }
+          if (e instanceof TopicValidationFailure) {
+            this.scheduleTopicRetry(currentTarget.deviceId, sessionId, item.clientId);
             this.notify();
             return;
           }

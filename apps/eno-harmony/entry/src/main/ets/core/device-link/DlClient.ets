@@ -154,6 +154,7 @@ export class DlEvents {
 }
 
 export class DlClientOptions {
+  reconnectWaitMs?: () => number;
   sharedTaskTransport: string = '';
   readBufferBytes: number = 32 * 1024 * 1024;
   invokeTransfers: InvokeTransfers = createInvokeTransfers(gunzipInvokeResult);
@@ -421,6 +422,7 @@ export class DlClient {
       this.clearBackground();
     }
     if (this.paused || this.status === 'online') return;
+    if (this.reconnectTimer >= 0 && (this.opts.reconnectWaitMs?.() ?? 0) > 0) return;
     if (reason === 'foreground' && keepInFlightAttempt && !this.stopped
       && this.connectionAttempt.shouldKeep(this.status, this.reconnectTimer >= 0, Date.now())) return;
     if (this.stopped) {
@@ -1225,7 +1227,7 @@ export class DlClient {
   private scheduleReconnect(reason: string): void {
     if (this.stopped) return;
     if (this.reconnectTimer >= 0) return;
-    const delay = this.stability.nextReconnectDelayMs(Math.random());
+    const delay = this.opts.reconnectWaitMs?.() || this.stability.nextReconnectDelayMs(Math.random());
     this.setStatus('connecting');
     hilog.info(DOMAIN, TAG,
       'reconnect in %{public}d ms (reason=%{public}s congestion=%{public}d)',

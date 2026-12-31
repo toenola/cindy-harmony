@@ -3990,6 +3990,14 @@ export class MessageStore {
       if (current === undefined) {
         byId.set(key, m);
       } else {
+        if ((m.role === 'ask_user' || m.role === 'plan_review') && current.role === m.role
+          && readStr(askContentRecord(current.content), 'status') === 'pending') {
+          const status = readStr(askContentRecord(m.content), 'status');
+          if (status && status !== 'pending') {
+            byId.set(key, m);
+            continue;
+          }
+        }
         if (current.role === 'tool_use' && m.role === 'tool_use' && preferCompleteToolMessage(m, current)) {
           mergeToolMessageHints(m, current);
           mergeAgentTaskTerminalStatus(m, current, false);

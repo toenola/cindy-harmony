@@ -27,6 +27,7 @@ export interface SharedTaskMediaPorts {
   delete?: (target: SharedTaskSessionTarget, key: string) => Promise<void>;
 }
 export interface SharedTaskGuestClientPorts {
+  reconnectWaitMs?: () => number;
   accountId: string;
   // Fixed official websocket endpoint, or a pinned AN sharing route's synthetic URL. No control-relay fallback.
   wsUrl: string;
@@ -64,6 +65,7 @@ export class SharedTaskGuestClient implements SharedTaskReadyTransport, SharedTa
     const identity: SharedTaskSocketIdentity = { sharedTaskId: detail.sharedTaskId, hostDeviceId: detail.hostDeviceId, memberId };
     const options = new DlClientOptions(), events = new DlEvents();
     options.sharedTaskTransport = ports.transport;
+    options.reconnectWaitMs = ports.reconnectWaitMs;
     options.subscriptionCapabilities = GUEST_CONTROLLER_CAPABILITIES.slice();
     options.getWsUrl = (): string => ports.wsUrl;
     options.getToken = async (): Promise<string | null> => { this.assertCurrent(); return ports.getToken(); };

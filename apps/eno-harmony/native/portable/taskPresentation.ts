@@ -1,3 +1,4 @@
+export { projectionContainsInput } from '../../../../packages/device-link/src/inputDelivery';
 export { createChatReconnectBackoff } from '../../../../packages/maker-shared/src/chatReconnect';
 import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
 import { permissionRiskSummary, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,

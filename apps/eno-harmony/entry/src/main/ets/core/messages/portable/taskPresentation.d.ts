@@ -1,3 +1,4 @@
+export function projectionContainsInput(projection: Record<string,Object>, clientId: string): boolean;
 export interface ChatBackoffOptions { baseMs: number; maxMs: number; }
 export interface ChatConnectionEnd { closeCode?: number; healthySince?: number; }
 export interface ChatReconnectBackoff { nextDelay(end: ChatConnectionEnd): number; reset(): void; }
