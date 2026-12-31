@@ -91,6 +91,7 @@
 | `agent-net*` | 加密互联（直连与中转）、协议及原生传输。 | desktop + mobile + host + harmony |
 | `model-compat` | 模型能力表与兼容层；协议转换分别由 `anthropic-*-bridge` 和 `responses-*-bridge` 处理。 | desktop + host |
 | `plugin-protocol` | 插件清单与分发契约。 | desktop、cindy-tools |
+| `frontmatter` | Markdown 头部的唯一解析与写回入口，只按纯数据解析；其他位置不直接使用 `gray-matter`。 | desktop、host、maker-core、project-context |
 | `auth-client`                                             | 平台无关的 Cindy auth-server 客户端契约（zod）                                                                                                                        | desktop + mobile                                                                   |
 | `model-providers`                                         | 模型供应商目录、Registry 资料合并与路由抽象；见[模型目录示例](../examples/model-catalog.md)                                                         | desktop + mobile                                                                   |
 | `anthropic-compat-proxy` | 本地回环 HTTP／WebSocket 代理：剥离 Anthropic 专有字段供 Claude Code SDK 访问非 Anthropic 后端；Codex／Claude Code／Pi 共用请求大小控制与附件恢复 | desktop、host |

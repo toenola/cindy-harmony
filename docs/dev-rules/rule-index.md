@@ -22,7 +22,7 @@
 | [凭证与本地存储安全（红线）](credentials-and-local-storage.md) | 修改凭证存储、safeStorage、OAuth/CLI 登录、userData 落盘或临时目录之前 | 路径 |
 | [Desktop 数据库与 Migration 安全](database-and-migrations.md) | 修改 `apps/desktop/src/main/localDb/`、schema 或 Drizzle migration 之前 | 路径 |
 | [Desktop 开发与验证](desktop-development.md) | 启动/重启/调试 Desktop 或修改 `ui:check` 工具之前 | 路径 |
-| [开发工作流与文档治理](development-workflow.md) | 新建 worktree（含对照检出）、worktree 会话开发、准备提交/直推或修改规则文档之前 | 路径 |
+| [开发工作流：worktree、提 PR 与 Review](development-workflow.md) | 评估改动必要性与范围、调查代码现状或提改动建议、在 Cindy 内嵌的 worktree 会话里工作、准备提交或直推、做 code review， 或决定开发中得到的知识该写到哪里、新增规则文档、整理与迁移规则文档之前 | 路径 |
 | [Electron 进程边界与 Renderer 安全](electron-security-and-process-boundaries.md) | 修改 Renderer、preload、BrowserWindow、WebView、IPC 授权、外链或新增独立辅助窗口之前 | 路径 |
 | [通用工程规范（不可约简判断）](engineering-conventions.md) | 新增测试、设计 IPC 风格、优化读取/缓存/轮询性能或落地 i18n 术语之前 | 主题 |
 | [开发环境与依赖准备](environment-setup.md) | 首次克隆、新 worktree 安装依赖、配置隔离测试环境或修改依赖配置之前 | 路径 |
@@ -39,8 +39,9 @@
 | [跨端协议兼容](protocol-compatibility.md) | 修改 `packages/{device-link*,*-protocol}/**` 或跨端 wire payload / allowlist 之前 | 路径 |
 | [托管听写润色提示词兼容](protocol-compatibility/voice-refinement-prompt.md) | 修改默认听写润色正文或 `scripts/check-voice-refinement-compat.mjs` 之前 | 路径 |
 | [远程连接与手机端适配](remote-and-mobile-adaptation.md) | 修改 device-link 重试/超时/断链恢复或跨设备执行路径之前 | 路径 |
-| [仓库结构与核心入口速查](repo-map.md) | 首次定位模块归属、跨端入口或不确定改动影响面之前 | 主题 |
+| [仓库地图（Repo Map）](repo-map.md) | 首次接触本仓、需要定位某个功能的代码位置、或新增代码／依赖前判断 应该放进哪个模块时 | 主题 |
 | [服务器通道调用审查](server-channel-review.md) | 新增或修改直接/间接的服务器请求、订阅、推送、同步、轮询或重试之前 | 路径 |
+| [共享设备执行边界](shared-execution.md) | 调整共享设备的工程根、执行位置、授权或工具投影之前 | 主题 |
 | [伙伴工具装配](../product-rules/cindy-bots-runtime.md) | 修改伙伴的 MCP 挂载、工具权限、Codex 能力路由或 IM 连接之前 | 路径 |
 | [Cindy 记忆（普通任务的长期记忆）](../product-rules/cindy-memory.md) | 改动 Cindy 记忆的作用域、索引、写入与读取工具、记忆页或保存回执前。 | 路径 |
 | [Cindy 核心产品原则](../product-rules/core-product-principles.md) | 新增或调整产品功能、判断能力应进入 Core / Skill / 插件、设计人机交互或多端体验之前 | 主题 |
@@ -62,10 +63,10 @@
 | [凭证与本地存储安全（红线）](credentials-and-local-storage.md) | `apps/desktop/src/main/secrets/**`<br>`apps/desktop/src/main/**/*{C,c}redential*.ts`<br>`apps/desktop/src/main/{devKeychain,safeStorage,authManager}.ts`<br>`apps/mobile/src/auth/secureStorage.ts`<br>`apps/harmony/entry/src/main/ets/services/{platform,cache,workspace,sso}.js` |
 | [Desktop 数据库与 Migration 安全](database-and-migrations.md) | `apps/desktop/src/main/localDb/**`<br>`apps/desktop/drizzle/**`<br>`apps/desktop/drizzle.config.ts` |
 | [Desktop 开发与验证](desktop-development.md) | `scripts/restart-desktop-remote.mjs`<br>`scripts/desktop-dev-runner.mjs`<br>`scripts/dev-terminal.mjs`<br>`apps/desktop/scripts/ui-page/**` |
-| [开发工作流与文档治理](development-workflow.md) | `AGENTS.md`<br>`{apps,packages}/**/AGENTS.md`<br>`REVIEW.md`<br>`docs/dev-rules/**`<br>`scripts/rule-index.mjs` |
+| [开发工作流：worktree、提 PR 与 Review](development-workflow.md) | `AGENTS.md`<br>`{apps,packages}/**/AGENTS.md`<br>`REVIEW.md`<br>`CONTRIBUTING*.md`<br>`docs/dev-rules/**`<br>`docs/product-rules/**`<br>`docs/design-rules/**`<br>`scripts/rule-index.mjs`<br>`scripts/check-dco.mjs`<br>`scripts/repo-worktrees.mjs`<br>`.githooks/**`<br>`.github/PULL_REQUEST_TEMPLATE.md` |
 | [Electron 进程边界与 Renderer 安全](electron-security-and-process-boundaries.md) | `apps/desktop/src/preload/**`<br>`apps/desktop/src/main/security/**`<br>`apps/desktop/src/main/webview-security.ts`<br>`apps/desktop/src/main/bootstrap-electron.ts`<br>`apps/desktop/src/main/secondary-windows.ts`<br>`apps/desktop/src/main/*-window/**`<br>`apps/desktop/src/main/**/window.ts`<br>`apps/desktop/src/main/**/*Ipc.ts`<br>`apps/desktop/src/main/maker-ipc/{register,channels}.ts` |
 | [开发环境与依赖准备](environment-setup.md) | `pnpm-workspace.yaml`<br>`.npmrc`<br>`.nvmrc`<br>`scripts/ensure-deps.mjs`<br>`scripts/run-isolated-test.mjs` |
-| [统一执行策略控制器（Execution Policy Controller）](execution-policy-controller.md) | `packages/maker-shared/src/executionPolicy.ts`<br>`apps/desktop/src/main/policy/**`<br>`apps/desktop/src/main/im/**/permissionPolicy.ts`<br>`apps/desktop/src/main/im/shared/{channelToolPolicy,turnRunner,messageHandler}.ts`<br>`apps/desktop/src/main/peer-inbox/peerInboxTurn.ts`<br>`apps/desktop/src/main/maker-ipc/{taskActionHost,taskActionInput,botGroupToolAuthorizationCore,queuedInputOrigin,messageSourceNote}.ts`<br>`apps/desktop/src/main/mcp-integrations/{imOutboundMcpServer,mcp-providers}.ts`<br>`apps/desktop/src/main/remote-agent/host/providerAccess.ts`<br>`packages/maker-core/src/agents/shared/auto-review-decision.ts` |
+| [统一执行策略控制器（Execution Policy Controller）](execution-policy-controller.md) | `packages/maker-shared/src/executionPolicy.ts`<br>`apps/desktop/src/main/policy/**`<br>`apps/desktop/src/main/im/**/permissionPolicy.ts`<br>`apps/desktop/src/main/im/shared/{channelToolPolicy,turnRunner,messageHandler}.ts`<br>`apps/desktop/src/main/peer-inbox/peerInboxTurn.ts`<br>`apps/desktop/src/main/maker-ipc/{taskActionHost,taskActionInput,botGroupToolAuthorizationCore,queuedInputOrigin,messageSourceNote}.ts`<br>`apps/desktop/src/main/mcp-integrations/{imOutboundMcpServer,mcp-providers}.ts`<br>`apps/desktop/src/main/remote-agent/host/providerAccess.ts`<br>`packages/maker-core/src/agents/shared/auto-review-decision.ts`<br>`apps/desktop/src/main/maker-host/auto-permission-reviewer.ts` |
 | [原生鸿蒙手机开发与验收](harmony-development.md) | `apps/harmony/**` |
 | [IM 轮次与续接回传](im-turn-flow.md) | `apps/desktop/src/main/im/**`<br>`apps/desktop/src/main/hook-control/**`<br>`apps/desktop/src/main/maker-ipc/channelTurnSignal.ts`<br>`apps/desktop/src/main/input-handoff/**` |
 | [交互视图工程规则](interactive-views.md) | `apps/desktop/src/main/mcp-apps/**`<br>`apps/desktop/src/main/mcp-integrations/pluginAppRegistryCore.ts`<br>`apps/desktop/src/main/device-link/{sharedTaskDispatch,sharedTaskMessageOrigin}.ts`<br>`apps/desktop/src/renderer/components/chat/McpAppCard.tsx`<br>`apps/desktop/src/renderer/cindy-brain/PluginUiView.tsx`<br>`apps/mobile/src/session/{McpAppCard,McpAppViews,NativeMcpAppSurface}.tsx`<br>`apps/mobile/src/session/{mcpAppView,mcpAppNativeDocument}.ts`<br>`apps/mobile/modules/cindy-html-preview/**`<br>`apps/host/src/plugins/gateway.ts`<br>`packages/maker-shared/src/{mcpApps,mcpAppSdk,mcpAppSdkCache,mcpAppController}.ts`<br>`packages/plugin-protocol/src/{toolUi,appCsp,hostUi,manifest}.ts`<br>`packages/plugin-protocol/scripts/authorManifest.mjs`<br>`packages/plugin-protocol/author/**` |

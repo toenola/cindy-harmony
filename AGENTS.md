@@ -34,6 +34,7 @@ Cindy 面向大众用户，让人以简单高效的方式用 AI 完成工作。�
 用户面前的每一分简单，都是产品在背后承担的复杂和匠心。产品、UI 与架构的取舍，以
 [产品原则](docs/product-rules/core-product-principles.md)、[设计规范](docs/design-rules/DESIGN.md)
 与[架构原则](docs/dev-rules/architecture-invariants.md)为准。
+改动是否必要、范围多大，见[开发工作流](docs/dev-rules/development-workflow.md)的取舍原则。
 
 ## 按模块进入
 
