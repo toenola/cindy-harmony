@@ -149,6 +149,39 @@ test('refreshing the recent page keeps the selected older search hit and its mes
   }
 })
 
+test('opening a search result or a task link from the new task page shows that task', () => {
+  const methods = ['openTaskSearchResult','tryOpenPendingDeepLink','setSelectedTask','selectedTaskKey','paneSelected'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    assert.notEqual(start, -1, name)
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  }).join('\n')
+  const open = () => {
+    let link = null
+    const sessions = [{id:'task',status:'active'}]
+    const app = {auth:{},taskListPreferences:{rememberView(){}},taskAccountTransition:{active:false},usageCardOwner:'',
+      tasks:{deviceList:[{deviceId:'pc'}],getSessions:id=>id==='pc'?sessions:[],upsertSession(){}},
+      providerShareLinks:{takePresentation:()=>false},hasGiftUri:()=>false,consumeSharedTaskOpen:()=>null,
+      consumeModuleInvitation:()=>null,hasPendingRelayLink:()=>false,
+      peekPendingDeepLink:()=>link,consumePendingDeepLink:()=>{ link = null }}
+    const Home = Function('AppServices','nextTaskReadingVisit','taskSearchResultInScope',
+      stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,
+      (deviceId, _session, origins) => origins.some(origin => origin.deviceId === deviceId))
+    const page = Object.assign(new Home(), {pageActive:true,devices:[],selectedDeviceId:'',moduleRequest:null,chatDetailRequest:null,
+      selectedSessionDeviceId:'',selectedSessionId:'',newSessionDraftOpen:true,taskSearchOrigins:()=>[{deviceId:'pc'}],
+      tryOpenUsageCard(){},rememberSelectedTask(){},persistPreferences(){},showSelectedTask(){}})
+    return { page, search: deviceId => page.openTaskSearchResult({deviceId,session:sessions[0],contentMessageClientId:'hit'}),
+      follow: sessionId => { link = {deviceId:'pc',sessionId,messageClientId:'hit'}; page.tryOpenPendingDeepLink() } }
+  }
+  const state = page => [page.newSessionDraftOpen, page.selectedTaskKey(), page.paneSelected({deviceId:'pc',sessionId:'task'})]
+  for (const [act, valid, invalid] of [['search','pc','other'],['follow','task','missing']]) {
+    const view = open()
+    view[act](invalid)
+    assert.deepEqual(state(view.page), [true, '', false], act)
+    view[act](valid)
+    assert.deepEqual(state(view.page), [false, 'pc:task', true], act)
+  }
+})
+
 test('inbox completion accepts desktop echoes and stops for newer turns at remote boundaries', async () => {
   const store = readFileSync(new URL('../entry/src/main/ets/core/tasks/OfflineInboxStore.ets', import.meta.url), 'utf8')
   const start = store.indexOf('  async markRead(')

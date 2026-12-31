@@ -1712,6 +1712,7 @@ struct TaskListPage {
     if (deviceId.length === 0 || targetSession === null) return;
     AppServices.instance.consumePendingDeepLink();
     if (this.selectedDeviceId.length > 0) this.selectedDeviceId = deviceId;
+    this.newSessionDraftOpen = false;
     this.setSelectedTask(deviceId, intent.sessionId, intent.messageClientId);
     this.showSelectedTask();
     this.persistPreferences();
@@ -1774,6 +1775,7 @@ struct TaskListPage {
     }
 
     const session = cached ?? result.session;
+    this.newSessionDraftOpen = false;
     this.setSelectedTask(result.deviceId, session.id, result.contentMessageClientId);
     this.searchSelectionKey = session.status === 'archived' ? this.selectedTaskKey() : '';
     AppServices.instance.tasks.retainedDetailKey = this.selectedTaskKey();
