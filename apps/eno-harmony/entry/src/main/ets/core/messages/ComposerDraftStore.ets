@@ -55,7 +55,8 @@ export class ComposerDraftStore {
   }
 
   async clearExisting(): Promise<void> {
-    await Promise.all([this.store.removeKeysWithPrefix(LEGACY_KEY_PREFIX), this.store.removeKeysWithPrefix(SCOPED_KEY_PREFIX)]);
+    await Promise.all([this.store.removeKeysWithPrefix(LEGACY_KEY_PREFIX),
+      this.store.removeKeysWithPrefix(SCOPED_KEY_PREFIX), this.store.removeKeysWithPrefix(this.forOwner('').prefix)]);
   }
 
   private storageKey(session: string, device: string = ''): string {

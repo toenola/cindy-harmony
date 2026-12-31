@@ -3874,7 +3874,8 @@ export struct NewSessionPageContent {
     const selectedRoute = this.selectedDraftRouteId();
     const routeContext = new ModelRoutingContext(); routeContext.hasImages = readyImages.length > 0;
     routeContext.effort = this.routeTaskEffort;
-    if (this.routingSnapshot.catalog?.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === selectedRoute)) {
+    if (selectedRoute && (!this.routingSnapshot.catalog ||
+      this.routingSnapshot.catalog.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === selectedRoute))) {
       routeContext.fastMode = fastModeWireValue(this.fastMode, this.fastModeTier);
     }
     const blockedSourceText = harmonyV12String(this.getUIContext().getHostContext(), 'v171_selectedRouteUnavailable');

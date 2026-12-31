@@ -89,7 +89,10 @@ test('one history file that cannot be deleted stops neither the other files nor 
     const services = new Proxy(own, { get: (target, key) => key in target ? target[key] : service(String(key)), set: () => true })
     wire(async () => {}, { instance: service('relay') }, () => service('voiceHistory')).call(services)
     const run = cleanup(switching)
-    if (switching) await run
+    if (switching) {
+      await run
+      assert.ok(calls.some(([step])=>step==='composerDrafts.claimExisting'))
+    }
     else await assert.rejects(run, /CHAT_HISTORY_CLEAR_FAILED/)
     for (const step of ['usageCards.setOwner', 'tasks.clearAll', 'securityObservability.clearUser', 'messages.clearAllCachedSessions', ...(switching ? [] : ['voiceDictionary.clear','composerDrafts.clearOwner','composerAttachmentDrafts.clearOwner']), 'taskAccountTransition.complete']) {
       assert.ok(calls.some(([name]) => name === step), step)

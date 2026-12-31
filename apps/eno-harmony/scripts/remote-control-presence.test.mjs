@@ -976,16 +976,19 @@ test('losing the lock acknowledgement still permits compensating unlock',async()
   assert.equal(files.size,0)
 })
 
-test('leaving a task suspends queue text and attachments while preserving the lease and original draft',()=>{
+test('leaving a task suspends queue text and attachments while preserving the lease and original draft',async t=>{
   const inputQueue=new InputQueueStore()
   const app={inputQueue,auth:{sessionEpoch:1}}
   const pagePath='pages/TaskPage'
-  const {Page}=build('class Page {\n'+methods(pagePath,['suspendQueueEdit','resumeQueueEdit'])+'\n}',
+  const page=read(pagePath)
+  const onChange=page.slice(page.indexOf('    this.unsubs.push(AppServices.instance.inputQueue.onChanged'),page.indexOf('    }));',page.indexOf('    this.unsubs.push(AppServices.instance.inputQueue.onChanged'))+8)
+  const extra=page.match(/  private cancelMissingQueueEdit\([\s\S]*?\n  }/)?.[0]??''
+  const {Page}=build('class Page {\n'+extra+'\nwatch(){'+onChange+'}\n'+methods(pagePath,['suspendQueueEdit','resumeQueueEdit','queueItem','cancelQueueEdit'])+'\n}',
     {AppServices:{instance:app},emptyComposerDocument:()=>({}),QueueEditLease,SuspendedQueueEdit},'Page')
-  const tray=value=>({value,swapTray(next){const old=this.value;this.value=next;return old}})
+  const tray=value=>({value,images:[],files:[],cancelPicking(){},removeSent(){},swapTray(next){const old=this.value;this.value=next;return old}})
   const make=()=>Object.assign(new Page(),{paneAccountEpoch:1,deviceId:'pc',sessionId:'task',editingQueueClientId:'',
     composerDocument:'original',imageQueue:tray(['old']),fileQueue:tray([]),queueEditRevision:1,borrowedQueueEditIds:new Set(),
-    queueItem:()=>({}),setComposerDocument(doc){this.composerDocument=doc},expandComposerForEditing(){}})
+    queueEditWrite:Promise.resolve(),unsubs:[],refreshQueueState(){},reconcilingDeliveredClientIds:true,consumeIncomingShare(){},setComposerDocument(doc){this.composerDocument=doc},expandComposerForEditing(){}})
   const view=Object.assign(make(),{editingQueueClientId:'item',composerDocument:'changed',queueLease:new QueueEditLease('lease'),
     queueEditLockReady:Promise.resolve(),queueEditWrite:Promise.resolve(),stashedComposerDocument:'original',stashedQueueEditImages:['old'],
     stashedQueueEditFiles:[],imageQueue:tray(['added']),fileQueue:tray(['file'])})
@@ -1001,8 +1004,27 @@ test('leaving a task suspends queue text and attachments while preserving the le
   assert.deepEqual(back.imageQueue.value,['added'])
   assert.deepEqual(back.fileQueue.value,['file'])
   back.suspendQueueEdit()
-  const gone=Object.assign(make(),{queueItem:()=>null,cancelQueueEdit(){this.editingQueueClientId='';this.composerDocument='original'}})
+  const push=pendingQueue=>inputQueue.handleProjectionPush({sessionId:'task',pendingQueue},'pc')
+  const item=queuedRow({clientId:'item',text:'original'})
+  const unlocks=[]
+  inputQueue.setEditLock=async(...args)=>unlocks.push(args.slice(0,4))
+  t.after(()=>inputQueue.clearAll())
+  push([item])
+  inputQueue.dropProjection('task')
+  const gone=make()
+  gone.watch()
   gone.resumeQueueEdit()
+  await gone.queueEditUnlock
+  assert.equal(gone.composerDocument,'changed')
+  assert.deepEqual(gone.fileQueue.value,['file'])
+  assert.deepEqual(unlocks,[])
+  push([item])
+  assert.equal(gone.editingQueueClientId,'item')
+  assert.equal(inputQueue.hasHostQueue('task','other'),false)
+  push([])
+  push([])
+  await gone.queueEditUnlock
+  assert.deepEqual(unlocks,[['pc','task','item',false]])
   assert.equal(gone.editingQueueClientId,'')
   assert.equal(gone.composerDocument,'original')
   inputQueue.clearAll()

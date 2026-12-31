@@ -679,6 +679,11 @@ struct SettingsPage {
       router.replaceUrl({ url: 'pages/LoginPage' });
     }).catch(() => {
       this.loggingOut = false;
+      if (!AppServices.instance.auth.isLoggedIn) {
+        router.clear();
+        router.replaceUrl({ url: 'pages/LoginPage' });
+        return;
+      }
       uiToast(this.getUIContext(), '退出登录失败，请重试');
     });
   }

@@ -731,6 +731,7 @@ export class InputQueueStore {
   private client: DlClient | undefined = undefined;
   private linkOpener: ((deviceId: string) => Promise<void>) | undefined = undefined;
   private listeners: Array<() => void> = [];
+  private hostQueues: Set<string> = new Set();
   private projections: Map<string, InputProjectionState> = new Map();
   private enqueueingClientIds: Set<string> = new Set();
   private localSendStartedAt: Map<string, number> = new Map();
@@ -854,6 +855,10 @@ export class InputQueueStore {
 
   private notify(): void {
     for (let i = 0; i < this.listeners.length; i++) this.listeners[i]();
+  }
+
+  hasHostQueue(sessionId: string, deviceId: string): boolean {
+    return this.sessionDeviceMatches(sessionId, deviceId, true) && this.hostQueues.has(sessionId);
   }
 
   getProjection(sessionId: string, deviceId: string = ''): InputProjectionState {
@@ -1532,6 +1537,7 @@ export class InputQueueStore {
       }
     });
     this.projections.set(sessionId, next);
+    this.hostQueues.add(sessionId);
     if (ownerDeviceId) this.removeOutboxIfHostOwns(ownerDeviceId, sessionId, next);
     this.reconcileTransientState(next);
     this.recordRemoteEvidence(
@@ -1936,6 +1942,7 @@ export class InputQueueStore {
     this.usageLimitCancellations.clear();
     this.readRetries.clear();
     this.projections.clear();
+    this.hostQueues.clear();
     this.settlingBySession.clear();
     this.settlingAnchors.clear();
     this.settlingExpiryTimers.forEach((timer: number) => clearTimeout(timer));
@@ -3219,6 +3226,7 @@ export class InputQueueStore {
   }
 
   private dropProjection(sessionId: string): void {
+    this.hostQueues.delete(sessionId);
     this.usageLimitCancellations.delete(sessionId);
     const projection = this.projections.get(sessionId);
     if (projection !== undefined) {

@@ -582,6 +582,7 @@ export class AppServices {
         this.draftAccount = '';
       }
       let cleanupFailed = false;
+      if (switching && departingOwner) await departingDrafts.claimExisting().catch((): void => {});
       if (!switching) {
         const failed = (): void => { cleanupFailed = true; };
         await departingDrafts.clearExisting().catch(failed);

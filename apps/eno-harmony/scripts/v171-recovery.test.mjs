@@ -242,6 +242,7 @@ test('only a completed signed-out restore discards both generations of unscoped 
   app.usageCardOwner='account'
   await page.bootstrap()
   assert.equal(claims,1)
+  keys.add(app.composerDrafts.forOwner('').prefix+'composer.document.v2.old')
   app.usageCardOwner=''
   result=Promise.withResolvers()
   result.resolve(false)
@@ -267,16 +268,21 @@ for(const from of ['token','ready']) for(const ms of [0,23000]) test('chat '+fro
 test('offline creation persists its selected route and ignores a confirmed mismatch',()=>{
   const page=read('pages/NewSessionPage')
   const routeMethods=page.match(/  private selectedDraftRoute(?:Id)?\([\s\S]*?\n  }/g)
-  const selected=page.match(/    const selectedRoute = this.selectedDraftRoute.*;/)[0]
+  const selected=page.match(/    const selectedRoute = this.selectedDraftRoute[\s\S]*?\n    }/)[0]
   const intent=page.match(/intent.routeId = selectedRoute;/)[0]
-  const {Page}=build([],'Page',{},'class Page {\n'+routeMethods.join('\n')+'\ncreate(intent){'+selected+intent+'}}')
+  const {Page}=build([],'Page',{ModelRoutingContext:class{fastMode=false},fastModeWireValue:v=>v},'class Page {\n'+routeMethods.join('\n')+'\ncreate(intent){const readyImages=[];'+selected+intent+'intent.routeFastMode=routeContext.fastMode;}}')
   const view=Object.assign(new Page(),{selectedRouteDevice:'host',selectedDeviceId:'host',selectedRouteId:'r',
     routingSnapshot:{catalog:{routes:[{id:'r'}],expandedRoutes:[]}}})
   const value={}
   view.create(value)
   assert.equal(value.routeId,'r')
+  view.fastMode=true
+  view.routingSnapshot.catalog={routes:[],expandedRoutes:[{id:'r'}]}
+  view.create(value)
+  assert.equal(value.routeFastMode,true)
   view.routingSnapshot.catalog=null
   view.create(value)
+  assert.equal(value.routeFastMode,true)
   assert.equal(value.routeId,'r')
   view.routingSnapshot.catalog={routes:[],expandedRoutes:[]}
   view.create(value)
@@ -307,4 +313,32 @@ for(const count of [1,40]) test('tool start signals add no phantom steps for '+c
   assert.equal(projectWorkRhythm({children:[{type:'work_group'}]},()=>steps.map(()=>({kind:"tool",level:1,status:"running"}))).totalSteps,count)
   store.handleMakerEvent('s',{type:'tool_use',data:{toolUseId:'full',toolName:'exec',input:{cmd:'pwd'}}})
   assert.equal(stream.get('s').tools[0].input.cmd,'pwd')
+})
+
+test('a failed draft claim does not prevent opening a signed-in task list',async()=>{
+  const boot=read('pages/Index').match(/  private async bootstrap\([\s\S]*?\n  }/)[0]
+  const routes=[]
+  const app={init(){},auth:{restoreSession:async()=>true},usageCardOwner:'old',composerDrafts:{async claimExisting(){throw Error('disk')}},
+    accountClientsReady(){},restoreTaskListSnapshot(){},client:{start(){}},landingPage:()=> 'home'}
+  const {Page}=build([],'Page',{AppServices:{instance:app},getContext(){},coldStartup:{finish(){}},harmonyV12String:()=> 'failed',
+    router:{replaceUrl:({url})=>routes.push(url)}},'class Page {\n'+boot+'\n}')
+  await Object.assign(new Page(),{bootError:''}).bootstrap()
+  assert.deepEqual(routes,['home'])
+})
+
+test('logout cleanup failure after signout opens login without a misleading toast',async()=>{
+  const logout=read('pages/SettingsPage').match(/  private logout\([\s\S]*?\n  }/)[0]
+  const events=[]
+  const {Page}=build([],'Page',{AppServices:{instance:{auth:{isLoggedIn:false,async logout(){throw Error('disk')}}}},
+    uiToast:(_,text)=>events.push(text),router:{clear(){},replaceUrl:({url})=>events.push(url)}},'class Page {getUIContext(){}\n'+logout+'\n}')
+  new Page().logout()
+  await settle()
+  assert.deepEqual(events,['pages/LoginPage'])
+})
+
+test('a missing workdir only changes queued and paused labels',()=>{
+  const status=read('pages/TaskPage').match(/  private pendingQueueStatusText\([\s\S]*?\n  }/)[0]
+  const {Page}=build([],'Page',{},'class Page {v12String(key){return key}\n'+status+'\n}')
+  assert.deepEqual(['failed','editing','queued','paused'].map(phase=>new Page().pendingQueueStatusText({clientId:'a',phase,workdirMissing:true})),
+    ['发送失败','正在编辑','v171_workdirMissingStatus','v171_workdirMissingStatus'])
 })

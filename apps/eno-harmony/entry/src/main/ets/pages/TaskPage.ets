@@ -2358,6 +2358,7 @@ export struct TaskPageContent {
     this.unsubs.push(AppServices.instance.inputQueue.onChanged(() => {
       const previous = this.queueBubbles;
       this.refreshQueueState();
+      this.cancelMissingQueueEdit();
       if (this.reconcilingDeliveredClientIds) return;
       if (previous.length > this.queueBubbles.length) this.refreshItems();
       else this.scheduleItemsRefresh();
@@ -5733,16 +5734,19 @@ export struct TaskPageContent {
     this.borrowedQueueEditIds = edit.borrowed;
     this.queueEditWriteAttempted = edit.attempted;
     this.voiceEditDictation = edit.voice;
-    if (this.queueItem(edit.client) === null) {
-      this.cancelQueueEdit();
-      return;
-    }
     this.setComposerDocument(edit.document, false);
     this.expandComposerForEditing(true);
     const revision = ++this.queueEditRevision;
     void edit.ready.catch((): void => {
       if (revision === this.queueEditRevision) this.cancelQueueEdit();
     });
+    this.cancelMissingQueueEdit();
+  }
+
+  private cancelMissingQueueEdit(): void {
+    if (this.editingQueueClientId && !this.sending
+      && AppServices.instance.inputQueue.hasHostQueue(this.sessionId, this.deviceId)
+      && this.queueItem(this.editingQueueClientId) === null) this.cancelQueueEdit();
   }
 
   private cancelQueueEdit(): void {
@@ -11557,10 +11561,10 @@ export struct TaskPageContent {
     if (item.phase === 'waiting') return '等待任务创建后发送…';
     if (item.phase === 'connection-waiting') return '等待连接恢复后发送…';
     if (item.phase === 'previous-waiting') return '等待上一条消息发送…';
-    if (item.workdirMissing) return this.v12String('v171_workdirMissingStatus');
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
     if (item.phase === 'queued' || item.phase === 'paused') {
+      if (item.workdirMissing) return this.v12String('v171_workdirMissingStatus');
       if (item.hold === 'held' || item.hold === 'stop') return this.v12String('v142_automation_paused');
       if (item.hold === 'behind') return this.v12String('v142_queue_behind_stop', item.queueIndex);
     }
