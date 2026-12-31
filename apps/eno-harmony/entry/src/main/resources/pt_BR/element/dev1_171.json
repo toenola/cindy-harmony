@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "A mensagem tem imagens e esta fonte não consegue vê-las"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "Permitir entrada neste terminal?"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "Concluir a solicitação de {{server}}"
+    },
+    {
+      "name": "v171_title",
+      "value": "Permitir {{tool}}?"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "Permitir a execução deste comando?"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "Permitir a leitura de arquivos?"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "Permitir a alteração de arquivos?"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "Permitir esta etapa no navegador?"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "Permitir o plugin {{plugin}}?"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "Permitir o uso do plugin {{plugin}} em {{device}}?"
     }
   ]
 }

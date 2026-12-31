@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "訊息裡有圖片，它看不了圖"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "允許向終端機傳送輸入？"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "完成 {{server}} 的請求"
+    },
+    {
+      "name": "v171_title",
+      "value": "允許使用 {{tool}}？"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "允許執行這條指令？"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "允許讀取檔案？"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "允許修改檔案？"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "允許瀏覽器執行這一步？"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "允許使用插件「{{plugin}}」？"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "允許在「{{device}}」上使用外掛程式「{{plugin}}」？"
     }
   ]
 }

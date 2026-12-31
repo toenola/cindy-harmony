@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "讯中有图，彼不能观图"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "可向终端输入乎？"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "应 {{server}} 之请"
+    },
+    {
+      "name": "v171_title",
+      "value": "许用 {{tool}} 乎？"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "许行此指令乎？"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "许读卷乎？"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "许改卷乎？"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "许浏览器行此步乎？"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "许用法器「{{plugin}}」乎？"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "许于「{{device}}」用插件「{{plugin}}」乎？"
     }
   ]
 }

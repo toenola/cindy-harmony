@@ -1,4 +1,5 @@
-import { permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
+import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
+import { permissionRiskSummary, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
   sessionScopedPermissionSuggestions } from '../../../../packages/maker-shared/src/interaction';
 import { describeSessionPermissionScope } from '../../../../packages/maker-shared/src/permissionSuggestionScope';
 import { mobileProviderLimitFromMessage, isMobileOverloadError, isMobileNetworkError } from '../../../mobile/src/session/chatErrorExplain';
@@ -13,27 +14,43 @@ import { isCodexModelAccessDeniedMessage } from '../../../../packages/maker-shar
 
 type Label = (key:string)=>string;
 
+export function sharedPermissionRiskSummary(request:Record<string,unknown>):string {
+  return permissionRiskSummary(request) ?? '';
+}
+
 export function permissionEvidence(request:Record<string,unknown>, always:boolean, label:Label) {
   const text = (key:string, value:string='') => label('v171_'+key).replace(/\{\{\w+\}\}/g,()=>value);
   const scopes = always && describeSessionPermissionScope(sessionScopedPermissionSuggestions(request.suggestions), {
     editFolder:path=>text('scopeEditFolder',path), accessFolder:path=>text('scopeAccessFolder',path),
   });
   const scope = scopes ? text('sessionAllowScope',scopes.join(text('sessionAllowScopeSeparator'))) : '';
+  const localizer: PresentationLocalizer = {
+    translate: (key, _, values) => label('v171_'+key.split('.').pop())
+      .replace(/\{\{(\w+)\}\}/g, (_, name) => String(values?.[name] ?? '')),
+  };
+  const title = permissionTitle(request, localizer);
   const input = request.input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return {scope,code:typeof input === 'string' ? input : input == null ? '' : JSON.stringify(input,null,2),details:''};
+    return {title,scope,code:typeof input === 'string' ? input : input == null ? '' : JSON.stringify(input,null,2),details:''};
   }
   const fields = input as Record<string,unknown>;
   const action = describePermissionAction(permissionToolName(request),fields);
   const raw = JSON.stringify(fields,null,2);
-  if (action.kind === 'tool') return {scope,code:raw,details:''};
+  if (action.kind === 'tool') return {title,scope,code:raw,details:''};
   const code = permissionPreviewText(action,{
     maxLength:permissionActionShownWhole(action) ? Infinity : 20000,
     listAllFiles:true,
-    localizer:{translate:(key,_,values)=>text(key.split('.').pop()!,String(values?.total ?? values?.hidden ?? ''))},
+    localizer,
   });
+  if (action.files?.length) {
+    const full = permissionPreviewText(action, {maxLength:Infinity, listAllFiles:true, localizer});
+    const extra = Object.entries(fields).filter(([key]) => !['changes','file_path','path','notebook_path'].includes(key));
+    const metadata = action.patch ? [] : extra.map(([key,value]) => key + ': ' + JSON.stringify(value,null,2));
+    const details = [full,...metadata].join('\n\n');
+    return {title,scope,code,details:details === code ? '' : details};
+  }
   const single = Object.keys(fields).length === 1 && [fields.command,fields.file_path,fields.path].includes(code);
-  return {scope,code,details:single ? '' : raw};
+  return {title,scope,code,details:single ? '' : raw};
 }
 
 export function modelGroupText(message:string, label:Label) {

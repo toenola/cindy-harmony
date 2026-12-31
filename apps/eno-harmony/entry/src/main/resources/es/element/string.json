@@ -2258,10 +2258,6 @@
       "value": "Guardar archivo"
     },
     {
-      "name": "permission_card_title",
-      "value": "Solicitud de permiso"
-    },
-    {
       "name": "permission_card_risk",
       "value": "Alto riesgo"
     },
@@ -5461,12 +5457,8 @@
       "value": "No se puede compartir el archivo. Comprueba la conexión con el ordenador e inténtalo de nuevo."
     },
     {
-      "name": "permission_card_review",
-      "value": "Confirma si permites esta llamada a la herramienta."
-    },
-    {
       "name": "permission_card_always",
-      "value": "Permitir siempre"
+      "value": "Permitir siempre en esta tarea"
     },
     {
       "name": "permission_card_armed",

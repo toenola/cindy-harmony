@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "Die Nachricht enthält Bilder, und diese Quelle kann keine Bilder sehen"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "Eingabe in diesem Terminal erlauben?"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "Anfrage von {{server}} abschließen"
+    },
+    {
+      "name": "v171_title",
+      "value": "{{tool}} erlauben?"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "Ausführung dieses Befehls erlauben?"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "Lesen von Dateien erlauben?"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "Ändern von Dateien erlauben?"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "Diesen Browserschritt erlauben?"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "Plugin {{plugin}} erlauben?"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "Plug-in „{{plugin}}“ auf „{{device}}“ erlauben?"
     }
   ]
 }

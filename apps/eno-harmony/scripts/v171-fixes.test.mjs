@@ -55,13 +55,18 @@ test('permission review lists session scope, every file before content and prese
   const page = Object.assign(new Page(), { requestObj:item=>item.raw.input, permissionCanAlwaysAllow:()=>true,
     v12String:key=>labels[key] })
   const labels = Object.fromEntries(JSON.parse(readFileSync(new URL('../resources/base/element/dev1_171.json',root),'utf8')).string.map(s=>[s.name,s.value]))
-  const input={changes:{first:{type:'add',content:'x'.repeat(21000)},second:{type:'delete'},third:{type:'update'}},extra:{unknown:42}}
+  const input={changes:{first:{type:'add',content:'x'.repeat(21000)},second:{type:'delete'},third:{type:'update'}},extra:{unknown:42},grantRoot:'/work'}
   const raw={toolName:'apply_patch',input,suggestions:[{type:'addDirectories',destination:'session',directories:['/work']}]}
   const review=page.permissionInputSummary({raw})
   assert.match(review.scope,/访问.*\/work/)
   assert.match(review.code,/共 3 个文件：\n新增 first\n删除 second\n修改 third\n\n新增 first\nx/)
   assert.match(review.code,/还有 \d+ 个字没有显示/)
-  assert.deepEqual(JSON.parse(review.details),input)
+  assert.equal(review.title,'允许修改文件？')
+  assert.ok(review.details.includes('x'.repeat(21000)))
+  assert.match(review.details,/extra: [\s\S]*"unknown": 42/)
+  assert.match(review.details,/grantRoot: "\/work"/)
+  assert.doesNotMatch(review.details,/"changes"|还有 \d+ 个字/)
+  assert.equal(page.permissionInputSummary({raw:{toolName:'exec',input:{cmd:'pwd'}}}).title,'允许运行这条命令？')
   assert.equal(page.permissionInputSummary({raw:{toolName:'Bash',input:{command:'pwd'}}}).code,'pwd')
   assert.equal(page.permissionInputSummary({raw:{toolName:'Read',input:{file_path:'/work/a'}}}).code,'/work/a')
 })
@@ -86,4 +91,41 @@ test('task page previews a dense phase without expanding its steps as arguments'
 
 test('task page counts every step in a dense phase', () => {
   assert.equal(denseTaskPage().workRhythm({children:[{type:'work_group'}]}).totalSteps, many.length)
+})
+
+function permissionPage() {
+  const decisions=api(['interactions/InteractionPresentation'],
+    'permissionRiskSummary,permissionCanAlwaysAllow,permissionRequestFingerprint,providerShareTrustLabel,buildPermissionDecision',
+    {sharedPermissionRiskSummary:presentation.sharedPermissionRiskSummary})
+  const methods=read('pages/TaskPage').match(/  private (?:permissionRiskText|permissionCanAlwaysAllow|handlePermissionDecision|permissionDecision|permissionIsArmed)\([\s\S]*?\n  }/g)
+  const app={instance:{isSharedTaskPeer:()=>false,client:{hasScopedPeer:()=>false}}}
+  const Page=Function('AppServices',...Object.keys(decisions),stripTypeScriptTypes('class Page {\n'+methods.join('\n')+'\n}',{mode:'transform'})+';return Page')(app,...Object.values(decisions))
+  const resolved=[]
+  return Object.assign(new Page(),{resolved,interactionBusy:()=>false,resolveInteraction:(_,value)=>resolved.push(value)})
+}
+for(const toolName of ['Bash','exec','PowerShell']) test(toolName+' requires a second approval for dangerous commands only',()=>{
+  const page=permissionPage()
+  const command='sudo rm -rf /tmp/permission-fixture'
+  const item={requestId:'r',raw:{requestId:'r',toolName,input:toolName==='exec'?{cmd:command}:{command},suggestions:[{destination:'session'}]}}
+  assert.match(page.permissionRiskText(item),/这个命令可能修改系统/)
+  assert.equal(page.permissionCanAlwaysAllow(item),false)
+  page.handlePermissionDecision(item,'allow-once')
+  assert.equal(page.resolved.length,0)
+  assert.equal(page.permissionIsArmed(item),true)
+  page.handlePermissionDecision(item,'allow-once')
+  assert.equal(page.resolved.length,1)
+  item.raw.input={command:'pwd'}
+  assert.equal(page.permissionCanAlwaysAllow(item),true)
+  page.handlePermissionDecision(item,'allow-once')
+  assert.equal(page.resolved.length,2)
+})
+test('trusting a shared provider still requires explicit confirmation',()=>{
+  const page=permissionPage()
+  const update={type:'providerShareCredentialTrustShare',destination:'localSettings'}
+  const item={requestId:'r',raw:{requestId:'r',toolName:'tool',suggestions:[update],
+    metadata:{hostOwnedConfirmation:'shared_provider_credential',sharedProviderOwnerName:'A'}}}
+  page.handlePermissionDecision(item,'trust-share')
+  assert.equal(page.resolved.length,0)
+  page.handlePermissionDecision(item,'trust-share')
+  assert.deepEqual(page.resolved[0].permissionUpdates,[update])
 })

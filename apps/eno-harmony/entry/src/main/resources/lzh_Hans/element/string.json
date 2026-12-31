@@ -2258,10 +2258,6 @@
       "value": "存卷"
     },
     {
-      "name": "permission_card_title",
-      "value": "权柄之请"
-    },
-    {
       "name": "permission_card_risk",
       "value": "高险"
     },
@@ -5461,12 +5457,8 @@
       "value": "无法分享文件，请检查电脑连接后重试。"
     },
     {
-      "name": "permission_card_review",
-      "value": "请确认是否允许本次工具调用。"
-    },
-    {
       "name": "permission_card_always",
-      "value": "始终允许"
+      "value": "本差事常许"
     },
     {
       "name": "permission_card_armed",

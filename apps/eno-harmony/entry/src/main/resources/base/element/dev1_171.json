@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "消息里有图片，它看不了图"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "允许向终端发送输入？"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "完成 {{server}} 的请求"
+    },
+    {
+      "name": "v171_title",
+      "value": "允许使用 {{tool}}？"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "允许运行这条命令？"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "允许读取文件？"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "允许修改文件？"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "允许浏览器执行这一步？"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "允许使用插件「{{plugin}}」？"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "允许在「{{device}}」上使用插件「{{plugin}}」？"
     }
   ]
 }

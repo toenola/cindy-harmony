@@ -1,4 +1,6 @@
+export function sharedPermissionRiskSummary(request: Record<string,Object>): string;
 export interface PermissionEvidence {
+  title: string;
   scope: string;
   code: string;
   details: string;

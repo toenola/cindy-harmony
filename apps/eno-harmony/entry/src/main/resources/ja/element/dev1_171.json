@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "メッセージに画像があり、このソースは画像を扱えません"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "端末への入力を許可しますか？"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "{{server}} のリクエストを完了"
+    },
+    {
+      "name": "v171_title",
+      "value": "{{tool}} の使用を許可しますか？"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "このコマンドの実行を許可しますか？"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "ファイルの読み取りを許可しますか？"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "ファイルの変更を許可しますか？"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "このブラウザ操作を許可しますか？"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "プラグイン「{{plugin}}」の使用を許可しますか？"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "「{{device}}」でプラグイン「{{plugin}}」の使用を許可しますか？"
     }
   ]
 }

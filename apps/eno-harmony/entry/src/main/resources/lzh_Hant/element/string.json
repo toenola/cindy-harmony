@@ -3260,14 +3260,6 @@
       "value": "無法分享檔案，請檢查電腦連線後重試。"
     },
     {
-      "name": "permission_card_title",
-      "value": "權柄之請"
-    },
-    {
-      "name": "permission_card_review",
-      "value": "請確認是否允許本次工具呼叫。"
-    },
-    {
       "name": "permission_card_risk",
       "value": "高險"
     },
@@ -3277,7 +3269,7 @@
     },
     {
       "name": "permission_card_always",
-      "value": "一律允許"
+      "value": "本差事常許"
     },
     {
       "name": "permission_card_once",

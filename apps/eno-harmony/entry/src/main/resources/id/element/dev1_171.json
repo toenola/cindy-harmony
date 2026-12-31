@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "Pesan berisi gambar, dan model ini tidak bisa melihat gambar"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "Izinkan input ke terminal ini?"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "Selesaikan permintaan dari {{server}}"
+    },
+    {
+      "name": "v171_title",
+      "value": "Izinkan {{tool}}?"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "Izinkan perintah ini dijalankan?"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "Izinkan membaca berkas?"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "Izinkan mengubah berkas?"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "Izinkan browser menjalankan langkah ini?"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "Izinkan Plugin “{{plugin}}”?"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "Izinkan penggunaan plugin {{plugin}} di {{device}}?"
     }
   ]
 }

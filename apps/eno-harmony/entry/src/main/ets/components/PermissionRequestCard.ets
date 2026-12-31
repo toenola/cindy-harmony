@@ -27,6 +27,7 @@ export struct PermissionRequestCard {
   onAllow: () => void = () => {};
   private scroller: Scroller = new Scroller();
   @State private headerHeight: number = 60;
+  @State private scopeHeight: number = 0;
   @State private footerHeight: number = 44;
   @State private evidenceHeight: number = 0;
 
@@ -41,7 +42,7 @@ export struct PermissionRequestCard {
   }
 
   private hasEvidence(): boolean {
-    return !!(this.evidence.code || this.evidence.scope || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
+    return !!(this.evidence.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
   }
 
   // Keep verbose host explanations available in full without expanding the fixed header.
@@ -50,29 +51,32 @@ export struct PermissionRequestCard {
   }
 
   private bodyHeight(): number {
-    // 12vp padding on each side of the vertical axis and two 8vp gaps, plus the card border.
-    return Math.max(0, Math.min(this.evidenceHeight,
-      this.viewportHeight / 2 - this.headerHeight - this.footerHeight - 41));
+    const limit = this.viewportHeight * (this.detailsOpen ? 0.8 : 0.5) - this.headerHeight - this.footerHeight
+      - (this.evidence.scope ? this.scopeHeight + 49 : 41);
+    return Math.min(this.evidenceHeight, Math.max(72, limit));
   }
 
   build() {
     Column({ space: 8 }) {
-      Column({ space: 3 }) {
-        Row({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.lock')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
-          Text($r('app.string.permission_card_title')).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-          if (this.warning) {
-            Text($r('app.string.permission_card_risk')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.chat_status_accent'))
-          }
+      Row({ space: 6 }) {
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.lock')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
+            Text(this.evidence.title).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary')).layoutWeight(1)
+            if (this.warning) {
+              Text($r('app.string.permission_card_risk')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.chat_status_accent'))
+            }
+          }.width('100%')
+          Text(this.description && !this.longDescription() ? this.description + ' · ' + this.toolName : this.toolName)
+            .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).copyOption(CopyOptions.LocalDevice)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        if (this.evidence.details) {
+          UiActionButton({ label: this.detailsOpen ? $r('app.string.v171_collapse') : $r('app.string.v171_details'),
+            compact: true, onAction: () => { this.detailsOpen = !this.detailsOpen; this.resetScroll(); } })
         }
-        Text(this.description && !this.longDescription() ? this.description : $r('app.string.permission_card_review')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).copyOption(CopyOptions.LocalDevice)
-        Text(this.toolName).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .copyOption(CopyOptions.LocalDevice)
-      }.width('100%').alignItems(HorizontalAlign.Start)
-        .onAreaChange((_old: Area, area: Area) => { this.headerHeight = Math.ceil(Number(area.height)); })
+      }.width('100%').onAreaChange((_old: Area, area: Area) => { this.headerHeight = Math.ceil(Number(area.height)); })
       if (this.hasEvidence()) {
         Scroll(this.scroller) {
           Column({ space: 4 }) {
@@ -96,14 +100,6 @@ export struct PermissionRequestCard {
               Text($r('app.string.v151_trust_share_scope')).fontSize(UI_FONT_CAPTION)
                 .fontColor($r('app.color.text_secondary'))
             }
-            if (this.evidence.scope) {
-              Text(this.evidence.scope).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
-                .copyOption(CopyOptions.LocalDevice)
-            }
-            if (this.evidence.details) {
-              UiActionButton({ label: this.detailsOpen ? $r('app.string.v171_collapse') : $r('app.string.v171_details'),
-                onAction: () => { this.detailsOpen = !this.detailsOpen; } })
-            }
             if (this.evidence.code || this.detailsOpen) {
               Text(this.detailsOpen ? this.evidence.details : this.evidence.code).fontFamily('monospace').fontSize(UI_FONT_CAPTION).lineHeight(uiLineHeight(18))
                 .fontColor($r('app.color.code_text')).copyOption(CopyOptions.LocalDevice)
@@ -113,6 +109,14 @@ export struct PermissionRequestCard {
             .onAreaChange((_old: Area, area: Area) => { this.evidenceHeight = Math.ceil(Number(area.height)); })
         }.width('100%').height(this.bodyHeight()).align(Alignment.TopStart).scrollBar(BarState.Auto)
           .backgroundColor(this.paneSurface).borderRadius(UI_RADIUS_CONTROL).clip(true)
+      }
+      if (this.evidence.scope) {
+        Scroll() {
+          Text(this.evidence.scope).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))
+            .width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice)
+        }.width('100%').constraintSize({ maxHeight: 60 }).align(Alignment.TopStart).scrollBar(BarState.Auto)
+          .onAreaChange((_old: Area, area: Area) => { this.scopeHeight = Math.ceil(Number(area.height)); })
+          .onDisAppear(() => { this.scopeHeight = 0; })
       }
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End,
         space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(4) } }) {

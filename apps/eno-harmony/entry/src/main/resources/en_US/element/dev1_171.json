@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "The message has images and it cannot see images"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "Allow input to this terminal?"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "Complete the request from {{server}}"
+    },
+    {
+      "name": "v171_title",
+      "value": "Allow {{tool}}?"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "Allow this command to run?"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "Allow reading files?"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "Allow changing files?"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "Allow this browser step?"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "Allow the {{plugin}} plugin?"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "Allow the {{plugin}} plugin on {{device}}?"
     }
   ]
 }

@@ -5,6 +5,7 @@
  * 不在页面里重新发明风险判定或 Permission payload 契约。
  */
 
+import { sharedPermissionRiskSummary } from '../messages/portable/taskPresentation';
 import { PendingInteraction } from './InteractionStore';
 import { parseRecommendedOptionLabel, RecommendedOptionLabel } from './AskUserQuestions';
 
@@ -304,19 +305,8 @@ export function buildPlanReviewEvidence(
   return out;
 }
 
-/** 与 maker-shared isHighRiskShellCommand 保持同一组危险动作。 */
-export function isHighRiskShellCommand(command: string): boolean {
-  return /(^|[;&|]\s*)(sudo|rm\s+-[^\n;|&]*r|git\s+reset\s+--hard|git\s+push|curl\b[^\n|]*\|\s*(sh|bash)|wget\b[^\n|]*\|\s*(sh|bash)|chmod\s+-R|chown\s+-R|pkill|killall)\b/i
-    .test(command);
-}
-
-/** 高风险 Permission 的用户提示；空串表示普通风险。 */
 export function permissionRiskSummary(request: Record<string, Object>): string {
-  const toolName = readString(request, 'toolName') || 'tool';
-  if (toolName !== 'Bash') return '';
-  const command = readString(readRecord(request, 'input'), 'command').trim();
-  if (command.length === 0 || !isHighRiskShellCommand(command)) return '';
-  return '这个命令可能修改系统、仓库或外部服务状态。允许前请确认你信任当前任务和命令内容。';
+  return sharedPermissionRiskSummary(request);
 }
 
 /**

@@ -163,6 +163,42 @@
     {
       "name": "v171_noVision",
       "value": "Le message contient des images et cette source ne peut pas les voir"
+    },
+    {
+      "name": "v171_titleStdin",
+      "value": "Autoriser la saisie dans ce terminal ?"
+    },
+    {
+      "name": "v171_titleMcpUrl",
+      "value": "Terminer la demande de {{server}}"
+    },
+    {
+      "name": "v171_title",
+      "value": "Autoriser {{tool}} ?"
+    },
+    {
+      "name": "v171_titleCommand",
+      "value": "Autoriser l'exécution de cette commande ?"
+    },
+    {
+      "name": "v171_titleFileRead",
+      "value": "Autoriser la lecture de fichiers ?"
+    },
+    {
+      "name": "v171_titleFileWrite",
+      "value": "Autoriser la modification de fichiers ?"
+    },
+    {
+      "name": "v171_titleBrowser",
+      "value": "Autoriser cette étape dans le navigateur ?"
+    },
+    {
+      "name": "v171_titlePlugin",
+      "value": "Autoriser le plugin {{plugin}} ?"
+    },
+    {
+      "name": "v171_titlePluginRemote",
+      "value": "Autoriser le module {{plugin}} sur {{device}} ?"
     }
   ]
 }
