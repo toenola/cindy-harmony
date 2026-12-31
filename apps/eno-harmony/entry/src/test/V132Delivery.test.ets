@@ -139,7 +139,13 @@ class DeliveryClient extends DlClient {
       if (this.enqueueFailure !== undefined) return Promise.reject(this.enqueueFailure);
       return this.delayedEnqueue?.promise ?? Promise.resolve(deliveryEnvelope(this.enqueueResult));
     }
-    if (options.channel === 'local-db:messages:around-client-id') return deliveryEnvelope([]);
+    if (options.channel === 'local-db:messages:around-client-id') {
+      const error: Record<string, Object> = { 'code': 'IPC_ERROR', 'message': '[NOT_FOUND] Message 不存在' };
+      const payload: Record<string, Object> = { 'ok': false, 'error': error };
+      const envelope = new Envelope();
+      envelope.payload = payload;
+      return envelope;
+    }
     if (options.channel === 'maker:input:remove') {
       if (this.removeFailure !== undefined) return Promise.reject(this.removeFailure);
       return Promise.resolve(deliveryEnvelope(this.removeResult));

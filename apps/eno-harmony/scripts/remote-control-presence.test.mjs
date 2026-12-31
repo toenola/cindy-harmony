@@ -365,7 +365,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
   let nextSend
   const sent = []
   const historyReads = []
-  let history = []
+  let history = {error:{code:'IPC_ERROR',message:'[NOT_FOUND] Message 不存在'}}
   let snapshot = {}
   let projectionGate
   let projectAccepted = true
@@ -386,7 +386,8 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
         }
       } else if (options.channel === 'local-db:messages:around-client-id') {
         historyReads.push(options.args[1])
-        return { payload: { ok:true, result:await history } }
+        const reply=await history
+        return {payload:reply.error?{ok:false,error:reply.error}:{ok:true,result:reply}}
       } else if (options.channel === 'maker:input:remove') {
         removals.push(options.args[1])
         pendingQueue = pendingQueue.filter(row => row.clientId !== options.args[1])
@@ -1133,7 +1134,7 @@ test('legacy history interrupted by another disconnect cannot release or retry t
   const work=run.recover()
   await new Promise(resolve=>setImmediate(resolve))
   run.offline()
-  gate.resolve([])
+  gate.resolve({error:{code:'IPC_ERROR',message:'[NOT_FOUND] Message 不存在'}})
   await work
   assert.deepEqual(run.sent,[])
   assert.equal(deliveryBubble(run)?.phase,'connection-waiting')
@@ -1228,4 +1229,61 @@ for(const save of [true,false])test('legacy recovery after '+(save?'saving':'can
   assert.deepEqual(run.sent,[])
   assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
   assert.equal(deliveryBubble(run)?.text,save?'edited':'draft')
+})
+
+for(const code of ['IPC_ERROR','NOT_FOUND']) for(const subject of ['Message','Session']){
+  test('legacy lookup '+code+' '+subject+' missing only releases a proven missing message',async t=>{
+    const run=await interruptedDelivery(t,undefined)
+    run.setHistory({error:{code,message:'[NOT_FOUND] '+subject+' 不存在'}})
+    await run.recover()
+    assert.deepEqual(run.sent,[])
+    assert.equal(deliveryBubble(run)?.phase,subject==='Message'?'failed':'connection-waiting')
+    if(subject==='Message'){
+      assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),true)
+      assert.deepEqual(run.sent,['local'])
+    }
+  })
+}
+for(const ids of [['a','b'],['a','b','c']])test('a late send failure preserves creation order for '+ids.length+' messages',async t=>{
+  const run=await reviewedQueue('unknown')
+  t.after(()=>run.queue.clearAll())
+  const requests=ids.map(()=>relayRequest())
+  const pending=[]
+  for(const [i,id] of ids.entries()){
+    if(ids.length===2&&i===1)run.offline()
+    run.holdNextSend(requests[i].result)
+    pending.push(run.queue.enqueueText('a',run.session,id,[],id))
+  }
+  if(ids.length===3)run.offline()
+  else requests[1].answer()
+  for(const index of ids.length===3?[2,0,1]:[0]){
+    requests[index].unreachable()
+    await pending[index]
+  }
+  await Promise.all(pending)
+  run.holdNextSend(undefined)
+  await run.recover()
+  assert.deepEqual(run.sent,ids)
+})
+for(const offlineFirst of [true,false])test('a legacy manual retry never written, offline first '+offlineFirst,async t=>{
+  const run=await interruptedDelivery(t,undefined)
+  await run.recover()
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+  const retry=relayRequest()
+  run.holdNextSend(retry.result)
+  const sending=run.queue.retryDeliveryWithCheck('a','a-session','local').catch(()=>false)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(run.writes,['local','local'])
+  if(offlineFirst)run.offline()
+  retry.unreachable()
+  await sending
+  if(!offlineFirst)run.offline()
+  run.holdNextSend(undefined)
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+  assert.equal(run.queue.describePendingDeletion('a','a-session','local')?.effect,'local')
+  await run.recover()
+  assert.deepEqual(run.sent,[])
+  assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
+  assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),true)
+  assert.deepEqual(run.sent,['local'])
 })

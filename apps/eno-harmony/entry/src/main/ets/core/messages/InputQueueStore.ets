@@ -217,6 +217,7 @@ function settlingIdentity(row: RemoteMessage): string {
 }
 
 class LocalInputDelivery {
+  order: number = 0;
   deviceId: string = '';
   clientId: string = '';
   versionKnown: boolean = false;
@@ -795,6 +796,7 @@ export class InputQueueStore {
   /** 同一任务的恢复拉取 single-flight；authority epoch 负责隔离清理后的旧结果。 */
   private refreshOperations: Map<string, Promise<boolean>> = new Map();
   private sendSequence: number = 0;
+  private deliveryOrder: number = 0;
   private acceptedListeners: Array<(deviceId: string, sessionId: string, clientId: string) => void> = [];
 
   /** 电脑已接收一条用户输入（离线时是重连后才送达）。 */
@@ -1008,6 +1010,7 @@ export class InputQueueStore {
     const delivery = new LocalInputDelivery();
     delivery.deviceId = deviceId;
     delivery.clientId = clientId;
+    delivery.order = ++this.deliveryOrder;
     delivery.versionKnown = this.supportsDeliveryCheckAndRetry(deviceId, sessionId);
     deliveries.set(clientId, delivery);
   }
@@ -2425,13 +2428,16 @@ export class InputQueueStore {
         if (!current()) throw new DlError('CANCELLED', 'Input history scope changed', false);
       });
     } catch (error) {
-      if (!current() || !((error instanceof DlError && error.code === 'CHANNEL_NOT_ALLOWED')
-        || safeErrorMessage(error).startsWith('[CHANNEL_NOT_ALLOWED]'))) return false;
+      if (!current()) return false;
+      const message = safeErrorMessage(error);
+      if (message === '[IPC_ERROR] [NOT_FOUND] Message 不存在' || message === '[NOT_FOUND] [NOT_FOUND] Message 不存在'
+        || message === '[NOT_FOUND] Message 不存在') return true;
+      if (!(error instanceof DlError && error.code === 'CHANNEL_NOT_ALLOWED')
+        && !message.startsWith('[CHANNEL_NOT_ALLOWED]')) return false;
       const refreshed = await this.refreshSettlingHistory?.(deviceId, sessionId);
       return refreshed === true && current() && delivery.connectionRecovery === 'waiting';
     }
     if (!current() || !Array.isArray(rows)) return false;
-    if (rows.length === 0) return true;
     if ((rows as Object[]).some((row: Object): boolean => {
       const value = recordOrEmpty(row);
       return value['role'] === 'user' && value['sessionId'] === sessionId && value['clientId'] === clientId;
@@ -2588,6 +2594,16 @@ export class InputQueueStore {
       void this.pumpDeferred(sessionId);
       void this.pumpConnectionWaiting(sessionId);
     } catch (e) {
+      if (historyChecked && isSafeUnsentDlError(e) && delivery && !delivery.hostObserved && !delivery.cancelled
+        && delivery.state === 'unknown' && this.localDeliveries.get(sessionId)?.get(clientId) === delivery
+        && this.sessionDeviceMatches(sessionId, deviceId, true)) {
+        this.removeLocalProjectionItem(deviceId, sessionId, clientId);
+        this.outbox(deviceId).put(deviceId, sessionId, item.raw, false, false, '', false, 0, 'unconfirmed');
+        delivery.connectionRecovery = 'unconfirmed';
+        delivery.hostConfirmedAbsent = false;
+        this.notify();
+        return;
+      }
       if (!this.dispatchEpochIsCurrent(sessionId, dispatchEpoch)) {
         this.requeueInterruptedTopic(deviceId, sessionId, item, e);
         this.recoverInterruptedEnqueue(deviceId, sessionId, item, delivery, e);
@@ -3475,7 +3491,13 @@ export class InputQueueStore {
     this.connectionDispatchTargets.set(sessionId, target);
     const waiting = this.connectionWaitingBySession.get(sessionId) ?? [];
     if (!waiting.some((queued: QueuedInputItem) => queued.clientId === item.clientId)) {
-      this.connectionWaitingBySession.set(sessionId, waiting.concat([item]));
+      const deliveries = this.localDeliveries.get(sessionId);
+      const order = deliveries?.get(item.clientId)?.order;
+      const index = order === undefined ? -1 : waiting.findIndex((row: QueuedInputItem): boolean =>
+        (deliveries?.get(row.clientId)?.order ?? 0) > order);
+      const next = waiting.slice();
+      next.splice(index < 0 ? next.length : index, 0, item);
+      this.connectionWaitingBySession.set(sessionId, next);
     }
     this.enqueueingClientIds.delete(item.clientId);
     this.failedByClientId.delete(item.clientId);
