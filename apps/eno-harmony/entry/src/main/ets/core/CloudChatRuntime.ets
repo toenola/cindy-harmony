@@ -5,6 +5,7 @@ import { SecureStore } from './storage/SecureStore';
 import { createChatAuthenticatedRequest } from './chat/ChatAuthenticatedRequest';
 import { ChatServerApi } from './chat/ChatServerApi';
 import { ChatStore } from './chat/ChatStore';
+import { ChatDraftBook } from './chat/ChatDraftHandoff';
 import { ChatOutbox } from './chat/ChatOutbox';
 import { ChatHistory, ChatHistoryStorage } from './chat/ChatHistory';
 import { ChatRosterPreferences } from './chat/ChatRosterCache';
@@ -14,6 +15,8 @@ import { ChatSubscription } from './chat/ChatSubscription';
 export class CloudChatRuntime {
   store: ChatStore | null = null;
   api: ChatServerApi | null = null;
+  drafts: ChatDraftBook = new ChatDraftBook();
+  private draftOwner: string = '';
   private auth: AuthStore;
   private storage: SecureStore;
   private history: ChatHistoryStorage;
@@ -46,7 +49,9 @@ export class CloudChatRuntime {
   }
   /** Called on auth transitions; token refresh alone does not destroy retained history. */
   syncIdentity(): void {
-    if (this.owner !== this.ownerKey() || this.epoch !== this.auth.sessionEpoch) this.invalidate();
+    const owner = this.ownerKey();
+    if (owner !== this.draftOwner) { this.draftOwner = owner; this.drafts = new ChatDraftBook(); }
+    if (this.owner !== owner || this.epoch !== this.auth.sessionEpoch) this.invalidate();
   }
   private invalidate(): void {
     this.generation++;

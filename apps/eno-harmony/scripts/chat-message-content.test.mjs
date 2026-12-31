@@ -623,7 +623,7 @@ test('hosted group controls react to the first resource after opening an existin
     });
     Object.assign(view, { store: panel.host, draft: '', images: [], files: [], imageQueue: { allSettled: () => true },
       fileQueue: { allSettled: () => true }, registerPaneBack() {}, topicChanged() {}, syncCooldown() {}, trackLatestMessage() {},
-      updateMentionRead() {}, topics: () => [] });
+      updateMentionRead() {}, restoreDraft() {}, topics: () => [] });
     view.aboutToAppear();
     view.groupHeaderActions();
     view.conversationEditor();

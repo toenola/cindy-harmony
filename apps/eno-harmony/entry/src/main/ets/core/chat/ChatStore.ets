@@ -587,7 +587,8 @@ export class ChatStore {
     try { await this.persist(); }
     catch (e) { this.pending = this.pending.filter((p: ChatPending): boolean => p !== pending); this.notify(); throw e instanceof Error ? e : new Error(chatError(e)); }
     finally { this.enqueuing.delete(body.operationId); }
-    if (this.current(g)) { onEnqueued?.(); await this.deliver(pending); }
+    onEnqueued?.();
+    if (this.current(g)) await this.deliver(pending);
   }
   retry(operationId: string): Promise<void> {
     return chatSendActivity.track(this.retryPending(operationId));

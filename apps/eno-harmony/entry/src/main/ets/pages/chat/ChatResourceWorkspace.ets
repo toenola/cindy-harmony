@@ -66,7 +66,7 @@ import { RemoteSerializedAttachment, RemoteImageRef } from '../../core/attachmen
 import { chatActionStrings, chatStrings, chatErrorText } from '../../core/chat/ChatStrings';
 import { ChatHostAttachment, ChatHostMediaResolver, ChatHostMediaOpen, ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
 import { ChatHostAttachmentRow } from '../../components/chat/ChatHostAttachmentRow';
-import { ChatDraftText, consumeChatDraftText } from '../../core/chat/ChatDraftHandoff';
+import { ChatDraftBook, ChatDraftContent, ChatDraftEditor } from '../../core/chat/ChatDraftHandoff';
 
 /** Host resource groups keep their existing path. Cloud-only topic/reaction controls are not fabricated. */
 @Component
@@ -120,6 +120,54 @@ export struct ChatResourceWorkspace {
   @State private inputGeneration: number = 0;
   @State private draft: string = '';
   private draftRevision: number = 0;
+  private mentionRevision: number = 0;
+  private quoteRevision: number = 0;
+  drafts: ChatDraftBook = new ChatDraftBook();
+  private draftKey: string = '';
+  private readonly draftEditor: ChatDraftEditor = {
+    content: (): ChatDraftContent => this.draftContent(),
+    consumed: (next: ChatDraftContent, sent: ChatDraftContent): void => this.draftConsumed(next, sent),
+  };
+
+  private draftContent(): ChatDraftContent {
+    return { text: this.draft, revision: this.draftRevision, attachments: [],
+      images: this.imageQueue.images.filter((image: ComposerImage): boolean => image.status === 'ready'),
+      files: this.fileQueue.files.filter((file: ComposerFile): boolean => file.status === 'ready'),
+      mentions: this.mentionIds.slice(), mentionAll: false, mentionRevision: this.mentionRevision, quoteId: this.quoteId, quoteRevision: this.quoteRevision };
+  }
+
+  private applyDraft(value: ChatDraftContent): void {
+    this.draft = value.text; this.draftRevision = value.revision;
+    this.mentionIds = value.mentions; this.mentionRevision = value.mentionRevision; this.quoteId = value.quoteId; this.quoteRevision = value.quoteRevision;
+  }
+
+  private draftConsumed(next: ChatDraftContent, sent: ChatDraftContent): void {
+    if (this.draftRevision === sent.revision && this.draft === sent.text) {
+      this.restoreInputFocus = this.inputFocused;
+      this.inputGeneration = this.inputSession.advance();
+    }
+    this.applyDraft(next);
+    this.imageQueue.removeSent(sent.images.map((image: ComposerImage): string => image.localId));
+    this.fileQueue.removeSent(sent.files.map((file: ComposerFile): string => file.localId));
+  }
+
+  private restoreDraft(): void {
+    const store = this.store;
+    if (!store) return;
+    this.draftKey = JSON.stringify(['host', store.owner, store.adapter.deviceId, store.groupId]);
+    const draft = this.drafts.open(this.draftKey, this.draftEditor);
+    this.applyDraft(draft);
+    this.imageQueue.swapTray(draft.images); this.fileQueue.swapTray(draft.files);
+  }
+
+  private keepDraft(): void {
+    this.flushDictation?.();
+    this.imageQueue.images.filter((image: ComposerImage): boolean => image.status === 'uploading')
+      .forEach((image: ComposerImage): void => this.imageQueue.remove(image.localId));
+    this.fileQueue.files.filter((file: ComposerFile): boolean => file.status === 'uploading')
+      .forEach((file: ComposerFile): void => this.fileQueue.remove(file.localId));
+    if (this.draftKey) this.drafts.close(this.draftKey, this.draftEditor);
+  }
   private flushDictation?: () => void;
   @State private sending: boolean = false;
   @State private error: string = '';
@@ -191,8 +239,9 @@ export struct ChatResourceWorkspace {
     this.fileQueue.occupiedByOtherAttachments = (): number => this.images.length;
     this.imageQueue.onChanged = (rows: ComposerImage[]): void => { this.images = rows; };
     this.fileQueue.onChanged = (rows: ComposerFile[]): void => { this.files = rows; };
+    this.restoreDraft();
   }
-  aboutToDisappear(): void { clearTimeout(this.quoteTimer); this.flushDictation?.(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.mentionDwell.clear(); this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
+  aboutToDisappear(): void { clearTimeout(this.quoteTimer); this.keepDraft(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.alive = false; this.mentionDwell.clear(); this.media?.release(); this.media = null; this.off?.(); this.off = null; this.imageQueue.cancelPicking(); this.fileQueue.cancelPicking(); }
   private currentResource(): ChatResource | null {
     return this.version >= 0 ? this.store?.resource ?? null : null;
   }
@@ -281,27 +330,17 @@ export struct ChatResourceWorkspace {
 
   private async send(): Promise<void> {
     const store = this.store; if (!store || this.sending || !this.imageQueue.allSettled() || !this.fileQueue.allSettled()) return;
-    this.sending = true; const sent: ChatDraftText = { text: this.draft, revision: this.draftRevision };
-    const quote = this.quoteId;
+    this.sending = true; const sent = this.draftContent(), key = this.draftKey;
     const attachments = this.fileQueue.readyFiles().slice();
     this.imageQueue.readyImages().forEach((image: RemoteImageRef): void => {
       const file = new RemoteSerializedAttachment(); file.id = util.generateRandomUUID(); file.name = image.originalName; file.path = image.url;
       file.mimeType = image.mimeType; file.size = image.size; file.category = 'image'; file.sha256 = image.sha256; attachments.push(file);
     });
-    const imageIds = this.images.map((i: ComposerImage): string => i.localId), fileIds = this.files.map((f: ComposerFile): string => f.localId);
     try {
-      await store.send(sent.text, this.mentionIds.filter((id: string): boolean => this.groupMark().members.some((member: TeammateRosterEntry): boolean => member.id === id && sent.text.includes('@' + member.name))), util.generateRandomUUID(), attachments, (): void => {
-        if (!this.alive || this.store !== store) return;
+      await store.send(sent.text, sent.mentions.filter((id: string): boolean => this.groupMark().members.some((member: TeammateRosterEntry): boolean => member.id === id && sent.text.includes('@' + member.name))), util.generateRandomUUID(), attachments, (): void => {
+        this.drafts.consume(key, sent);
         this.followOwnSend(store);
-        const current: ChatDraftText = { text: this.draft, revision: this.draftRevision };
-        if (current.revision === sent.revision && current.text === sent.text) {
-          this.restoreInputFocus = this.inputFocused;
-          this.inputGeneration = this.inputSession.advance();
-        }
-        this.draft = consumeChatDraftText(current, sent).text;
-        this.imageQueue.removeSent(imageIds); this.fileQueue.removeSent(fileIds);
-        if (this.quoteId === quote) this.quoteId = '';
-      }, quote); this.error = '';
+      }, sent.quoteId); this.error = '';
     }
     catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
     finally { this.sending = false; }
@@ -473,6 +512,7 @@ export struct ChatResourceWorkspace {
 
   private mention(option: GroupMentionOption): void {
     if (!this.mentionIds.includes(option.id)) this.mentionIds = this.mentionIds.concat([option.id]);
+    this.mentionRevision++;
     this.draft = chatInsertMention(this.draft, '@' + option.label);
     this.draftRevision++;
     this.mentionOpen = false;
@@ -627,7 +667,7 @@ export struct ChatResourceWorkspace {
     Menu() {
       if (!message.deleted && message.kind === 'message') {
         MenuItem({ content: $r('app.string.g1_select_text') }).onClick((): void => { this.selectionText = message.content; })
-        MenuItem({ content: chatActionStrings(this.locale).quote }).onClick((): void => { this.quoteId = message.id; })
+        MenuItem({ content: chatActionStrings(this.locale).quote }).onClick((): void => { this.quoteRevision++; this.quoteId = message.id; })
         if (!message.threadRootId && !!message.replyCount) {
           MenuItem({ content: chatActionStrings(this.locale).topics }).onClick((): void => { this.enterTopic(message.id); })
         }
@@ -702,7 +742,7 @@ export struct ChatResourceWorkspace {
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
               }
               if (message.deleted || hostChatBody(message.content, this.store?.resource, message.card) || message.quote || message.title) {
-                ChatSwipeReply({ replyEnabled: !message.deleted && message.kind === 'message' && !this.topicId, onReply: (): void => { this.quoteId = message.id; } }) {
+                ChatSwipeReply({ replyEnabled: !message.deleted && message.kind === 'message' && !this.topicId, onReply: (): void => { this.quoteRevision++; this.quoteId = message.id; } }) {
                   Column({ space: UI_SPACE_INLINE }) {
                     if (!message.deleted && message.quote) {
                       Text(message.quote.authorName + ': ' + message.quote.excerpt).fontSize(UI_FONT_CAPTION)
@@ -837,7 +877,7 @@ export struct ChatResourceWorkspace {
           Text(this.version >= 0 ? this.store?.messages.find((message: ChatHostMessage): boolean => message.id === this.quoteId)?.content ?? '' : '')
             .fontSize(UI_FONT_SECONDARY).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           UiIconButton({ glyph: $r('sys.symbol.xmark'), label: chatActionStrings(this.locale).cancel,
-            onAction: (): void => { this.quoteId = ''; } })
+            onAction: (): void => { this.quoteRevision++; this.quoteId = ''; } })
         }.width('100%').padding({ left: UI_SPACE_GROUP }).attributeModifier(new FloatingGlass())
       }
     }.width('100%')

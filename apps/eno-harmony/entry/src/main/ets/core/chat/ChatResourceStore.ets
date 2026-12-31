@@ -203,7 +203,8 @@ export class ChatResourceStore {
     try { await this.persist(); }
     catch (e) { this.pending = this.pending.filter((p: ChatHostPending): boolean => p !== row); this.notify(); throw e instanceof Error ? e : new Error(chatError(e)); }
     finally { this.enqueuing.delete(clientId); }
-    if (!this.disposed) { onEnqueued?.(); await this.deliver(row); }
+    onEnqueued?.();
+    if (!this.disposed) await this.deliver(row);
   }
   retry(clientId: string): Promise<void> {
     return chatSendActivity.track(this.retryPending(clientId));

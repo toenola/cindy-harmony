@@ -55,7 +55,7 @@ import { ChatAttachmentPickerPort, ChatAttachmentSource } from '../../core/chat/
 import { ChatConversationList } from '../../components/chat/ChatConversationList';
 import { ChatTimeline } from '../../components/chat/ChatTimeline';
 import { ChatIconButton, ChatTextButton, ChatSegmented } from '../../components/chat/ChatChrome';
-import { ChatDraftBook, ChatDraftContent } from '../../core/chat/ChatDraftHandoff';
+import { ChatDraftBook, ChatDraftContent, ChatDraftEditor, emptyChatDraft } from '../../core/chat/ChatDraftHandoff';
 
 /** Embeddable native detail pane. Root owns fold navigation, account lifecycle and media presentation. */
 @Component
@@ -167,7 +167,11 @@ export struct ChatWorkspace {
   private attachmentPick?: ChatUploadOperation;
   private attachmentRoom: string = '';
   private stopAttachmentAuthWatch?: () => void;
-  private drafts: ChatDraftBook = new ChatDraftBook();
+  drafts: ChatDraftBook = new ChatDraftBook();
+  private readonly draftEditor: ChatDraftEditor = {
+    content: (): ChatDraftContent => this.draftContent(),
+    consumed: (next: ChatDraftContent, sent: ChatDraftContent): void => this.draftConsumed(next, sent),
+  };
   private draftRevision: number = 0;
   private flushDictation?: () => void;
   private quoteRevision: number = 0;
@@ -179,24 +183,25 @@ export struct ChatWorkspace {
   private off: (() => void) | null = null;
   private alive: boolean = false;
   private draftContent(): ChatDraftContent {
-    return { text: this.draft, revision: this.draftRevision, attachments: this.attachments.slice(), mentions: this.mentions.slice(),
+    return { text: this.draft, revision: this.draftRevision, attachments: this.attachments.slice(), images: [], files: [], mentions: this.mentions.slice(),
       mentionAll: this.mentionAll, mentionRevision: this.mentionRevision, quoteId: this.quoteId, quoteRevision: this.quoteRevision };
   }
   private applyDraft(value: ChatDraftContent): void {
     this.draft = value.text; this.draftRevision = value.revision; this.attachments = value.attachments; this.mentions = value.mentions;
     this.mentionAll = value.mentionAll; this.mentionRevision = value.mentionRevision; this.quoteId = value.quoteId; this.quoteRevision = value.quoteRevision;
   }
-  private handoff(key: string, sent: ChatDraftContent): void {
-    if (this.draftKey === key) this.drafts.write(key, this.draftContent());
-    const next = this.drafts.consume(key, sent);
-    if (this.draftKey === key) {
-      if (this.draftRevision === sent.revision && this.draft === sent.text) {
-        this.restoreInputFocus = this.inputFocused;
-        this.inputGeneration = this.inputSession.advance();
-      }
-      this.applyDraft(next);
-      sent.attachments.forEach((block: ChatBlock): void => { this.imageUris.delete(block.mediaId ?? ''); this.fileSizes.delete(block.mediaId ?? ''); });
+  private draftConsumed(next: ChatDraftContent, sent: ChatDraftContent): void {
+    if (this.draftRevision === sent.revision && this.draft === sent.text) {
+      this.restoreInputFocus = this.inputFocused;
+      this.inputGeneration = this.inputSession.advance();
     }
+    this.applyDraft(next);
+  }
+  private switchDraft(key: string): void {
+    this.flushDictation?.();
+    if (this.draftKey) this.drafts.close(this.draftKey, this.draftEditor);
+    this.draftKey = key;
+    this.applyDraft(key ? this.drafts.open(key, this.draftEditor) : emptyChatDraft());
   }
   private lastMembers?: ChatMember[];
   private memberCount: number = 0;
@@ -218,10 +223,8 @@ export struct ChatWorkspace {
     const next = page ? JSON.stringify([this.store?.owner, page.snapshot.room.id, page.threadRootId]) : '';
     const messages = this.store?.timelineMessages() ?? [];
     if (next !== this.draftKey) {
-      this.flushDictation?.();
-      if (this.draftKey) this.drafts.write(this.draftKey, this.draftContent());
       this.readGeneration++; this.reading = false;
-      this.draftKey = next; this.applyDraft(this.drafts.read(next));
+      this.switchDraft(next);
       this.mentionDwell.clear(); this.visibleMessages = []; this.atLatest = true; this.hasNewMessages = false;
       this.firstUnreadId = '';
       this.selectionText = ''; this.diagramSource = ''; this.gallery = []; this.publicImages = []; this.thumbnails?.reset(); this.showMentionNotice = true;
@@ -236,7 +239,6 @@ export struct ChatWorkspace {
       if (page && !page.threadRootId) this.topicReturnPosition = undefined;
       this.menu = ''; this.reactionId = ''; this.detailsId = ''; this.renameTarget = null;
       this.targetMessage = page && !page.threadRootId && !this.readingPosition ? this.returnAnchor : '';
-      if (!this.store?.me) { this.drafts.clear(); this.imageUris.clear(); this.fileSizes.clear(); }
     }
     if (page && page.verified !== false && this.unreadGeneration !== this.readGeneration) {
       this.unreadGeneration = this.readGeneration;
@@ -263,7 +265,7 @@ export struct ChatWorkspace {
     this.off = store?.onChanged((): void => this.sync()) ?? null;
     this.sync();
   }
-  aboutToDisappear(): void { this.flushDictation?.(); this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.mentionDwell.clear(); this.alive = false; this.off?.(); this.off = null; }
+  aboutToDisappear(): void { this.switchDraft(''); this.cancelAttachmentPick(); this.thumbnails?.release(); this.registerPaneBack(undefined); clearTimeout(this.cooldownTimer); this.readGeneration++; this.reading = false; this.mentionDwell.clear(); this.alive = false; this.off?.(); this.off = null; }
   private closeMenu(): void {
     if (this.menu === 'topics') this.store?.closeTopics();
     this.menu = '';
@@ -520,8 +522,8 @@ export struct ChatWorkspace {
     this.attachmentMenu = false;
     this.picking = true;
     const upload = (block: ChatBlock, imageUri: string, size: number): void => {
-      if (imageUri) this.imageUris.set(block.mediaId ?? '', imageUri);
-      else this.fileSizes.set(block.mediaId ?? '', size);
+      if (imageUri) this.drafts.imageUris.set(block.mediaId ?? '', imageUri);
+      else this.drafts.fileSizes.set(block.mediaId ?? '', size);
       if (key === this.draftKey) this.attachments = this.attachments.concat([block]);
       else { const draft = this.drafts.read(key); draft.attachments.push(block); this.drafts.write(key, draft); }
     };
@@ -636,7 +638,6 @@ export struct ChatWorkspace {
     const store = this.store, page = store?.page;
     if (!store || !page || this.sending || this.picking || (!this.draft.trim() && !this.attachments.length)) return;
     this.sending = true; const sent = this.draftContent(), key = this.draftKey, text = sent.text;
-    this.drafts.write(key, sent);
     const content: ChatBlock[] = text ? [{ type: 'text', text }] : [];
     const body: ChatSendBody = { operationId: util.generateRandomUUID(), content: content.concat(sent.attachments), mentions: sent.mentions.filter((id: string): boolean => {
       const member = page.snapshot.members.find((item: ChatMember): boolean => item.id === id);
@@ -645,10 +646,10 @@ export struct ChatWorkspace {
     if (page.threadRootId) body.threadRootId = page.threadRootId;
     if (sent.mentionAll) body.mentionAudience = 'humans';
     await this.run(async (): Promise<void> => {
-      await store.send(body, sent.quoteId, (): void => { if (this.alive && this.store === store) {
-          this.handoff(key, sent);
-          this.followOwnSend(store, key);
-        } });
+      await store.send(body, sent.quoteId, (): void => {
+        this.drafts.consume(key, sent);
+        this.followOwnSend(store, key);
+      });
     }); this.sending = false;
   }
   private refreshNow(): void {
@@ -704,15 +705,13 @@ export struct ChatWorkspace {
   }
 
   @State @Watch('updateMentionRead') private attachmentMenu: boolean = false;
-  private imageUris: Map<string, string> = new Map();
-  private fileSizes: Map<string, number> = new Map();
 
   private draftImages(): ComposerImage[] {
-    return this.attachments.filter((block: ChatBlock): boolean => this.imageUris.has(block.mediaId ?? ''))
+    return this.attachments.filter((block: ChatBlock): boolean => this.drafts.imageUris.has(block.mediaId ?? ''))
       .map((block: ChatBlock): ComposerImage => {
         const image = new ComposerImage();
         image.localId = block.mediaId ?? '';
-        image.uri = this.imageUris.get(image.localId) ?? '';
+        image.uri = this.drafts.imageUris.get(image.localId) ?? '';
         image.name = block.caption ?? '';
         image.status = 'ready';
         return image;
@@ -720,12 +719,12 @@ export struct ChatWorkspace {
   }
 
   private draftFiles(): ComposerFile[] {
-    return this.attachments.filter((block: ChatBlock): boolean => !this.imageUris.has(block.mediaId ?? ''))
+    return this.attachments.filter((block: ChatBlock): boolean => !this.drafts.imageUris.has(block.mediaId ?? ''))
       .map((block: ChatBlock): ComposerFile => {
         const file = new ComposerFile();
         file.localId = block.mediaId ?? '';
         file.name = block.caption ?? '';
-        file.size = this.fileSizes.get(file.localId) ?? 0;
+        file.size = this.drafts.fileSizes.get(file.localId) ?? 0;
         file.status = 'ready';
         return file;
       });
@@ -733,8 +732,8 @@ export struct ChatWorkspace {
 
   private removeAttachment(id: string): void {
     this.attachments = this.attachments.filter((block: ChatBlock): boolean => block.mediaId !== id);
-    this.imageUris.delete(id);
-    this.fileSizes.delete(id);
+    this.drafts.imageUris.delete(id);
+    this.drafts.fileSizes.delete(id);
   }
 
   private openAttachmentMenu(): void {

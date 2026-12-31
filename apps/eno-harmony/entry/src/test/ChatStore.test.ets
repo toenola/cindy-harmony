@@ -1680,6 +1680,16 @@ export default function chatStoreTests(): void {
       expect(store.pending[0].body.operationId).assertEqual('original-operation');expect(store.pending[0].state).assertEqual('unknown');
       await store.retry('original-operation');expect(bodies[0]).assertEqual(bodies[1]);expect(store.pending.length).assertEqual(0);await store.shutdown();
     });
+    it('persisted_send_hands_off_even_when_the_store_closed_during_the_write',0,async()=>{
+      let calls=0,handoffs=0;const cloudDisk=new ChatDeferredOutbox();
+      const cloud=cloudSendFixture(cloudDisk,async():Promise<Object>=>{calls++;return message();});await cloud.loadConversations();await cloud.open(ROOM);
+      const body:ChatSendBody={operationId:'closed-while-writing',content:[{type:'text',text:'A'}],mentions:[]};
+      const sending=cloud.send(body,'',():void=>{handoffs++;});await cloudDisk.started;const closing=cloud.shutdown();
+      expect(handoffs).assertEqual(0);cloudDisk.finish();await sending;await closing;expect(handoffs).assertEqual(1);
+      const hostDisk=new ChatFailingHostDisk();const host=hostSendFixture(hostDisk,async():Promise<Object|undefined>=>{calls++;return undefined;});await host.refresh();
+      hostDisk.beforeWrite=():void=>{void host.shutdown();};
+      await host.send('A',[],'closed-host',[],():void=>{handoffs++;});await host.shutdown();expect(handoffs).assertEqual(2);expect(calls).assertEqual(0);
+    });
     // Both real Stores: a failed first write dispatches nothing, never consumes a
     // draft, and cannot leave a phantom retry row alongside a later new intent.
     it('initial_outbox_failure_does_not_handoff_or_leave_retryable_host_or_cloud_intent',0,async()=>{

@@ -91,7 +91,7 @@ test('returning through the cloud workspace preserves the reading position witho
   let rows = [{ id: 'topic' }, { id: 'reading' }, { id: 'newest' }];
   const group = Object.assign(new Group(), { store, gallery: [], publicImages: [],
     timelineScroll: { readingPosition: () => position },
-    drafts: { read() {}, write() {} }, draftContent() {}, applyDraft() {}, updateMentionRead() {}, mentionDwell: { clear() {} }, syncCooldown() {},
+    switchDraft(key) { this.draftKey = key; }, updateMentionRead() {}, mentionDwell: { clear() {} }, syncCooldown() {},
     run(action) { navigation = action(); },
   });
   group.sync();
