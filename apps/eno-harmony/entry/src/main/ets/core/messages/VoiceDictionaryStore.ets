@@ -336,13 +336,8 @@ export class VoiceDictionaryStore {
   async clear(): Promise<void> {
     const accountId = this.accountId;
     this.accountGeneration += 1;
-    const hosts: string[] = [];
-    this.memory.forEach((_snapshot: VoiceDictionarySnapshot, host: string) => hosts.push(host));
     this.memory.clear();
-    for (let i = 0; i < hosts.length; i++) {
-      await this.store.remove(storageKey(accountId, hosts[i])).catch(() => {
-      });
-    }
     this.emitChanged();
+    await this.store.removeKeysWithPrefix(storageKey(accountId, ''));
   }
 }

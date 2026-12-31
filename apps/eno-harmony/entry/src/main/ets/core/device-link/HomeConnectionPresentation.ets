@@ -1,4 +1,4 @@
-export type HomeConnectionNoticeKind = 'silent' | 'computer-offline';
+export type HomeConnectionNoticeKind = 'silent' | 'computer-offline' | 'slow';
 
 export class HomeConnectionNotice {
   kind: HomeConnectionNoticeKind;
@@ -11,7 +11,8 @@ export class HomeConnectionNotice {
 }
 
 export function homeConnectionNotice(relayStatus: string, networkUnavailable: boolean, selectedDeviceId: string,
-  deviceName: string, confirmedOffline: boolean): HomeConnectionNotice {
+  deviceName: string, confirmedOffline: boolean, slow: boolean = false): HomeConnectionNotice {
+  if (!networkUnavailable && relayStatus === 'online' && slow && !confirmedOffline) return new HomeConnectionNotice('slow');
   if (networkUnavailable || relayStatus !== 'online' || !selectedDeviceId || !confirmedOffline) {
     return new HomeConnectionNotice('silent');
   }

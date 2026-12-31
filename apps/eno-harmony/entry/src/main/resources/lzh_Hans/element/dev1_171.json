@@ -57,6 +57,66 @@
       "value": "收"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "工作目录不存，未发"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "连接迟缓，方重试"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "方载其间之文"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "载其间之文"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "所易型号之窗口未能验。请复择原型号，或择窗口已验之型号，再试遣之。"
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "远端模型目录已旧。请复择原型号，或俟目录更新，再试遣之。"
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "远端模型目录未能查验。请复择原型号，或择窗口已验之型号，再试遣之。"
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "Cindy 版本有异。任事之机 {{host}}，供模型之机 {{supplier}}。"
+    },
+    {
+      "name": "v171_transient",
+      "value": "网络或远方之机暂不可用，可稍后重新同步。"
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "改用他模型"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "模型重复调用工具过多，Cindy 已止此轮，以免无限循环。可遣新讯以续。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "模型连触无效之工具调用，Cindy 于 {{count}} 次未成后已止此轮，以免无限循环。可遣新讯以续。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "模型重复调用同一工具 {{count}} 次，Cindy 已止此轮，以免无限循环。可遣新讯以续。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "模型于数工具调用间往复循环，Cindy 察此轮已有 {{count}} 次调用，遂止此轮。可遣新讯以续。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "模型持续轮转调用数工具，Cindy 察此轮已有 {{count}} 次调用，遂止此轮。可遣新讯以续。"
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "他方模型之额已尽"
     },

@@ -41,6 +41,41 @@ export function shouldApplyComposerDraftRead(
 
 export class ComposerDraftStore {
   private store: SecureStore;
+  private prefix: string = '';
+  private closed: boolean = false;
+
+  forOwner(owner: string): ComposerDraftStore {
+    const drafts = new ComposerDraftStore(this.store);
+    drafts.prefix = 'composer.owner.' + encodeURIComponent(JSON.stringify([owner])) + '.';
+    return drafts;
+  }
+
+  async claimExisting(): Promise<void> {
+    await this.store.moveKeysToScope([LEGACY_KEY_PREFIX, SCOPED_KEY_PREFIX], this.prefix);
+  }
+
+  private storageKey(session: string, device: string = ''): string {
+    return this.prefix + composerDraftStorageKey(session, device);
+  }
+
+  async flushAll(): Promise<void> {
+    const writes = Array.from(this.operations.values());
+    for (const scope of Array.from(this.timers.keys())) {
+      const split = scope.indexOf('\u0000');
+      writes.push(this.flush(scope.slice(split + 1), scope.slice(0, split)));
+    }
+    await Promise.all(writes);
+  }
+
+  async clearOwner(): Promise<void> {
+    this.closed = true;
+    this.timers.forEach((timer: number): void => clearTimeout(timer));
+    this.timers.clear();
+    this.memory.clear();
+    await Promise.all(Array.from(this.operations.values()).map((write: Promise<void>): Promise<void> => write.catch((): void => {})));
+    await this.store.removeKeysWithPrefix(this.prefix);
+  }
+
   private memory: Map<string, ComposerDocument> = new Map();
   /** clear/空文档在当前进程内是权威状态，磁盘旧值不得在异步 remove 完成前回流。 */
   private cleared: Set<string> = new Set();
@@ -67,7 +102,7 @@ export class ComposerDraftStore {
     const inMemory = this.memory.get(scope);
     if (inMemory !== undefined) return inMemory;
     const generation = this.generations.get(scope) ?? 0;
-    const stored = await this.store.get(composerDraftStorageKey(sessionId, deviceId), '');
+    const stored = await this.store.get(this.storageKey(sessionId, deviceId), '');
     if (this.cleared.has(scope)) return null;
     const newer = this.memory.get(scope);
     if (newer !== undefined) return newer;
@@ -90,7 +125,7 @@ export class ComposerDraftStore {
     if (this.cleared.has(scope)) return null;
     const cached = this.memory.get(scope); if (cached !== undefined) return cached;
     const generation = this.generations.get(scope) ?? 0;
-    const stored = await this.store.get(composerDraftStorageKey(sessionId, deviceId), '');
+    const stored = await this.store.get(this.storageKey(sessionId, deviceId), '');
     const newer = this.memory.get(scope); if (newer !== undefined) return newer;
     if (this.cleared.has(scope) || generation !== (this.generations.get(scope) ?? 0)) return null;
     const parsed = stored ? parseStoredComposerDocument(stored) : null;
@@ -108,7 +143,7 @@ export class ComposerDraftStore {
       const current = await this.read(sessionId);
       const storage = current === null ? null : composerDocumentToStorage(current);
       if (!isCurrent() || generation !== (this.generations.get(scope) ?? 0) || storage !== expectedStorage) return;
-      await this.store.set(composerDraftStorageKey(sessionId), composerDocumentToStorage(document));
+      await this.store.set(this.storageKey(sessionId), composerDocumentToStorage(document));
       if (!isCurrent() || generation !== (this.generations.get(scope) ?? 0)) return;
       this.cancelTimer(scope); this.generations.set(scope, generation + 1);
       this.cleared.delete(scope); this.memory.set(scope, document); saved = true;
@@ -128,7 +163,7 @@ export class ComposerDraftStore {
       const current = await this.readScopedOnly(sessionId, deviceId);
       if (generation !== (this.generations.get(scope) ?? 0) || current === null
         || composerDocumentToStorage(current) !== expectedStorage) return;
-      await this.store.remove(composerDraftStorageKey(sessionId, deviceId));
+      await this.store.remove(this.storageKey(sessionId, deviceId));
       if (generation !== (this.generations.get(scope) ?? 0)) return;
       this.cancelTimer(scope); this.generations.set(scope, generation + 1);
       this.memory.delete(scope); this.cleared.add(scope); removed = true;
@@ -139,7 +174,7 @@ export class ComposerDraftStore {
 
   save(sessionId: string, document: ComposerDocument, deviceId: string = ''): void {
     const scope = composerDraftScopeKey(sessionId, deviceId);
-    if (sessionId.length === 0) return;
+    if (this.closed || sessionId.length === 0) return;
     this.cancelTimer(scope);
     const generation = (this.generations.get(scope) ?? 0) + 1;
     this.generations.set(scope, generation);
@@ -147,7 +182,7 @@ export class ComposerDraftStore {
       this.memory.delete(scope);
       this.cleared.add(scope);
       void this.enqueueOperation(scope, (): Promise<void> =>
-        this.store.remove(composerDraftStorageKey(sessionId, deviceId)))
+        this.store.remove(this.storageKey(sessionId, deviceId)))
         .catch(() => {});
       this.removeLegacyDraftLater(sessionId, deviceId);
       return;
@@ -171,7 +206,7 @@ export class ComposerDraftStore {
     this.memory.delete(scope);
     this.cleared.add(scope);
     void this.enqueueOperation(scope, (): Promise<void> =>
-      this.store.remove(composerDraftStorageKey(sessionId, deviceId)))
+      this.store.remove(this.storageKey(sessionId, deviceId)))
       .catch(() => {});
     this.removeLegacyDraftLater(sessionId, deviceId);
   }
@@ -200,7 +235,7 @@ export class ComposerDraftStore {
       if ((this.generations.get(scope) ?? 0) !== generation
         || this.memory.get(scope) !== document) return;
       await this.store.set(
-        composerDraftStorageKey(sessionId, deviceId), composerDocumentToStorage(document));
+        this.storageKey(sessionId, deviceId), composerDocumentToStorage(document));
     });
   }
 
@@ -215,12 +250,12 @@ export class ComposerDraftStore {
       if (this.cleared.has(scope)) return;
       const current = this.memory.get(scope);
       if (current !== undefined) {
-        await this.store.remove(composerDraftStorageKey(sessionId, ''));
+        await this.store.remove(this.storageKey(sessionId, ''));
         claimed = current;
         return;
       }
 
-      const scopedStored = await this.store.get(composerDraftStorageKey(sessionId, deviceId), '');
+      const scopedStored = await this.store.get(this.storageKey(sessionId, deviceId), '');
       if (scopedStored.length > 0) {
         const scoped = parseStoredComposerDocument(scopedStored);
         if (scoped !== null) {
@@ -230,7 +265,7 @@ export class ComposerDraftStore {
         }
       }
 
-      const legacyStored = await this.store.get(composerDraftStorageKey(sessionId, ''), '');
+      const legacyStored = await this.store.get(this.storageKey(sessionId, ''), '');
       if (legacyStored.length === 0) return;
       const legacy = parseStoredComposerDocument(legacyStored);
       if (legacy === null || this.cleared.has(scope) || this.memory.get(scope) !== undefined) return;
@@ -240,13 +275,13 @@ export class ComposerDraftStore {
         if ((this.generations.get(scope) ?? 0) !== generation
           || this.cleared.has(scope) || this.memory.get(scope) !== undefined) return;
         await this.store.set(
-          composerDraftStorageKey(sessionId, deviceId), composerDocumentToStorage(legacy));
+          this.storageKey(sessionId, deviceId), composerDocumentToStorage(legacy));
         if ((this.generations.get(scope) ?? 0) !== generation || this.cleared.has(scope)) return;
         this.memory.set(scope, legacy);
         claimed = legacy;
         persisted = true;
       });
-      if (persisted) await this.store.remove(composerDraftStorageKey(sessionId, ''));
+      if (persisted) await this.store.remove(this.storageKey(sessionId, ''));
     });
     return claimed;
   }
@@ -254,7 +289,7 @@ export class ComposerDraftStore {
   private removeLegacyDraftLater(sessionId: string, deviceId: string): void {
     if (deviceId.length === 0) return;
     void this.enqueueOperation(this.legacyOperationKey(sessionId), (): Promise<void> =>
-      this.store.remove(composerDraftStorageKey(sessionId, ''))).catch(() => {});
+      this.store.remove(this.storageKey(sessionId, ''))).catch(() => {});
   }
 
   private enqueueOperation(

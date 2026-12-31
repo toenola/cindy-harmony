@@ -388,7 +388,7 @@ export struct ChatHomePanel {
     const storage=this.storage,owner=this.cloudStore?.owner,g=this.generation;
     if(!device||!storage||!owner)return;this.releaseHost();const nav=this.hostNavigation;await this.closeTail;
     if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()||!this.cloudStore)return;
-    const adapter=new ChatResourceAdapter(this.scopedInvoke(device),device,this.locale),host=new ChatResourceStore(owner,id,adapter,new ChatHostOutbox(storage));
+    const adapter=new ChatResourceAdapter(this.scopedInvoke(device),device,this.locale),host=new ChatResourceStore(owner,id,adapter,new ChatHostOutbox(storage),AppServices.instance.pendingHostReads);
     this.activeHostDevice=device;this.host=host;this.offHostDrain=this.cloudStore?.registerOwnedDrain(():Promise<void>=>host.shutdown())??null;this.offHost=host.onChanged(():void=>{this.version++;this.checkHostedRestore(host);});this.mode='host';this.syncCloudVisibility();
     try{await host.restore();if(!this.alive||g!==this.generation||nav!==this.hostNavigation||!this.current()){await host.shutdown();return;}await host.refresh();
     }

@@ -3036,7 +3036,23 @@ export class MessageStore {
   getMessagesWithStreaming(sessionId: string, deviceId: string = ''): RemoteMessage[] {
     if (!this.sessionReadAllowed(sessionId, deviceId)) return [];
     this.touchSessionCache(sessionId);
-    const history = this.messagesBySession.get(sessionId) ?? [];
+    let history = this.messagesBySession.get(sessionId) ?? [];
+    const gap = this.projectedHistoryGaps.get(sessionId);
+    if (gap) {
+      const ids = new Set(history.map((row: RemoteMessage): string => messageIdentity(row)));
+      const prior = gap.prior.filter((row: RemoteMessage): boolean => !ids.has(messageIdentity(row)));
+      if (prior.length) {
+        const marker = new RemoteMessage();
+        marker.id = 'history-gap:' + sessionId;
+        marker.sessionId = sessionId;
+        marker.role = 'system';
+        marker.systemCardType = 'history-gap';
+        marker.localOnly = true;
+        marker.createdAt = prior[prior.length - 1].createdAt;
+        marker.content = gap.bridging || gap.pendingRead ? 'loading' : 'load';
+        history = prior.concat([marker], history);
+      }
+    }
     const s = this.streamingBySession.get(sessionId);
     if (s === undefined || (s.text.length === 0 && s.tools.length === 0)) {
       return history;
@@ -3296,7 +3312,10 @@ export class MessageStore {
       }
     } catch (_error) {
       // loadOlderPage reports the failed read. Neither visible rows nor disk need rollback.
-    } finally { gap.bridging = false; }
+    } finally {
+      gap.bridging = false;
+      if (this.projectedHistoryGaps.get(sessionId) === gap) this.notify(new Set<string>([sessionId]));
+    }
   }
 
   private async loadOlderPage(deviceId: string, sessionId: string): Promise<number> {

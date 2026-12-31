@@ -1,3 +1,4 @@
+import { systemDateTime } from '@kit.BasicServicesKit';
 import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HelloPayload } from '../device-link/DlProtocol';
 import { recordOrEmpty, readStr, readNum } from '../tasks/TaskModels';
@@ -84,20 +85,24 @@ export class AgentNetSharingSocket implements WsAdapter {
     this.key = JSON.stringify([config.accountId, routeKey(config), config.memberId]);
   }
   setCallbacks(callbacks: WsCallbacks): void { this.callbacks = callbacks; }
+  private defer(until: number): void {
+    const wait = Math.min(600000, until - Date.now());
+    if (!this.current() || !(wait > 0)) return;
+    const deadline = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP) + wait;
+    this.deadlines.set(this.key, Math.max(this.deadlines.get(this.key) ?? 0, deadline));
+  }
   connect(_address: string, _headers: Record<string, string>): void {
-    const remaining = (this.deadlines.get(this.key) ?? 0) - Date.now();
+    const remaining = (this.deadlines.get(this.key) ?? 0) - systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
     if (remaining > 0) {
       this.retryTimer = setTimeout((): void => {
         if (this.current()) this.connect(_address, _headers);
-      }, Math.min(remaining, 2147483647));
+      }, remaining);
       return;
     }
     this.deadlines.delete(this.key);
     void this.open().catch((error: Object): void => {
       const deadline = (error as Record<string, Object>)['retryAt'];
-      if (this.current() && typeof deadline === 'number' && Number.isFinite(deadline) && deadline > Date.now()) {
-        this.deadlines.set(this.key, Math.max(this.deadlines.get(this.key) ?? 0, deadline));
-      }
+      if (typeof deadline === 'number') this.defer(deadline);
       const notify = !this.closed && this.current(); this.close();
       if (notify) { this.callbacks.onError(error instanceof Error ? error : new Error('AGENT_NET_SHARING_FAILED')); this.callbacks.onClose(1006, 'sharing-unavailable'); }
     });
@@ -105,10 +110,9 @@ export class AgentNetSharingSocket implements WsAdapter {
   private async open(): Promise<void> {
     const native = await this.ports.createNative(this.config, this.current);
     if (this.closed || !this.current()) { native.destroy(); return; }
-    native.transportDeadline = (): number => this.deadlines.get(this.key) ?? 0;
-    native.deferTransport = (until: number): void => {
-      if (this.current()) this.deadlines.set(this.key, Math.max(this.deadlines.get(this.key) ?? 0, until));
-    };
+    native.transportDeadline = (): number => Date.now() + (this.deadlines.get(this.key) ?? 0)
+      - systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
+    native.deferTransport = (until: number): void => this.defer(until);
     native.message = (text: string): void => { if (!this.closed && this.current()) this.callbacks.onMessage(new SharingText(text)); };
     native.close = (code: number): void => { if (!this.closed && this.current()) { this.close(); this.callbacks.onClose(code, 'sharing-connection-closed'); } };
     native.error = (): void => { if (!this.closed && this.current()) this.callbacks.onError(new Error('AGENT_NET_SHARING_NETWORK_ERROR')); };

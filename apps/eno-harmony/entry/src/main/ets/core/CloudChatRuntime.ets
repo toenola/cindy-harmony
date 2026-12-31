@@ -43,7 +43,7 @@ export class CloudChatRuntime {
     return (): void => { this.listeners.delete(listener); };
   }
   private emit(): void { this.listeners.forEach((listener: () => void): void => listener()); }
-  private ownerKey(): string {
+  ownerKey(): string {
     return this.auth.isLoggedIn && this.auth.cacheAccountId
       ? JSON.stringify([AppConfig.region, this.auth.cacheAccountId, AppConfig.chatApiBaseUrl]) : '';
   }

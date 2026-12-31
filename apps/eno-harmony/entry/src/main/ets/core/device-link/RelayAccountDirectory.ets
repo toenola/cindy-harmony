@@ -2,7 +2,7 @@ import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppConfig } from '../../AppConfig';
 import { HarmonyHttp, HttpResponseData } from '../../network/HarmonyHttp';
-import { readStr, readObj, readNum, recordOrEmpty } from '../tasks/TaskModels';
+import { readStr, readObj, recordOrEmpty } from '../tasks/TaskModels';
 import { accountOffers, accountBoard, editAccountBoard } from './portable/index';
 import { installPlatformUrl } from './PlatformUrl';
 import { AgentNetEngine, AgentNetEngineOptions } from './AgentNetEngine';
@@ -124,7 +124,14 @@ export class RelayAccountDirectory {
     const found = new PreferenceValue();
     for (const raw of rows as Object[]) {
       const item = recordOrEmpty(raw);
-      if (item['key'] === key) { found.value = item['value'] ?? null; found.revision = readNum(item, 'revision', 0); }
+      if (item['key'] !== key) continue;
+      const revision = item['revision'];
+      if (item['value'] === undefined || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+        throw new Error('RELAY_ACCOUNT_DIRECTORY_UNAVAILABLE');
+      }
+      found.value = item['value'];
+      found.revision = revision;
+      break;
     }
     return found;
   }

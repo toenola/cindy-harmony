@@ -26,7 +26,9 @@ import { cancelSessionStart, isInputHeldByHost, trackSessionStart } from '../tas
 import { buildPersistedUserContent } from './MessageStore';
 import { extractMobileSessionReferences, prepareMobileQueuedSessionReferences,
   prepareMobileQueuedSessionReferencesForSteer, SessionDeviceLookup } from './portable/sessionReferences';
-import { SerializedComposerDocument } from './ComposerDocument';
+import { ComposerFile } from '../attachments/ComposerFileQueue';
+import { ComposerImage } from '../../components/ConversationComposer';
+import { ComposerDocument, SerializedComposerDocument } from './ComposerDocument';
 import { forwardedRequestDisplayText } from './MessageSourcePresentation';
 import {
   UsageLimitWait, UsageLimitWaitState, readUsageLimitWait,
@@ -150,9 +152,11 @@ export class InputProjectionState {
   tailRecoveryId: string = '';
   tailRecoveryAction: string = '';
   queuedModelUnavailable: boolean = false;
+  workdirBlockedId: string = '';
   piRestoreTimeoutQueued: boolean = false;
   actionMessages: Record<string, Object> = {};
   errorReason: string = '';
+  toolLoop?: Object;
   errorInstanceId: string = '';
   errorPersistId: string = '';
   networkRecoveryWaiting: string = '';
@@ -480,6 +484,7 @@ export function parseInputProjection(
   state.queueAbortPending = readBool(raw, 'queueAbortPending', false);
   state.error = readStr(raw, 'error');
   state.errorReason = readStr(raw, 'errorReason');
+  state.toolLoop = raw['toolLoop'];
   if (state.error.includes('current Pi catalog')) state.queuedModelUnavailable = queuedModelUnavailable(state.error, raw);
   if (state.errorReason === 'acp-action-required') state.actionMessages = readObj(readObj(raw, 'actionRequired'), 'userMessages');
   state.errorInstanceId = readStr(raw, 'errorInstanceId');
@@ -502,6 +507,8 @@ export function parseInputProjection(
   const head = state.queueHoldPerMessage
     ? state.pendingQueue.find((item: QueuedInputItem): boolean => item.raw['held'] !== true) : state.pendingQueue[0];
   const headClientId = head?.clientId ?? '';
+  if (state.error.startsWith('WORKDIR_MISSING: ') && recovery['kind'] === 'queue-head'
+    && recovery['clientId'] === headClientId) state.workdirBlockedId = headClientId;
   state.piRestoreTimeoutQueued = headClientId.length > 0 && recovery['kind'] === 'queue-head'
     && recovery['clientId'] === headClientId
     && /^LAZY_CREATE_FAILED: pi rpc timeout after \d+ms: switch_session$/.test(state.error);
@@ -531,6 +538,18 @@ export class QueueEditLease {
   constructor(id: string) { this.editLockId = id; }
 }
 
+export class SuspendedQueueEdit {
+  client: string = '';
+  document: ComposerDocument = new ComposerDocument();
+  images: ComposerImage[] = [];
+  files: ComposerFile[] = [];
+  borrowed: Set<string> = new Set();
+  lease: QueueEditLease = new QueueEditLease('');
+  ready: Promise<void> = Promise.resolve();
+  attempted: boolean = false;
+  voice: boolean = false;
+}
+
 class PendingUnlock {
   device: string;
   session: string;
@@ -549,6 +568,8 @@ class PendingUnlock {
 }
 
 export class InputQueueStore {
+  suspendedEdits: Map<string, SuspendedQueueEdit> = new Map();
+  private ownedEditLocks: Set<string> = new Set();
   private pendingUnlocks: Set<PendingUnlock> = new Set();
   private verifyTopic?: (device: string, topic: CompanionTopic) => Promise<void>;
 
@@ -596,6 +617,9 @@ export class InputQueueStore {
 
   setAccountScope(accountId: string, sharedAccountId: string = accountId): void {
     if (accountId !== this.creationAccountId) {
+      this.suspendedEdits.clear();
+      this.ownedEditLocks.clear();
+      this.pendingUnlocks.clear();
       this.durableInputConnections.clear();
       this.topicRetries.forEach((retry: TopicRetry): void => clearTimeout(retry.timer));
       this.topicRetries.clear();
@@ -605,8 +629,17 @@ export class InputQueueStore {
       this.preparingUploads.clear();
     }
     this.creationAccountId = accountId;
-    this.persistentOutbox.setAccountScope(accountId);
-    this.sharedPersistentOutbox.setAccountScope(sharedAccountId);
+    const restore = (device: string, session: string, client: string, id: string): void => {
+      if (this.ownedEditLocks.has(id)) return;
+      this.ownedEditLocks.add(id);
+      this.pendingUnlocks.add(new PendingUnlock(device, session, client, new QueueEditLease(id)));
+    };
+    this.persistentOutbox.setAccountScope(accountId, (device: string, session: string, client: string, id: string): void => {
+      if (invokePhysicalPeerId(device) === device) restore(device, session, client, id);
+    });
+    this.sharedPersistentOutbox.setAccountScope(sharedAccountId, (device: string, session: string, client: string, id: string): void => {
+      if (invokePhysicalPeerId(device) !== device) restore(device, session, client, id);
+    });
   }
 
   clearPersistent(): void {
@@ -1212,7 +1245,7 @@ export class InputQueueStore {
       bubble.images = item.images;
       bubble.files = item.files;
       bubble.errorText = this.failedByClientId.get(item.clientId) ?? '';
-      bubble.phase = pendingInputPhase(bubble.errorText.length > 0,
+      bubble.phase = item.clientId === projection.workdirBlockedId ? 'workdir-missing' : pendingInputPhase(bubble.errorText.length > 0,
         this.enqueueingClientIds.has(item.clientId) || projection.steeringQueueClientIds.includes(item.clientId),
         projection.queueEditLocks.includes(item.clientId), isQueueEffectivelyPaused(projection));
       bubbles.push(bubble);
@@ -1443,10 +1476,15 @@ export class InputQueueStore {
       const nextIds = new Set<string>();
       for (let i = 0; i < next.pendingQueue.length; i++) nextIds.add(next.pendingQueue[i].clientId);
       const vanished: QueuedInputItem[] = [];
-      // Desktop 正常 drain 从队首连续移除；中段消失按远端删除处理。
+      let prefix = true;
       for (let i = 0; i < previous.pendingQueue.length; i++) {
         const item = previous.pendingQueue[i];
-        if (nextIds.has(item.clientId)) break;
+        if (nextIds.has(item.clientId)) {
+          prefix = false;
+          if (previous.queueHoldPerMessage && item.raw['held'] === true) continue;
+          break;
+        }
+        if (!prefix && item.raw['held'] === true) continue;
         if (!retained.has(item.clientId) && !this.locallyRemovedClientIds.has(item.clientId)) vanished.push(item);
       }
       // steer 可以从中段移除，按上一投影的 steering id 单独补入 settling。
@@ -1739,6 +1777,9 @@ export class InputQueueStore {
   async resyncActiveSessions(ownerOnly: boolean = false): Promise<void> {
     if (!ownerOnly) this.readRetries.clear();
     const pending: Promise<void>[] = [];
+    this.pendingUnlocks.forEach((unlock: PendingUnlock): void => {
+      if (!ownerOnly || invokePhysicalPeerId(unlock.device) === unlock.device) pending.push(this.retryUnlock(unlock));
+    });
     this.deliveryTargets().forEach((device: string, sessionId: string) => {
       if (ownerOnly && invokePhysicalPeerId(device) !== device) return;
       if (ownerOnly) this.readRetries.cancel(sessionId);
@@ -1884,6 +1925,8 @@ export class InputQueueStore {
     this.uploads.clear();
     this.preparingUploads.clear();
     this.pendingUnlocks.clear();
+    this.suspendedEdits.clear();
+    this.ownedEditLocks.clear();
     this.localDeliveries.clear();
     this.durableInputConnections.clear();
     this.usageLimitScopeGeneration += 1;
@@ -2654,6 +2697,10 @@ export class InputQueueStore {
       'DEVICE_UNRESPONSIVE', 'INVOKE_TIMEOUT', 'BACKPRESSURE', 'SEND_FAILED'].includes(error.code);
   }
 
+  private finishEditLock(device: string, session: string, lease: QueueEditLease): void {
+    if (this.ownedEditLocks.delete(lease.editLockId)) this.outbox(device).removeEditLock(device, session, lease.editLockId);
+  }
+
   private async retryUnlock(unlock: PendingUnlock): Promise<void> {
     const generation = this.client?.connectionIdentity(unlock.device);
     if (unlock.sending) { unlock.retryRequested = true; return; }
@@ -2663,9 +2710,11 @@ export class InputQueueStore {
     unlock.sending = true;
     try {
       await this.writeEditLock(unlock.device, unlock.session, unlock.client, false, unlock.lease);
-      this.pendingUnlocks.delete(unlock);
+      if (this.pendingUnlocks.delete(unlock)) this.finishEditLock(unlock.device, unlock.session, unlock.lease);
     } catch (error) {
-      if (!this.transientUnlock(error)) this.pendingUnlocks.delete(unlock);
+      if (!this.transientUnlock(error) && this.pendingUnlocks.delete(unlock)) {
+        this.finishEditLock(unlock.device, unlock.session, unlock.lease);
+      }
     } finally {
       unlock.sending = false;
       if (unlock.retryRequested && this.pendingUnlocks.has(unlock)) {
@@ -2694,10 +2743,16 @@ export class InputQueueStore {
       return;
     }
     const scope = this.usageLimitScopeGeneration;
+    if (locked) {
+      this.outbox(deviceId).saveEditLock(deviceId, sessionId, clientId, lease.editLockId);
+      this.ownedEditLocks.add(lease.editLockId);
+    }
     try {
       await this.writeEditLock(deviceId, sessionId, clientId, locked, lease);
+      if (!locked || !lease.acknowledged) this.finishEditLock(deviceId, sessionId, lease);
     } catch (error) {
-      if (locked || !lease.acknowledged || scope !== this.usageLimitScopeGeneration || !this.transientUnlock(error)) {
+      if (!this.transientUnlock(error)) this.finishEditLock(deviceId, sessionId, lease);
+      if (locked || !this.ownedEditLocks.has(lease.editLockId) || scope !== this.usageLimitScopeGeneration || !this.transientUnlock(error)) {
         throw error instanceof Error ? error : new Error(safeErrorMessage(error));
       }
       const unlock = new PendingUnlock(deviceId, sessionId, clientId, lease);

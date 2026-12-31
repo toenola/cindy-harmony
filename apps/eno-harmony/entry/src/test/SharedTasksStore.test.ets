@@ -158,24 +158,40 @@ export default function sharedTasksStoreTests(): void {
       } finally { store.dispose(); }
     });
 
-    // Unit, production directory merge: a partial response or a cooled host cannot erase a share.
-    it('retains unavailable shares but complete list removes a cooled share', 0, async () => {
+    it('retains unavailable guest memberships until a complete list removes a cooled share', 0, async () => {
       const host = new SharingHost();
       const store = new SharedTasksStore(host);
-      store.configure('route', 'owner', 'Owner', true);
+      store.configure('route', 'guest', 'Guest', true);
       store.setVisible(true);
       await store.refresh();
       host.nextList = JSON.parse('{"sharedTasks":[],"unavailableSharedTaskIds":["share"]}') as Object;
       await store.refresh();
-      expect(store.items.length).assertEqual(1);
+      expect(store.joined().length).assertEqual(1);
       host.nextList = JSON.parse('{"sharedTasks":[]}') as Object;
-      store.noteOwnerPresence('route', 'owner', 'host', false);
+      store.noteOwnerPresence('route', 'guest', 'host', false);
       await store.refresh();
       expect(store.items.length).assertEqual(0);
-      store.noteOwnerPresence('route', 'owner', 'host', true);
+      store.noteOwnerPresence('route', 'guest', 'host', true);
       await store.refresh();
       expect(store.items.length).assertEqual(0);
       store.dispose();
+    });
+
+    it('shows only current owned shares after an unavailable authority responds', 0, async () => {
+      const host = new SharingHost();
+      const store = new SharedTasksStore(host);
+      try {
+        store.configure('route', 'owner', 'Owner', true);
+        store.setVisible(true);
+        await store.refresh();
+        expect(store.owned().length).assertEqual(1);
+        host.nextList = JSON.parse('{"sharedTasks":[],"unavailableSharedTaskIds":["share"]}') as Object;
+        await store.refresh();
+        expect(store.owned().length).assertEqual(0);
+        host.nextList = listing();
+        await store.refresh();
+        expect(store.owned().length).assertEqual(1);
+      } finally { store.dispose(); }
     });
 
     // Unit: an old owner rejects the new hint, then disables remote control.

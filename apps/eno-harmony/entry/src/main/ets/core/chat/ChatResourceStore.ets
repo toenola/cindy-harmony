@@ -86,6 +86,64 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
       attachments: r['deleted'] === true ? [] : chatHostAttachments(r['attachments']) });
   }); return result;
 }
+class HostRead {
+  group: string = '';
+  order: number = 0;
+  input: Record<string, Object> = {};
+}
+
+function retryHostRead(error: Object): boolean {
+  const code = error instanceof DlError && error.code ? error.code : error instanceof Error ? error.message : '';
+  return /^(?:\[)?(?:NOT_CONNECTED|DEVICE_OFFLINE|LINK_NOT_OPEN|INVOKE_TIMEOUT|DEVICE_UNRESPONSIVE|SEND_FAILED|BACKPRESSURE|SERVICE_ERROR|CHAT_UNAVAILABLE|HOST_NOT_READY)\b/.test(code);
+}
+
+export class PendingHostReads {
+  private disk: SecureStore;
+  private writes: Promise<void> = Promise.resolve();
+  private active: Set<string> = new Set();
+
+  constructor(disk: SecureStore) { this.disk = disk; }
+
+  private key(owner: string, device: string): string {
+    return 'chat.host.read.' + encodeURIComponent(JSON.stringify([owner, device]));
+  }
+
+  update(owner: string, device: string, group: string, order: number, input?: Record<string, Object>): Promise<void> {
+    const key = this.key(owner, device);
+    const write = this.writes.catch((): void => {}).then(async (): Promise<void> => {
+      const rows = JSON.parse(await this.disk.get(key, '[]')) as HostRead[];
+      const previous = rows.find((row: HostRead): boolean => row.group === group);
+      if (previous && previous.order > order) return;
+      if (!input && !previous) return;
+      const next = rows.filter((row: HostRead): boolean => row.group !== group);
+      if (input) next.push({ group, order, input });
+      if (next.length) await this.disk.set(key, JSON.stringify(next.slice(-128)));
+      else await this.disk.remove(key);
+    });
+    this.writes = write;
+    return write;
+  }
+
+  async replay(owner: string, device: string,
+    send: (group: string, input: Record<string, Object>) => Promise<Object | undefined>): Promise<void> {
+    const key = this.key(owner, device);
+    if (this.active.has(key)) return;
+    this.active.add(key);
+    try {
+      await this.writes;
+      const rows = JSON.parse(await this.disk.get(key, '[]')) as HostRead[];
+      for (const row of rows) {
+        try {
+          await send(row.group, row.input);
+        } catch (error) {
+          if (retryHostRead(error) || (error instanceof Error && error.message === 'OWNER_CHANGED')) continue;
+        }
+        await this.update(owner, device, row.group, row.order);
+      }
+    } finally { this.active.delete(key); }
+  }
+}
+
 export class ChatResourceStore {
   resource: ChatResource | null = null;
   messages: ChatHostMessage[] = [];
@@ -109,7 +167,8 @@ export class ChatResourceStore {
   readonly groupId: string;
   readonly adapter: ChatResourceAdapter;
   private disk: ChatHostPersistence;
-  constructor(owner: string, groupId: string, adapter: ChatResourceAdapter, disk: ChatHostPersistence) { this.owner = owner; this.groupId = groupId; this.adapter = adapter; this.disk = disk;}
+  private reads?: PendingHostReads;
+  constructor(owner: string, groupId: string, adapter: ChatResourceAdapter, disk: ChatHostPersistence, reads?: PendingHostReads) { this.reads = reads; this.owner = owner; this.groupId = groupId; this.adapter = adapter; this.disk = disk;}
   onChanged(fn: () => void): () => void {
     this.listeners.push(fn); return (): void => { this.listeners = this.listeners.filter((l: () => void): boolean => l !== fn); };
   }
@@ -303,8 +362,20 @@ export class ChatResourceStore {
     const last = shown.sort((a: ChatHostMessage, b: ChatHostMessage): number => b.sequence - a.sequence)[0]; if (!last) return;
     if (this.lastRead===last.id) return; this.lastRead=last.id;
     const input: Record<string, Object> = {};
-    try { if (data?.['supportsReadReceipts'] === true) { input['messageId'] = last.id; await this.adapter.act(resource, 'read', input); }
-    else if (data?.['supportsLocalReadSync'] === true) { input['at'] = Math.max(...shown.map((m: ChatHostMessage): number => m.createdAt)); await this.adapter.act(resource, 'read', input); } } catch (e) { this.lastRead=''; throw e instanceof Error ? e : new Error('CHAT_READ_FAILED'); }
+    let order = last.sequence;
+    if (data?.['supportsReadReceipts'] === true) input['messageId'] = last.id;
+    else if (data?.['supportsLocalReadSync'] === true) {
+      order = shown.reduce((at: number, row: ChatHostMessage): number => Math.max(at, row.createdAt), 0);
+      input['at'] = order;
+    } else return;
+    try {
+      await this.adapter.act(resource, 'read', input);
+    } catch (e) {
+      if (this.lastRead === last.id) this.lastRead = '';
+      if (retryHostRead(e)) await this.reads?.update(this.owner, this.adapter.deviceId, this.groupId, order, input);
+      throw e instanceof Error ? e : new Error('CHAT_READ_FAILED');
+    }
+    await this.reads?.update(this.owner, this.adapter.deviceId, this.groupId, order);
   }
   shutdown(): Promise<void> {
     if(this.shutdownTask)return this.shutdownTask;

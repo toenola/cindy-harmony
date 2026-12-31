@@ -57,6 +57,66 @@
       "value": "Ciutkan"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "Tidak terkirim, folder kerja tidak ditemukan"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "Koneksi lambat, mencoba lagi"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "Memuat pesan di antaranya"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "Muat pesan di antaranya"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "Jendela konteks model tujuan tidak dapat diverifikasi. Pilih model sebelumnya atau model dengan jendela konteks yang sudah diverifikasi, lalu coba kirim lagi."
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "Katalog model jarak jauh sudah kedaluwarsa. Pilih model sebelumnya atau tunggu hingga katalog diperbarui, lalu coba kirim lagi."
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "Katalog model jarak jauh tidak dapat diperiksa. Pilih model sebelumnya atau model dengan jendela konteks yang sudah diverifikasi, lalu coba kirim lagi."
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "Komputer tugas menggunakan Cindy {{host}}, sedangkan komputer penyedia model menggunakan Cindy {{supplier}}."
+    },
+    {
+      "name": "v171_transient",
+      "value": "Jaringan atau komputer jarak jauh sementara tidak tersedia. Sinkronkan lagi nanti."
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "Ganti model"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "Model memanggil tool berulang kali terlalu banyak, jadi Cindy menghentikan giliran ini untuk menghindari perulangan tanpa henti. Kirim pesan baru untuk melanjutkan."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "Model terus memicu panggilan tool yang tidak valid, jadi Cindy menghentikan giliran ini setelah {{count}} kegagalan untuk menghindari perulangan tanpa henti. Kirim pesan baru untuk melanjutkan."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "Model memanggil tool yang sama {{count}} kali, jadi Cindy menghentikan giliran ini untuk menghindari perulangan tanpa henti. Kirim pesan baru untuk melanjutkan."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "Model berputar di antara beberapa panggilan tool, jadi Cindy menghentikan giliran ini setelah mendeteksi {{count}} panggilan. Kirim pesan baru untuk melanjutkan."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "Model terus bergantian memanggil beberapa tool, jadi Cindy menghentikan giliran ini setelah mendeteksi {{count}} panggilan. Kirim pesan baru untuk melanjutkan."
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "Batas penggunaan model pihak ketiga tercapai"
     },

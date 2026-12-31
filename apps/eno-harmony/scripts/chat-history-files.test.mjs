@@ -78,7 +78,7 @@ test('one history file that cannot be deleted stops neither the other files nor 
   const app = source('core/AppServices')
   const start = app.indexOf('    this.auth.setLogoutCleanup(')
   const wire = Function('scheduleUsageRefresh', 'RelayRoute', 'getVoiceHistoryStore', 'return ' + stripTypeScriptTypes(
-    '(function () {' + app.slice(start, app.indexOf('\n    });', start) + 8) + '})'))
+    "(function () { const departingOwner = 'account', departingDrafts = this.composerDrafts;" + app.slice(start, app.indexOf('\n    });', start) + 8) + '})'))
   for (const switching of [false, true]) {
     const calls = []
     const service = name => new Proxy({}, { get: (_target, key) => (...args) => {
@@ -91,7 +91,7 @@ test('one history file that cannot be deleted stops neither the other files nor 
     const run = cleanup(switching)
     if (switching) await run
     else await assert.rejects(run, /CHAT_HISTORY_CLEAR_FAILED/)
-    for (const step of ['usageCards.setOwner', 'tasks.clearAll', 'securityObservability.clearUser', 'messages.clearAllCachedSessions', 'voiceDictionary.clear', 'taskAccountTransition.complete']) {
+    for (const step of ['usageCards.setOwner', 'tasks.clearAll', 'securityObservability.clearUser', 'messages.clearAllCachedSessions', ...(switching ? [] : ['voiceDictionary.clear','composerDrafts.clearOwner','composerAttachmentDrafts.clearOwner']), 'taskAccountTransition.complete']) {
       assert.ok(calls.some(([name]) => name === step), step)
     }
     assert.deepEqual(readdirSync(root), [stuck])

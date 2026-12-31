@@ -488,6 +488,7 @@ struct TaskListPage {
   private savedOpenProjectKeys: string[] = [];
   private preferencesHydrated: boolean = false;
   private selectedDeviceNameHint: string = '';
+  @State private slowDevices: string[] = [];
   @State connectionStatus: string = 'connecting';
   @State private networkUnavailable: boolean = false;
   @State now: number = Date.now();
@@ -673,7 +674,9 @@ struct TaskListPage {
       this.projectOrderSyncing = false;
       this.refreshProjection();
     }));
+    this.unsubs.push(AppServices.instance.onReachability((): void => this.syncSlowDevices()));
     this.unsubs.push(AppServices.instance.onStatus((status: string) => {
+      this.syncSlowDevices();
       this.connectionStatus = status;
       this.configureInbox();
       if (status !== 'online') {
@@ -975,6 +978,7 @@ struct TaskListPage {
       if (entry !== undefined) stable.push(entry);
     }
     this.devices = devices;
+    this.syncSlowDevices();
     this.syncEarlierTasks();
     this.entries = stable;
     this.syncPinOwner();
@@ -3416,7 +3420,7 @@ struct TaskListPage {
   drawerBody() {
     Column() {
       this.pageHeader()
-      if (this.selectedConnectionNotice().kind === 'computer-offline') { this.connectionBanner() }
+      if (this.selectedConnectionNotice().kind !== 'silent') { this.connectionBanner() }
       if (this.searchOpen) { this.taskSearchField() }
       Column() { this.drawerContent('projects') }.width('100%').layoutWeight(1).clip(true)
       Divider().color($r('app.color.border'))
@@ -4142,11 +4146,18 @@ struct TaskListPage {
       uiMenuOptions((): void => { this.sortMenuOpen = false; }, Placement.BottomRight, 'sort-menu'))
   }
 
+  private syncSlowDevices(): void {
+    this.slowDevices = this.devices.filter((peer: PresenceSnapshot): boolean => peer.online && peer.remoteControlEnabled
+      && AppServices.instance.isDeviceSlow(peer.deviceId)).map((peer: PresenceSnapshot): string => peer.deviceId);
+  }
+
   private selectedConnectionNotice(): HomeConnectionNotice {
     const id = this.selectedDeviceId;
     const device = this.devices.find((peer: PresenceSnapshot): boolean => peer.deviceId === id);
     return homeConnectionNotice(this.connectionStatus, this.networkUnavailable, id, device?.deviceName ?? '',
-      AppServices.instance.tasks.confirmedComputerOffline(id));
+      AppServices.instance.tasks.confirmedComputerOffline(id), id ? this.slowDevices.includes(id)
+        : this.slowDevices.length > 0 && !this.devices.some((peer: PresenceSnapshot): boolean =>
+          peer.online && peer.remoteControlEnabled && !this.slowDevices.includes(peer.deviceId)));
   }
 
   @Builder
@@ -4158,7 +4169,7 @@ struct TaskListPage {
         .fill(this.connectionStatus === 'connecting'
           ? readingStatusColor('attention', this.friendlyStatus, $r('app.color.warn'))
           : readingStatusColor('error', this.friendlyStatus, $r('app.color.text_tertiary')))
-      Text(this.v12String('v143_computer_offline', this.selectedConnectionNotice().deviceName
+      Text(this.selectedConnectionNotice().kind === 'slow' ? this.v12String('v171_slowTitle') : this.v12String('v143_computer_offline', this.selectedConnectionNotice().deviceName
         || this.v12String('v134_unnamed_computer')))
         .fontSize(12)
         .fontColor($r('app.color.text_secondary'))
@@ -6252,14 +6263,15 @@ struct TaskListPage {
               content: this.displayDeviceName(device.deviceId, device.deviceName),
               labelInfo: homeConnectionNotice(this.connectionStatus, this.networkUnavailable, device.deviceId,
                 device.deviceName, AppServices.instance.tasks.confirmedComputerOffline(device.deviceId)).kind
-                === 'computer-offline' ? this.v12String('v131_offline') : undefined,
+                === 'computer-offline' ? this.v12String('v131_offline') : this.connectionStatus === 'online'
+                  && !this.networkUnavailable && this.slowDevices.includes(device.deviceId) ? this.v12String('v171_slowTitle') : undefined,
             })
               .selected(this.selectedDeviceId === device.deviceId)
               .selectIcon(true)
               .onClick(() => this.selectDevice(device.deviceId))
           }, (device: PresenceSnapshot) => JSON.stringify(['scope', device.deviceId,
             this.displayDeviceName(device.deviceId, device.deviceName), device.online, device.remoteControlEnabled,
-            this.selectedDeviceId === device.deviceId]))
+            this.slowDevices.includes(device.deviceId), this.selectedDeviceId === device.deviceId]))
         }
       }
     }

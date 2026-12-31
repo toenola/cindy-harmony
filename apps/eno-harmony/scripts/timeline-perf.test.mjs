@@ -59,7 +59,7 @@ test('task pushes avoid duplicate notifications, snapshot work and unchanged-key
 test('home projection resolves each device name once without dropping visible tasks', () => {
   const devices = Array.from({ length: 4 }, (_, i) => ({ deviceId: 'd' + i, deviceName: 'Desk ' + i, remoteControlEnabled: true }))
   const rows = Array.from({ length: 250 }, (_, i) => ({ id: String(i), status: 'active', orcaRole: '' }))
-  const Page = evaluate('class Page {' + method(list, 'refreshProjection') + '}', 'Page', {
+  const Page = evaluate('class Page {' + method(list, 'refreshProjection') + method(list, 'syncSlowDevices') + '}', 'Page', {
     AppServices: { instance: { auth: {}, taskAccountTransition: {}, tasks: { isOrcaLeadRunning: () => false, orcaRunningLeadKeys: () => new Set(), deviceList: devices, getSessions: () => rows } } },
     TaskListEntry: class {}, stableTaskKeys: keys => keys,
   })

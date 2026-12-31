@@ -58,8 +58,14 @@ export function bindDurableCreation(params: NewSessionCreationParams, context: c
     ticket = selected;
     if (!current()) { app.modelRouting.cancel(selected); return; }
     const route = app.modelRouting.routeFor(selected);
+    if (!route && selected.result.blocksFallback(params.session.agentKind, params.session.providerId, params.session.agentDeviceId)) {
+      app.modelRouting.cancel(selected);
+      ticket = null;
+      throw new NewSessionModelUnavailable(harmonyV12String(context, 'v171_selectedRouteUnavailable'));
+    }
     if (!intent.createAttempted && route !== null) await preparation.applyRoutingCreation(params, route, current);
-    else if (!intent.createAttempted) await preparation.validateOrdinary(params, current);
+    else if (!intent.createAttempted) await preparation.validateOrdinary(params, current, selected.result,
+      harmonyV12String(context, 'v171_selectedRouteUnavailable'));
     else if (route !== null && (route.agentKind !== params.session.agentKind || route.model !== params.session.model
       || route.providerId !== params.session.providerId || (route.agentDeviceId || '') !== params.session.agentDeviceId)) {
       app.modelRouting.cancel(selected);

@@ -8,7 +8,7 @@ import { ComposerModelOption, ModelSelectionHint, ProviderListOptions, hasProvid
 import { pluginCreateOptions } from '../plugin-engines/PluginEngines';
 import { RemoteAgentCatalog, remoteAgentModelOptions } from './RemoteAgentCatalogs';
 import { MODEL_SPEED_ULTRAFAST } from './ModelSpeed';
-import { ModelRoute } from '../model-routing/ModelRoutingModels';
+import { ModelRoute, ModelRoutingResult } from '../model-routing/ModelRoutingModels';
 import { routedCreationRuntime, routedAcpEngine, routedAcpExecutionDevice } from '../model-routing/ModelRoutingCreation';
 import type { NewSessionCreationParams } from './NewSessionCreationStore';
 import { NewSessionModelUnavailable, isTransientNewSessionError } from './NewSessionCreationStore';
@@ -24,7 +24,8 @@ export class NewSessionRuntimePreparation {
     this.client = client;
     this.pluginEngines = pluginEngines;
   }
-  async validateOrdinary(params: NewSessionCreationParams, current: () => boolean): Promise<void> {
+  async validateOrdinary(params: NewSessionCreationParams, current: () => boolean,
+    routing?: ModelRoutingResult, blockedSourceText: string = ''): Promise<void> {
     const request = new DlInvokeOptions(); request.channel = 'maker:provider:list';
     const options = new ProviderListOptions(); options.capabilities = ['provider-logo-kinds-v2']; request.args = [options];
     let raw: Object | undefined = undefined;
@@ -40,9 +41,15 @@ export class NewSessionRuntimePreparation {
     // A remote execution source belongs to that computer's catalog, not the controlled host's local rows.
     if (params.session.agentDeviceId) return;
     const models = parseProviderModelOptions(raw, kind, parseModelVisibilityOverrides(raw), undefined);
-    if (!models.some((model: ComposerModelOption): boolean => model.id === params.session.model
+    const eligible = models.filter((model: ComposerModelOption): boolean => model.id === params.session.model
       && (!params.session.providerId || model.providerId === params.session.providerId)
-      && !model.suspended && model.availability !== 'requires_payment')) throw new NewSessionModelUnavailable(this.unavailableText);
+      && !model.suspended && model.availability !== 'requires_payment');
+    if (!eligible.length) throw new NewSessionModelUnavailable(this.unavailableText);
+    if (routing && !params.session.providerId) {
+      const ids = eligible.map((model: ComposerModelOption): string => model.providerId);
+      const source = kind === 'codex' && ids.includes('openai') ? 'openai' : ids.includes('xd') ? 'xd' : ids[0];
+      if (routing.blocksFallback(params.session.agentKind, source, '')) throw new NewSessionModelUnavailable(blockedSourceText);
+    }
   }
   async applyRoutingCreation(params: NewSessionCreationParams, route: ModelRoute, isCurrent: () => boolean): Promise<void> {
     if (route.agentKind === 'acp') {

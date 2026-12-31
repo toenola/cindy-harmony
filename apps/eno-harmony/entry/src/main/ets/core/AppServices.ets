@@ -1,3 +1,5 @@
+import { PendingHostReads } from './chat/ChatResourceStore';
+import { ChatResourceAdapter } from './chat/ChatResourceAdapter';
 import { Subscription as LanSubscription } from './device-link/portable/discovery';
 import { knownDeviceName } from './tasks/DeviceDisplayName';
 import { preferences } from '@kit.ArkData';
@@ -166,7 +168,17 @@ export class AppServices {
   readonly messages: MessageStore = new MessageStore();
   readonly inputQueue: InputQueueStore = new InputQueueStore();
   readonly composerAttachmentDrafts: ComposerAttachmentDraftStore = new ComposerAttachmentDraftStore();
-  readonly composerDrafts: ComposerDraftStore = new ComposerDraftStore();
+  private draftAccount: string = '';
+  private localDrafts: ComposerDraftStore = new ComposerDraftStore();
+
+  get composerDrafts(): ComposerDraftStore {
+    const account = this.usageCardOwner;
+    if (account !== this.draftAccount) {
+      this.localDrafts = this.localDrafts.forOwner(account);
+      this.draftAccount = account;
+    }
+    return this.localDrafts;
+  }
   readonly composerDraftSync: ComposerDraftSync = new ComposerDraftSync();
   private readonly richAnswerStorage: SecureStoreRichStateStorage = new SecureStoreRichStateStorage();
   /** 富组件回答的本机视图值；键已包含账号，退出登录无需清理。 */
@@ -234,6 +246,7 @@ export class AppServices {
     });
   readonly readingAppearance: ReadingAppearance = new ReadingAppearance();
   private readonly settingsStore: SecureStore = new SecureStore();
+  readonly pendingHostReads: PendingHostReads = new PendingHostReads(this.settingsStore);
   private readonly pluginDisplay = new PluginDisplayCache();
   private plugins?: PluginWorkspace;
 
@@ -366,6 +379,9 @@ export class AppServices {
             check();
           };
           return unwrapInvokeResult(await this.client.invoke(device, options));
+        };
+        socket.reachabilityChanged = (): void => {
+          if (this.encryptedSocket === socket) this.reachabilityListeners.forEach((listener: () => void): void => listener());
         };
         this.encryptedSocket = socket;
         route.socket = socket;
@@ -544,14 +560,28 @@ export class AppServices {
       await this.restoreTaskListSnapshot();
       if (epoch === this.auth.sessionEpoch && this.auth.isLoggedIn && !this.auth.endingSession) this.client.start();
     });
-    this.auth.beforeSessionEnd = (): Promise<void> => this.taskCompletionPush.bridge.leave();
+    let departingOwner = '';
+    let departingDrafts = this.localDrafts;
+    this.auth.beforeSessionEnd = async (): Promise<void> => {
+      departingOwner = this.usageCardOwner;
+      departingDrafts = this.composerDrafts;
+      await Promise.all([departingDrafts.flushAll(), this.composerDraftSync.flushOwner(departingOwner),
+        this.taskCompletionPush.bridge.leave()]);
+    };
     this.auth.setLogoutCleanup(async (switching: boolean): Promise<void> => {
       this.providerShareLinks.clear();
       this.plugins?.dispose();
       this.plugins = undefined;
       const pluginDisplayCleared = switching ? Promise.resolve() : this.pluginDisplay.clear().catch((): void => this.logPluginCacheFailure());
       this.client.stop();
-      if (!switching) await this.composerAttachmentDrafts.clearAll();
+      if (this.localDrafts === departingDrafts) {
+        this.localDrafts = departingDrafts.forOwner('');
+        this.draftAccount = '';
+      }
+      if (!switching && departingOwner) {
+        await Promise.all([departingDrafts.clearOwner(), this.composerDraftSync.clearOwner(departingOwner),
+          this.composerAttachmentDrafts.clearOwner(departingOwner), this.voiceDictionary.clear()]);
+      }
       this.accountClientsRestored = true;
       this.teammateDisplayEpoch = -1;
       const teammateDisplayCleared = this.teammateDisplayCache.clear();
@@ -607,7 +637,6 @@ export class AppServices {
       this.goals.clearAll();
       this.selfDeviceName = '';
       await getVoiceHistoryStore().clear();
-      await this.voiceDictionary.clear();
       if (this.taskAccountTransition.complete(accountEpoch)) this.tasks.clearAll();
       if (historyFailed) throw new Error('CHAT_HISTORY_CLEAR_FAILED');
     });
@@ -1067,6 +1096,17 @@ export class AppServices {
     }
   }
 
+  private replayHostReads(device: string): void {
+    const owner = this.cloudChat.ownerKey();
+    if (!owner || !this.appInForeground) return;
+    const epoch = this.auth.sessionEpoch;
+    const adapter = new ChatResourceAdapter((target: string, channel: string, args: Object[]): Promise<Object | undefined> =>
+      this.invokeOwnedModule(target, channel, args, undefined, (): boolean =>
+        this.appInForeground && epoch === this.auth.sessionEpoch && owner === this.cloudChat.ownerKey()), device, AppConfig.locale);
+    void this.pendingHostReads.replay(owner, device, (group: string, input: Record<string, Object>): Promise<Object | undefined> =>
+      adapter.replayRead(group, input)).catch((): void => {});
+  }
+
   private recoverPeerReads(deviceId: string): void {
     if (!this.appInForeground) return;
     this.messages.recoverPeerReads(deviceId);
@@ -1074,10 +1114,12 @@ export class AppServices {
   }
 
   private async openLinkOnce(deviceId: string): Promise<void> {
+    const authEpoch = this.auth.sessionEpoch;
+    const scope = this.client.linkScope(deviceId);
     await this.client.waitUntilOnline(5000);
     const linkGeneration = this.linkGeneration;
-    const authEpoch = this.auth.sessionEpoch;
     const opts = new DlOpenLinkOptions();
+    opts.current = (): boolean => authEpoch === this.auth.sessionEpoch && scope() && this.auth.isLoggedIn;
     opts.controllerName = 'Cindy Harmony';
     opts.appVersion = AppConfig.appVersion;
     opts.capabilities = OWNER_CONTROLLER_CAPABILITIES.slice();
@@ -1139,7 +1181,7 @@ export class AppServices {
       this.invokeComposerDraft(device, channel, args);
     await Promise.all([
       this.auth.init(context),
-      this.composerDrafts.init(context),
+      this.localDrafts.init(context),
       this.composerDraftSync.init(context),
       this.composerAttachmentDrafts.init(context),
       this.richAnswerStorage.init(context),
@@ -1171,6 +1213,7 @@ export class AppServices {
       }),
       this.messages.initCache(context),
     ]);
+    if (this.usageCardOwner) await this.composerDrafts.claimExisting();
     this.selfDeviceName = (await this.settingsStore.get(KEY_SELF_DEVICE_NAME, '')).trim();
     await this.newSessionPreferences.setAccountScope(this.auth.cacheAccountId);
     await this.remoteModelPreferences.setAccountScope(this.auth.cacheAccountId);
@@ -1741,7 +1784,10 @@ export class AppServices {
     }
     this.newSessionCreations.setForeground(true);
     this.messages.setForeground(true);
-    if (resumed) void this.interactions.resyncActiveSessions();
+    if (resumed) {
+      void this.interactions.resyncActiveSessions();
+      for (const peer of this.tasks.deviceList) if (peer.online && peer.remoteControlEnabled) this.replayHostReads(peer.deviceId);
+    }
     this.minuteClock.setForeground(true);
     this.startUsageRefresh();
     if (resumed && this.taskCompletionPushPreference.pendingUnregister) void this.taskCompletionPush.bridge.recover();
@@ -2018,6 +2064,7 @@ export class AppServices {
       } else if (!snap.online || decision === undefined) {
         this.inputQueue.pauseDevice(snap.deviceId);
       } else {
+        this.replayHostReads(snap.deviceId);
         this.recoverPeerReads(snap.deviceId);
         this.newSessionCreations.onCreationTargetReady(snap.deviceId);
         void this.inputQueue.resyncDevice(snap.deviceId);
@@ -2048,6 +2095,17 @@ export class AppServices {
   async encryptedDirectoryRequest(method: string, path: string, body: string): Promise<string> {
     if (!this.encryptedSocket) throw new Error('AGENT_NET_NOT_CONNECTED');
     return method === 'GET' ? this.encryptedSocket.directory() : this.encryptedSocket.apiRequest(method, path, body);
+  }
+
+  private reachabilityListeners: Set<() => void> = new Set();
+
+  onReachability(listener: () => void): () => void {
+    this.reachabilityListeners.add(listener);
+    return (): void => { this.reachabilityListeners.delete(listener); };
+  }
+
+  isDeviceSlow(device: string): boolean {
+    return this.encryptedSocket?.isSlow(device) === true;
   }
 
   devicePeerSnapshot(deviceId: string): PeerSnapshot | null {

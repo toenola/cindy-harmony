@@ -1,3 +1,4 @@
+import { createChatReconnectBackoff, ChatReconnectBackoff } from '../messages/portable/taskPresentation';
 import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HarmonyWsAdapter } from '../../network/HarmonyWsAdapter';
 import { ChatStore } from './ChatStore';
@@ -33,7 +34,8 @@ export class ChatSubscription {
   private deadline: number = -1;
   private poll: number = -1;
   private listFlag: boolean | null = null;
-  private delay: number = 1000;
+  private backoff: ChatReconnectBackoff = createChatReconnectBackoff({ baseMs: 1000, maxMs: 15000 });
+  private healthySince?: number;
   private queued: number = 0;
   private scopes: Map<string, string> = new Map();
   private tail: Promise<void> = Promise.resolve();
@@ -44,7 +46,7 @@ export class ChatSubscription {
   /** Folded detail: false; visible chat list (including expanded split view): true. */
   setListVisible(visible: boolean): void { this.listFlag = visible; if (!this.stopped) this.syncPoll(); }
   private listVisible(): boolean { return this.listFlag ?? this.store.page === null; }
-  start(): void { this.stop(); this.stopped = false; this.syncPoll(); this.connect(); }
+  start(): void { this.stop(); this.backoff.reset(); this.stopped = false; this.syncPoll(); this.connect(); }
   stop(): void {
     this.store.invalidateRead();
     this.stopped = true; this.generation++; this.clock.cancelOnce(this.retry); this.clock.cancelOnce(this.deadline); this.clock.cancelRepeat(this.poll);
@@ -58,6 +60,7 @@ export class ChatSubscription {
     }, 30000);
   }
   private async connect(): Promise<void> {
+    this.healthySince = undefined;
     const g = ++this.generation;
     const live = (): boolean => !this.stopped && this.current() && g === this.generation;
     try {
@@ -84,7 +87,7 @@ export class ChatSubscription {
             this.subscribe(socket, `actor:${actor}`, head);
             const page = this.store.page;
             if (page) this.subscribe(socket, `conversation:${page.snapshot.room.id}`, page.snapshot.cursor);
-            this.clock.cancelOnce(this.deadline); this.delay = 1000;
+            this.clock.cancelOnce(this.deadline); this.healthySince = Date.now();
           } else if (frame.type === 'changes' && frame.scope && this.scopes.has(frame.scope)) {
             const batch: ChatDeltaBatch = { cursor: chatCursor(frame.cursor ?? ''), changes: frame.changes ?? [] };
             const workOnly=batch.changes.length>0&&batch.changes.every((c:ChatDelta):boolean=>c.type==='work.available');
@@ -104,7 +107,7 @@ export class ChatSubscription {
           } else if (frame.type === 'error') this.schedule(g);
         }).catch((): void => { if (live()) this.schedule(g); }).finally((): void => { this.queued = Math.max(0, this.queued - 1); });
       };
-      callbacks.onClose = (_code: number, _reason: string): void => { if (live()) this.schedule(g); };
+      callbacks.onClose = (code: number, _reason: string): void => { if (live()) this.schedule(g, code); };
       callbacks.onError = (_error: Error): void => { if (live()) this.schedule(g); };
       socket.setCallbacks(callbacks);
       this.deadline = this.clock.once((): void => { if (live()) this.schedule(g); }, 15000);
@@ -115,10 +118,11 @@ export class ChatSubscription {
     const cursor = chatCursor(after); this.scopes.set(scope, cursor); this.send(socket, { type: 'subscribe', scope, after: cursor });
   }
   private send(socket: WsAdapter, command: ChatSocketCommand): void { socket.send(JSON.stringify(command)); }
-  private schedule(g: number): void {
+  private schedule(g: number, closeCode?: number): void {
     if (this.stopped || !this.current() || g !== this.generation) return;
     this.store.invalidateRead();
     this.generation++; this.clock.cancelOnce(this.deadline); this.clock.cancelOnce(this.retry); this.socket?.close(); this.socket=null;
-    this.retry=this.clock.once((): void => { if (!this.stopped && this.current()) this.connect(); }, Math.max(this.delay,5000)); this.delay=Math.min(this.delay*2,15000);
+    this.retry=this.clock.once((): void => { if (!this.stopped && this.current()) this.connect(); },
+      this.backoff.nextDelay({ closeCode, healthySince: this.healthySince }));
   }
 }

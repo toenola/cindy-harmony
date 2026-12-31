@@ -576,10 +576,10 @@ test('hosted group controls react to the first resource after opening an existin
     const fetchStarted = Promise.withResolvers();
     const adapter = { deviceId: 'pc', get(id) { fetchStarted.resolve(id); return readResource.promise; } };
     const disk = { read: async () => [] };
-    const makePanel = Function('ChatResourceStore', 'ChatResourceAdapter', 'ChatHostOutbox',
+    const makePanel = Function('AppServices', 'ChatResourceStore', 'ChatResourceAdapter', 'ChatHostOutbox',
       stripTypeScriptTypes('class Panel {' + methods(panelPath, 'openHost') + '}' + createBinding) +
       '\nreturn { panel: new Panel(), created };');
-    const { panel, created: bindCreate } = makePanel(Store, function () { return adapter; }, function () { return disk; });
+    const { panel, created: bindCreate } = makePanel({instance:{pendingHostReads:{}}}, Store, function () { return adapter; }, function () { return disk; });
     Object.assign(panel, { alive: true, storage: {}, cloudStore: { owner: 'me', registerOwnedDrain() {} }, generation: 1, hostNavigation: 0, selectedDevice: 'pc',
       closeTail: Promise.resolve(), current: () => true, scopedInvoke() {}, checkHostedRestore() {}, syncCloudVisibility() {},
       releaseHost() { this.hostNavigation++; }, onGroupSelection(device, group) { assert.deepEqual([device, group], ['pc', 'group']); } });

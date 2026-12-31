@@ -32,6 +32,7 @@ function event(message) {
   } else if (message.type === 'reconnecting' && media.matches(message.attemptId)) {
     post({type:'reconnecting', epoch:message.epoch});
   } else if (message.type === 'streaming' && media.streaming(message.attemptId)) {
+    videoRoute.pictureShown();
     post({type:'video', epoch:message.epoch, active:true});
   } else if (message.type === 'fallback') {
     const reason = media.fallbackReason(message);

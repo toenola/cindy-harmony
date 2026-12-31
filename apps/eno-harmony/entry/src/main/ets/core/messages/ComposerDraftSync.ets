@@ -145,6 +145,36 @@ export class ComposerDraftSync {
     if (!this.bindings.has(binding) && this.owns(binding)) this.leases.delete(binding.storageKey);
   }
 
+  private ownerPrefix(account: string): string {
+    const owner = JSON.stringify([account]).slice(0, -1) + ',';
+    return 'composer.synced.v1.' + encodeURIComponent(JSON.stringify([owner]).slice(0, -2));
+  }
+
+  async flushOwner(account: string): Promise<void> {
+    const prefix = this.ownerPrefix(account);
+    this.bindings.forEach((binding: DraftSyncBinding): void => {
+      if (binding.storageKey.startsWith(prefix)) binding.flushStorage();
+    });
+    const writes: Promise<void>[] = [];
+    this.writes.forEach((write: Promise<void>, key: string): void => {
+      if (key.startsWith(prefix)) writes.push(write);
+    });
+    await Promise.all(writes);
+  }
+
+  async clearOwner(account: string): Promise<void> {
+    const prefix = this.ownerPrefix(account);
+    this.leases.forEach((binding: DraftSyncBinding, key: string): void => {
+      if (key.startsWith(prefix)) {
+        this.leases.delete(key);
+        this.bindings.delete(binding);
+      }
+    });
+    await this.flushOwner(account);
+    for (const key of this.memory.keys()) if (key.startsWith(prefix)) this.memory.delete(key);
+    await this.store.removeKeysWithPrefix(prefix);
+  }
+
   flushAll(): void {
     this.bindings.forEach((binding: DraftSyncBinding): void => binding.flush());
   }
@@ -369,6 +399,10 @@ export class DraftSyncBinding {
       }
     }
     this.drive();
+  }
+
+  flushStorage(): void {
+    if (this.storageTimer >= 0 && this.owned()) this.persist(true);
   }
 
   flush(): void {

@@ -57,6 +57,66 @@
       "value": "折りたたむ"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "作業フォルダが見つからないため未送信"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "接続が遅いため再試行中"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "間のメッセージを読み込み中"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "間のメッセージを読み込む"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "切り替え先のモデルのコンテキストウィンドウを確認できませんでした。元のモデルか、サイズを確認済みのモデルを選び、送信を再試行してください。"
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "リモートのモデルカタログが古くなっています。元のモデルを選ぶか、カタログの更新を待ってから、送信を再試行してください。"
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "リモートのモデルカタログを確認できませんでした。元のモデルか、コンテキストウィンドウのサイズを確認済みのモデルを選び、送信を再試行してください。"
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "Cindy のバージョンが異なります。タスク側は {{host}}、モデル提供側は {{supplier}} です。"
+    },
+    {
+      "name": "v171_transient",
+      "value": "ネットワークまたはリモートのパソコンを一時的に利用できません。後で再同期してください。"
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "モデルを変更"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "モデルがツール呼び出しを繰り返したため、無限ループを防ぐためこのターンを停止しました。新しいメッセージを送信して続行できます。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "モデルが無効なツール呼び出しを繰り返したため、無限ループを防ぐために {{count}} 回の失敗後にこのターンを停止しました。新しいメッセージを送信して続行できます。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "モデルが同じツール呼び出しを {{count}} 回繰り返したため、無限ループを防ぐためこのターンを停止しました。新しいメッセージを送信して続行できます。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "モデルがツール呼び出しの間を行き来するループを続けたため、このターンで {{count}} 回の呼び出しを検出した時点で停止しました。新しいメッセージを送信して続行できます。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "モデルが複数のツール呼び出しを順番に繰り返したため、このターンで {{count}} 回の呼び出しを検出した時点で停止しました。新しいメッセージを送信して続行できます。"
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "サードパーティモデルの利用上限に達しました"
     },

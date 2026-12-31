@@ -57,6 +57,66 @@
       "value": "收起"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "未傳送，找不到工作目錄"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "連線較慢，正在重試"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "正在載入中間的內容"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "載入中間的內容"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "無法確認目標型號的視窗大小。請選回原型號，或選擇視窗大小已確認的型號，再重試傳送。"
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "遠端模型目錄已過期。請選回原型號，或等目錄更新後再重試傳送。"
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "無法檢查遠端模型目錄。請選回原型號，或選擇視窗大小已確認的型號，再重試傳送。"
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "Cindy 版本不同。任務電腦 {{host}}，提供模型的電腦 {{supplier}}。"
+    },
+    {
+      "name": "v171_transient",
+      "value": "網路或遠端電腦暫時不可用，可以稍後重新同步。"
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "切換模型"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "模型重複呼叫工具次數過多，Cindy 已停止這一輪以避免無限迴圈。可以傳送新訊息繼續。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "模型連續觸發無效的工具呼叫，Cindy 已在 {{count}} 次失敗後停止本輪，以避免無限迴圈。可以傳送新訊息繼續。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "模型重複呼叫同一個工具 {{count}} 次，Cindy 已停止本輪以避免無限迴圈。可以傳送新訊息繼續。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "模型在多個工具呼叫之間來回循環，Cindy 偵測到本輪已有 {{count}} 次呼叫後停止了本輪。可以傳送新訊息繼續。"
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "模型持續輪轉呼叫多個工具，Cindy 偵測到本輪已有 {{count}} 次呼叫後停止了本輪。可以傳送新訊息繼續。"
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "第三方模型額度已用完"
     },

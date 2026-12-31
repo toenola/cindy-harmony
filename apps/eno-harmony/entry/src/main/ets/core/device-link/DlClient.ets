@@ -102,6 +102,7 @@ export class DlInvokeOptions {
 
 /** openLink 参数。 */
 export class DlOpenLinkOptions {
+  current?: () => boolean;
   controllerName: string = '';
   appVersion: string = '';
   capabilities: string[] = [];
@@ -188,6 +189,7 @@ function frameBytes(text: string): number {
 }
 
 class LinkOpenRetry {
+  preSend?: () => void;
   envelope: Envelope;
   timers: number[] = [];
   lastSent: number = Date.now();
@@ -686,6 +688,9 @@ export class DlClient {
     snap.remoteControlEnabled = this.readBool(p, 'remoteControlEnabled', false);
     snap.busy = this.readBool(p, 'busy', false);
     if (snap.deviceId.length === 0 || snap.deviceId.length > 128) return;
+    if (snap.online && snap.remoteControlKnown && !snap.remoteControlEnabled) {
+      this.peerEpochs.set(snap.deviceId, (this.peerEpochs.get(snap.deviceId) ?? 0) + 1);
+    }
     this.pending.forEach((request: PendingRequest): void => {
       const opening = request.opening;
       if (!opening || request.deviceId !== snap.deviceId) return;
@@ -934,6 +939,13 @@ export class DlClient {
     return flight;
   }
 
+  linkScope(deviceId: string): () => boolean {
+    const lifecycle = this.lifecycleEpoch;
+    const peer = this.peerEpochs.get(deviceId);
+    return (): boolean => lifecycle === this.lifecycleEpoch && peer === this.peerEpochs.get(deviceId)
+      && this.opts.remoteControlDecisionFor(deviceId) !== false;
+  }
+
   /** 建立控制链路（link-open → 等 link-accept）。 */
   openLink(deviceId: string, options: DlOpenLinkOptions, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<Envelope> {
     const scoped = this.scopedPort(deviceId);
@@ -943,7 +955,12 @@ export class DlClient {
     payload.protocolVersion = PROTOCOL_VERSION;
     payload.appVersion = options.appVersion;
     payload.capabilities = options.capabilities;
-    return this.requestEnvelope(EnvelopeKind.LINK_OPEN, deviceId, '', [payload], timeoutMs);
+    const current = this.linkScope(deviceId);
+    return this.requestEnvelope(EnvelopeKind.LINK_OPEN, deviceId, '', [payload], timeoutMs, (): void => {
+      if (!current() || options.current?.() === false || !this.canStartUpload()) {
+        throw new DlError('LINK_NOT_OPEN', 'link access changed');
+      }
+    });
   }
 
   /** 显式关闭控制链路。 */
@@ -1055,6 +1072,7 @@ export class DlClient {
         req.reject = (error: DlError): void => { finishRead?.(); reject(error); };
         if (kind === EnvelopeKind.LINK_OPEN) {
           const opening = new LinkOpenRetry(env);
+          opening.preSend = preSend;
           req.opening = opening;
           for (const delay of [5000, 15000]) {
             if (delay < timeoutMs) opening.timers.push(setTimeout((): void => this.resendOpening(opening, false), delay));
@@ -1085,7 +1103,7 @@ export class DlClient {
               throw new DlError('CANCELLED', 'invoke no longer pending', false);
             }
             preSend?.();
-          } : undefined);
+          } : kind === EnvelopeKind.LINK_OPEN ? preSend : undefined);
           if (sent && kind === EnvelopeKind.INVOKE && invokePhysicalPeerId(dst) === dst && this.pending.has(id)) {
             finishRead = this.ws?.watchRead?.(dst, channel);
           }
@@ -1108,6 +1126,20 @@ export class DlClient {
         }
       });
     };
+    if (kind === EnvelopeKind.LINK_OPEN) {
+      const deadline = Date.now() + timeoutMs;
+      const open = async (): Promise<Envelope> => {
+        if (this.status !== 'online' && !await this.waitUntilOnline(timeoutMs)) {
+          throw new DlError('NOT_CONNECTED', 'wait online timeout');
+        }
+        while (this.backgroundAt >= 0 && Date.now() >= this.sendHoldUntil && !this.paused && !this.stopped
+          && Date.now() < deadline) {
+          await delay(Math.min(200, deadline - Date.now()));
+        }
+        return doSend();
+      };
+      return open();
+    }
     if (this.status === 'online') {
       return doSend();
     }
@@ -1129,7 +1161,9 @@ export class DlClient {
     if (!request?.inFlight || request.opening !== opening) return;
     if (presence) opening.offline = false;
     try {
-      if (!this.sendEnvelope(opening.envelope)) return;
+      if (!this.canStartUpload()) return;
+      opening.preSend?.();
+      if (!this.sendEnvelope(opening.envelope, opening.preSend)) return;
       opening.attempts++;
       opening.lastSent = Date.now();
     } catch (_) {}

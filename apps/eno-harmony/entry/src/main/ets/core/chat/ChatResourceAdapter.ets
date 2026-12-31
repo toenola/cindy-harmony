@@ -43,6 +43,10 @@ export class ChatResourceAdapter {
     return this.invokeDeclaredAction(resource, actionId, input);
   }
 
+  replayRead(group: string, input: Record<string, Object>): Promise<Object | undefined> {
+    return this.invokeAction(group, 'read', input);
+  }
+
   async readMentions(resource: ChatResource, before: string = ''): Promise<Object | undefined> {
     const input: Record<string, Object> = {};
     if (before) input['before'] = before;

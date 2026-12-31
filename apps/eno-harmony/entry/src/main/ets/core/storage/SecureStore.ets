@@ -83,6 +83,18 @@ export class SecureStore {
     }
   }
 
+  async moveKeysToScope(prefixes: string[], scope: string): Promise<void> {
+    const pref = this.pref;
+    if (!pref || !scope) return;
+    const values = await pref.getAll();
+    const keys = Object.keys(values).filter((key: string): boolean => prefixes.some((prefix: string): boolean => key.startsWith(prefix)));
+    for (const key of keys) {
+      if (!await pref.has(scope + key)) await pref.put(scope + key, await pref.get(key, ''));
+      await pref.delete(key);
+    }
+    if (keys.length) await pref.flush();
+  }
+
   async removeKeysWithPrefix(prefix: string): Promise<void> {
     const pref = this.pref;
     if (!pref || !prefix) return;

@@ -32,6 +32,7 @@ export const CONTINUE_AFTER_REMOTE_RUN_ENDED_PROMPT =
   `${REMOTE_RUN_ENDED_CONTINUATION_BASE} ${INTERRUPTED_TOOL_RESULT_GUIDANCE}`;
 
 export class SessionTailPresentation {
+  toolLoop?: Object;
   kind: string = '';
   clientId: string = '';
   text: string = '';
@@ -84,6 +85,7 @@ export function deriveSessionTailPresentation(
     out.kind = 'error-tail';
     out.clientId = clientId;
     out.text = content.text;
+    out.toolLoop = content.toolLoop;
     out.safetyRefusal = isProviderSafetyRefusalError(content.text, content.reason);
     out.providerId = content.providerId || readStr(message.agentMeta, 'errorProviderId').trim() || session?.providerId || '';
     out.guidance = agentErrorGuidance(content.text, content.reason, out.providerId);
@@ -109,6 +111,7 @@ export function deriveSessionTailPresentation(
 }
 
 export class ErrorTailContent {
+  toolLoop?: Object;
   rawMessage: string = '';
   text: string = '';
   reason: string = '';
@@ -137,6 +140,7 @@ export function errorContent(value: Object | undefined): ErrorTailContent {
   else if (typeof record['text'] === 'string') out.text = record['text'] as string;
   if (typeof record['reason'] === 'string') out.reason = record['reason'] as string;
   out.providerId = readStr(record, 'providerId').trim();
+  out.toolLoop = record['toolLoop'];
   out.rawMessage = out.text;
   if (out.reason === 'acp-action-required') {
     const messages = readObj(readObj(record, 'actionRequired'), 'userMessages');
@@ -181,21 +185,6 @@ export function requiresAgentErrorConfigurationChange(message: string): boolean 
       && /^this conversation cannot be resumed on this computer\.?$/i.test(error.slice(error.indexOf(']') + 1).trim()));
 }
 
-const TARGET_MODEL_WINDOW_UNVERIFIED_RE =
-  /^(?:\[PRECONDITION_FAILED\]\s*|PRECONDITION_FAILED:\s*)?target context window could not be verified(?: \([^()]*\))?; runtime selection was not changed(?!\w)/;
-const DIAGNOSTIC_MODEL = String.raw`(?:\[redacted\]|[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*(?::[A-Za-z0-9][\w.-]*)?)?)`;
-const REMOTE_MODEL_WINDOW_REFUSAL_RE = new RegExp(
-  String.raw`^(?:\[PRECONDITION_FAILED\]\s*|PRECONDITION_FAILED:\s*)?Cannot switch (?:from ${DIAGNOSTIC_MODEL} )?to ${DIAGNOSTIC_MODEL}\. `
-    + String.raw`(?:The remote model catalog is stale\. Select the previous model or retry after the catalog refreshes\.`
-    + String.raw`|(?:The target context window could not be verified in the remote catalog|The remote catalog could not be checked)\. `
-    + String.raw`Select the previous model or one with a known context window\.)$`,
-);
-
-function isTargetModelWindowUnverifiedError(error: string): boolean {
-  const text = error.trim();
-  return TARGET_MODEL_WINDOW_UNVERIFIED_RE.test(text) || REMOTE_MODEL_WINDOW_REFUSAL_RE.test(text);
-}
-
 function isAcpModelNotOfferedStartupError(message: string): boolean {
   const detail = /^(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED): (.+)$/.exec(message)?.[1];
   return detail === '[ACP_MODEL_NOT_OFFERED] The agent does not offer the selected model for this session.'
@@ -203,7 +192,7 @@ function isAcpModelNotOfferedStartupError(message: string): boolean {
 }
 
 function isPiCatalogMissError(message: string): boolean {
-  return /^LAZY_CREATE_FAILED: Model '[A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.-]*)*' is unavailable in the current Pi catalog\.(?: Choose a different model for this task\.)?(?![\s\S])/.test(message);
+  return /^(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED): Model '[A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.-]*)*' is unavailable in the current Pi catalog\.(?: Choose a different model for this task\.)?(?![\s\S])/.test(message);
 }
 
 const ATTACHMENT_TRANSFER_REASON_RE = /^Attachment transfer failed \((download_timeout|download_http_403|download_http_503|integrity_mismatch|peer_denied|peer_unavailable|local_storage_failed|source_unavailable)\)$/;
@@ -217,7 +206,6 @@ export function agentErrorGuidance(message: string, reason: string, providerId: 
   if (message.includes('[REMOTE_AGENT_MEMBER_TOKEN_LIMIT_PAUSED]')) return 'v165_share_token_limit';
   if (message.includes('[REMOTE_AGENT_OWNER_TOKEN_LIMIT_PAUSED]')) return 'v168_owner_token_limit_paused';
   if (message.startsWith('WORKDIR_MISSING: ')) return 'v168_workdir_missing';
-  if (isTargetModelWindowUnverifiedError(message)) return 'v168_target_model_window_unverified';
   if (isAcpModelNotOfferedStartupError(message)) return 'v168_acp_model_not_offered';
   if (!queuedModelUnavailable && piSubscriptionCatalogMissModel(message)) return 'v152_pool_unavailable';
   if (isPiCatalogMissError(message)) return 'v168_draft_model_unavailable';

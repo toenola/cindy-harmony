@@ -28,7 +28,7 @@ const build = (source, dependencies, exports) => Function(...Object.keys(depende
   stripTypeScriptTypes(source, { mode: 'transform' }) + '\nreturn {' + exports + '}')(...Object.values(dependencies))
 const clientPath = 'core/device-link/DlClient'
 const appPath = 'core/AppServices'
-const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SerializedComposerDocument } = build(
+const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SuspendedQueueEdit, SerializedComposerDocument } = build(
   paths.concat(['core/device-link/ReadPresence', 'core/shared-tasks/SharedCooldown', 'core/tasks/TaskReadState',
     'core/messages/RemoteReadRetries', 'core/messages/PersistentInputOutbox', 'core/messages/InputDeliveryProjection',
     'core/messages/UsageLimitWait', 'core/messages/InputLanguage', 'core/messages/ComposerDocument', 'core/messages/InputQueueStore'])
@@ -39,14 +39,15 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
   clean(extract(clientPath, 'export function isSafeUnsentDlError', '/**')) +
   clean(extract('core/device-link/InvokeScheduler', 'export function invokePhysicalPeerId', '\n}')) + '\n}\n' +
   extract(clientPath, 'const SESSION_READS', 'const READ_BUFFER_BYTES') +
-  extract(clientPath, 'class PendingRequest', 'export class DlClient') +
+  extract(clientPath, 'class LinkOpenRetry', 'export class DlClient') +
   extract(clientPath, 'class InvokePayloadForSend', '\n}') + '\n}\n' +
   'class PresenceClient {\n' +
-  methods(clientPath, ['handleFrame', 'handleRelayError', 'handleInvokeResult', 'requestEnvelope', 'sendEnvelope',
+  methods(clientPath, ['linkScope','canStartUpload','openLink','resendOpening','closeLink','invalidatePeer','handleFrame', 'handleRelayError', 'handleInvokeResult', 'requestEnvelope', 'sendEnvelope',
     'nextId', 'nextSeq', 'clearTimer', 'takePending', 'handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
   'class PresenceApp {\n' + methods(appPath, ['onLocalNetworkChanged', 'buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
   {
     ...homeActions,
+    delay:ms=>new Promise(resolve=>setTimeout(resolve,ms)),
     isControllerCoalescibleListingChannel: () => false,
     hilog: { info() {}, warn() {} },
     DOMAIN: 0,
@@ -60,18 +61,18 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
       scope() { return '' }
       current() { return true }
     },
-  }, 'TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SerializedComposerDocument')
+  }, 'TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SuspendedQueueEdit, SerializedComposerDocument')
 
 function setup(inputQueue) {
   const tasks = new TaskStore()
   const revoked = []
   const app = Object.assign(new PresenceApp(), {
-    tasks, inputQueue: inputQueue ?? { pauseDevice() {}, invalidateDevice() {}, resyncDevice() {}, reconcileDeviceSnapshot() {} },
+    isDeviceSlow:()=>false, tasks, inputQueue: inputQueue ?? { pauseDevice() {}, invalidateDevice() {}, resyncDevice() {}, reconcileDeviceSnapshot() {} },
     linkGeneration: 1, queuePresence: new Map(), sharedRemoteControl: new Map(),
     auth: { sessionEpoch: 1, isLoggedIn: true, async ensureDeviceId() { return 'phone' } },
     pendingTaskReads: new Map(), newSessionCreations: { onCreationTargetReady() {} },
     pluginEngines: { invalidate() {} }, remoteAgentCatalogs: { markStale() {} },
-    invalidateUsageDevice() {}, recoverPeerReads() {}, syncSessionSubscriptions() {},
+    invalidateUsageDevice() {}, replayHostReads() {}, recoverPeerReads() {}, syncSessionSubscriptions() {},
     revokeCatalogAccess(peer) { revoked.push(peer) },
     sharedContext: {}, messages: { forgetScopedSession() {} },
     interactions: { invalidateSession() {} }, modulePushListeners: [],
@@ -81,7 +82,7 @@ function setup(inputQueue) {
       events: app.buildEvents(),
       remoteControlDecisionFor: deviceId => tasks.remoteControlDecisionFor(deviceId),
     },
-    pending: new Map(),
+    pending: new Map(), peerEpochs:new Map(),
     resendOpening() {},
     getStatus: () => 'online',
   })
@@ -859,4 +860,140 @@ test('legacy relay offline text becomes a code internally and leaves a failed gu
   const bubble = run.queue.getBubbles('a-session', 'a')[0]
   assert.equal(bubble.phase, 'failed')
   assert.equal(bubble.errorText, '')
+})
+
+function waitingLink() {
+  const gate = Promise.withResolvers()
+  const sent = []
+  const client = Object.assign(new PresenceClient(), {
+    status:'connecting', peerEpochs:new Map(),peerCapabilities:new Map(),lifecycleEpoch:1,
+    pending:new Map(),invokeScheduler:{cancel(){}},requestSeq:0,scopedPort:()=>undefined,
+    waitUntilOnline:()=>gate.promise,backgroundAt:-1,sendHoldUntil:0,
+    opts:{remoteControlDecisionFor:()=>true, transportAttestation:()=>undefined},
+    ws:{send(text,check){check?.();sent.push(JSON.parse(text));return true}}
+  })
+  return {client,sent,online(){client.status='online';gate.resolve(true)}}
+}
+for (const reason of ['closed','disabled','account']) {
+  test('a waiting link does not open after '+reason,async()=>{
+    const {client,sent,online}=waitingLink()
+    const opening=client.openLink('a',{},25)
+    if(reason==='closed')client.closeLink('a','user')
+    if(reason==='disabled')client.opts.remoteControlDecisionFor=()=>false
+    if(reason==='account')client.lifecycleEpoch++
+    online()
+    await assert.rejects(opening)
+    assert.equal(sent.filter(frame=>frame.kind==='link-open').length,0)
+  })
+}
+test('a brief background pause holds the original link until foreground and blocks later revoked retries',async()=>{
+  const {client,sent,online}=waitingLink()
+  const opening=client.openLink('a',{},1000)
+  client.backgroundAt=Date.now()
+  online()
+  await new Promise(resolve=>setImmediate(resolve))
+  const before=sent.length
+  client.backgroundAt=-1
+  await new Promise(resolve=>setTimeout(resolve,220))
+  const request=[...client.pending.values()][0]
+  request.opening.lastSent=0
+  client.opts.remoteControlDecisionFor=()=>false
+  client.resendOpening(request.opening,false)
+  client.closeLink('a','user')
+  await assert.rejects(opening)
+  assert.equal(before,0)
+  assert.equal(sent.filter(frame=>frame.kind==='link-open').length,1)
+})
+
+function queuedRow(row) {
+  return {persistedContent:JSON.stringify({text:row.text}),model:'',workingDir:'',createOpts:{},chatMessage:{role:'user'},...row}
+}
+test('a dispatched item behind a held row remains visible until history arrives', async t=>{
+  const run=await reviewedQueue()
+  await run.queue.refresh("a","a-session")
+  t.after(()=>run.queue.clearAll())
+  const head={clientId:'hold',text:'held',held:true}
+  const push=pendingQueue=>run.queue.handleProjectionPush({sessionId:'a-session',queueHoldPerMessage:true,pendingQueue:pendingQueue.map(queuedRow)},'a')
+  push([head,{clientId:'sent',text:'sent'}])
+  push([head])
+  assert.deepEqual(run.queue.getBubbles('a-session','a').map(row=>row.phase),['settling','queued'])
+})
+test('a missing workdir blocks the first unheld item only', async t=>{
+  const run=await reviewedQueue()
+  await run.queue.refresh("a","a-session")
+  t.after(()=>run.queue.clearAll())
+  run.queue.handleProjectionPush({sessionId:'a-session',queueHoldPerMessage:true,error:'WORKDIR_MISSING: /work',
+    recovery:{kind:'queue-head',clientId:'b'},pendingQueue:[{clientId:'a',text:'held',held:true},{clientId:'b',text:'blocked'},{clientId:'c',text:'later'}].map(queuedRow)},'a')
+  assert.deepEqual(run.queue.getBubbles('a-session','a').map(row=>row.phase),['queued','workdir-missing','queued'])
+})
+
+function editingQueue(files, owner, writes, loseAck=false) {
+  const queue = new InputQueueStore({
+    mkdir(){},list:()=>[...files.keys()].map(name=>name.split('/').pop()),readText:path=>files.get(path),
+    writeAtomic:(_,path,data)=>files.set(path,data),unlink:path=>files.delete(path)
+  },'/locks')
+  queue.attach({getStatus:()=> 'online',connectionIdentity:()=>owner,invoke:async(device,opts)=>{
+    const [sessionId,client,locked,{editLockId}]=opts.args
+    writes.push([device,client,locked,editLockId,files.size])
+    if(locked && loseAck){
+      const request=relayRequest()
+      request.unreachable()
+      return request.result
+    }
+    return {payload:{ok:true,result:{sessionId,editLockId}}}
+  }})
+  queue.setAccountScope(owner)
+  return queue
+}
+test('edit ownership is saved before opening and released only by its account and computer after restart',async()=>{
+  const files=new Map(),writes=[]
+  const queue=editingQueue(files,'account',writes)
+  await queue.setEditLock('host','task','item',true,new QueueEditLease('lease'))
+  await editingQueue(files,'other',writes).resyncDevice('host')
+  const restored=editingQueue(files,'account',writes)
+  await restored.resyncDevice('other')
+  await restored.resyncDevice('host')
+  await editingQueue(files,'account',writes).resyncDevice('host')
+  assert.deepEqual(writes,[['host','item',true,'lease',1],['host','item',false,'lease',1]])
+  assert.equal(files.size,0)
+})
+test('losing the lock acknowledgement still permits compensating unlock',async()=>{
+  const files=new Map(),writes=[]
+  const queue=editingQueue(files,'account',writes,true)
+  const lease=new QueueEditLease('lost')
+  await assert.rejects(queue.setEditLock('host','task','item',true,lease))
+  await editingQueue(files,'account',writes).resyncDevice('host')
+  assert.deepEqual(writes.map(row=>row[2]),[true,false])
+  assert.equal(files.size,0)
+})
+
+test('leaving a task suspends queue text and attachments while preserving the lease and original draft',()=>{
+  const inputQueue=new InputQueueStore()
+  const app={inputQueue,auth:{sessionEpoch:1}}
+  const pagePath='pages/TaskPage'
+  const {Page}=build('class Page {\n'+methods(pagePath,['suspendQueueEdit','resumeQueueEdit'])+'\n}',
+    {AppServices:{instance:app},emptyComposerDocument:()=>({}),QueueEditLease,SuspendedQueueEdit},'Page')
+  const tray=value=>({value,swapTray(next){const old=this.value;this.value=next;return old}})
+  const make=()=>Object.assign(new Page(),{paneAccountEpoch:1,deviceId:'pc',sessionId:'task',editingQueueClientId:'',
+    composerDocument:'original',imageQueue:tray(['old']),fileQueue:tray([]),queueEditRevision:1,borrowedQueueEditIds:new Set(),
+    setComposerDocument(doc){this.composerDocument=doc},expandComposerForEditing(){}})
+  const view=Object.assign(make(),{editingQueueClientId:'item',composerDocument:'changed',queueLease:new QueueEditLease('lease'),
+    queueEditLockReady:Promise.resolve(),queueEditWrite:Promise.resolve(),stashedComposerDocument:'original',stashedQueueEditImages:['old'],
+    stashedQueueEditFiles:[],imageQueue:tray(['added']),fileQueue:tray(['file'])})
+  view.suspendQueueEdit()
+  assert.equal(view.composerDocument,'original')
+  const other=Object.assign(make(),{deviceId:'other'})
+  other.resumeQueueEdit()
+  assert.equal(other.editingQueueClientId,'')
+  const back=make()
+  back.resumeQueueEdit()
+  assert.equal(back.composerDocument,'changed')
+  assert.equal(back.queueLease.editLockId,'lease')
+  assert.deepEqual(back.imageQueue.value,['added'])
+  assert.deepEqual(back.fileQueue.value,['file'])
+  back.suspendQueueEdit()
+  inputQueue.clearAll()
+  const switched=make()
+  switched.resumeQueueEdit()
+  assert.equal(switched.editingQueueClientId,'')
 })

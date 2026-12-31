@@ -13609,6 +13609,8 @@ async function connect(configText, host) {
   });
   let transport;
   let socket;
+  let relayRetrying = false;
+  const reachability = () => host.reachabilityChanged?.();
   try {
     socket = await AgentNetSocket.openWithBindings({
       client,
@@ -13618,7 +13620,18 @@ async function connect(configText, host) {
       onIdentityRefused: (reason) => {
         host.identityRefused?.(reason);
       },
-      onRelayConnected: () => host.relayConnected?.(),
+      onRelayConnected: () => {
+        relayRetrying = false;
+        host.relayConnected?.();
+        reachability();
+      },
+      onRelayConnectFailed: () => {
+        relayRetrying = true;
+        reachability();
+      },
+      onPeerDialSlow: reachability,
+      onPeerDial: reachability,
+      onPathChanged: reachability,
       bindings: {
         createDiscovery: (options) => ry(options, command, guard, host.createLan),
         verifyCertificate,
@@ -13663,6 +13676,10 @@ async function connect(configText, host) {
     socket.on("error", () => host.error());
     return {
       watchRead: directReads.watchRead,
+      isSlow(deviceId) {
+        if (closed || !socket.knowsPeer(deviceId) || socket.pathTo(deviceId) !== null) return false;
+        return socket.isRetryingPeer(deviceId) || relayRetrying && !socket.relayConnected() && socket.supports(deviceId);
+      },
       peerSnapshot(deviceId) {
         const snapshot = closed ? null : socket.peerSnapshot(deviceId, "passive");
         return snapshot ? { path: snapshot.path, rttMs: snapshot.rttMs } : null;

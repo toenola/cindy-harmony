@@ -57,6 +57,66 @@
       "value": "Collapse"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "Not sent – working directory missing"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "Slow connection, retrying"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "Loading messages in between"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "Load messages in between"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "Cindy couldn’t verify the target model’s context window. Select the previous model or one with a verified context window, then retry sending."
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "The remote model catalog is out of date. Select the previous model or wait for the catalog to refresh, then retry sending."
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "Cindy couldn’t check the remote model catalog. Select the previous model or one with a verified context window, then retry sending."
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "The session host runs Cindy {{host}} and the computer providing the model runs Cindy {{supplier}}."
+    },
+    {
+      "name": "v171_transient",
+      "value": "The network or remote computer is temporarily unavailable. Sync again later."
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "Change Model"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "The model repeated a tool call too many times, so Cindy stopped this turn to prevent an infinite loop. Send a new message to continue."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "The model kept repeating invalid tool calls, so Cindy stopped this turn after {{count}} failures to prevent an infinite loop. Send a new message to continue."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "The model repeated the same tool call {{count}} times, so Cindy stopped this turn to prevent an infinite loop. Send a new message to continue."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "The model kept cycling between tool calls, so Cindy stopped this turn after detecting {{count}} calls in the loop. Send a new message to continue."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "The model kept rotating through tool calls, so Cindy stopped this turn after detecting {{count}} calls in the loop. Send a new message to continue."
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "Third-party model limit reached"
     },

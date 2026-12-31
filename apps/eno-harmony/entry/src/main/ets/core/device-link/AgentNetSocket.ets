@@ -414,6 +414,12 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     return this.connection?.watchRead(deviceId, channel);
   }
 
+  reachabilityChanged?: () => void;
+
+  isSlow(deviceId: string): boolean {
+    return this.active && this.connection?.isSlow(deviceId) === true;
+  }
+
   peerSnapshot(deviceId: string): PeerSnapshot | null {
     return this.active ? this.connection?.peerSnapshot(deviceId) ?? null : null;
   }

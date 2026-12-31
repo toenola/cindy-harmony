@@ -175,7 +175,7 @@ export function usesPluginSetModel(session: RemoteSession, agent: string, provid
 }
 
 export async function setPluginSessionModel(send: SendSessionAgentIntent, taskHost: string,
-  sessionId: string, model: string, provider: string, confirmed: () => Promise<void>): Promise<void> {
+  sessionId: string, model: string, provider: string, confirmed: (effort: string | undefined) => Promise<void>): Promise<void> {
   const result = await send(taskHost, 'maker:set-model', [sessionId, model, provider]);
   if (result !== undefined && result !== null && typeof result === 'object' && !Array.isArray(result)) {
     const reply = result as Record<string, Object>;
@@ -186,7 +186,8 @@ export async function setPluginSessionModel(send: SendSessionAgentIntent, taskHo
     if (reply['deferred'] === true || (typeof reply['effectiveModelId'] === 'string'
       && reply['effectiveModelId'] !== model)) throw new Error('电脑尚未确认所选模型');
   }
-  await confirmed();
+  const effort = (result as Record<string, Object> | undefined)?.['effectiveEffort'];
+  await confirmed(typeof effort === 'string' ? effort : undefined);
 }
 
 /** Call before sending a routed ACP intent or same-provider model mutation. */

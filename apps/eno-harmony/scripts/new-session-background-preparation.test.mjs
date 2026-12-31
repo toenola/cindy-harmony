@@ -103,7 +103,7 @@ for (const recovered of [false, true]) test(recovered ? 'offline creation keeps 
  t.app.inputQueue.createDocumentClientId=()=> 'first';
  const page=Object.assign(new Page(),{inputSession:{advance:()=>1},pageActive:true,input:'hello',incomingRestored:true,selectedDeviceId:'pc',agentDeviceId:'',selectedAgentKind:'claude-code',
   composerImages:[img],fileQueue:{files:[],swapTray(){}},runtimeDefaultsSettled:true,runtimeCatalogReady:true,devices:[],
-  runtimeLoadGeneration:1,workspaceKind:'dialogue',remoteAgentCatalogList:[],selectedRouteId:'',selectedRouteDevice:'',routingSnapshot:{catalog:null},
+  selectedDraftRoute:()=>undefined,runtimeLoadGeneration:1,workspaceKind:'dialogue',remoteAgentCatalogList:[],selectedRouteId:'',selectedRouteDevice:'',routingSnapshot:{catalog:null},
   voiceRun:{clearRecovery(){}},runtimeCatalogScope:'scope',newSessionDocument:{text:'hello'},
   incomingDraftMatchesTarget:()=>true,canCreateOnDevice:()=>true,currentRuntimeScope:()=> 'scope',hasPluginTarget:()=>false,
   selectedPickerPlugin:()=>undefined,runtimeRequestIsCurrent:()=>true,hostModelNeedsReselection:()=>false,

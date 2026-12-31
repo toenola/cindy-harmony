@@ -34,12 +34,14 @@ export interface PortableHost {
   error(): void;
   identityRefused?(reason: string): void;
   relayConnected?(): void;
+  reachabilityChanged?(): void;
 }
 export interface PeerSnapshot {
   path: 'direct' | 'relay';
   rttMs: number | null;
 }
 export interface Connection {
+  isSlow(deviceId: string): boolean;
   peerSnapshot(deviceId: string): PeerSnapshot | null;
   send(text: string, beforeSend?: () => void): void;
   watchRead(deviceId: string, channel: string): (() => void) | undefined;

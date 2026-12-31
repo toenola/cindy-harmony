@@ -105,7 +105,23 @@ export class PersistentInputOutbox {
     try { this.files.mkdir(this.directory); } catch (_error) { }
   }
 
-  setAccountScope(accountId: string): void {
+  private editLockName(device: string, session: string, id: string): string {
+    return 'lock-' + recordName(this.accountId, device, session, id);
+  }
+
+  saveEditLock(device: string, session: string, client: string, id: string): void {
+    if (!this.directory) return;
+    if (!this.accountId) throw new Error('发件箱未就绪，请稍后重试');
+    const path = this.directory + '/' + this.editLockName(device, session, id);
+    this.files.writeAtomic(path + '.tmp', path, JSON.stringify([this.accountId, device, session, client, id]));
+  }
+
+  removeEditLock(device: string, session: string, id: string): void {
+    if (!this.directory || !this.accountId) return;
+    try { this.files.unlink(this.directory + '/' + this.editLockName(device, session, id)); } catch (_) {}
+  }
+
+  setAccountScope(accountId: string, restoreLock?: (device: string, session: string, client: string, id: string) => void): void {
     this.accountId = accountId;
     this.records.clear();
     this.unloaded.clear();
@@ -113,6 +129,18 @@ export class PersistentInputOutbox {
     let names: string[] = [];
     try { names = this.files.list(this.directory); } catch (_error) { return; }
     for (const name of names) {
+      if (restoreLock && name.startsWith('lock-') && name.endsWith('.json')) {
+        try {
+          const raw = this.files.readText(this.directory + '/' + name);
+          if (!raw) continue;
+          const row = JSON.parse(raw) as string[];
+          if (Array.isArray(row) && row.length === 5 && row.every((field: string): boolean => typeof field === 'string' && !!field)
+            && row[0] === accountId && name === this.editLockName(row[1], row[2], row[4])) {
+            restoreLock(row[1], row[2], row[3], row[4]);
+          }
+        } catch (_) {}
+        continue;
+      }
       if (!/^[0-9a-f]+-[0-9a-f]+\.json$/.test(name)) continue;
       this.unloaded.add(name);
       try {

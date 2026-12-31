@@ -28,6 +28,7 @@ export class ComposerModelOption {
   id: string = '';
   pickerHarness: string = '';
   piContextUnverified: boolean = false;
+  contextVerified: boolean = false;
   fallbackOnlyDefaultProvider: boolean = false;
   pickerConfigurationId: string = '';
   pickerEffort: string = '';
@@ -456,6 +457,7 @@ export function parseProviderModelOptions(
       option.wireModelId = readStr(model, 'wireModelId') || id;
       option.fallbackOnlyDefaultProvider = providerId === 'xai' || readStr(auth, 'native') === 'xai';
       const override = readNum(model, 'contextWindowOverride', 0);
+      option.contextVerified = model['contextWindowVerified'] === true || (Number.isFinite(override) && override > 0);
       option.piContextUnverified = agent === 'pi' && provider['source'] === 'user'
         && model['contextWindowVerified'] !== true && !(Number.isFinite(override) && override > 0);
       option.subscriptionPool = readStr(provider, 'subscriptionPool');
@@ -597,6 +599,7 @@ export function pickerConfiguredOption(option: ComposerModelOption, id: string, 
   configured.id = option.id;
   configured.pickerHarness = option.pickerHarness;
   configured.piContextUnverified = option.piContextUnverified;
+  configured.contextVerified = option.contextVerified;
   configured.fallbackOnlyDefaultProvider = option.fallbackOnlyDefaultProvider;
   configured.pickerRecommendedHarness = option.pickerRecommendedHarness;
   configured.pickerNativeApi = option.pickerNativeApi;

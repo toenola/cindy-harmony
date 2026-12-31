@@ -57,6 +57,66 @@
       "value": "Contraer"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "Sin enviar, falta la carpeta de trabajo"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "Conexión lenta, reintentando"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "Cargando los mensajes intermedios"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "Cargar los mensajes intermedios"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "No se pudo verificar la ventana de contexto del modelo de destino. Elige el modelo anterior o uno con una ventana verificada y vuelve a enviar el mensaje."
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "El catálogo de modelos remoto está desactualizado. Elige el modelo anterior o espera a que se actualice el catálogo y vuelve a enviar el mensaje."
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "No se pudo consultar el catálogo de modelos remoto. Elige el modelo anterior o uno con una ventana de contexto verificada y vuelve a enviar el mensaje."
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "Las versiones de Cindy son diferentes. El equipo de la tarea usa la versión {{host}} y el que proporciona el modelo usa la {{supplier}}."
+    },
+    {
+      "name": "v171_transient",
+      "value": "La red o la computadora remota no está disponible temporalmente. Sincroniza nuevamente más tarde."
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "Cambiar modelo"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "El modelo repitió demasiadas veces una llamada a una herramienta. Cindy detuvo este turno para evitar un bucle infinito. Envía un mensaje nuevo para continuar."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "El modelo repitió llamadas no válidas a herramientas. Tras {{count}} fallos, Cindy detuvo este turno para evitar un bucle infinito. Envía un mensaje nuevo para continuar."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "El modelo repitió la misma llamada a una herramienta {{count}} veces. Cindy detuvo este turno para evitar un bucle infinito. Envía un mensaje nuevo para continuar."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "El modelo alternaba repetidamente entre llamadas a herramientas. Cindy detectó {{count}} llamadas en el bucle y detuvo este turno. Envía un mensaje nuevo para continuar."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "El modelo recorría repetidamente las mismas llamadas a herramientas. Cindy detectó {{count}} llamadas en el bucle y detuvo este turno para evitar que fuera infinito. Envía un mensaje nuevo para continuar."
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "Se alcanzó el límite de modelos de terceros"
     },

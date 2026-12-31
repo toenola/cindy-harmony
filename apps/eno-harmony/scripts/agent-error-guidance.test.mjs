@@ -54,22 +54,22 @@ test('WORKDIR_MISSING: retry stays available after the directory is restored', (
 
 test('TARGET_MODEL_WINDOW_UNVERIFIED: positive — direct form', () => {
   const msg = 'target context window could not be verified; runtime selection was not changed'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_target_model_window_unverified')
+  assert.equal(agentErrorGuidance(msg, ''), 'v171_targetModelWindowUnverified')
 })
 
 test('TARGET_MODEL_WINDOW_UNVERIFIED: positive — with PRECONDITION_FAILED prefix', () => {
   const msg = '[PRECONDITION_FAILED] target context window could not be verified; runtime selection was not changed'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_target_model_window_unverified')
+  assert.equal(agentErrorGuidance(msg, ''), 'v171_targetModelWindowUnverified')
 })
 
 test('TARGET_MODEL_WINDOW_UNVERIFIED: positive — remote model window refusal (stale catalog)', () => {
   const msg = 'Cannot switch from gpt-4 to claude-3. The remote model catalog is stale. Select the previous model or retry after the catalog refreshes.'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_target_model_window_unverified')
+  assert.equal(agentErrorGuidance(msg, ''), 'v171_remoteModelCatalogStale')
 })
 
 test('TARGET_MODEL_WINDOW_UNVERIFIED: positive — remote model window refusal (unverified)', () => {
   const msg = '[PRECONDITION_FAILED] Cannot switch to gpt-4. The target context window could not be verified in the remote catalog. Select the previous model or one with a known context window.'
-  assert.equal(agentErrorGuidance(msg, ''), 'v168_target_model_window_unverified')
+  assert.equal(agentErrorGuidance(msg, ''), 'v171_targetModelWindowUnverified')
 })
 
 test('TARGET_MODEL_WINDOW_UNVERIFIED: negative — unrelated error does not match', () => {
@@ -154,7 +154,7 @@ test('every new guidance key has text in all thirteen languages', () => {
   const resources = new URL('../entry/src/main/resources/', import.meta.url)
   const reasons = [...source.matchAll(/Attachment transfer failed \\\(\(([^)]+)\)/g)][0][1].split('|')
   const keys = [...new Set(source.match(/v168_[a-z_]+[a-z]/g))]
-    .concat(reasons.map(reason => 'v168_attachment_transfer_failed_' + reason))
+    .concat(reasons.map(reason => 'v168_attachment_transfer_failed_' + reason), 'v168_target_model_window_unverified')
   const languages = readdirSync(resources).filter(name => {
     try { return readFileSync(new URL(name + '/element/string.json', resources)).length > 0 } catch { return false }
   })
@@ -162,6 +162,11 @@ test('every new guidance key has text in all thirteen languages', () => {
   assert.equal(keys.length, 14)
   for (const language of languages) {
     const rows = JSON.parse(readFileSync(new URL(language + '/element/dev1_168.json', resources), 'utf8')).string
+    const current = JSON.parse(readFileSync(new URL(language + '/element/dev1_171.json', resources), 'utf8')).string
+    for (const key of ['remoteModelCatalogStale','remoteModelCatalogUnchecked','targetModelWindowUnverified',
+      'remoteModelVersions','changeModel','transient','toolUseLoopDetected','toolUseLoopDetectedWithCount']) {
+      assert.ok(current.find(row => row.name === 'v171_'+key)?.value, language + ' ' + key)
+    }
     for (const key of keys) assert.ok(rows.find(row => row.name === key)?.value, language + ' ' + key)
   }
 })
@@ -189,4 +194,47 @@ test('provider failures distinguish congestion, network, reserve and subscriptio
   assert.equal(agentErrorGuidance('currently overloaded',''),'v171_overloadBusy')
   assert.equal(agentErrorGuidance('- Free space on that volume: 529',''),'')
   assert.equal(agentErrorGuidance("LAZY_CREATE_FAILED: Model 'chatgpt/gpt-5' is unavailable in the current Pi catalog.",''),'v152_pool_unavailable')
+})
+
+test('612f223ac5 nested provider ids distinguish an unchecked catalog from an unknown window',()=>{
+  assert.equal(agentErrorGuidance('Cannot switch to a/b/c. The remote catalog could not be checked. Select the previous model or one with a known context window.',''),'v171_remoteModelCatalogUnchecked')
+})
+test('ca3e64b1e6 only online different versions are compared for a confirmed model pair',async()=>{
+  const view=await import('../entry/src/main/ets/core/messages/portable/taskPresentation.js')
+  const peers=[{deviceId:'a',online:true,appVersion:'v1.7.1'},{deviceId:'b',online:true,appVersion:'1.7.0'}]
+  const msg='Cannot switch from gpt-4 to claude-3. The remote model catalog is stale. Select the previous model or retry after the catalog refreshes.'
+  const text=()=>view.windowNotice(msg,'gpt-4','claude-3',peers,'a','b','stale','{{host}} vs {{supplier}}')
+  assert.equal(text(),'gpt-4 → claude-3\nstale\n1.7.1 vs 1.7.0')
+  peers[0].online=false
+  assert.equal(text(),'gpt-4 → claude-3\nstale')
+})
+test('6e3c1bc62c a queued Pi catalog miss remains selectable on rehydrate',()=>{
+  assert.equal(agentErrorGuidance("REHYDRATE_FAILED: Model 'chatgpt/gpt-5' is unavailable in the current Pi catalog.",'','','',true),'v168_draft_model_unavailable')
+})
+test('920f590a5d and 343ffe84da distinguish Pi estimates and upstream context rejection',()=>{
+  const estimate='Even with shortened tool results, this request may exceed the context window. Compact the task or start a new task with smaller inputs.'
+  assert.equal(agentErrorGuidance(estimate,'context-overflow'),'v171_piContextWindowEstimate')
+  assert.equal(agentErrorGuidance('context_length_exceeded',''),'v142_context_overflow')
+})
+test('d9b76ebfd3 a relay rate limit is separate from a member token cap',()=>{
+  assert.equal(agentErrorGuidance('[REMOTE_AGENT_BUSY] [MEMBER_RELAY_RATE]',''),'v171_memberRelayRate')
+})
+test('113f967672 a tool loop uses its type and count without exposing invalid arguments',async()=>{
+  const view=await import('../entry/src/main/ets/core/messages/portable/taskPresentation.js')
+  assert.equal(agentErrorGuidance('','tool_use_loop_detected'),'v171_toolUseLoopDetected')
+  assert.equal(view.toolLoopText({kind:'contract',count:4,invalidArgs:{toolName:'write',errorCode:'INVALID_ARGS',missing:['text']}},key=>key+' {{count}}'),'v171_toolUseLoopDetectedWithCount 4')
+})
+for(const [ref,message,reason] of [
+  ['3699baeba6','Error running remote compact task: HTTP 413 Payload Too Large: request body too large: 40000000 bytes > 33554432 bytes',''],
+  ['a32ec91db4','The upstream request is too large',''],
+  ['a761a1652f','request body too large: ≥40000000 bytes > 33554432 bytes','codex-local-request-body-limit']
+]) test(ref+' request body limits are not model context failures',()=>{
+  assert.equal(contextOverflow(message,reason),false)
+})
+test('queued transport errors are localized while attachment rejections remain detailed',async()=>{
+  const view=await import('../entry/src/main/ets/core/messages/portable/taskPresentation.js')
+  for(const msg of ['invoke timeout','invoke maker:input:enqueue timeout after 30000ms','background']){
+    assert.equal(view.outboxFailureText(msg,key=>key),'v171_transient')
+  }
+  assert.equal(view.outboxFailureText('[INVALID_PARAMS] attachment rejected',key=>key),'[INVALID_PARAMS] attachment rejected')
 })

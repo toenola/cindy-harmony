@@ -57,6 +57,66 @@
       "value": "Réduire"
     },
     {
+      "name": "v171_workdirMissingStatus",
+      "value": "Envoi impossible, dossier de travail introuvable"
+    },
+    {
+      "name": "v171_slowTitle",
+      "value": "Connexion lente, nouvelle tentative"
+    },
+    {
+      "name": "v171_historyGapLoading",
+      "value": "Chargement des messages intermédiaires"
+    },
+    {
+      "name": "v171_historyGapLoad",
+      "value": "Charger les messages intermédiaires"
+    },
+    {
+      "name": "v171_targetModelWindowUnverified",
+      "value": "Impossible de vérifier la fenêtre de contexte du modèle cible. Choisissez le modèle précédent ou un modèle dont la fenêtre a été vérifiée, puis réessayez l’envoi."
+    },
+    {
+      "name": "v171_remoteModelCatalogStale",
+      "value": "Le catalogue de modèles distant est obsolète. Choisissez le modèle précédent ou attendez la mise à jour du catalogue, puis réessayez l’envoi."
+    },
+    {
+      "name": "v171_remoteModelCatalogUnchecked",
+      "value": "Impossible de consulter le catalogue de modèles distant. Choisissez le modèle précédent ou un modèle dont la fenêtre de contexte a été vérifiée, puis réessayez l’envoi."
+    },
+    {
+      "name": "v171_remoteModelVersions",
+      "value": "Les versions de Cindy diffèrent. L’ordinateur de la tâche utilise la version {{host}} et celui qui fournit le modèle utilise la version {{supplier}}."
+    },
+    {
+      "name": "v171_transient",
+      "value": "Le réseau ou l'ordinateur distant est temporairement indisponible. Resynchronisez plus tard."
+    },
+    {
+      "name": "v171_changeModel",
+      "value": "Changer de modèle"
+    },
+    {
+      "name": "v171_toolUseLoopDetected",
+      "value": "Le modèle a répété un appel d'outil trop de fois, Cindy a donc arrêté ce tour pour éviter une boucle infinie. Envoyez un nouveau message pour continuer."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedWithCount",
+      "value": "Le modèle a répété des appels d'outils invalides, Cindy a donc arrêté ce tour après {{count}} échecs pour éviter une boucle infinie. Envoyez un nouveau message pour continuer."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedConsecutiveWithCount",
+      "value": "Le modèle a répété le même appel d'outil {{count}} fois, Cindy a donc arrêté ce tour pour éviter une boucle infinie. Envoyez un nouveau message pour continuer."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedPingPongWithCount",
+      "value": "Le modèle alternait sans fin entre des appels d'outils, Cindy a donc arrêté ce tour après avoir détecté {{count}} appels dans la boucle. Envoyez un nouveau message pour continuer."
+    },
+    {
+      "name": "v171_toolUseLoopDetectedRotationWithCount",
+      "value": "Le modèle enchaînait des appels d'outils en rotation, Cindy a donc arrêté ce tour après avoir détecté {{count}} appels dans la boucle. Envoyez un nouveau message pour continuer."
+    },
+    {
       "name": "v171_thirdPartyUsageLimit",
       "value": "Limite des modèles tiers atteinte"
     },

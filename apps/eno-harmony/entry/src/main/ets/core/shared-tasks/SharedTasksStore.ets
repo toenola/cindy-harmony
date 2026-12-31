@@ -69,7 +69,10 @@ export class SharedTasksStore {
       this.cancelRead?.();
     }
     this.accountName = accountName; this.online = online;
-    if (!online) { this.clearTimer(); this.cancelRead?.(); }
+    if (!online) {
+      this.clearTimer(); this.cancelRead?.();
+      if (accountId) { this.items = this.joined(); this.issue = 'connection-failed'; }
+    }
     if ((changed || restored) && (this.visible || this.taskVisible) && online) void this.refresh();
     this.emit();
   }
@@ -139,7 +142,10 @@ export class SharedTasksStore {
       };
       this.cancelRead = finish;
       stopDeadline = this.deadline((): void => {
-        if (current()) this.issue = 'timeout';
+        if (current()) {
+          if (!this.selectedId && !this.ownerDeviceId) this.items = this.joined();
+          this.issue = 'timeout';
+        }
         finish();
       });
       void this.read(current, interactive).finally(finish);
@@ -202,7 +208,7 @@ export class SharedTasksStore {
         {
           const unavailable = Array.isArray(raw['unavailableSharedTaskIds']) ? raw['unavailableSharedTaskIds'] as string[] : [];
           for (const old of this.items) {
-            if (!seen.has(old.sharedTaskId) && (raw['authorityIncomplete'] === true || unavailable.includes(old.sharedTaskId))) items.push(old);
+            if (old.ownerAccountId !== this.accountId && !seen.has(old.sharedTaskId) && (raw['authorityIncomplete'] === true || unavailable.includes(old.sharedTaskId))) items.push(old);
           }
         }
         this.items = items;
@@ -210,6 +216,7 @@ export class SharedTasksStore {
       this.loaded = true; this.issue = '';
     } catch (error) {
       if (!current()) return;
+      if (!this.selectedId && !this.ownerDeviceId) this.items = this.joined();
       const issue = error instanceof SharedTaskFault && ['invalid', 'invitation', 'different-server', 'unsupported', 'forbidden', 'ended'].includes(error.code) ? error.code : sharedTaskFailure(error as Object);
       if (issue === 'ended' && this.selectedId) this.endAccess(this.selectedId); else this.issue = issue;
     }

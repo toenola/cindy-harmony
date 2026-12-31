@@ -42,6 +42,17 @@ export class ModelRoutingCatalog {
   expandedRoutes: ModelRouteRow[] = [];
 }
 export class ModelRoutingResult {
+  blockedFallbackProviderIds: string[] = [];
+  belowReserve: boolean = false;
+
+  blocksFallback(agent: string, provider: string, device: string): boolean {
+    if (this.outcome !== 'unavailable') return false;
+    if (this.belowReserve) return true;
+    if (device || agent === 'acp') return false;
+    const source = provider || (agent === 'codex' ? 'openai' : '');
+    return !!source && this.blockedFallbackProviderIds.includes(source);
+  }
+
   outcome: string = '';
   decisionId: string = '';
   groupName: string = '';
@@ -155,7 +166,25 @@ export function parseModelRoutingResult(value: Object | undefined): ModelRouting
   const raw = recordOrEmpty(value), result = new ModelRoutingResult();
   result.outcome = text(raw, 'outcome'); result.groupName = text(raw, 'groupName', 40);
   result.decisionId = text(raw, 'decisionId', 64);
-  if (result.outcome === 'missing' || result.outcome === 'unavailable') return result;
+  if (result.outcome === 'missing' || result.outcome === 'unavailable') {
+    const blocked = raw['blockedFallbackProviderIds'];
+    if (Array.isArray(blocked)) {
+      for (const id of blocked as Object[]) {
+        if (typeof id === 'string' && id.trim()) result.blockedFallbackProviderIds.push(id.trim().slice(0, 256));
+      }
+    }
+    const skipped = raw['trace'];
+    if (Array.isArray(skipped)) {
+      result.belowReserve = (skipped as Object[]).some((entry: Object): boolean => {
+        const row = recordOrEmpty(entry);
+        const reason = text(row, 'pickWhy') || text(row, 'why');
+        const reserve = finite(row['reservePercent']);
+        return row['state'] === 'skipped' && (reason === 'belowReserve' || (reason === 'limited'
+          && reserve !== null && Number.isInteger(reserve) && reserve >= 1 && reserve <= 99));
+      });
+    }
+    return result;
+  }
   if (result.outcome !== 'routed') return null;
   result.route = parseModelRoute(raw['route']);
   if (!result.route) return null;

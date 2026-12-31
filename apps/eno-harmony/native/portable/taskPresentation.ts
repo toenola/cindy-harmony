@@ -1,3 +1,4 @@
+export { createChatReconnectBackoff } from '../../../../packages/maker-shared/src/chatReconnect';
 import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
 import { permissionRiskSummary, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
   sessionScopedPermissionSuggestions } from '../../../../packages/maker-shared/src/interaction';
@@ -70,6 +71,9 @@ export function queuedModelUnavailable(message:string, projection:Record<string,
 export { piSubscriptionCatalogMissModel };
 
 export function taskErrorKey(message:string, reason:string, providerId:string, waiting:string) {
+  const refusal=readRemoteModelWindowRefusal(message);
+  if (refusal) return 'v171_'+refusal.reason;
+  if (reason === 'tool_use_loop_detected') return 'v171_toolUseLoopDetected';
   const remote = remoteRunInterruptionKey(reason,message,{reason:waiting});
   if (remote) return 'v171_'+remote;
   if (shouldExplainUnreadableAcpMedia(message,reason)) return 'v171_acpUnreadableMedia';
@@ -93,4 +97,33 @@ export function taskErrorKey(message:string, reason:string, providerId:string, w
     if (limit === 'QUOTA_EXCEEDED') return 'v171_providerQuotaExhausted';
   }
   return '';
+}
+
+import {readRemoteModelWindowRefusal,remoteModelWindowPair,remoteModelVersionMismatch} from '../../../../packages/maker-shared/src/agentInputProjection';
+import {parseToolLoopErrorDetails} from '../../../../packages/maker-shared/src/toolLoopError';
+
+export function toolLoopText(details:unknown,label:Label) {
+  const loop=parseToolLoopErrorDetails(details);
+  if (!loop) return label('v171_toolUseLoopDetected');
+  const suffix={contract:'',pingpong:'PingPong',rotation:'Rotation',consecutive:'Consecutive'}[loop.kind];
+  return label('v171_toolUseLoopDetected'+suffix+'WithCount').replace('{{count}}',String(loop.count));
+}
+
+export function versionNotice(devices:Parameters<typeof remoteModelVersionMismatch>[0],host:string,supplier:string,template:string) {
+  if (!supplier || supplier.startsWith('share:')) return '';
+  const versions=remoteModelVersionMismatch(devices,host,supplier);
+  return versions ? template.replace('{{host}}',versions.host).replace('{{supplier}}',versions.supplier) : '';
+}
+
+export function windowNotice(message:string,current:string,pending:string,devices:Parameters<typeof remoteModelVersionMismatch>[0],
+  host:string,supplier:string,text:string,template:string) {
+  const refusal=readRemoteModelWindowRefusal(message);
+  const pair=remoteModelWindowPair(refusal,current,pending);
+  const versions=refusal && (pair || !refusal.to) ? versionNotice(devices,host,supplier,template) : '';
+  return pair+text+(versions ? '\n'+versions : '');
+}
+
+export function outboxFailureText(message:string,label:Label) {
+  if (/^(?:background|invoke(?: [^\s]+)? timeout(?: after \d+ms)?|wait online timeout|INVOKE_TIMEOUT)$/.test(message)) return label('v171_transient');
+  return message;
 }

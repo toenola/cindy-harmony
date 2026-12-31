@@ -121,3 +121,34 @@ test('two direct first-frame timeouts switch preferred video to relay and stoppi
   assert.equal(run.image.src, undefined);
   assert.equal(run.video.srcObject, null);
 });
+
+test('a displayed frame breaks the run of direct first-frame timeouts',async()=>{
+  const run=viewer()
+  run.init('preferDirect')
+  await flush()
+  const connected=()=>{
+    const peer=run.peers.at(-1)
+    peer.connectionState='connected'
+    peer.onconnectionstatechange()
+  }
+  connected()
+  run.advance(5000);run.advance(1000);await flush()
+  connected()
+  Object.assign(run.video,{readyState:4,videoWidth:800,videoHeight:600})
+  run.video.onplaying()
+  for(let i=0;i<12&&!run.messages.some(m=>m.type==='video'&&m.active);i++)run.advance(16)
+  assert.ok(run.messages.some(m=>m.type==='video'&&m.active))
+  run.init('preferDirect','hd');await flush()
+  connected()
+  run.advance(5000);run.advance(1000);await flush()
+  assert.equal(offers(run).at(-1),'direct')
+})
+
+test('only a streaming event for the active attempt acknowledges a picture',()=>{
+  const source=readFileSync(new URL('../native/portable/desktopVideo.ts',import.meta.url),'utf8')
+  let shown=0
+  const event=Function('current','media','videoRoute','post',source.slice(source.indexOf('function event('),source.indexOf('const viewer ='))+';return event')(
+    {lease:{lease:1}},{streaming:id=>id==='current'},{pictureShown(){shown++}},()=>{})
+  for(const attemptId of ['stale','current'])event({type:'streaming',epoch:1,attemptId})
+  assert.equal(shown,1)
+})

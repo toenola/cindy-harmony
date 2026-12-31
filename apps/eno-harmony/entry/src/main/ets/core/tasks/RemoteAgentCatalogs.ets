@@ -267,6 +267,10 @@ export function remoteAgentModelOptions(catalogs: RemoteAgentCatalog[], agent: s
     for (const option of options) {
       option.agentDeviceId = catalog.deviceId;
       option.agentDeviceName = catalog.name;
+      if (!catalog.shareProvider) {
+        const stale = recordOrEmpty(recordOrEmpty(catalog.payload)['providerContinuity'])['stale'] === true;
+        option.piContextUnverified = stale || !option.contextVerified || option.contextWindow <= 0;
+      }
       if (catalog.offline && (catalog.shareProvider || !option.selectedRoute)) option.suspended = true;
       out.push(option);
     }

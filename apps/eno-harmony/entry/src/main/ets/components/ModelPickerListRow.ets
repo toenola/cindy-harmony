@@ -17,6 +17,7 @@ const MODEL_ROW_START_PADDING = 12;
 export struct ModelPickerListRow {
   @Prop modelName: string = '';
   @Prop contextUnverified: boolean = false;
+  @Prop versionWarning: string = '';
   @Prop providerName: string = '';
   @Prop providerIconUrl: string = '';
   @Prop showConfigure: boolean = true;
@@ -109,6 +110,9 @@ export struct ModelPickerListRow {
                   .colorFilter(markInkFilter(this.getUIContext().getHostContext(), $r('app.color.text_tertiary')))
               }
             }.alignItems(VerticalAlign.Center)
+            if (this.versionWarning) {
+              Text(this.versionWarning).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+            }
             if (this.contextUnverified) {
               Text($r('app.string.v151_pi_context_unverified')).fontSize(UI_FONT_CAPTION)
                 .fontColor($r('app.color.text_secondary'))
@@ -118,7 +122,7 @@ export struct ModelPickerListRow {
       }.type(ButtonType.Normal).layoutWeight(1).constraintSize({ minHeight: 48 })
         .padding({ left: MODEL_ROW_START_PADDING, right: 4, top: 4, bottom: 4 }).backgroundColor(Color.Transparent)
         .clickEffect(UI_LIST_CLICK_EFFECT).enabled(this.available)
-        .accessibilityText([this.modelName, this.providerName, this.harness, this.effort].filter((part: string): boolean =>
+        .accessibilityText([this.modelName, this.providerName, this.harness, this.effort, this.versionWarning].filter((part: string): boolean =>
           part.length > 0).join(' · '))
         .accessibilityDescription(uiAccessibleString(this.getUIContext(),
           this.contextUnverified ? $r('app.string.v151_pi_context_unverified') : undefined))

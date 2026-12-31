@@ -143,6 +143,18 @@ export class ComposerAttachmentDraftStore {
     }
   }
 
+  async clearOwner(account: string): Promise<void> {
+    const owner = JSON.stringify([account]).slice(0, -1) + ',';
+    const prefix = PREFIX + encodeURIComponent(JSON.stringify([owner]).slice(0, -2));
+    const writes: Promise<void>[] = [];
+    this.pending.forEach((write: Promise<void>, key: string): void => {
+      if (key.startsWith(prefix)) writes.push(write.catch((): void => {}));
+    });
+    await Promise.all(writes);
+    for (const key of this.lastWritten.keys()) if (key.startsWith(prefix)) this.lastWritten.delete(key);
+    await this.store.removeKeysWithPrefix(prefix);
+  }
+
   async clearAll(): Promise<void> {
     this.epoch += 1;
     await Promise.all(Array.from(this.pending.values()).map((write: Promise<void>): Promise<void> =>

@@ -34,6 +34,7 @@ import { bindDurableCreation } from '../core/tasks/NewSessionCreationBindings';
 import { NewSessionRuntimePreparation } from '../core/tasks/NewSessionRuntimePreparation';
 import { NewSessionAttachments } from '../core/attachments/NewSessionAttachments';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
+import { versionNotice } from '../core/messages/portable/taskPresentation';
 import { routeDefaultEffort, routeEffortOverride } from '../core/model-routing/ModelRoutingModels';
 import { CatalogDisplayLease, CatalogReadTime, CatalogRefreshGate, catalogAccessDenied } from '../core/tasks/CatalogDisplayLease';
 import {
@@ -170,7 +171,7 @@ import {
   shouldRetryRemoteBrowseDrives,
 } from '../core/tasks/NewSessionRuntimeDefaults';
 import {
-  NewSessionCreationParams,
+  NewSessionCreationParams, NewSessionModelUnavailable,
   NewSessionEditDraft,
 } from '../core/tasks/NewSessionCreationStore';
 import { deriveOptimisticSessionTitle } from './TaskListPresentation';
@@ -2243,7 +2244,7 @@ export struct NewSessionPageContent {
     if (device === undefined || !device.remoteControlEnabled) return false;
     if (this.workspaceKind === 'project' && (this.worktreeLoading || this.preferenceBusy || this.checkoutBusy || !!this.checkout.branch
       || (this.worktreeEnabled && (!this.worktreeTarget.supported || this.sparseMissing())))) return false;
-    if (this.selectedRouteId && this.selectedRouteDevice === this.selectedDeviceId) return true;
+    if (this.selectedDraftRoute() !== undefined) return true;
     if (this.hasPluginTarget()) return this.selectedPickerPlugin()?.availability === 'available';
     const model = this.findModelOption(this.model, this.providerId);
     return this.model.length > 0 && model !== undefined && !model.suspended && model.availability !== 'requires_payment'
@@ -2262,7 +2263,7 @@ export struct NewSessionPageContent {
       return this.composerImages.length + this.composerFiles.length <= MAX_COMPOSER_IMAGES && (voiceContent || this.hasComposerContent());
     }
     if (this.agentDeviceId.startsWith('share:') && !this.receivedModelAvailable(this.agentDeviceId, this.providerId, this.model)) return false;
-    const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
+    const routeChosen = this.selectedDraftRoute() !== undefined;
     const plugin = this.selectedPickerPlugin();
     if (this.hasPluginTarget() && plugin?.availability !== 'available') return false;
     if (this.runtimeCatalogScope !== this.currentRuntimeScope()
@@ -3222,7 +3223,11 @@ export struct NewSessionPageContent {
   private selectedDraftRoute(): ModelRouteRow | undefined {
     if (this.selectedRouteDevice !== this.selectedDeviceId || !this.selectedRouteId) return undefined;
     return this.routingSnapshot.catalog?.routes.concat(this.routingSnapshot.catalog.expandedRoutes)
-      .find((row: ModelRouteRow): boolean => row.id === this.selectedRouteId);
+      .find((row: ModelRouteRow): boolean => row.id === this.selectedRouteId && (!row.parentId ||
+        row.candidates.some((candidate: ModelRoute): boolean =>
+          candidate.agentKind === (this.selectedAgentKind === 'claude-code' ? 'cc' : this.selectedAgentKind)
+          && candidate.providerId === this.providerId && candidate.model === this.model
+          && candidate.agentDeviceId === this.agentDeviceId)));
   }
 
   private currentEffortLabel(): string {
@@ -3735,7 +3740,7 @@ export struct NewSessionPageContent {
       this.error = '当前插件引擎暂不能与 worktree 一同创建';
       return;
     }
-    const routeChosen = this.selectedRouteId.length > 0 && this.selectedRouteDevice === this.selectedDeviceId;
+    const routeChosen = this.selectedDraftRoute() !== undefined;
     if (!offline && !pluginChosen && !routeChosen && !this.runtimeCatalogReady) {
       this.error = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
       if (!this.runtimeToolbarLoadActive) void this.loadRuntimeDefaults(this.selectedDeviceId, this.selectedAgentKind);
@@ -3861,12 +3866,13 @@ export struct NewSessionPageContent {
     preparation.unavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v131_catalog_retry');
     params.prepareRecoveryModel = (selection: ModelRoute, current: () => boolean): Promise<void> =>
       preparation.applyRoutingCreation(params, selection, current);
-    const selectedRoute = this.selectedRouteDevice === deviceId ? this.selectedRouteId : '';
+    const selectedRoute = this.selectedDraftRoute()?.id ?? '';
     const routeContext = new ModelRoutingContext(); routeContext.hasImages = readyImages.length > 0;
     routeContext.effort = this.routeTaskEffort;
     if (this.routingSnapshot.catalog?.expandedRoutes.some((row: ModelRouteRow): boolean => row.id === selectedRoute)) {
       routeContext.fastMode = fastModeWireValue(this.fastMode, this.fastModeTier);
     }
+    const blockedSourceText = harmonyV12String(this.getUIContext().getHostContext(), 'v171_selectedRouteUnavailable');
     const routeUnavailableText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_unavailable');
     const routeEngineText = harmonyV12String(this.getUIContext().getHostContext(), 'v139_route_engine');
     const keptModelName = this.currentModelLabel();
@@ -3891,7 +3897,9 @@ export struct NewSessionPageContent {
         if (!current()) { routing.cancel(ticket); return; }
         const route = routing.routeFor(ticket);
         if (route !== null) await preparation.applyRoutingCreation(params, route, current);
-        else await preparation.validateOrdinary(params, current);
+        else if (ticket.result.blocksFallback(params.session.agentKind, params.session.providerId, params.session.agentDeviceId)) {
+          throw new NewSessionModelUnavailable(blockedSourceText);
+        } else await preparation.validateOrdinary(params, current, ticket.result, blockedSourceText);
         if (!current()) { routing.cancel(ticket); return; }
         const ready = ticket;
         const hostContext = this.getUIContext().getHostContext();
@@ -3904,6 +3912,7 @@ export struct NewSessionPageContent {
           .finally((): void => routing.release(ready));
       } catch (failure) {
         if (ticket !== null) routing.cancel(ticket);
+        if (failure instanceof NewSessionModelUnavailable) throw failure;
         const unsupported = failure instanceof Error
           && /MODEL_ROUTING_(?:ENGINE_UNSUPPORTED|ACP_CAPABILITIES_UNAVAILABLE)/.test(failure.message);
         throw new Error(unsupported ? routeEngineText : routeUnavailableText);
@@ -4965,6 +4974,8 @@ export struct NewSessionPageContent {
           GlassListDivider()
         }
         ModelPickerListRow({
+          versionWarning: versionNotice(AppServices.instance.tasks.deviceList, this.selectedDeviceId, option.agentDeviceId,
+            this.pickerString('v171_remoteModelVersions')),
           modelName: option.label, contextUnverified: option.piContextUnverified, providerName: option.providerName, providerKind: modelProviderKind(option),
           remote: !!option.agentDeviceId && option.agentDeviceId !== this.selectedDeviceId,
           harness: option.pickerHarness || this.selectedAgentKind,
@@ -5208,7 +5219,7 @@ export struct NewSessionPageContent {
             snapshot: searchedRoutes(this.routingSnapshot, this.pickerModelSearch),
             quotaHints: modelRouteQuotaHints(this.routingSnapshot.catalog, this.selectedDeviceId, this.modelQuotaValues, modelQuotaCopy(this.getUIContext().getHostContext())),
             labels: modelRoutingLabels(this.getUIContext().getHostContext()),
-            activeId: this.selectedRouteDevice === this.selectedDeviceId ? this.selectedRouteId : '',
+            activeId: this.selectedDraftRoute()?.id ?? '',
             busy: this.creating,
             editDraftEffort: true,
             draftEffort: this.routeTaskEffort,
@@ -5224,6 +5235,15 @@ export struct NewSessionPageContent {
               if (this.selectedRouteId !== id) this.routeTaskEffort = '';
               this.selectedRouteId = id;
               this.selectedRouteDevice = this.selectedDeviceId;
+              const expanded = this.routingSnapshot.catalog?.expandedRoutes.find((row: ModelRouteRow): boolean => row.id === id);
+              if (expanded && !this.selectedDraftRoute()) {
+                const candidate = expanded.candidates[0];
+                this.selectedAgentKind = candidate.agentKind === 'cc' ? 'claude-code' : candidate.agentKind as NewAgentKind;
+                this.model = candidate.model;
+                this.providerId = candidate.providerId;
+                this.agentDeviceId = candidate.agentDeviceId;
+                this.runtimeModelTouchedGeneration = this.runtimeLoadGeneration;
+              }
               if (this.composerModelPopupOpen) this.dismissComposerControlPopup('model');
               else this.returnToComposerAfterModelSheet();
             },

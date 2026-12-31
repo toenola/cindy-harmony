@@ -98,7 +98,7 @@ import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, repla
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
-import { PermissionEvidence, permissionEvidence, modelGroupText } from '../core/messages/portable/taskPresentation';
+import { PermissionEvidence, permissionEvidence, modelGroupText, versionNotice, windowNotice, toolLoopText, outboxFailureText } from '../core/messages/portable/taskPresentation';
 import { PermissionRequestCard } from '../components/PermissionRequestCard';
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../components/common/PaneSheetScroll';
 import { paneSheetNodeId, UiPaneSheet } from '../components/common/UiPaneSheet';
@@ -326,7 +326,7 @@ import {
   NewSessionRecoveryPresentation,
   shouldBlockNewSessionRemoteOperation,
 } from '../core/tasks/NewSessionCreationStore';
-import { PendingInputDeleteIntent, QueueEditLease } from '../core/messages/InputQueueStore';
+import { PendingInputDeleteIntent, QueueEditLease, SuspendedQueueEdit } from '../core/messages/InputQueueStore';
 import {
   handoffTaskSplitRouteSelection,
   cancelTaskSplitRouteSelection,
@@ -1017,6 +1017,7 @@ export struct TaskPageContent {
   @State heldQueueCount: number = 0;
   @State queuePauseBanner: boolean = false;
   @State waitDetailsExpanded: boolean = false;
+  @State private queueChangeModel: boolean = false;
   @State queueProjectionError: string = '';
   @State queueNetworkRecoveryWaiting: string = '';
   @State queueErrorRetryText: string = '';
@@ -1587,6 +1588,7 @@ export struct TaskPageContent {
   @State armedPermissionFingerprint: string = '';
   /** 当前设备是否关闭远程控制（只读提示）。 */
   @State deviceDisabled: boolean = false;
+  @State private ownerSlow: boolean = false;
   @State private confirmedOwnerOffline: boolean = false;
   @State private remoteControlsUnavailable: boolean = false;
   @State private moveReadOnlyNotice: string = '';
@@ -1780,6 +1782,7 @@ export struct TaskPageContent {
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
       if (!this.incomingDraftRestored) this.restoreComposerDraft(); else {
+        this.resumeQueueEdit();
         this.updateDraftSync();
         void this.consumeIncomingShare();
       }
@@ -1836,10 +1839,8 @@ export struct TaskPageContent {
     this.cancelConversationShare();
     this.imageQueue.cancelPicking();
     this.fileQueue.cancelPicking();
-    // 隐藏不等于离开：编辑锁会阻止 Host 派发这条排队消息，必须像离页一样释放；
-    // 同时恢复编辑前的草稿，让下面的收起逻辑照常保存它。
     this.editMaintenance('');
-    this.cancelQueueEdit();
+    this.suspendQueueEdit();
     this.collapseComposerSurface();
     // 恢复时 refreshItems 会按流式状态重新启动计时。
     this.stopWorkClock();
@@ -2319,6 +2320,7 @@ export struct TaskPageContent {
     this.syncTeammate();
     this.refreshWallMotion();
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => this.syncCloudHome()));
+    this.unsubs.push(AppServices.instance.onReachability((): void => this.syncDeviceAccess()));
     this.unsubs.push(AppServices.instance.onStatus(() => {
       this.syncDeviceAccess();
       if (this.memoryEntry !== undefined && !this.memoryEntryScopeActive()) this.memoryEntry = undefined;
@@ -2513,7 +2515,7 @@ export struct TaskPageContent {
       void AppServices.instance.composerDrafts.flush(this.sessionId, this.deviceId);
     }
     this.editMaintenance('');
-    this.cancelQueueEdit();
+    this.suspendQueueEdit();
     if (this.inputQueueActivated && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
       AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId);
       this.inputQueueActivated = false;
@@ -2732,6 +2734,8 @@ export struct TaskPageContent {
     const guidance = agentErrorGuidance(projection.error, projection.errorReason, provider, projection.networkRecoveryWaiting,
       projection.queuedModelUnavailable);
     const policyRefusal = projection.errorReason === 'acp-policy-refusal';
+    this.queueChangeModel = !policyRefusal && (projection.queuedModelUnavailable || guidance === 'v171_targetModelWindowUnverified'
+      || guidance === 'v171_remoteModelCatalogStale' || guidance === 'v171_remoteModelCatalogUnchecked');
     const previousError = this.queueProjectionError;
     this.queueProjectionError = recovery ? '' : contextOverflow ? this.v12String(guidance)
       : projection.errorReason === 'acp-auth-required' && AppServices.instance.pluginEngines.find(this.deviceId, this.composerEngineProvider())?.pluginOwnLogin
@@ -2740,7 +2744,7 @@ export struct TaskPageContent {
       : projection.piRestoreTimeoutQueued ? this.v12String('v151_pi_restore_timeout_queued')
       : this.piContextReselectionError(projection.error, projection.errorReason)
         ? this.v12String('v151_pi_context_reselect')
-      : guidance ? this.agentErrorGuidanceText(guidance, provider, projection.error)
+      : guidance ? this.agentErrorGuidanceText(guidance, provider, projection.error, projection.toolLoop)
       : isRemoteBusyMessage(projection.error) ? this.v12String('v132_remote_busy') : projection.error;
     if (previousError !== this.queueProjectionError || this.queueTailRecoveryId !== projection.tailRecoveryId) this.waitDetailsExpanded = false;
     this.queueErrorRetryText = recovery || policyRefusal || contextOverflow || guidance === 'v151_companion_model_required'
@@ -2844,6 +2848,7 @@ export struct TaskPageContent {
       : app.tasks.remoteControlDecisionFor(this.deviceId) === false;
     const connectionReady = !app.localNetworkUnavailable && app.client.getStatus(this.deviceId) === 'online';
     this.confirmedOwnerOffline = connectionReady && !shared && app.tasks.confirmedComputerOffline(this.deviceId);
+    this.ownerSlow = connectionReady && !shared && !this.confirmedOwnerOffline && app.isDeviceSlow(this.deviceId);
     this.remoteControlsUnavailable = !connectionReady || this.confirmedOwnerOffline;
   }
 
@@ -4711,9 +4716,13 @@ export struct TaskPageContent {
       try {
         await setPluginSessionModel((_host: string, channel: string, args: Object[]): Promise<Object | undefined> =>
           this.invokeContextRpc(channel, args), host, session.id, option.id, option.providerId,
-          async (): Promise<void> => {
+          async (effectiveEffort: string | undefined): Promise<void> => {
             if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id || this.deviceId !== host) return;
             await AppServices.instance.tasks.loadSession(host, session.id);
+            if (effectiveEffort !== undefined && this.isCurrentPageLifecycle(lifecycleGeneration)
+              && this.session()?.effort === session.effort) {
+              AppServices.instance.tasks.applyHomePatch(host, session.id, { 'effort': effectiveEffort });
+            }
             if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
             await this.loadPendingAgentSwitchIntent();
             if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
@@ -4852,7 +4861,14 @@ export struct TaskPageContent {
           : [session.id, option.id];
         result = await this.invokeContextRpc('maker:set-model', args);
         let runtimeSettingsFailed = false;
-        if (nextEffort !== session.effort && (route !== null || nextEffort.length > 0)) {
+        const modelReply = recordOrEmpty(result);
+        const effectiveEffort = modelReply['effectiveEffort'];
+        if (typeof effectiveEffort === 'string') {
+          if (this.isCurrentPageLifecycle(lifecycleGeneration) && this.session()?.effort === session.effort
+            && modelReply['accepted'] !== false && modelReply['superseded'] !== true && modelReply['previousSettingsRetained'] !== true) {
+            AppServices.instance.tasks.applyHomePatch(this.deviceId, session.id, { 'effort': effectiveEffort });
+          }
+        } else if (nextEffort !== session.effort && (route !== null || nextEffort.length > 0)) {
           try {
             await this.invokeContextRpc('maker:set-effort', [session.id, nextEffort]);
           } catch (e) {
@@ -5630,8 +5646,9 @@ export struct TaskPageContent {
       composerDocumentFromPersistedContent(item.persistedContent) ?? textComposerDocument(item.text), false);
     this.expandComposerForEditing(true);
     this.selectedQueueClientId = '';
+    const accountEpoch = this.paneAccountEpoch;
     const lock = this.queueEditUnlock.then((): Promise<void> => {
-      if (!this.isCurrentPageLifecycle(lifecycle) || revision !== this.queueEditRevision) return Promise.resolve();
+      if (accountEpoch !== AppServices.instance.auth.sessionEpoch) return Promise.resolve();
       return AppServices.instance.inputQueue.setEditLock(deviceId, sessionId, clientId, true, lease);
     });
     this.queueEditLockReady = lock;
@@ -5677,6 +5694,57 @@ export struct TaskPageContent {
         this.sending = false;
         void this.consumeIncomingShare();
       }
+    });
+  }
+
+  private suspendQueueEdit(): void {
+    if (!this.editingQueueClientId || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
+    if (this.sending) {
+      this.cancelQueueEdit();
+      return;
+    }
+    const edit = new SuspendedQueueEdit();
+    edit.client = this.editingQueueClientId;
+    edit.document = this.composerDocument;
+    edit.images = this.imageQueue.swapTray(this.stashedQueueEditImages);
+    edit.files = this.fileQueue.swapTray(this.stashedQueueEditFiles);
+    edit.borrowed = this.borrowedQueueEditIds;
+    edit.lease = this.queueLease;
+    edit.ready = this.queueEditLockReady;
+    edit.attempted = this.queueEditWriteAttempted;
+    edit.voice = this.voiceEditDictation;
+    AppServices.instance.inputQueue.suspendedEdits.set(JSON.stringify([this.deviceId, this.sessionId]), edit);
+    this.queueEditRevision++;
+    this.borrowedQueueEditIds = new Set();
+    this.stashedQueueEditImages = [];
+    this.stashedQueueEditFiles = [];
+    this.queueEditWriteAttempted = false;
+    this.editingQueueClientId = '';
+    this.setComposerDocument(this.stashedComposerDocument, false);
+    this.stashedComposerDocument = emptyComposerDocument();
+  }
+
+  private resumeQueueEdit(): void {
+    if (this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
+    const key = JSON.stringify([this.deviceId, this.sessionId]);
+    const edits = AppServices.instance.inputQueue.suspendedEdits;
+    const edit = edits.get(key);
+    if (!edit) return;
+    edits.delete(key);
+    this.editingQueueClientId = edit.client;
+    this.queueLease = edit.lease;
+    this.queueEditLockReady = edit.ready;
+    this.stashedComposerDocument = this.composerDocument;
+    this.stashedQueueEditImages = this.imageQueue.swapTray(edit.images);
+    this.stashedQueueEditFiles = this.fileQueue.swapTray(edit.files);
+    this.borrowedQueueEditIds = edit.borrowed;
+    this.queueEditWriteAttempted = edit.attempted;
+    this.voiceEditDictation = edit.voice;
+    this.setComposerDocument(edit.document, false);
+    this.expandComposerForEditing(true);
+    const revision = ++this.queueEditRevision;
+    void edit.ready.catch((): void => {
+      if (revision === this.queueEditRevision) this.cancelQueueEdit();
     });
   }
 
@@ -7369,7 +7437,14 @@ export struct TaskPageContent {
     return this.queueBubbles.some((item: PendingQueueBubble) => isContinuationText(item.text));
   }
 
-  private agentErrorGuidanceText(guidance: string, providerId: string, message: string): string {
+  private agentErrorGuidanceText(guidance: string, providerId: string, message: string, loop?: Object): string {
+    if (guidance === 'v171_toolUseLoopDetected') return toolLoopText(loop, (key: string): string => this.v12String(key));
+    if (guidance === 'v171_targetModelWindowUnverified' || guidance === 'v171_remoteModelCatalogStale'
+      || guidance === 'v171_remoteModelCatalogUnchecked') {
+      return windowNotice(message, this.session()?.model ?? '', this.pendingAgentSwitchIntent?.model ?? '',
+        AppServices.instance.tasks.deviceList, this.deviceId, this.nextAgentDeviceId() ?? '', this.v12String(guidance),
+        this.v12String('v171_remoteModelVersions'));
+    }
     if (guidance === 'v171_modelGroup') return modelGroupText(message, (key: string): string => this.v12String(key));
     if (guidance === 'v171_acpPolicyRefusal' && message.trim()) return message.trim();
     if (guidance === 'v151_upstream_server_error' || guidance === 'v171_providerQuotaExhausted'
@@ -8270,6 +8345,7 @@ export struct TaskPageContent {
   private headerNotice(): string {
     if (this.deviceDisabled) return '设备已关闭远程控制，仅可查看';
     if (this.confirmedOwnerOffline) return this.v12String('v160_device_offline');
+    if (this.ownerSlow) return this.v12String('v171_slowTitle');
     if (this.moveReadOnlyNotice) return this.moveReadOnlyNotice;
     if (!this.initialLoadResolved && this.showInitialSync) return '正在同步';
     if (this.loadFailed) return '同步失败';
@@ -8903,7 +8979,7 @@ export struct TaskPageContent {
       if (!this.isCurrentPageLifecycle(lifecycle)) return Promise.resolve();
       return this.restoreComposerAttachments(lifecycle, generation).then((): Promise<void> => {
         if (!this.isCurrentPageLifecycle(lifecycle) || generation !== this.composerDraftGeneration) return Promise.resolve();
-        this.incomingDraftRestored = true; this.updateDraftSync(); this.tryRestoreSplitFocus(); return this.consumeIncomingShare();
+        this.incomingDraftRestored = true; this.resumeQueueEdit(); this.updateDraftSync(); this.tryRestoreSplitFocus(); return this.consumeIncomingShare();
       });
     }).catch((): void => {
       if (this.isCurrentPageLifecycle(lifecycle)) { this.incomingBlocked = true; this.error = this.v12String('incoming_share_failed'); }
@@ -8976,7 +9052,7 @@ export struct TaskPageContent {
     this.voiceLearning?.inspectDraft(this.input);
     this.voiceRun.inspectDraft(this.input);
     this.composerInputRevision += 1;
-    if (persist && !this.sideChatClosed && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
+    if (persist && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch && !this.sideChatClosed && this.editingQueueClientId.length === 0 && this.editingMessageClientId.length === 0) {
       AppServices.instance.composerDrafts.save(this.sessionId, document, this.deviceId);
       this.syncedDraft?.committedText(this.input);
     }
@@ -11484,6 +11560,7 @@ export struct TaskPageContent {
     if (item.phase === 'waiting') return '等待任务创建后发送…';
     if (item.phase === 'connection-waiting') return '等待连接恢复后发送…';
     if (item.phase === 'previous-waiting') return '等待上一条消息发送…';
+    if (item.phase === 'workdir-missing') return this.v12String('v171_workdirMissingStatus');
     if (item.phase === 'settling') return '已发送，正在同步…';
     if (item.phase === 'editing') return '正在编辑';
     if (item.phase === 'queued' || item.phase === 'paused') {
@@ -11599,7 +11676,7 @@ export struct TaskPageContent {
       }
 
       if (item.errorText.length > 0) {
-        Text(item.errorText)
+        Text(outboxFailureText(item.errorText, (key: string): string => this.v12String(key)))
           .fontSize(uiFontSize(11))
           .fontColor($r('app.color.danger'))
           .maxLines(2)
@@ -11781,6 +11858,10 @@ export struct TaskPageContent {
             if (this.safetyStatus === 'refused') {
               TaskQueueBannerAction({ label: '换模型并重试', actionEnabled: !this.queueActionBlocked() && !this.contextRpcBusy
                 && !this.routingBusy && !this.runtimeRouteLocked(), action: () => this.chooseSafetyModel() })
+            } else if (this.queueChangeModel) {
+              TaskQueueBannerAction({ label: this.v12String('v171_changeModel'),
+                actionEnabled: !this.queueActionBlocked() && !this.contextRpcBusy && !this.routingBusy && !this.runtimeRouteLocked(),
+                action: () => this.openComposerControlPopup('model') })
             } else if (this.queueCanContinueError && !this.sessionStreaming) {
               TaskQueueBannerAction({ label: this.v12String('v131_continue'),
                 actionEnabled: !this.queueActionBlocked(), action: () => this.continueQueueError() })
@@ -11860,7 +11941,7 @@ export struct TaskPageContent {
       Column({ space: 9 }) {
         Text(this.tailPresentation()?.guidance
             ? this.agentErrorGuidanceText(this.tailPresentation()?.guidance ?? '', this.tailPresentation()?.providerId ?? '',
-              this.tailPresentation()?.text ?? '') : this.tailPresentation()?.text ?? '')
+              this.tailPresentation()?.text ?? '', this.tailPresentation()?.toolLoop) : this.tailPresentation()?.text ?? '')
           .fontSize(uiFontSize(12))
           .lineHeight(uiLineHeight(18))
           .fontColor(this.tailPresentation()?.interrupted === true
@@ -12833,6 +12914,8 @@ export struct TaskPageContent {
           GlassListDivider()
         }
         ModelPickerListRow({
+          versionWarning: versionNotice(AppServices.instance.tasks.deviceList, this.deviceId, option.agentDeviceId,
+            this.v12String('v171_remoteModelVersions')),
           modelName: option.label, contextUnverified: option.piContextUnverified, providerName: option.providerName, providerKind: modelProviderKind(option),
           remote: !!option.agentDeviceId && option.agentDeviceId !== this.deviceId,
           harness: option.pickerHarness || this.composerAgentKind(),
@@ -13419,6 +13502,15 @@ export struct TaskPageContent {
       if (!(item as RenderMessageItem).hidden) {
         if ((item as RenderMessageItem).message?.voiceCall) {
           VoiceCallHistoryCard({ record: (item as RenderMessageItem).message?.voiceCall as VoiceRecord })
+        } else if ((item as RenderMessageItem).message?.systemCardType === 'history-gap') {
+          Text(this.v12String((item as RenderMessageItem).message?.content === 'loading' ? 'v171_historyGapLoading' : 'v171_historyGapLoad'))
+            .fontSize(uiFontSize(12))
+            .fontColor($r('app.color.text_secondary'))
+            .textAlign(TextAlign.Center)
+            .width('100%')
+            .height(44)
+            .enabled((item as RenderMessageItem).message?.content !== 'loading')
+            .onClick((): void => this.loadOlder())
         } else if ((item as RenderMessageItem).message?.systemCardType === 'task-move') {
           TaskMoveDivider({ title: this.systemCardPresentation(item as RenderMessageItem).title,
             detail: this.systemCardPresentation(item as RenderMessageItem).handoffNotice })
@@ -16040,7 +16132,8 @@ export struct TaskPageContent {
     if (item.kind === 'error' && errorContent(item.message?.content).reason === 'acp-action-required') {
       Text(errorContent(item.message?.content).text).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary'))
     } else if (item.errorGuidance) {
-      Text(this.agentErrorGuidanceText(item.errorGuidance, item.errorProviderId, errorContent(item.message?.content).text))
+      Text(this.agentErrorGuidanceText(item.errorGuidance, item.errorProviderId, errorContent(item.message?.content).text,
+        errorContent(item.message?.content).toolLoop))
         .fontSize(UI_FONT_BODY)
         .fontColor($r('app.color.text_primary'))
     } else if (item.kind === 'user' && item.segments.length > 1) {
