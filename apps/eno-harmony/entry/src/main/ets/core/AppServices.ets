@@ -608,6 +608,8 @@ export class AppServices {
     this.inputQueue.attach(this.client);
     this.inputQueue.refreshSettlingHistory = (device: string, session: string): Promise<boolean> =>
       this.messages.refreshHistoryView(device, session, this.messages.historyReadLease(device, session));
+    this.messages.onSessionRunStarted = (device: string, session: string): void =>
+      this.inputQueue.refreshQueuedAtRunStart(device, session);
     this.interactions.attach(this.client);
     this.tasks.onPendingSignalChanged = (deviceId: string, sessionId: string): void => {
       this.interactions.invalidateEmptyPending(sessionId, deviceId);

@@ -215,6 +215,20 @@ class HistoryMockDlClient extends DlClient {
   }
 }
 
+class RunStartQueueClient extends HistoryMockDlClient {
+  queue: Object = [];
+  invoke(deviceId: string, options: DlInvokeOptions): Promise<Envelope> {
+    if (options.channel !== 'maker:input:get-projection') return super.invoke(deviceId, options);
+    options.preSend?.();
+    this.calls.push(options);
+    const projection: Record<string, Object> = { 'sessionId': 'session', 'pendingQueue': this.queue };
+    return Promise.resolve(historySuccess(projection));
+  }
+  queueReads(): number {
+    return this.calls.filter((call: DlInvokeOptions): boolean => call.channel === 'maker:input:get-projection').length;
+  }
+}
+
 class HistoryRetrySteps extends RemoteReadRetries {
   private nextId: number = 0;
   private pending: Map<number, () => void> = new Map();
@@ -999,6 +1013,52 @@ export default function v132HistoryTests(): void {
       expect(client.subscriptionCount).assertEqual(beforeFailure + 1);
       client.releaseReply = undefined;
       await store.closeSession('session', 'device');
+    });
+    it('reads_the_queue_once_when_the_open_task_starts_running_with_queued_messages', 0, async (): Promise<void> => {
+      const client = new RunStartQueueClient();
+      const store = new MessageStore();
+      const queue = new InputQueueStore();
+      store.attach(client);
+      queue.attach(client);
+      store.onSessionRunStarted = (device: string, session: string): void => queue.refreshQueuedAtRunStart(device, session);
+      queue.activateSession('device', 'session');
+      await store.openSession('device', 'session');
+      await historySettle();
+      const running = JSON.parse('{"sessionId":"session","phase":"running"}') as Object;
+      const done = JSON.parse('{"sessionId":"session","phase":"completed"}') as Object;
+      const token = JSON.parse('{"type":"text_delta","text":"a"}') as Object;
+      const rows = JSON.parse('[{"clientId":"q","text":"q","persistedContent":"q","model":"m","workingDir":"/w","createOpts":{},'
+        + '"chatMessage":{"role":"user","createdAt":"2026-12-31T00:00:00Z"}}]') as Object;
+      const queued: Record<string, Object> = { 'sessionId': 'session', 'pendingQueue': rows };
+      const phases = (): string => queue.getBubbles('session', 'device').map((item) => item.phase).join();
+      try {
+        store.handleSessionActivity(running, 'device');
+        await historySettle();
+        expect(client.queueReads()).assertEqual(0);
+        store.handleSessionActivity(done, 'device');
+        client.queue = rows;
+        queue.handleProjectionPush(queued, 'device');
+        store.handleMakerEvent('session', token, '', 'device');
+        store.handleMakerEvent('session', token, '', 'device');
+        store.handleSessionActivity(running, 'device');
+        await historySettle();
+        expect(store.isSessionRunning('session', 'device')).assertTrue();
+        expect(client.queueReads()).assertEqual(1);
+        expect(phases()).assertEqual('queued');
+        store.handleMakerEvent('session', token, '', 'device');
+        store.handleSessionActivity(running, 'device');
+        await historySettle();
+        expect(client.queueReads()).assertEqual(1);
+        store.handleSessionActivity(done, 'device');
+        client.queue = [];
+        store.handleSessionActivity(running, 'device');
+        await historySettle();
+        expect(client.queueReads()).assertEqual(2);
+        expect(phases().includes('queued')).assertFalse();
+      } finally {
+        queue.clearAll();
+        await store.closeSession('session', 'device');
+      }
     });
     it('settles the open task from the same complete snapshot without overriding a later turn', 0, async (): Promise<void> => {
       const client = new HistoryMockDlClient();

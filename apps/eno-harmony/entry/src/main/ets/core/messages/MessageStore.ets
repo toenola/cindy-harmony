@@ -790,6 +790,8 @@ export class MessageStore {
     };
   }
 
+  onSessionRunStarted?: (deviceId: string, sessionId: string) => void;
+
   /** 列表只关心运行边界，不订阅正文、工具和 token 级消息更新。 */
   onRunningStateChanged(listener: () => void): () => void {
     this.runningStateListeners.push(listener);
@@ -2705,6 +2707,8 @@ export class MessageStore {
       }
     }
     if (wasRunning !== running) this.notifyRunningStateChanged();
+    const deviceId = this.subscribed.get(sessionId);
+    if (running && !wasRunning && deviceId !== undefined) this.onSessionRunStarted?.(deviceId, sessionId);
   }
 
   private applyGenerationStatus(

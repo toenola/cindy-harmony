@@ -283,6 +283,9 @@ export function pendingInputPhase(failed: boolean, sending: boolean, editing: bo
   return paused ? 'paused' : 'queued';
 }
 
+export const LOCAL_SEND_STATUS_DELAY_MS = 600;
+const LOCAL_SENDS_REMEMBERED = 50;
+
 export class PendingQueueBubble {
   unsentGeneration: string = '';
   clientId: string = '';
@@ -300,7 +303,7 @@ export class PendingQueueBubble {
 
 /**
  * ArkUI 的 ForEach 会按 key 复用节点；队列气泡的 clientId 在整个发送生命周期不变，
- * 因此 key 还必须包含会改变展示的投影字段，才能让“发送中 → 队列 N”和出队后的
+ * 因此 key 还必须包含会改变展示的投影字段，才能让“发送中 → 排队中”和出队后的
  * 序号递补立即重建对应行。
  */
 export function pendingQueueBubbleRenderKey(item: PendingQueueBubble): string {
@@ -610,6 +613,25 @@ export class InputQueueStore {
   /** Allocate on the existing input-ID path before transferring an imported draft. */
   createDocumentClientId(): string { return this.nextClientId(); }
 
+  private noteLocalSend(clientId: string): void {
+    this.localSendStartedAt.delete(clientId);
+    this.localSendStartedAt.set(clientId, Date.now());
+    if (this.localSendStartedAt.size > LOCAL_SENDS_REMEMBERED) {
+      this.localSendStartedAt.delete(this.localSendStartedAt.keys().next().value as string);
+    }
+  }
+
+  localSendStatusDelay(clientId: string, now: number): number {
+    const startedAt = this.localSendStartedAt.get(clientId);
+    return startedAt === undefined ? 0 : Math.max(0, startedAt + LOCAL_SEND_STATUS_DELAY_MS - now);
+  }
+
+  refreshQueuedAtRunStart(deviceId: string, sessionId: string): void {
+    if (this.activeTargets.get(sessionId)?.deviceId !== deviceId
+      || this.getProjection(sessionId, deviceId).pendingQueue.length === 0) return;
+    void this.refresh(deviceId, sessionId);
+  }
+
   hasPersistedDocument(deviceId: string, sessionId: string, clientId: string): boolean {
     return this.outbox(deviceId).forSession(deviceId, sessionId).some((record): boolean =>
       record.item['clientId'] === clientId);
@@ -674,6 +696,7 @@ export class InputQueueStore {
   private listeners: Array<() => void> = [];
   private projections: Map<string, InputProjectionState> = new Map();
   private enqueueingClientIds: Set<string> = new Set();
+  private localSendStartedAt: Map<string, number> = new Map();
   private failedByClientId: Map<string, string> = new Map();
   /** 已从权威队列派发、等待正式 messages:created 回流的条目。 */
   private settlingBySession: Map<string, QueuedInputItem[]> = new Map();
@@ -1119,6 +1142,7 @@ export class InputQueueStore {
       item.clientId === stableClientId)) return stableClientId;
     const item = this.buildQueuedMessage(session, serialized, images, files, stableClientId);
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false, true);
+    this.noteLocalSend(item.clientId);
     this.ownInputDelivery(deviceId, session.id, item.clientId);
     this.deferredBySession.set(session.id, current.concat([item]));
     this.notify();
@@ -1994,6 +2018,7 @@ export class InputQueueStore {
     if (this.taskMoveBlocked(deviceId, session.id) || taskMoveReadOnly(session)) return '';
     const item = this.buildQueuedMessage(session, serialized, images, files, stableClientId);
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false, false, creation);
+    this.noteLocalSend(item.clientId);
     return item.clientId;
   }
 
@@ -2091,6 +2116,7 @@ export class InputQueueStore {
     }
     const item = this.buildQueuedMessage(
       session, serialized, images, files, stableClientId, planModeOverride);
+    if (!this.hasPersistedDocument(deviceId, session.id, item.clientId)) this.noteLocalSend(item.clientId);
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false);
     this.ownInputDelivery(deviceId, session.id, item.clientId);
     const delivery = this.localDeliveries.get(session.id)?.get(item.clientId);
@@ -2207,6 +2233,7 @@ export class InputQueueStore {
     item.raw['pendingUpload'] = true;
     item.raw['uploadIds'] = batch.transferIds();
     this.outbox(deviceId).put(deviceId, session.id, item.raw, false, deferred);
+    this.noteLocalSend(clientId);
     this.ownInputDelivery(deviceId, session.id, clientId);
     batch.claim();
     this.uploads.set(clientId, batch);

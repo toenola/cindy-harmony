@@ -1442,6 +1442,8 @@ export struct TaskPageContent {
   private observedClaudeRouteKey: string = '';
   private observedClaudeRoute: string = '';
   private accountUsageRefreshTimer: number = -1;
+  private localSendRevealTimer: number = -1;
+  @State private localSendHiddenIds: string[] = [];
   /** 主操作与低频会话信息分层展示，避免展开屏菜单被元信息撑成近全屏面板。 */
   @State private sharedManagementOpen: boolean = false;
   @State sessionActionProjectMode: boolean = false;
@@ -1840,6 +1842,7 @@ export struct TaskPageContent {
     this.collapseComposerSurface();
     // 恢复时 refreshItems 会按流式状态重新启动计时。
     this.stopWorkClock();
+    this.syncLocalSendReveal();
     if (this.inputQueueActivated) {
       AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId);
       this.inputQueueActivated = false;
@@ -2519,6 +2522,7 @@ export struct TaskPageContent {
       this.interactionSessionActivated = false;
     }
     this.stopWorkClock();
+    this.stopLocalSendReveal();
     for (const u of this.unsubs) {
       u();
     }
@@ -2670,11 +2674,44 @@ export struct TaskPageContent {
     return engine ? engine.name + (/^(zh|ja)/.test(lang) ? '：' : ': ') + text : text;
   }
 
+  private stopLocalSendReveal(): void {
+    if (this.localSendRevealTimer >= 0) clearTimeout(this.localSendRevealTimer);
+    this.localSendRevealTimer = -1;
+  }
+
+  private syncLocalSendReveal(): void {
+    this.stopLocalSendReveal();
+    const now = Date.now();
+    const hidden: string[] = [];
+    let delay = 0;
+    if (this.paneActive) {
+      for (const item of this.queueBubbles) {
+        const remaining = AppServices.instance.inputQueue.localSendStatusDelay(item.clientId, now);
+        if (remaining === 0) continue;
+        hidden.push(item.clientId);
+        delay = delay === 0 ? remaining : Math.min(delay, remaining);
+      }
+    }
+    if (hidden.join() !== this.localSendHiddenIds.join()) this.localSendHiddenIds = hidden;
+    if (delay > 0) {
+      this.localSendRevealTimer = setTimeout((): void => {
+        this.localSendRevealTimer = -1;
+        this.syncLocalSendReveal();
+      }, delay);
+    }
+  }
+
+  private localSendStatusHidden(item: PendingQueueBubble): boolean {
+    return item.phase !== 'failed' && item.phase !== 'unsent' && item.phase !== 'editing'
+      && !this.isCreateFailureBubble(item) && this.localSendHiddenIds.includes(item.clientId);
+  }
+
   private refreshQueueState(): void {
     const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
     const bubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
     const previousCount = this.queueBubbles.length;
     this.queueBubbles = bubbles.filter((item: PendingQueueBubble): boolean => item.phase !== 'settling');
+    this.syncLocalSendReveal();
     if (previousCount !== this.queueBubbles.length && this.sendTail.active) this.followLatestSoon();
     this.syncCloudStall();
     if (this.selectedQueueClientId && !this.queueBubbles.some((row: PendingQueueBubble): boolean =>
@@ -11444,7 +11481,7 @@ export struct TaskPageContent {
     }
     if (item.phase === 'paused') return `队列 ${item.queueIndex} · 已暂停`;
     if (item.phase === 'failed') return '发送失败';
-    return `队列 ${item.queueIndex}`;
+    return this.v12String('vh_queued');
   }
 
   private isCreateFailureBubble(item: PendingQueueBubble): boolean {
@@ -11525,6 +11562,7 @@ export struct TaskPageContent {
         Row().layoutWeight(1)
       }
       .width('100%')
+      .visibility(this.localSendStatusHidden(item) ? Visibility.Hidden : Visibility.Visible)
 
       if (item.images.length > 0 || item.files.length > 0) {
         this.userBubbleAttachments(item.images, item.files, true)
