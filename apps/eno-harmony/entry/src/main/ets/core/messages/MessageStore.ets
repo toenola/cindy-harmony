@@ -3610,7 +3610,9 @@ export class MessageStore {
         // authority fence：设备身份不符的实时帧一律丢弃，不更新窗口、缓存归属或订阅状态。
         // 快速 A → B → A 切换时，B 的迟到 push 不得写进 A 的窗口。
         if (!this.acceptDeviceScopedSessionEvent(sessionId, deviceId)) return;
-        this.noteSessionPush(deviceId, sessionId);
+        if (channel === 'local-db:messages:created' || channel === 'local-db:messages:deleted') {
+          this.noteSessionPush(deviceId, sessionId);
+        }
       }
     }
     switch (channel) {

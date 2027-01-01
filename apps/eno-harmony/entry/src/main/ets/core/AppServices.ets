@@ -2448,7 +2448,13 @@ export class AppServices {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));
     }
     const pushedSession = readStr(recordOrEmpty(payload), 'sessionId');
-    if (pushedSession) this.messages.noteSessionPush(deviceId, pushedSession);
+    if (pushedSession && (this.isSharedTaskPeer(deviceId) || channel === 'maker:event'
+      || channel === 'maker:status-changed' || channel === 'maker:input:projection'
+      || channel === 'maker:interaction-request' || channel === 'maker:interaction-dismissed'
+      || channel === 'maker:history-work-patch' || channel === 'maker:history-view-changed'
+      || channel === 'maker:goal:status-changed')) {
+      this.messages.noteSessionPush(deviceId, pushedSession);
+    }
     switch (channel) {
       case DRAFT_CHANGED:
         if (this.composerDraftConnection(deviceId)) this.composerDraftSync.receive(deviceId, payload);

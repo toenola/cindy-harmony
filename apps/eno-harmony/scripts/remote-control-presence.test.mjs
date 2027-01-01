@@ -1752,13 +1752,19 @@ test('reopening one device restores its list once and leaves other subscriptions
  assert.deepEqual([...subscriptions.sessionSubscribedDevices],['b'])
 })
 
+function taskPushReceiver(messages){
+  const {Receiver}=build(paths.map(path=>clean(read(path))).join('\n')+'\nclass Receiver {\n'+methods(appPath,['dispatchPush'])+'\n}',
+    {PROJECT_ALIASES_CHANGED:'project-alias',DRAFT_CHANGED:'draft'},'Receiver')
+  return Object.assign(new Receiver(),{messages,acceptTaskReadActivity:()=>true,tasks:{handleSessionsPush(){}},
+    isSharedTaskPeer:()=>false,inputQueue:{handleProjectionPush(){}}})
+}
+
 test('only pushes for the accepted session on the right computer stop silence recovery',async t=>{
  t.mock.timers.enable({apis:['setTimeout']})
  const {messages,open,close,calls}=paneStores()
  await open('pane')
- const bound=extract(appPath,'    const pushedSession =','    switch (channel)')
- const incoming=Function('deviceId','payload','readStr','recordOrEmpty',stripTypeScriptTypes(bound))
- const push=(pc,id)=>incoming.call({messages},pc,{sessionId:id},(value,key)=>value[key],v=>v)
+ const receiver=taskPushReceiver(messages)
+ const push=(pc,id)=>receiver.dispatchPush(pc,'maker:input:projection',{sessionId:id,pendingQueue:[]})
  messages.inputAccepted('pc','task')
  push('other','task')
  push('pc','other')
@@ -1801,4 +1807,90 @@ test('reopened and silently lost task subscriptions restore both unanswered ques
   assert.deepEqual(reads,[['pc','projection','task'],['pc','maker:get-pending-interactions','task']])
   await close('pane')
  }
+})
+
+test('D1 keeps the main connection online while missed delivery and edited offline input recover without a task push',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const run=await reviewedQueue('unknown')
+  const {messages,calls,disconnect}=paneStores()
+  const device='a',id=run.session.id,inputQueue=run.queue
+  const accepted=[],healed=[],topics=[]
+  const subscribe=messages.client.subscribe
+  messages.client.subscribe=async(peer,names)=>{topics.push(...names);await subscribe(peer,names)}
+  messages.healSessionHistory=async(peer,session)=>{healed.push([peer,session])}
+  const bind=extract(appPath,'this.inputQueue.onInputAccepted(', '    this.interactions.setLinkOpener')
+  Function(stripTypeScriptTypes(bind)).call({messages,inputQueue,unarchiveAfterSend(){},newSessionCreations:{noteInputAccepted(){}}})
+  const late=Promise.withResolvers()
+  let stale
+  inputQueue.onInputAccepted((peer,session,key)=>{
+    accepted.push(key)
+    if(key==='first'){
+      run.holdRead(late.promise)
+      stale=inputQueue.refresh(peer,session)
+    }
+  })
+  messages.refreshInputProjection=(peer,session)=>inputQueue.refresh(peer,session)
+  await messages.openSession(device,id,'pane')
+  inputQueue.activateSession(device,id,'pane')
+  t.after(async()=>{inputQueue.clearAll();await messages.closeSession(id,device,'pane')})
+  await inputQueue.refresh(device,id)
+  disconnect()
+  const pending=Promise.withResolvers()
+  run.holdNextSend(pending.promise)
+  const first=inputQueue.enqueueText(device,run.session,'first',[],'first')
+  await new Promise(setImmediate)
+  pending.reject(new DlError('INVOKE_TIMEOUT','invoke timeout',true))
+  await assert.rejects(first)
+  run.holdNextSend(undefined)
+  assert.equal(inputQueue.getBubbles(id,device)[0].phase,'failed')
+  run.offline()
+  for(const key of ['second','third'])await inputQueue.enqueueText(device,run.session,key,[],key)
+  const lease=new QueueEditLease('lease')
+  await inputQueue.setEditLock(device,id,'second',true,lease)
+  await inputQueue.updateDocument(device,id,'second',Object.assign(new SerializedComposerDocument(),{text:'edited'}),[],[])
+  await inputQueue.setEditLock(device,id,'second',false,lease)
+  await inputQueue.confirmPendingDeletion(inputQueue.describePendingDeletion(device,id,'third'),()=>true)
+  await run.recover()
+  assert.deepEqual(run.sentText,['first','edited'])
+  assert.deepEqual(accepted,['first','second'])
+  late.resolve()
+  assert.equal(await stale,false)
+  assert.equal(inputQueue.getBubbles(id,device).find(row=>row.clientId==='second')?.phase,'queued')
+  assert.equal(messages.subscriptionAckedSessions.has(id),true)
+  assert.deepEqual(calls,['subscribe'])
+  const reads=run.reads()
+  run.setProjection([])
+  t.mock.timers.tick(9999)
+  await new Promise(setImmediate)
+  assert.deepEqual(topics,['session:'+id])
+  t.mock.timers.tick(1)
+  await new Promise(setImmediate)
+  assert.deepEqual(topics,['session:'+id,'session:'+id])
+  assert.deepEqual(healed,[[device,id]])
+  assert.equal(run.reads(),reads+1)
+  assert.deepEqual(inputQueue.getProjection(id,device).pendingQueue,[])
+  t.mock.timers.tick(120000)
+  await new Promise(setImmediate)
+  assert.deepEqual(calls,['subscribe','subscribe'])
+  assert.deepEqual(run.writes,['first','first','second'])
+})
+
+test('a sessions list activity after acceptance cannot prove that the individual task subscription survived',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {messages,open,close,calls,disconnect}=paneStores()
+  const receiver=taskPushReceiver(messages)
+  await open('pane')
+  disconnect()
+  messages.inputAccepted('pc','task')
+  receiver.dispatchPush('pc','local-db:sessions:activity',{sessionId:'task',phase:'running'})
+  assert.equal(messages.isSessionRunning('task','pc'),true)
+  t.mock.timers.tick(10000)
+  await new Promise(setImmediate)
+  assert.deepEqual(calls,['subscribe','subscribe'])
+  messages.inputAccepted('pc','task')
+  receiver.dispatchPush('pc','maker:input:projection',{sessionId:'task',pendingQueue:[]})
+  t.mock.timers.tick(10000)
+  await new Promise(setImmediate)
+  assert.deepEqual(calls,['subscribe','subscribe'])
+  await close('pane')
 })
