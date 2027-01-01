@@ -2750,8 +2750,9 @@ export struct TaskPageContent {
     this.loadTurnChanges();
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
-    if (row) void this.loadComposerCapabilities();
-    else void this.loadMissingSession();
+    if (!row || (row.source === 'bot' && (!row.agentKind || !row.permissionMode)
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId))) void this.loadMissingSession();
+    else void this.loadComposerCapabilities();
     if (this.paneResumePending) this.resumeResidentSession();
     else this.beginInitialLoad();
   }
@@ -2766,20 +2767,24 @@ export struct TaskPageContent {
 
   private async loadMissingSession(retry: boolean = false): Promise<void> {
     const app = AppServices.instance;
-    if (!this.paneActive || !this.sessionSyncStarted || this.session()) return;
+    if (!this.paneActive || !this.sessionSyncStarted) return;
+    const seed = this.session();
+    if (seed && (seed.source !== 'bot' || (seed.agentKind && seed.permissionMode))) return;
     if (app.isSharedTaskPeer(this.deviceId)) {
+      if (seed) return;
       void this.loadComposerCapabilities();
       return;
     }
     if (!app.hasDeviceLink(this.deviceId)) return;
     const lifecycle = this.pageLifecycleGeneration;
-    const scope = JSON.stringify([lifecycle, this.deviceId, this.sessionId, app.client.connectionIdentity(this.deviceId)]);
+    const scope = JSON.stringify([lifecycle, this.deviceId, this.sessionId, seed ? 'bot' : app.client.connectionIdentity(this.deviceId)]);
     if (this.metadataReadScope === scope) return;
     this.metadataReadScope = scope;
     this.metadataRetryAfter = -1;
     const revision = app.tasks.completedSessionLoad(this.deviceId);
-    const row = await app.tasks.loadSession(this.deviceId, this.sessionId);
+    const row = await app.tasks.loadSession(this.deviceId, this.sessionId, seed ? 'bot' : '');
     if (!this.isCurrentPageLifecycle(lifecycle) || scope !== this.metadataReadScope) return;
+    if (seed && !row) return;
     void this.loadComposerCapabilities();
     if (row) {
       this.syncSessionTitle();
@@ -3369,12 +3374,14 @@ export struct TaskPageContent {
 
   /** 新主机用 planMode.supported；旧主机以 permissionModes 含 plan 兼容。 */
   private async loadComposerCapabilities(): Promise<void> {
+    const session = this.session();
+    if (session?.source === 'bot' && (!session.agentKind || !session.permissionMode)
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId)) return;
     void this.loadForkCapability();
     void this.loadSideChats(true);
     const generation = ++this.composerCapabilitiesGeneration;
     this.modelCapabilityReads.clear();
     const owner = AppServices.instance.moduleScope;
-    const session = this.session();
     if (session === undefined) {
       if (generation === this.composerCapabilitiesGeneration) this.composerToolbarReady = true;
       return;

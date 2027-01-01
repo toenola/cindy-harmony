@@ -4029,17 +4029,6 @@ struct TaskListPage {
     this.openSession(entry);
     this.acknowledgeDone(row);
     hilog.info(0, 'CindyCompanionPerf', 'open_selected ms=%{public}d', Date.now() - start);
-    if (this.teammateAvatarOnline(row)) {
-      // Existing metadata read is advisory. List snapshot revisions or peer
-      // failure must not delay the tap or assign the selection again.
-      void services.openLink(row.deviceId).then((): Promise<RemoteSession | undefined> => {
-        if (epoch !== services.auth.sessionEpoch || !this.teammateDeviceOnline(row.deviceId)) return Promise.resolve(undefined);
-        return services.tasks.loadSession(row.deviceId, row.session.id, 'bot');
-      }).then((session: RemoteSession | undefined): void => {
-        hilog.info(0, 'CindyCompanionPerf', 'open_metadata result=%{public}s ms=%{public}d',
-          session === undefined ? 'unavailable_or_stale' : 'verified', Date.now() - start);
-      }).catch((): void => { hilog.info(0, 'CindyCompanionPerf', 'open_metadata link_unavailable'); });
-    }
   }
 
   private threadsAvailable(row: TeammateRosterEntry): boolean {

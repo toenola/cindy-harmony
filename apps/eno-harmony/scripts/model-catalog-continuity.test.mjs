@@ -8,7 +8,7 @@ import test from 'node:test'
 const root = new URL('../entry/src/main/ets/', import.meta.url)
 const leaseSource = readFileSync(new URL('core/tasks/CatalogDisplayLease.ets', root), 'utf8')
 const pageSource = readFileSync(new URL('pages/TaskPage.ets', root), 'utf8')
-const methods = ['loadComposerCapabilities', 'clearCapabilityDisplay', 'clearProviderDisplay', 'retireCatalogs', 'markCatalogOffline', 'catalogTimedOut'].map(name => {
+const methods = ['startSessionSyncOnce','loadMissingSession','retryMissingSession','effectivePermissionMode','loadComposerCapabilities', 'clearCapabilityDisplay', 'clearProviderDisplay', 'retireCatalogs', 'markCatalogOffline', 'catalogTimedOut'].map(name => {
   const start = pageSource.search(new RegExp('  private (?:async )?' + name + '\\('))
   assert.notEqual(start, -1, name)
   return pageSource.slice(start, pageSource.indexOf('\n  }', start) + 4)
@@ -213,4 +213,34 @@ test('pushed share invalidations coalesce and refresh only the foreground sessio
   app.appInForeground = false
   await flush()
   assert.equal(reads, 1)
+})
+
+for(const mode of ['roster','cached','leave','offline','failed'])test('companion controls use verified session metadata: '+mode,async()=>{
+ const {app,page:p,display}=setup()
+ const full={id:'s',source:'bot',agentKind:'claude-code',model:'m',permissionMode:'bypassPermissions'}
+ let row=mode==='cached'?full:{id:'s',source:'bot',agentKind:'',permissionMode:''}
+ let linked=mode!=='offline'
+ const pending=Promise.withResolvers(),reads=[],kinds=[]
+ Object.assign(app,{client:{connectionIdentity:()=>'link'},isSharedTaskPeer:()=>false,hasDeviceLink:()=>linked,
+  inputQueue:{activateSession(){},refreshThenPumpConnection(){}},goals:{refresh(){}},interactions:{activateSession(){},refreshPending(){}},
+  tasks:{completedSessionLoad:()=>0,async loadSession(...args){reads.push(args);await pending.promise;if(mode==='failed')return;return row=full}}})
+ Object.assign(p,{session:()=>row,sessionId:'s',paneActive:true,paneAccountEpoch:1,pageLifecycleGeneration:1,
+  beginInitialLoad(){},loadTurnChanges(){},syncSessionTitle(){},isCurrentPageLifecycle:g=>p.pageLifecycleGeneration===g,
+  agentKindForCapability:s=>s.agentKind,invokeContextRpc:async(_,args)=>{kinds.push(args[0]);return args[0]?{...display,supportsSessionAgentSwitch:true}:undefined}})
+ p.startSessionSyncOnce()
+ if(mode==='offline'){assert.deepEqual(reads,[]);linked=true}
+ if(mode!=='cached'){
+  assert.deepEqual(kinds,[])
+  assert.equal(p.effectivePermissionMode(),'')
+  void p.loadMissingSession()
+  if(mode==='leave'){p.pageLifecycleGeneration++;p.paneActive=false}
+ }
+ pending.resolve()
+ await new Promise(setImmediate)
+ await p.loadMissingSession()
+ assert.equal(reads.length,mode==='cached'?0:1)
+ if(mode==='leave'||mode==='failed')return assert.deepEqual(kinds,[])
+ assert.deepEqual(kinds,['claude-code'])
+ assert.deepEqual([p.composerToolbarReady,p.effectivePermissionMode(),p.permissionOptions,p.modelOptions,p.sessionAgentSwitchSupported],
+  [true,'bypassPermissions',['ask'],['m'],true])
 })

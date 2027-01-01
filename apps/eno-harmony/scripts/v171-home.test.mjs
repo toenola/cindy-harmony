@@ -605,3 +605,24 @@ test('resident panel reports and teardown wait until home rendering ends and ign
  await Promise.resolve()
  assert.equal(home.expandedAuxByPane.has('pane'),false)
 })
+
+test('drawer keeps verified companion details and leaves the single metadata read to the opened page',async()=>{
+ const {parseTeammateRoster}=build(read('core/tasks/TeammateRoster'),'parseTeammateRoster',rosterScope)
+ const rows=parseTeammateRoster({items:['a','b'].map(id=>({ref:{id,collectionId:'teammates',kind:'bot'},
+  links:[{rel:'conversation',target:{kind:'session',sessionId:id}}],display:{title:id}}))},'pc')
+ const tasks=page('core/tasks/TaskStore',['seedTeammateSession','findSessionById','rememberBotSession'])
+ const cached={...rows[1].session,agentKind:'codex',permissionMode:'bypassPermissions'}
+ const opened=[],reads=[]
+ Object.assign(tasks,{devices:new Map([['pc',{remoteControlEnabled:true}]]),sessionsByDevice:new Map(),
+  botSessionDetails:new Map([['pc',new Map([['b',cached]])]]),notify(){},loadSession:async(_,id)=>reads.push(id)})
+ const app={tasks,auth:{sessionEpoch:1},taskAccountTransition:{active:false},teammateRoster:{expectVisible(){}},openLink:async()=>{}}
+ const p=page('pages/TaskListPage',['openTeammate'],{AppServices:{instance:app},hilog:{info(){}},homeTeammateTask:(_,s)=>s})
+ Object.assign(p,{pageActive:true,visibleTeammateByKey:new Set(['a','b']),teammateKey:r=>r.id,entrySelected:()=>false,
+  teammateAvatarOnline:()=>true,teammateDeviceOnline:()=>true,openSession:s=>opened.push(s),acknowledgeDone(){}})
+ for(const row of rows)p.openTeammate(row)
+ await new Promise(setImmediate)
+ assert.deepEqual(opened,[rows[0].session,cached])
+ assert.equal(!!opened[0].agentKind,false)
+ assert.equal(!!opened[0].permissionMode,false)
+ assert.deepEqual(reads,[])
+})
