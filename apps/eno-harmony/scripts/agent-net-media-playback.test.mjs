@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
+import { attachmentPreviewKind } from '../entry/src/main/ets/core/chat/groupCards.js';
 
 const read = path => readFileSync(new URL('../entry/src/main/ets/' + path + '.ets', import.meta.url), 'utf8');
 const ets = path => read(path).replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, '');
@@ -164,8 +165,8 @@ test('media over the Agent-Net limit is explained in tool results, group chats a
   await tool.page.openToolMedia(clip);
   assert.deepEqual(tool.toasts, ['v170_agent_net_file_limit']);
 
-  const { Home } = Function('harmonyV12String', stripTypeScriptTypes(ets('core/files/InlineFile') + '\nclass Home {'
-    + method(read('components/HomeModulePanel'), 'previewHost') + '}') + '\nreturn { Home };')((_, key) => key);
+  const { Home } = Function('attachmentPreviewKind', 'harmonyV12String', stripTypeScriptTypes(ets('core/files/InlineFile') + '\nclass Home {'
+    + method(read('components/HomeModulePanel'), 'previewHost') + '}') + '\nreturn { Home };')(attachmentPreviewKind, (_, key) => key);
   const home = Object.assign(new Home(), { alive: true, generation: 1, mediaScope: () => 'me', hostMedia: { resolve: tooLarge },
     copy: key => key, getUIContext: () => ({ getHostContext: () => undefined }) });
   await home.previewHost('pc', 'cindy-media://clip', 'clip.mp4', 'video/mp4');

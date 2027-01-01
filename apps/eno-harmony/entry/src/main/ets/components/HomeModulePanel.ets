@@ -199,22 +199,24 @@ export struct HomeModulePanel {
     const generation = this.generation;
     const owner = this.mediaScope();
     const current = (): boolean => this.alive && generation === this.generation && !!owner && owner === this.mediaScope();
+    let saving = save;
     try {
       const media = await AppServices.instance.cloudChat.api?.media(room, id);
       if (!current()) return;
+      const kind = media ? attachmentPreviewKind(media.name, media.type) : '';
+      saving = save || kind === 'file';
       if (!media?.url) {
-        if (save) this.saveFailure();
+        if (saving) this.saveFailure();
         return;
       }
-      const kind = attachmentPreviewKind(media.name, media.type);
-      if (save || kind === 'file') {
+      if (saving) {
         await this.exportAttachment(media.url, media.name, current);
         return;
       }
       await this.openResolvedMedia(kind, media.url, media.type, owner, media.name);
     } catch (error) {
       if (!current()) return;
-      if (save) this.saveFailure(error as Error);
+      if (saving) this.saveFailure(error as Error);
       else this.error = this.copy('unavailable');
     }
   }
@@ -225,19 +227,20 @@ export struct HomeModulePanel {
   private async previewHost(device: string, reference: string, name: string, mime: string, save: boolean = false): Promise<void> {
     const generation = this.generation, owner = this.mediaScope(), resolver = this.hostMedia;
     if (!owner) return;
+    const kind = attachmentPreviewKind(name, mime);
+    const saving = save || kind === 'file';
     if (!resolver) {
-      if (save) this.saveFailure();
+      if (saving) this.saveFailure();
       return;
     }
     const current = (): boolean => this.alive && generation === this.generation && owner === this.mediaScope();
     try {
       const source = await resolver.resolve(device, reference, false); if (!current()) return;
-      const kind = attachmentPreviewKind(name, mime);
-      if (save || kind === 'file') await this.exportAttachment(source, name, current);
+      if (saving) await this.exportAttachment(source, name, current);
       else await this.openResolvedMedia(kind, source, mime, owner, name);
     } catch (error) {
       if (!current()) return;
-      if (save) this.saveFailure(error as Error);
+      if (saving) this.saveFailure(error as Error);
       else this.error = error instanceof Error && exceedsAgentNetFileLimit(error.message)
         ? harmonyV12String(this.getUIContext().getHostContext(), 'v170_agent_net_file_limit') : this.copy('unavailable');
     }

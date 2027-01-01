@@ -307,3 +307,65 @@ test('shared names strip direction overrides and keep complete UTF8 characters a
  assert.ok(names[1].endsWith(' (2).pdf'))
  for(const value of names)assert.ok(Buffer.byteLength(value)<=255&&!value.includes('�')&&value.isWellFormed())
 })
+
+test('unchanged subagent output gets a new render key once when running ends',()=>{
+ const lines=read('components/SubagentConversationPanel').split('\n')
+ const row={id:'1',content:'diagram'}
+ for(const [marker,arg] of [['}, (row: SubagentConversationRow)',row],['ForEach(!this.child && this.state.result',row.content],['ForEach(this.state.system',row],['ForEach(this.chosen()?.output',row.content]]){
+  const line=lines.find(line=>line.includes(marker))
+  assert.ok(line,marker)
+  const key=Function('row','entry','text','return '+line.slice(line.lastIndexOf('=> ')+3,-1))
+  const state={running:true}
+  const render=()=>key.call({state},arg,arg,arg)
+  const first=render()
+  assert.equal(render(),first)
+  state.running=false
+  const last=render()
+  assert.notEqual(last,first,marker)
+  assert.equal(render(),last)
+ }
+})
+
+test('directory change during an interrupted read lists the new path when the old read settles',async()=>{
+ const calls=[]
+ let release
+ const browser=page('pages/files/WorkdirBrowser',['go','reload'],{AppServices:{instance:{}},workdirListRequest:(_,path)=>({path}),workdirEntries:()=>[]})
+ Object.assign(browser,{path:'a',current:()=>true,foreground:true,ignoredReady:true,cache:new Map(),thumbVisible:new Set(),
+  readFence:{capture:(path,get)=>()=>path===get()},call:({path})=>{
+   calls.push(path)
+   return path==='a'?new Promise(resolve=>release=resolve):Promise.resolve([])
+  }})
+ const pending=browser.reload()
+ browser.current=()=>browser.path==='a'
+ browser.go('b')
+ browser.current=()=>true
+ release([])
+ await pending
+ assert.deepEqual(calls,['a','b'])
+})
+
+test('ignored preference completion while access is unavailable does not block a later reload',async()=>{
+ const browser=page('pages/files/WorkdirBrowser',['restoreIgnoredPreference','reload'],{getContext:()=>({}),workdirPreferences:{restoreShowIgnored:async()=>false}})
+ Object.assign(browser,{active:true,current:()=>false,ignoredReady:false})
+ await browser.restoreIgnoredPreference()
+ assert.equal(browser.ignoredReady,true)
+})
+
+test('long dotted titles without an extension leave space for duplicate numbering',()=>{
+ const {distinctShareNames}=build(read('core/messages/DeliveredFiles'),'distinctShareNames')
+ const name='1. '+'文'.repeat(120)
+ assert.deepEqual(distinctShareNames([{name},{name}]),['1. '+'文'.repeat(84),'1. '+'文'.repeat(82)+' (2)'])
+})
+
+test('opening ordinary cloud and hosted group files reports failed saves without a separate save action',async()=>{
+ const notices=[]
+ const panel=page('components/HomeModulePanel',['preview','previewHost','saveFailure'],{
+  AppServices:{instance:{cloudChat:{api:{media:async()=>({url:'url',name:'a.zip'})}}}},attachmentPreviewKind:()=> 'file',
+  uiToast:(_,text)=>notices.push(text),$r:key=>key,exceedsAgentNetFileLimit:()=>false
+ })
+ Object.assign(panel,{alive:true,mediaScope:()=> 'u',copy:key=>key,getUIContext:()=>({}),
+  hostMedia:{resolve:async()=> 'url'},exportAttachment:async()=>{throw Error('io')}})
+ await panel.preview('room','file')
+ await panel.previewHost('pc','file','a.zip','')
+ assert.deepEqual(notices,['app.string.vh_failed','app.string.vh_failed'])
+})

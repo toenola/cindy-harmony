@@ -370,7 +370,7 @@ export struct WorkdirBrowser {
     } catch (_error) {
       // Use the normal hidden listing when preferences or capability lookup fail.
     } finally {
-      if (this.current()) { this.ignoredReady = true; this.reload(); }
+      if (this.active) { this.ignoredReady = true; this.reload(); }
     }
   }
 
@@ -447,7 +447,7 @@ export struct WorkdirBrowser {
       })
       .finally((): void => {
         this.loading = false;
-        if (this.watchDirty && this.current()) { this.watchDirty = false; void this.reload(); }
+        if (this.current() && (this.watchDirty || path !== this.path)) { this.watchDirty = false; void this.reload(); }
       });
   }
 

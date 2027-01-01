@@ -118,10 +118,13 @@ export function safeShareName(value: string, suffix: string = ''): string {
     }
     return part.slice(0, end);
   };
-  if (fit(tail) !== tail) throw new Error('INVALID_FILE_NAME');
-  const prefix = fit(base);
-  if (!prefix) throw new Error('INVALID_FILE_NAME');
-  return prefix + tail;
+  if (fit(tail) === tail) {
+    const prefix = fit(base);
+    if (prefix) return prefix + tail;
+  }
+  remaining = 255;
+  fit(suffix);
+  return fit(original) + suffix;
 }
 
 export function distinctShareNames(files: DeliveredFile[]): string[] {

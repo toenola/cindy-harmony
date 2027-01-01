@@ -160,7 +160,7 @@ export struct SubagentConversationPanel {
         if (this.provider === 'pi' && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
           this.controls()
           if (this.chosen()?.task) { this.prose(this.chosen()?.task ?? '', true) }
-          if (this.chosen()?.output) { this.prose(this.chosen()?.output ?? '') }
+          ForEach(this.chosen()?.output ? [this.chosen()?.output ?? ''] : [], (text: string) => { this.prose(text) }, (text: string) => JSON.stringify([text, this.state.running]))
         }
         ForEach(!this.child && this.state.assignment ? [this.state.assignment] : [], (text: string) => { this.prose(text, true) }, (text: string) => text)
         ForEach(this.visibleRows(), (row: SubagentConversationRow) => {
@@ -180,8 +180,8 @@ export struct SubagentConversationPanel {
               }
             }.width('100%')
           }
-        }, (row: SubagentConversationRow) => JSON.stringify([row.id, row.content, row.input, row.result, row.isError, row.done, row.childTitle]))
-        ForEach(!this.child && this.state.result ? [this.state.result] : [], (text: string) => { this.prose(text) }, (text: string) => text)
+        }, (row: SubagentConversationRow) => JSON.stringify([row.id, row.content, row.input, row.result, row.isError, row.done, row.childTitle, this.state.running]))
+        ForEach(!this.child && this.state.result ? [this.state.result] : [], (text: string) => { this.prose(text) }, (text: string) => JSON.stringify([text, this.state.running]))
         if (this.state.hasMore) {
           UiActionButton({ label: $r('app.string.v142_subagent_more'), actionEnabled: !this.state.loading,
             onAction: () => { void this.store?.refresh(); } })
@@ -190,7 +190,7 @@ export struct SubagentConversationPanel {
           UiListRow({ label: $r('app.string.v142_subagent_technical'), switchValue: this.technical,
             onRowClick: () => { this.technical = !this.technical; } })
           if (this.technical) {
-            ForEach(this.state.system, (entry: SubagentEntry) => { this.prose(entry.content) }, (entry: SubagentEntry) => entry.id + entry.content)
+            ForEach(this.state.system, (entry: SubagentEntry) => { this.prose(entry.content) }, (entry: SubagentEntry) => JSON.stringify([entry.id, entry.content, this.state.running]))
           }
         }
       }
