@@ -889,6 +889,7 @@ export struct TaskPageContent {
   onSideList?: (rows: RemoteSession[], supportsId: boolean) => void;
   onShowSide?: (id: string, supportsId?: boolean) => void;
   onCloseSide?: (id: string) => void;
+  @Prop routePage: boolean = false;
   @Prop standaloneDetail: boolean = false;
   @Prop splitConversationPane: boolean = false;
   @Prop paneSurface: Resource = $r('app.color.task_detail_surface');
@@ -1800,8 +1801,7 @@ export struct TaskPageContent {
       this.incomingHandoff = false; this.incomingImportBusy = false;
       if (!this.incomingDraftRestored) this.restoreComposerDraft(); else {
         this.resumeQueueEdit();
-        this.updateDraftSync();
-        void this.consumeIncomingShare();
+        void this.reloadRouteDraft().then((): void => { if (this.paneActive) void this.consumeIncomingShare(); });
       }
       return;
     }
@@ -5914,7 +5914,7 @@ export struct TaskPageContent {
     const result = await AppServices.instance.newSessionCreations.deleteFailedCreation(deviceId, sessionId);
     if (!this.isCurrentPageLifecycle(lifecycle) || sessionId !== this.sessionId) return;
     if (result === 'confirmed') {
-      if (!this.isEmbedded()) this.leaveDetailPage();
+      if (this.routePage || !this.isEmbedded()) this.leaveDetailPage();
     } else if (result === 'rejected' || result === 'unknown') {
       uiToast(this.getUIContext(), this.v12String('v143_ui_creation_delete_failed'));
     }
@@ -8569,7 +8569,7 @@ export struct TaskPageContent {
     const scope = this.presentationScope();
     this.companionOpenAfterSettings = (): void => {
       if (!this.isCurrentPresentationScope(scope)) return;
-      if (!this.isEmbedded()) this.leaveDetailPage();
+      if (this.routePage || !this.isEmbedded()) this.leaveDetailPage();
       else this.onCompanionDeleted?.();
     };
     this.closeSessionActions();
@@ -9094,6 +9094,53 @@ export struct TaskPageContent {
     }).catch((): void => {
       if (this.isCurrentPageLifecycle(lifecycle)) { this.incomingBlocked = true; this.error = this.v12String('incoming_share_failed'); }
     });
+  }
+
+  private canReloadRouteDraft(): boolean {
+    return this.detailMounted && this.paneActive && this.incomingDraftRestored && !this.editingQueueClientId &&
+      !this.editingMessageClientId && !this.incomingImportBusy && !this.incomingHandoff && this.incomingDelivery === null &&
+      !this.isCreationBlockingRemoteOps() && !this.sending && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch;
+  }
+
+  async reloadRouteDraft(): Promise<void> {
+    const app = AppServices.instance;
+    if (!this.detailMounted || !this.paneActive || !this.incomingDraftRestored) return;
+    if (this.syncedDraft && app.composerDraftSync.owns(this.syncedDraft)) return;
+    this.closeDraftSync();
+    const lifecycle = this.pageLifecycleGeneration;
+    const generation = ++this.composerDraftGeneration;
+    const revision = this.composerInputRevision;
+    const owner = this.attachmentDraftOwner;
+    const current = (): boolean => this.isCurrentPageLifecycle(lifecycle) && generation === this.composerDraftGeneration &&
+      owner === this.currentAttachmentDraftOwner();
+    try {
+      if (!this.canReloadRouteDraft()) return;
+      const document = await app.composerDrafts.read(this.sessionId, this.deviceId);
+      if (!current() || !this.canReloadRouteDraft() || revision !== this.composerInputRevision) return;
+      this.setComposerDocument(document ?? emptyComposerDocument(), false);
+      const images = this.imageQueue.images;
+      const files = this.fileQueue.files;
+      if (this.imageQueue.hasUploading() || this.fileQueue.hasUploading() || this.fileQueue.hasDeferredFiles()) return;
+      const tray = await app.composerAttachmentDrafts.read(owner, this.deviceId, this.sessionId);
+      if (!current() || !this.canReloadRouteDraft() || images !== this.imageQueue.images || files !== this.fileQueue.files) return;
+      this.attachmentDraftHydrated = false;
+      this.imageQueue.swapTray([]);
+      this.fileQueue.swapTray([]);
+      this.imageQueue.restoreReady(tray.images);
+      this.fileQueue.restoreReady(tray.files);
+      this.attachmentDraftHydrated = true;
+    } catch (_) {
+      if (current()) this.error = this.v12String('incoming_share_failed');
+    } finally {
+      if (current()) this.updateDraftSync();
+    }
+  }
+
+  finishWorkspaceVoice(open: () => void): boolean {
+    if (this.voiceAskId || !this.voiceRun.active()) return false;
+    this.afterVoiceInsert = open;
+    if (this.voicePhase === VoicePhase.Preparing || this.voicePhase === VoicePhase.Listening) this.voiceRun.stop();
+    return true;
   }
 
   private closeDraftSync(): void {
@@ -11610,7 +11657,7 @@ export struct TaskPageContent {
     if (this.showListToggle) {
       UiIconButton({ glyph: $r('sys.symbol.open_sidebar'), label: this.v12String('v134_pane_list_expand'),
         floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => this.onDetailBack?.() })
-    } else if (this.compactDetail || (this.standaloneDetail && this.onDetailBack !== undefined)) {
+    } else if (this.compactDetail || this.routePage || (this.standaloneDetail && this.onDetailBack !== undefined)) {
       this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true, () => {
         if (this.dismissActiveComposerPicker()) return;
         this.collapseComposerSurface();
@@ -18992,7 +19039,7 @@ export struct TaskPageContent {
       return false;
     }
     this.closeSessionActions();
-    if (leaveDetail && !this.isEmbedded()) this.leaveDetailPage();
+    if (leaveDetail && (this.routePage || !this.isEmbedded())) this.leaveDetailPage();
     return true;
   }
 
@@ -20534,7 +20581,10 @@ struct TaskPage {
   @State routeDevice: string = '';
   @State private voicePageVisible: boolean = true;
 
-  onPageShow(): void { this.voicePageVisible = true; }
+  onPageShow(): void {
+    this.keyboardAvoidance.hold(this.getUIContext());
+    this.voicePageVisible = true;
+  }
   onPageHide(): void { this.voicePageVisible = false; }
   @State routeSession: string = '';
   @State routeMessage: string = '';
@@ -20822,6 +20872,7 @@ export struct OrcaTaskDetail {
   @Prop paneMessageRevision: number = 0;
   @Prop archiveSelected: boolean = true;
   @Prop archiveUndoInList: boolean = false;
+  @Prop @Watch('routeShown') routeVisit: number = 0;
   @Prop @Watch('activationChanged') paneActive: boolean = true;
   @Prop paneComposerBottomInset: number = 16;
   @Prop paneKeyboardInset: number = 0;
@@ -21050,6 +21101,14 @@ export struct OrcaTaskDetail {
     this.selected = [];
     this.loadState = '';
     if (this.mounted && !this.updateRole()) void this.refreshWorkers();
+  }
+
+  private routeShown(): void {
+    if (!this.paneActive) return;
+    void this.leadContent?.reloadRouteDraft();
+    void this.partnerContent?.reloadRouteDraft();
+    void this.workerContent?.reloadRouteDraft();
+    void this.sideContent?.reloadRouteDraft();
   }
 
   private activationChanged(): void {
@@ -21679,11 +21738,16 @@ export struct OrcaTaskDetail {
   private openWorkspaceTask(): void {
     const target = this.workspaceTarget();
     if (!target) return;
-    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true,
-      deviceId: target.deviceId, sessionId: target.sessionId,
-    } }).catch(() => {
-      if (this.mounted) uiToast(this.getUIContext(), this.label('v142_task_source_unavailable'));
-    });
+    const open = (): void => {
+      const selected = this.workspaceTarget();
+      if (selected?.deviceId !== target.deviceId || selected.sessionId !== target.sessionId) return;
+      void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true,
+        deviceId: target.deviceId, sessionId: target.sessionId,
+      } }).catch(() => {
+        if (this.mounted) uiToast(this.getUIContext(), this.label('v142_task_source_unavailable'));
+      });
+    };
+    if (!this.partnerContent?.finishWorkspaceVoice(open)) open();
   }
 
   @Builder
@@ -21855,6 +21919,7 @@ export struct OrcaTaskDetail {
       paneActive: this.paneActive && (this.leadVisible() || this.aux.content === 'composer' || this.aux.content === 'background'
         || this.collaborationWorkerSheet !== undefined || (this.aux.content === 'side' && !this.sideId)),
       onWorkerSheetCatalogChanged: (): void => this.refreshCollaborationWorkerSheet(),
+      routePage: this.onBack !== undefined,
       standaloneDetail: this.onBack !== undefined && !this.sideBySide(),
       splitConversationPane: this.sideBySide(),
       compactDetail: this.compactDetail,

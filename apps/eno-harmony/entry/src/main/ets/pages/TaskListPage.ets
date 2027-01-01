@@ -731,7 +731,11 @@ struct TaskListPage {
     }, TASK_LIST_RECONCILE_INTERVAL_MS);
   }
 
+  @State private routeVisit: number = 0;
+
   onPageShow(): void {
+    this.updateKeyboardAvoidance();
+    this.routeVisit++;
     this.tryOpenPendingDeepLink();
     this.now = Date.now();
     this.scheduleErrorExpiry();
@@ -3994,6 +3998,7 @@ struct TaskListPage {
       ForEach(this.residentPanes, (pane: ResidentTaskPane) => {
         // 定位目标与版本号从父级 @State 读取：同 key 复用实例时，替换 pane 对象不会重新执行这里。
         OrcaTaskDetail({
+          routeVisit: this.routeVisit,
           registerBack: (handler: (() => boolean) | undefined): void => {
             if (handler) this.residentBackHandlers.set(pane.key, handler);
             else {
