@@ -1,7 +1,8 @@
 export { projectionContainsInput } from '../../../../packages/device-link/src/inputDelivery';
 export { createChatReconnectBackoff } from '../../../../packages/maker-shared/src/chatReconnect';
 import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
-import { permissionRiskSummary, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
+import { formatCommandArguments, normalizeDisplayCommand } from '../../../../packages/maker-shared/src/commandDisplay';
+import { permissionRiskSummary, permissionInput, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
   sessionScopedPermissionSuggestions } from '../../../../packages/maker-shared/src/interaction';
 import { describeSessionPermissionScope } from '../../../../packages/maker-shared/src/permissionSuggestionScope';
 import { mobileProviderLimitFromMessage, isMobileOverloadError, isMobileNetworkError } from '../../../mobile/src/session/chatErrorExplain';
@@ -16,8 +17,54 @@ import { isCodexModelAccessDeniedMessage } from '../../../../packages/maker-shar
 
 type Label = (key:string)=>string;
 
+function shellWord(source: string): { word: string; rest: string } | null {
+  let word = '', quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (!quote && /\s/.test(ch)) return { word, rest: source.slice(i).trimStart() };
+    if (ch === quote) quote = '';
+    else if (!quote && (ch === "'" || ch === '"')) quote = ch;
+    else if (ch === '\\' && quote !== "'" && (!quote || /["\\$\x60\n]/.test(source[i + 1]))) {
+      if (++i === source.length) return null;
+      if (source[i] !== '\n') word += source[i];
+    } else word += ch;
+  }
+  return quote ? null : { word, rest: '' };
+}
+
+function shellScript(command: string): string | null {
+  let executable = shellWord(command);
+  if (executable && /(^|\/)env$/.test(executable.word)) executable = shellWord(executable.rest);
+  if (!executable || !/(^|\/)(?:bash|zsh|sh)$/.test(executable.word)) return normalizeDisplayCommand(command);
+  let option = shellWord(executable.rest);
+  while (option && /^-[a-zA-Z]+$/.test(option.word)) {
+    if (option.word.includes('c')) return shellWord(option.rest)?.word ?? option.rest.replace(/^['"]/, '');
+    option = shellWord(option.rest);
+  }
+  return null;
+}
+
 export function sharedPermissionRiskSummary(request:Record<string,unknown>):string {
-  return permissionRiskSummary(request) ?? '';
+  const direct = permissionRiskSummary(request);
+  if (direct) return direct;
+  const input = permissionInput(request);
+  for (const value of [input.command, input.cmd]) {
+    const command = formatCommandArguments(value)?.trim();
+    if (!command) continue;
+    for (const source of [command, shellScript(command.replace(/(?:\r?\n# (?:cwd|environment):[^\n]*)+$/, ''))]) {
+      if (!source) continue;
+      for (const line of source.split(/\r?\n/)) {
+        const risk = permissionRiskSummary({ ...request, input: { command: line } });
+        if (risk) return risk;
+        const expanded = line.replace(/(\s)-([A-Za-z]{2,})(?=\s|$)/g, (_, space, flags) => space + '-' + flags.split('').join(' -'));
+        if (expanded !== line) {
+          const combined = permissionRiskSummary({ ...request, input: { command: expanded } });
+          if (combined) return combined;
+        }
+      }
+    }
+  }
+  return '';
 }
 
 export function permissionEvidence(request:Record<string,unknown>, always:boolean, label:Label) {
@@ -46,7 +93,7 @@ export function permissionEvidence(request:Record<string,unknown>, always:boolea
   });
   if (action.files?.length) {
     const full = permissionPreviewText(action, {maxLength:Infinity, listAllFiles:true, localizer});
-    const extra = Object.entries(fields).filter(([key]) => !['changes','file_path','path','notebook_path'].includes(key));
+    const extra = Object.entries(fields).filter(([key,value]) => value !== null && !['changes','file_path','path','notebook_path'].includes(key));
     const metadata = action.patch ? [] : extra.map(([key,value]) => key + ': ' + JSON.stringify(value,null,2));
     const details = [full,...metadata].join('\n\n');
     return {title,scope,code,details:details === code ? '' : details};

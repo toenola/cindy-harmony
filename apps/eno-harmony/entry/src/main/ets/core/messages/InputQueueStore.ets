@@ -2450,7 +2450,8 @@ export class InputQueueStore {
 
   private recoverInterruptedEnqueue(deviceId: string, sessionId: string, item: QueuedInputItem,
     delivery: LocalInputDelivery | undefined, error: Object, wasWaiting: boolean = false): void {
-    if (isSafeUnsentDlError(error)) {
+    if (isSafeUnsentDlError(error) || (error instanceof DlError && error.code === 'CANCELLED' && !error.inFlight
+      && !this.outbox(deviceId).topicBinding(deviceId, sessionId, item.clientId))) {
       this.parkInterruptedSend(deviceId, sessionId, item, delivery);
       return;
     }
@@ -2594,7 +2595,8 @@ export class InputQueueStore {
       void this.pumpDeferred(sessionId);
       void this.pumpConnectionWaiting(sessionId);
     } catch (e) {
-      if (historyChecked && isSafeUnsentDlError(e) && delivery && !delivery.hostObserved && !delivery.cancelled
+      if (historyChecked && (isSafeUnsentDlError(e) || (e instanceof DlError && e.code === 'CANCELLED' && !e.inFlight))
+        && delivery && !delivery.hostObserved && !delivery.cancelled
         && delivery.state === 'unknown' && this.localDeliveries.get(sessionId)?.get(clientId) === delivery
         && this.sessionDeviceMatches(sessionId, deviceId, true)) {
         this.removeLocalProjectionItem(deviceId, sessionId, clientId);

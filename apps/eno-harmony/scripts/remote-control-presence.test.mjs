@@ -369,6 +369,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
   let snapshot = {}
   let projectionGate
   let projectAccepted = true
+  let connecting
   let enqueueRefusal = ''
   let removeReply
   const removals = []
@@ -376,6 +377,10 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
     getStatus: () => 'online',
     connectionIdentity: () => 'owner-link',
     async invoke(_peer, options) {
+      if (connecting && options.channel === 'maker:input:enqueue') {
+        connecting.started.resolve()
+        await connecting.done.promise
+      }
       options.preSend?.()
       if (options.channel === 'maker:input:get-projection') {
         reads++
@@ -417,7 +422,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
     return work
   }
   return {
-    sent, historyReads, setSnapshot:value=>{snapshot=value}, setHistory:rows=>{history=rows}, holdRead:p=>{projectionGate=p},
+    waitLink:gate=>{connecting=gate}, sent, historyReads, setSnapshot:value=>{snapshot=value}, setHistory:rows=>{history=rows}, holdRead:p=>{projectionGate=p},
     queue, session, writes, sendTimes, files, removals, reads: () => reads,
     refuseEnqueue: id => { enqueueRefusal = id },
     replyToRemove: reply => { removeReply = reply },
@@ -1286,4 +1291,29 @@ for(const offlineFirst of [true,false])test('a legacy manual retry never written
   assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
   assert.equal(await run.queue.retryDeliveryWithCheck('a','a-session','local'),true)
   assert.deepEqual(run.sent,['local'])
+})
+
+for(const mode of ['receipt','legacy','retry','delete'])test('offline before link accepts enqueue '+mode,async t=>{
+  const run=mode==='retry'?await interruptedDelivery(t,undefined):await reviewedQueue(mode==='receipt'?'unknown':undefined)
+  t.after(()=>run.queue.clearAll())
+  if(mode==='retry')await run.recover()
+  const gate={started:Promise.withResolvers(),done:Promise.withResolvers()}
+  run.waitLink(gate)
+  const count=run.writes.length
+  const send=mode==='retry'?run.queue.retryDeliveryWithCheck('a','a-session','local').catch(()=>false):
+    run.queue.enqueueText('a',run.session,'draft',[],'local')
+  await gate.started.promise
+  run.offline()
+  gate.done.resolve()
+  await send
+  assert.equal(run.writes.length,count)
+  assert.equal(deliveryBubble(run)?.phase,mode==='retry'?'failed':'connection-waiting')
+  if(mode==='delete'||mode==='retry'){
+    const removal=run.queue.describePendingDeletion('a','a-session','local')
+    assert.equal(removal.effect,'local')
+    if(mode==='delete')await run.queue.confirmPendingDeletion(removal,()=>true)
+  }
+  await run.recover()
+  assert.deepEqual(run.sent,mode==='receipt'?['local']:[])
+  assert.equal(deliveryBubble(run)?.phase,mode==='receipt'?'queued':mode==='delete'?undefined:'failed')
 })

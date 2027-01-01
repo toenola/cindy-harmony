@@ -58,6 +58,7 @@ test('permission review lists session scope, every file before content and prese
   const input={changes:{first:{type:'add',content:'x'.repeat(21000)},second:{type:'delete'},third:{type:'update'}},extra:{unknown:42},grantRoot:'/work'}
   const raw={toolName:'apply_patch',input,suggestions:[{type:'addDirectories',destination:'session',directories:['/work']}]}
   const review=page.permissionInputSummary({raw})
+  assert.doesNotMatch(page.permissionInputSummary({raw:{...raw,input:{...input,grantRoot:null}}}).details,/grantRoot/)
   assert.match(review.scope,/访问.*\/work/)
   assert.match(review.code,/共 3 个文件：\n新增 first\n删除 second\n修改 third\n\n新增 first\nx/)
   assert.match(review.code,/还有 \d+ 个字没有显示/)
@@ -128,4 +129,34 @@ test('trusting a shared provider still requires explicit confirmation',()=>{
   assert.equal(page.resolved.length,0)
   page.handlePermissionDecision(item,'trust-share')
   assert.deepEqual(page.resolved[0].permissionUpdates,[update])
+})
+
+for(const [cmd,risk,toolName="exec"] of [
+  ["'/runtime-44/zsh' -lc 'echo '\\''hi'\\''; rm -rf /tmp/x'",true],
+  ["'/runtime-44/zsh' -lc 'ls\nsudo rm -rf /x'",true],
+  ["ls\nsudo rm -rf /x",true,'Bash'],
+  ["zsh -l -c 'sudo ls'",true],
+  ["zsh -ilc 'sudo ls'",true],
+  ["zsh -lc 'echo '\\''hi'\\''; echo sudo'",false],
+  ["zsh -lc 'ls\nrg \"git push\" docs'",false],
+  ["echo sudo",false],
+  ["'/remote agent/fs/additional/runtime-44/zsh' -lc 'sudo rm -rf /tmp/cindy-v171-none'\n# cwd: /work\n# environment: local",true],
+  ['"/custom path/zsh" -lc "sudo rm -rf /tmp/none"',true],
+  ["bash -c 'sudo rm -rf /tmp/none'",true],
+  ["env '/custom path/sh' -c 'sudo rm -rf /tmp/none'",true],
+  [['env','/custom path/bash','-lc','sudo rm -rf /tmp/none'],true],
+  ["sh -c 'cd x && sudo rm -rf /tmp/none'",true],
+  ["bash -lc 'ls'",false],["zsh -lc 'rg \"git push\" docs'",false]
+]) test('exec approval through '+JSON.stringify(cmd),()=>{
+  const page=permissionPage()
+  const item={requestId:'r',raw:{requestId:'r',toolName,input:{cmd,cwd:'/work',environmentId:'local'},suggestions:[{destination:'session'}]}}
+  assert.equal(Boolean(page.permissionRiskText(item)),risk)
+  assert.equal(page.permissionCanAlwaysAllow(item),!risk)
+  page.handlePermissionDecision(item,'allow-once')
+  if(risk){
+    assert.equal(page.resolved.length,0)
+    assert.equal(page.permissionIsArmed(item),true)
+    page.handlePermissionDecision(item,'allow-once')
+  }
+  assert.equal(page.resolved.length,1)
 })
