@@ -201,10 +201,10 @@ test('612f223ac5 nested provider ids distinguish an unchecked catalog from an un
 })
 test('ca3e64b1e6 only online different versions are compared for a confirmed model pair',async()=>{
   const view=await import('../entry/src/main/ets/core/messages/portable/taskPresentation.js')
-  const peers=[{deviceId:'a',online:true,appVersion:'v1.7.1'},{deviceId:'b',online:true,appVersion:'1.7.0'}]
+  const peers=[{deviceId:'a',online:true,appVersion:'v1.7.1'},{deviceId:'b',online:true,appVersion:'1.6.9'}]
   const msg='Cannot switch from gpt-4 to claude-3. The remote model catalog is stale. Select the previous model or retry after the catalog refreshes.'
   const text=()=>view.windowNotice(msg,'gpt-4','claude-3',peers,'a','b','stale','{{host}} vs {{supplier}}')
-  assert.equal(text(),'gpt-4 → claude-3\nstale\n1.7.1 vs 1.7.0')
+  assert.equal(text(),'gpt-4 → claude-3\nstale\n1.7.1 vs 1.6.9')
   peers[0].online=false
   assert.equal(text(),'gpt-4 → claude-3\nstale')
 })

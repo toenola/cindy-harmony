@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.eno.cindy",
     "vendor": "Cindy",
-    "versionCode": 1070000,
-    "versionName": "1.7.0",
+    "versionCode": 1070100,
+    "versionName": "1.7.1",
     "buildVersion": "1",
     "icon": "$media:layered_image",
     "alternateIcons": [
