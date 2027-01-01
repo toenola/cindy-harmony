@@ -694,6 +694,7 @@ export class AppServices {
       this.tasks.findSessionById(sessionId, deviceId)?.taskMove !== undefined);
     this.messages.refreshInputProjection = (deviceId: string, sessionId: string): void => {
       void this.inputQueue.refresh(deviceId, sessionId);
+      void this.interactions.refreshPending(deviceId, sessionId);
     };
     this.inputQueue.onInputAccepted((deviceId: string, sessionId: string, clientId: string): void => {
       this.messages.inputAccepted(deviceId, sessionId);

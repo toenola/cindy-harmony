@@ -455,7 +455,7 @@ function partnerDetail(){
   findSessionById:id=>({title:id}),
  }};
  const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','leadVisible','partnerKind','partnerAvailable','collaborationRows','syncPartnerScope','workspaceChanged',
-  'setTopics','activationChanged','applyWorkerPaneIntentChange','taskChanged','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
+  'setTopics','activationChanged','applyWorkerPaneIntentChange','scheduleBackgroundTasks','taskChanged','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
  const detail=read('pages/TaskPage.ets').split('export struct OrcaTaskDetail')[1];
  const disappear=detail.match(/  aboutToDisappear\(\): void \{[\s\S]*?\n  }/)[0];
  const scroll=strip('pages/TaskScrollState.ets');

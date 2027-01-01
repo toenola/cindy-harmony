@@ -1426,7 +1426,7 @@ for(const version of ['unknown',undefined])for(const action of ['stop','flash'])
 function paneStores() {
   const {MessageStore,InteractionStore,parseMessage,parseHistoryProjection}=build(['core/tasks/ModelSpeed','core/tasks/TaskModels','core/messages/RemoteReadRetries',
     'core/messages/HistoryWindowCoverage','core/messages/HistoryWorkPresentation','core/messages/HistoryViewAdapter','core/messages/ToolPresentationHints','core/messages/MessageRetentionPolicy','core/messages/GenerationStatus','core/interactions/InteractionStore','core/messages/MessageStore'].map(path=>clean(read(path))).join('\n'),{
-    SnapshotReadPool:class {},HostTurnTracker:class {},
+    SnapshotReadPool:class {},HostTurnTracker:class {},DlInvokeOptions:class {},unwrapInvokeResult:env=>env.payload.result,
     sessionTopic:id=>'session:'+id,hilog:{info(){},debug(){},warn(){}},invokePhysicalPeerId:x=>x,
   },'MessageStore,InteractionStore,parseMessage,parseHistoryProjection')
   const messages=new MessageStore({async flush(){}})
@@ -1773,4 +1773,32 @@ test('only pushes for the accepted session on the right computer stop silence re
  await new Promise(setImmediate)
  assert.deepEqual(calls,['subscribe','subscribe'])
  await close('pane')
+})
+
+test('reopened and silently lost task subscriptions restore both unanswered questions and approvals',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ for(const silent of [false,true]){
+  const {messages,interactions,open,close,disconnect}=paneStores()
+  const reads=[]
+  interactions.attach({connectionIdentity:()=> 'new',getStatus:()=> 'online',async invoke(device,opts){
+   reads.push([device,opts.channel,...opts.args])
+   return {payload:{ok:true,result:['permission','ask_user_question'].map(kind=>({request:{kind,requestId:kind}}))}}
+  }})
+  const inputQueue={refresh:(device,id)=>reads.push([device,'projection',id])}
+  const bind=extract(appPath,'this.messages.refreshInputProjection =','    this.inputQueue.onInputAccepted(')
+  Function(stripTypeScriptTypes(bind)).call({messages,inputQueue,interactions})
+  await open('pane')
+  disconnect()
+  if(silent){
+   messages.inputAccepted('pc','task')
+   t.mock.timers.tick(10000)
+  }else{
+   messages.interruptPeerSubscriptions('pc')
+   messages.recoverPeerReads('pc',true)
+  }
+  await new Promise(setImmediate)
+  assert.deepEqual(interactions.getPending('task','pc').map(item=>item.kind),['permission','ask_user_question'])
+  assert.deepEqual(reads,[['pc','projection','task'],['pc','maker:get-pending-interactions','task']])
+  await close('pane')
+ }
 })

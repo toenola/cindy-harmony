@@ -124,6 +124,8 @@ test('ask body consumes all remaining sheet space after switching questions or s
  p.pendingInteractions.push({})
  p.askSwitcherHeight=44
  assert.equal(p.askUserBodyHeight({requestId:'q'}),74)
+ p.askSheetHeight=130
+ assert.equal(p.askUserBodyHeight({requestId:'q'}),1)
 })
 test('the newest home tap owns navigation and clears on arrival, timeout, cancellation and failure',()=>{
  const frames=[],timers=[],opened=[]
@@ -561,4 +563,45 @@ test('draft changes during a render are applied once after the synchronous store
  assert.equal(task.askDraftSnapshots.get('q').currentIndex,1)
  assert.equal(reads,1)
  assert.deepEqual(edges,['top'])
+})
+
+test('child background reports do not mutate a rendering detail or land in another task',async()=>{
+ const source=read('pages/TaskPage')
+ const callback=source.slice(source.indexOf('      onBackgroundTasks: (lists:'),source.indexOf('      fullScreenInput: this.aux.content'))
+ const detail=page('pages/TaskPage',['scheduleBackgroundTasks'])
+ Object.assign(detail,{mounted:true,paneDeviceId:'pc',paneSessionId:'first',backgroundTasks:null})
+ const child=Function(stripTypeScriptTypes('const child = {'+callback+'};')+'return child').call(detail)
+ const running={running:[{}]}
+ child.onBackgroundTasks(running)
+ assert.equal(detail.backgroundTasks,null)
+ await Promise.resolve()
+ assert.equal(detail.backgroundTasks,running)
+ child.onBackgroundTasks({running:[]})
+ detail.paneSessionId='second'
+ await Promise.resolve()
+ assert.equal(detail.backgroundTasks,running)
+})
+
+test('resident panel reports and teardown wait until home rendering ends and ignore replaced pages',async()=>{
+ const source=read('pages/TaskListPage')
+ const part=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)))
+ const bindings=part('          registerBack: (handler:', '          // Keep the same snapshot')+
+   part('          onAuxPaneChange: (open:', '          onStartupPositioned:')
+ const home=page('pages/TaskListPage',['scheduleAuxPaneChange'])
+ Object.assign(home,{pageActive:true,residentBackHandlers:new Map(),expandedAuxByPane:new Map(),updateKeyboardAvoidance(){}})
+ const child=Function('pane',stripTypeScriptTypes('const child = {'+bindings+'};')+'return child').call(home,{key:'pane'})
+ child.registerBack(()=>true)
+ child.onAuxPaneChange(true,false)
+ assert.equal(home.expandedAuxByPane.has('pane'),false)
+ await Promise.resolve()
+ assert.equal(home.expandedAuxByPane.get('pane'),false)
+ child.onAuxPaneChange(true,true)
+ child.registerBack(undefined)
+ assert.equal(home.expandedAuxByPane.get('pane'),false)
+ child.registerBack(()=>true)
+ await Promise.resolve()
+ assert.equal(home.expandedAuxByPane.get('pane'),false)
+ child.registerBack(undefined)
+ await Promise.resolve()
+ assert.equal(home.expandedAuxByPane.has('pane'),false)
 })

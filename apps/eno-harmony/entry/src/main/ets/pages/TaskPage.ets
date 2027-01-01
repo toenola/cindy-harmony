@@ -15744,7 +15744,7 @@ export struct TaskPageContent {
   }
 
   private askUserBodyHeight(item: PendingInteraction): number {
-    return Math.max(0, this.askUserPanelHeight() - this.askCardChrome(item));
+    return Math.max(1, this.askUserPanelHeight() - this.askCardChrome(item));
   }
 
   private rememberAskFooterHeight(requestId: string, height: number): void {
@@ -21385,8 +21385,16 @@ export struct OrcaTaskDetail {
     if (change === 'task' || (this.workerVisible() && !intent.open)) this.setAux(new TaskAuxPaneState(), false);
   }
 
+  private scheduleBackgroundTasks(lists: BackgroundTaskLists): void {
+    const device = this.paneDeviceId;
+    const session = this.paneSessionId;
+    void Promise.resolve().then((): void => {
+      if (this.mounted && device === this.paneDeviceId && session === this.paneSessionId) this.backgroundTasks = lists;
+    });
+  }
+
   private taskChanged(): void {
-    this.backgroundTasks = new BackgroundTaskLists();
+    this.scheduleBackgroundTasks(new BackgroundTaskLists());
     this.restoredPresentation = undefined;
     this.pendingWorkerId = '';
     this.applyWorkerPaneIntentChange('task');
@@ -22273,7 +22281,7 @@ export struct OrcaTaskDetail {
       topicCount: this.topics.length, topicUnread: this.topicUnreadTotal(), pinnedTopicRows: this.pinnedTopics(),
       onOpenTopic: (row?: PartnerPanelRow): void => { void this.selectPartner('topics', row); },
       panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || hasRunningBackgroundTasks(this.backgroundTasks) || this.workspaceRunning(),
-      onBackgroundTasks: (lists: BackgroundTaskLists): void => { this.backgroundTasks = lists; },
+      onBackgroundTasks: (lists: BackgroundTaskLists): void => this.scheduleBackgroundTasks(lists),
       fullScreenInput: this.aux.content === 'composer',
       onOpenFullScreen: (): void => this.setAux(new TaskAuxPaneState('composer')),
       onFullScreenSent: (): void => this.setAux(new TaskAuxPaneState(), false),

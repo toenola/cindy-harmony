@@ -4105,6 +4105,16 @@ struct TaskListPage {
     return taskSplitPresentationFor(this.routePresentation, epoch, pane.deviceId, pane.sessionId);
   }
 
+  private scheduleAuxPaneChange(key: string, open: boolean, expanded: boolean): void {
+    const handler = this.residentBackHandlers.get(key);
+    void Promise.resolve().then((): void => {
+      if (!this.pageActive || this.residentBackHandlers.get(key) !== handler) return;
+      if (open) this.expandedAuxByPane.set(key, expanded);
+      else this.expandedAuxByPane.delete(key);
+      this.updateKeyboardAvoidance();
+    });
+  }
+
   @Builder
   detailPane() {
     Stack() {
@@ -4120,11 +4130,14 @@ struct TaskListPage {
             if (handler) this.residentBackHandlers.set(pane.key, handler);
             else {
               this.residentBackHandlers.delete(pane.key);
-              this.expandedAuxByPane.delete(pane.key);
               const presentation = this.routePresentation;
-              if (presentation !== undefined && pane.key === residentTaskPaneKey(
-                presentation.accountEpoch, presentation.deviceId, presentation.sessionId,
-              )) this.routePresentation = undefined;
+              void Promise.resolve().then((): void => {
+                if (!this.pageActive || this.residentBackHandlers.has(pane.key)) return;
+                this.expandedAuxByPane.delete(pane.key);
+                if (presentation !== undefined && presentation === this.routePresentation && pane.key === residentTaskPaneKey(
+                  presentation.accountEpoch, presentation.deviceId, presentation.sessionId,
+                )) this.routePresentation = undefined;
+              });
             }
           },
           // Keep the same snapshot until the matching detail is ready; the detail applies it once.
@@ -4136,9 +4149,7 @@ struct TaskListPage {
             this.updateKeyboardAvoidance();
           },
           onAuxPaneChange: (open: boolean, expanded: boolean): void => {
-            if (open) this.expandedAuxByPane.set(pane.key, expanded);
-            else this.expandedAuxByPane.delete(pane.key);
-            this.updateKeyboardAvoidance();
+            this.scheduleAuxPaneChange(pane.key, open, expanded);
           },
           onStartupPositioned: this.splashPhase === 'waiting' ? (): void => {
             if (this.paneSelected(pane)) coldStartup.release();
