@@ -25,6 +25,8 @@ export struct PluginDetailView {
   @Prop loading: boolean = false;
   @Prop loadFailed: boolean = false;
   @Prop installReady: boolean = false;
+  @Prop reconnect: string = '';
+  onConnect: () => void = () => {};
   onInstall: () => void = () => {};
   onRetry: () => void = () => {};
   @State private toolsExpanded: boolean = false;
@@ -159,6 +161,14 @@ export struct PluginDetailView {
   build() {
     Column({ space: UI_SPACE_GROUP }) {
       this.hero()
+      if (this.reconnect) {
+        UiListGroup({ outlined: true, heading: $r('app.string.v171_reconnect_title') }) {
+          this.note(this.copy('v171_reconnect_' + this.reconnect, this.hostName))
+          if (this.reconnect === 'here') {
+            UiActionButton({ label: $r('app.string.v160_task_connect'), onAction: this.onConnect })
+          }
+        }
+      }
       if (this.loading && !this.detail) {
         LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN).alignSelf(ItemAlign.Center)
       } else if (this.loadFailed || (!this.detail && !this.loading)) {

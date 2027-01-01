@@ -81,17 +81,17 @@ test('delivery video thumbnails use the local computer only',()=>{
 
 test('markdown keeps portable links and fences without quoted paths or private URLs',()=>{
  const body=['[public](https://example.org/page)','[doc](sandbox:/mnt/data/internal.txt)','[local](http://localhost:9000/desktop)',
-  'https://example.org/?token=secret','`/dir one/private.txt`','\\\\server\\share\\private.pdf','```js','x()','```'].join('\n')
+  'https://example.org/?token=secret','`/'+'Users/dir one/quoted.txt`','\\\\server\\share\\report.pdf','```js','x()','```'].join('\n')
  const md=view.shareMarkdown([{kind:'assistant',body,names:[]}],'You','Assistant','Files')
  assert.match(md,/https:\/\/example.org\/page/)
  assert.match(md,/```js\nx\(\)\n```/)
- assert.doesNotMatch(md,/sandbox|internal.txt|localhost|token=|secret|private|server/)
+ assert.doesNotMatch(md,/sandbox|internal.txt|localhost|token=|secret|dir one|server/)
 })
 
 test('delivered files can pause offline, cancel one waiting file and resume the others in order',async()=>{
  const card=page('components/task/DeliveredFilesCard',['share','cancelDelivery','runNext','pendingFile','detail'])
  const calls=[]
- Object.assign(card,{waiting:[],completed:[],pending:[],offline:true,activeFile:'',shareGeneration:0,
+ Object.assign(card,{waiting:[],completed:[],failed:[],pending:[],offline:true,activeFile:'',shareGeneration:0,
   onShare:async rows=>calls.push(rows[0].url),onSave:async f=>{calls.push(f.url);return true}})
  const file=url=>({name:url,url})
  await card.share([file('a')])
@@ -111,14 +111,14 @@ test('Markdown goes through the system panel as a UTF-8 file and releases it on 
  const files=new Set()
  const {ConversationShareService}=build(read('core/sharing/ShareResourceLifecycle')+'\n'+read('core/sharing/ConversationShareService'),'ConversationShareService',{
   util:{TextEncoder:class{encodeInto(s){return new TextEncoder().encode(s)}}},
-  fileIo:{OpenMode:{},openSync:path=>{files.add(path);return {fd:path}},closeSync(){},unlinkSync:path=>files.delete(path),
+  fileIo:{mkdtempSync:()=> 'cache/temp',rmdirSync(){},OpenMode:{},openSync:path=>{files.add(path);return {fd:path}},closeSync(){},unlinkSync:path=>files.delete(path),
     write:async(_,data)=>{if(fail)throw Error('full');bytes=new TextDecoder().decode(data);return data.byteLength}},
   fileUri:{getUriFromPath:path=>path},uniformTypeDescriptor:{getUniformDataTypeByFilenameExtension:ext=>ext},
   systemShare:{SharedData:class{constructor(r){record=r}},ShareController:class{on(k,f){if(k==='dismiss')dismiss=f}off(){}async show(){}},SharePreviewMode:{},SelectionMode:{}}
  })
- const svc=new ConversationShareService(), send=()=>svc.shareText({cacheDir:'cache'},'## 你\n\n文字',()=>completed++)
+ const svc=new ConversationShareService(), send=()=>svc.shareText({cacheDir:'cache'},'## 你\n\n文字','标题.md',()=>completed++)
  await send()
- assert.equal(record.utd,'.md')
+ assert.equal(record.utd,'.md');assert.match(record.uri,/标题.md$/)
  assert.ok(files.has(record.uri))
  assert.equal(bytes,'## 你\n\n文字')
  dismiss()
@@ -127,4 +127,37 @@ test('Markdown goes through the system panel as a UTF-8 file and releases it on 
  fail=true
  await assert.rejects(send(),/SHARE_MARKDOWN_FAILED/)
  assert.equal(files.size,0)
+})
+test('share removes known roots adjacent to text and preserves code, commands, public routes and punctuation',()=>{
+ const code=['</div>','/* comment */','const r = /foo\\/bar/g','"/api/users"','/help /clear /api/v1/users'].join('\n')
+ const body=['路径：/'+'Users/alice/My Project/b.ts','（/home/test/c.ts）','**/private/data/d.ts**','已写入/'+'Users/alice/e.ts','、~/secret/k','/work dir/a b/z.ts','C:\\Users\\alice\\Desktop\\wow.txt','\\\\server\\share\\keep.pdf','https://example.org/help，继续。','https://localhost/x。正文','```js',code,'```'].join('\n')
+ const md=view.shareMarkdown([{kind:'user',body,names:[]}],'u','a','f','任务标题','/work dir')
+ assert.doesNotMatch(md,/alice|Project|private|secret|work dir|Desktop|server|localhost/)
+ for(const part of ['# 任务标题','b.ts','c.ts','d.ts','e.ts','k','z.ts','wow.txt','keep.pdf','https://example.org/help，继续。','。正文',code])assert.ok(md.includes(part),part)
+ assert.equal(view.shareMarkdownFilename('任务标题',''),'任务标题.md')
+})
+test('batch delivery has a separate key and a later job keeps the failed row',async()=>{
+ const card=page('components/task/DeliveredFilesCard',['share','cancelDelivery','runNext','pendingFile','detail'],{$r:x=>x})
+ const a={url:'a',name:'a'},b={url:'b',name:'b'},calls=[]
+ Object.assign(card,{waiting:[],completed:[],failed:[],offline:true,activeFile:'',shareGeneration:0,text:x=>x,
+  onShare:async rows=>{calls.push(rows.length);if(rows.length===1)throw Error('failed')}})
+ await card.share([a]);await card.share([a,b])
+ assert.equal(card.waiting.length,2)
+ card.offline=false;card.runNext()
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.deepEqual(calls,[1,2])
+ assert.match(card.detail(a),/failed/)
+ card.cancelDelivery('a')
+ assert.doesNotMatch(card.detail(a),/failed/)
+})
+test('stalled attachment leaves room for cancel and two lines at large type',()=>{
+ const c=page('components/ConversationComposer',['attachmentTextWidth'],{getSystemFontSizeScale:()=>2,UI_TOUCH_TARGET_MIN:44,uiFontSize:x=>x*2})
+ c.composerContentWidth=280
+ assert.ok(c.attachmentTextWidth({stalled:true,status:'uploading'})<=170)
+ assert.match(read('components/ConversationComposer'),/maxLines\(file.stalled \? 2 : 1\)/)
+})
+test('group image preview and all file save actions use the same download symbol',()=>{
+ for(const file of ['components/HomeModulePanel','pages/TaskPage','components/chat/ChatHostAttachmentRow','components/task/DeliveredFilesCard']){
+ assert.match(read(file).match(/UiIconButton\(\{[^}]*v171_saveToPhone[^}]*/)?.[0]??'',/arrow_down_to_line/)
+ }
 })

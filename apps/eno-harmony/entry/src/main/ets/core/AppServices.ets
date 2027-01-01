@@ -1,3 +1,4 @@
+import { AuthorizationWindow } from './plugin-view/AuthorizationWindow';
 import { PendingHostReads } from './chat/ChatResourceStore';
 import { ChatResourceAdapter } from './chat/ChatResourceAdapter';
 import { Subscription as LanSubscription } from './device-link/portable/discovery';
@@ -214,6 +215,7 @@ export class AppServices {
   readonly newSessionCreations: NewSessionCreationStore = new NewSessionCreationStore();
   readonly client: DlClient;
   readonly voiceCall: VoiceCallController;
+  readonly voicePreview: VoiceCallController;
   /** Mobile's parallel Device Link connection while Agent-Net is on; only carries the Agent-Net link-open statement. */
   private readonly parallelLegacy: DlClient;
   /** Peers already told "Agent-Net on" over parallelLegacy in this link generation. */
@@ -397,7 +399,7 @@ export class AppServices {
     opts.remoteControlDecisionFor = (peer: string): boolean | undefined => this.tasks.remoteControlDecisionFor(peer);
     opts.events = this.buildEvents();
     this.client = new DlClient(opts);
-    this.voiceCall = new VoiceCallController(async (device: string, request: Record<string, Object>,
+    const voiceRpc = async (device: string, request: Record<string, Object>,
       timeout: number): Promise<Record<string, Object>> => {
       const epoch = this.auth.sessionEpoch;
       const revision = RelayRoute.instance.generation;
@@ -408,9 +410,14 @@ export class AppServices {
       options.timeoutMs = timeout;
       options.preSend = (): void => {
         if (epoch !== this.auth.sessionEpoch || revision !== RelayRoute.instance.generation) throw new Error('VOICE_OWNER_CHANGED');
+        if (request['op'] === 'preview-voice' && !this.voicePreview.ownsPreview(request['callId'] as string)) {
+          throw new Error('CANCELLED');
+        }
       };
       return recordOrEmpty(unwrapInvokeResult(await this.client.invoke(device, options)));
-    });
+    };
+    this.voiceCall = new VoiceCallController(voiceRpc);
+    this.voicePreview = new VoiceCallController(voiceRpc);
     const parallel = new DlClientOptions();
     parallel.getWsUrl = () => (RelayRoute.instance.parallelLegacy?.baseUrl ?? '').replace(/^http/, 'ws') + '/api/device-link/ws';
     parallel.getToken = async (): Promise<string | null> => RelayRoute.instance.parallelLegacy ? 'relay' : null;
@@ -483,6 +490,7 @@ export class AppServices {
       if (voiceEpoch !== this.auth.sessionEpoch) {
         voiceEpoch = this.auth.sessionEpoch;
         this.voiceCall.reset();
+        this.voicePreview.reset();
       }
       this.cloudChat.syncIdentity();
       this.providerShareLinks.updateOwner(this.providerShareOwner);
@@ -1798,6 +1806,7 @@ export class AppServices {
 
   /** App 回到前台：已登录才立即重连（未登录不启动网络重试循环）。 */
   onAppForeground(): void {
+    this.authorizationWindow.foreground();
     this.lastForegroundAt = Date.now();
     const resumed = !this.appInForeground;
     this.appInForeground = true;
@@ -1839,11 +1848,13 @@ export class AppServices {
    * 由页面注册回调，避免 core 反向依赖页面。
    */
   onAppBackground(sendHoldUntil: number): void {
+    sendHoldUntil = this.authorizationWindow.background(sendHoldUntil);
     this.appInForeground = false;
     this.linkOperations.clear();
     this.newSessionCreations.setForeground(false);
     this.messages.setForeground(false);
     this.voiceCall.background();
+    this.voicePreview.background();
     this.client.enterBackground(sendHoldUntil);
     this.parallelLegacy.enterBackground(sendHoldUntil);
     clearInterval(this.usageInterval);
@@ -1857,9 +1868,13 @@ export class AppServices {
     }
   }
 
-  releaseBackgroundSend(): void {
+  readonly authorizationWindow: AuthorizationWindow = new AuthorizationWindow((): void => {
     this.client.releaseBackgroundSend();
     this.parallelLegacy.releaseBackgroundSend();
+  });
+
+  releaseBackgroundSend(): void {
+    this.authorizationWindow.sendFinished();
   }
 
   /** 注册退后台释放回调；返回反注册函数。 */
@@ -1956,7 +1971,7 @@ export class AppServices {
     events.onStatus = (status: string) => {
       if (status === 'online') this.connectPushBridge();
       else this.taskCompletionPush.bridge.offline();
-      if (status !== 'online') this.voiceCall.disconnected();
+      if (status !== 'online') { this.voiceCall.disconnected(); this.voicePreview.disconnected(); }
       hilog.info(DOMAIN, TAG, 'device-link status=%{public}s', status);
       // The parallel Device Link connection follows the primary one on the same prepared route.
       if (status === 'online' && RelayRoute.instance.parallelLegacy) this.parallelLegacy.start();
@@ -2012,6 +2027,7 @@ export class AppServices {
     };
     events.onLinkClosed = (deviceId: string, reason: string) => {
       this.voiceCall.disconnected(deviceId);
+      this.voicePreview.disconnected(deviceId);
       this.pluginEngines.invalidate(deviceId);
       this.linkOperations.delete(deviceId);
       this.linkedDevices.delete(deviceId);
@@ -2379,6 +2395,7 @@ export class AppServices {
   ): void {
     if (channel === 'device-link:voice:call:event') {
       this.voiceCall.receive(deviceId, recordOrEmpty(payload));
+      this.voicePreview.receive(deviceId, recordOrEmpty(payload));
       return;
     }
     if (channel === 'maker:file-browser:event') {

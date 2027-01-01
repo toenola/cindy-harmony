@@ -1,3 +1,4 @@
+import { safeShareName } from '../messages/DeliveredFiles';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { fileIo, picker } from '@kit.CoreFileKit';
@@ -163,7 +164,7 @@ export class WorkdirDownload {
     await WorkdirDownload.cache.sweep(this.cacheDir);
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [fileName];
+    options.newFileNames = [safeShareName(fileName)];
     const uris = await new picker.DocumentViewPicker(context).save(options);
     if (!current()) throw new Error('DOWNLOAD_INTERRUPTED');
     if (uris.length === 0) return false;

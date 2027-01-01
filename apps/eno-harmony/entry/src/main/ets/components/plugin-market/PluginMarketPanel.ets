@@ -4,6 +4,8 @@ import { PaneSheetScrollConnection } from '../common/PaneSheetScroll';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../common/UiWindowPaneSheet';
 import { intl } from '@kit.LocalizationKit';
 import { AppConfig } from '../../AppConfig';
+import { pluginCapabilities } from '../../core/plugin-view/settings';
+import { readTaskDetail } from '../../core/tasks/TaskDetails';
 import { AppServices } from '../../core/AppServices';
 import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
 import { Directory } from '../../core/management/Directory';
@@ -72,6 +74,7 @@ export struct PluginMarketPanel {
   @State private detailKey: string = '';
   @State private detailLoading: boolean = false;
   @State private detailFailed: boolean = false;
+  @State private reconnect: string = '';
   @State private settingsOpen: boolean = false;
   @State private settingsRow: PluginRow | undefined = undefined;
   @State private settingsDevice: string = '';
@@ -356,6 +359,7 @@ export struct PluginMarketPanel {
     if (!workspace) return;
     const query = this.marketQuery();
     const key = query.detailKey(item);
+    this.reconnect = '';
     this.target = item;
     this.detailKey = key;
     this.detail = workspace.market.detail(key) ?? null;
@@ -368,7 +372,15 @@ export struct PluginMarketPanel {
       if (ticket !== this.detailTicket) return;
       const detail = await workspace.select(query, item);
       if (ticket === this.detailTicket && workspace.current()) {
-        if (detail) this.detail = detail;
+        if (detail) {
+          this.detail = detail;
+          if (detail.settingsId) {
+            const current = (): boolean => ticket === this.detailTicket && workspace.current();
+            const features = await pluginCapabilities((channel: string, args: Object[]) =>
+              readTaskDetail(query.deviceId, channel, args, current), detail.settingsId).catch(() => undefined);
+            if (current()) this.reconnect = features?.accountReconnect ?? '';
+          }
+        }
         else this.detailFailed = true;
       }
     } catch (failure) {
@@ -651,7 +663,9 @@ export struct PluginMarketPanel {
                 UiActionButton({ label: $r('app.string.v12_share'), onAction: (): void => { this.shareOpen = true; } })
                   .bindContentCover($$this.shareOpen, this.shareSheet(), uiWindowPaneSheetOptions((): void => { this.shareOpen = false; }))
               }
-              PluginDetailView({ item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',
+              PluginDetailView({ reconnect: this.reconnect,
+                onConnect: (): void => { if (this.detail?.settingsId) void this.run(this.marketDevice, 'settings', this.detail.settingsId); },
+                item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',
                 loading: this.detailLoading, loadFailed: this.detailFailed, installReady: this.installReady(),
                 onInstall: () => { void this.run(this.marketDevice, 'install', this.detailKey); },
                 onRetry: () => { if (this.target) void this.openItem(this.target); } })

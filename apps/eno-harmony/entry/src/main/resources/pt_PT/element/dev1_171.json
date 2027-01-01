@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "Não foi possível criar ou abrir o ficheiro Markdown. Tente novamente."
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "Partilhar imagem"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "Não foi possível descarregar"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "A descarregar ficheiros"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "Permissão predefinida para novas tarefas"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "Usar a última seleção"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "As novas tarefas começam com esta permissão. Pode alterá-la em cada tarefa. Aplica-se apenas a este telemóvel."
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "Não foi possível guardar. Tente novamente."
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "Poderá ser necessário voltar a ligar a conta"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "Abra este plugin no Cindy em %1$s para voltar a ligar a conta ou tente novamente mais tarde."
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "Esta conta é fornecida por outro plugin. Volte a ligá-la nesse plugin, no Cindy em %1$s, ou tente novamente mais tarde."
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "A ligação ao computador foi interrompida e não foi possível confirmar a autorização. Volte a ligar-se e tente novamente."
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "Verifique o estado deste passo de configuração. As ações não confirmadas não são repetidas automaticamente."
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "Computador"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "As definições de conversa por voz são guardadas neste computador e partilhadas com o telemóvel."
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "Nenhum computador está online. Ligue um para configurar a conversa por voz."
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "Modo"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "Modelo"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "Voz"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "Escolher"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "Ouvir amostra de %1$s"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "Parar amostra de %1$s"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "Olá, esta é a minha voz. É um prazer falar consigo."
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "A amostra usa o modelo selecionado e pode implicar custos de utilização."
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "Não foi possível reproduzir uma amostra desta voz"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "A voz está a ser utilizada nesse computador. Tente novamente dentro de instantes."
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "Pode ouvir amostras depois da chamada."
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "Introduza um ID de voz"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "Usar o ID de voz «%1$s»"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "Voz em tempo real"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "Síntese de voz"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "Não foi possível carregar as definições de voz. Tente novamente."
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "Não foi possível guardar. Tente novamente."
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "Tentar novamente"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "Nenhum modelo disponível"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "O Cindy em «%1$s» ainda não suporta definições de voz a partir do telemóvel. Atualize a aplicação de computador."
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "Usar predefinição do computador"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "Protocolo da API"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "Será guardado quando completar as opções acima."
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "Alta qualidade"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "Padrão"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "Quota insuficiente para ouvir uma amostra."
     }
   ]
 }

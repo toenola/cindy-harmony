@@ -22,7 +22,9 @@ export async function preferences(invoke:any,device:string,id:string,patch?:obje
 export async function pluginCapabilities(invoke:any,id:string){
   const value=await invoke('maker:remote-resources:get',[{client:{protocolVersion:1,primitives:['status','markdown','action','form','list','plugin-capabilities']},ref:{collectionId:'plugins',kind:'plugin',id}}])
   const data=value?.blocks?.find((b:any)=>b.id==='capabilities')?.data
-  return {tasks:data?.tasks===true,settings:!!(data?.usage?.hasSettings||data?.tasks||data?.usage?.configuration?.items?.length||data?.usage?.setup?.missing?.length||value?.actions?.some((a:any)=>a.id==='open:settings'))}
+  const usage=data?.usage
+  const accountReconnect=!usage?.retired&&!usage?.approvalRequired&&['here','source'].includes(usage?.accountReconnect)?usage.accountReconnect:undefined
+  return {accountReconnect,tasks:data?.tasks===true,settings:!!(data?.usage?.hasSettings||data?.tasks||data?.usage?.configuration?.items?.length||data?.usage?.setup?.missing?.length||value?.actions?.some((a:any)=>a.id==='open:settings'))}
 }
 export class SettingsHost {
   private client:any
@@ -63,7 +65,7 @@ export class SettingsHost {
               native:p.listener,assertCurrent:this.check,openBrowser:async url=>{await p.browser(url,new URL(url).hostname,'',expiresAt);return {type:'opened'}},
               dismissBrowser:async()=>{},onAppState:()=>()=>{}})})
         }finally{session.dispose()}
-      }finally{this.authorizing=false}
+      }finally{this.authorizing=false;p.releaseAuthorization()}
     }
     const client=await openPluginSettingsClient({identity:{deviceId:p.device,instanceId:p.id,expectedInstalledApproval:p.approval},
       invokeTarget:p.invoke,openSession,assertCurrent:this.check,onAuthorize})

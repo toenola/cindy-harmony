@@ -16,9 +16,9 @@ const fn = (source, name) => {
   return source.slice(start, source.indexOf('\n}', start) + 2);
 };
 const models = ets('core/tasks/TaskModels');
-const code = [fn(models, 'recordOrEmpty'), fn(models, 'readStr'), ets('core/files/WorkdirFiles'), ets('core/files/TransferCache'),
+const code = [fn(ets('core/messages/DeliveredFiles'),'safeShareName'),fn(models, 'recordOrEmpty'), fn(models, 'readStr'), ets('core/files/WorkdirFiles'), ets('core/files/TransferCache'),
   ets('core/files/WorkdirDownloadState'), ets('core/files/InlineFile'), ets('core/files/WorkdirDownload'), ets('core/files/WorkdirSystemDownload'),
-  'class Browser {' + ['search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'nextDownload', 'waitingForDownload', 'cancelDownloadPath', 'transferFile', 'downloadFile', 'restoreDownload', 'setForeground', 'downloadNotice', 'transferring', 'readPreview'].map(method).join('\n') + '}',
+  'class Browser {' + ['pauseOnDisconnect','releaseDownloadObject','meta','search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'nextDownload', 'waitingForDownload', 'cancelDownloadPath', 'transferFile', 'downloadFile', 'restoreDownload', 'setForeground', 'downloadNotice', 'transferring', 'readPreview'].map(method).join('\n') + '}',
 ].join('\n');
 
 const MB = 1024 * 1024;
@@ -61,8 +61,8 @@ function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), s
     Base64Helper: class { decodeSync(text) { return new Uint8Array(Buffer.from(text, 'base64')); } },
   };
   const picker = { DocumentSaveOptions: class {}, DocumentViewPicker: class { save = async options => { picks.push(options.newFileNames[0]); return choice; }; } };
-  const app = { moduleScope: 'scope', usageCardOwner: 'me', auth: { getAccessToken: async () => 'token' } };
-  const globals = { fileIo, request: { agent, BasicServicesKit: {} }, util, http, picker, common: {},
+  const app = { tasks:{confirmedComputerOffline:()=>false}, moduleScope: 'scope', usageCardOwner: 'me', auth: { getAccessToken: async () => 'token' } };
+  const globals = { harmonyV12String:(_,k)=>k,fileIo, request: { agent, BasicServicesKit: {} }, util, http, picker, common: {},
     AppServices: { instance: app }, RelayRoute: { instance: { agentNet: inline ? {} : undefined, cacheScope: owner => owner } },
     getContext: () => ({ cacheDir: '/cache' }), $r: key => key.replace('app.string.', ''), uiToast: (_, text) => toasts.push(text),
     setTimeout: callback => setTimeout(callback, 0), clearTimeout() {}, workdirPreviewKind: () => 'unsupported', deleteUpload: async key => { deleted.push(key); }, exceedsAgentNetFileLimit: () => false };
@@ -70,7 +70,7 @@ function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), s
     + '\nreturn { Browser, WorkdirEntry, WorkdirSystemDownload, DownloadReceipt };')(...Object.values(globals));
   let answer = () => ({ relPath: 'docs/report.zip', type: 'file', ...disk });
   const page = Object.assign(new api.Browser(), {
-    active: true, foreground: true, waitingDownloads: [], downloadPath: '', owner: 'me', device: 'pc', workdir: '/work', download: undefined, downloadPhase: '', heldNotice: '',
+    active: true, foreground: true, failedDownloads: [], waitingDownloads: [], downloadPath: '', owner: 'me', device: 'pc', workdir: '/work', download: undefined, downloadPhase: '', heldNotice: '',
     sizeRead: 0, previewSeq: 0, searching: true, searchSeq: 0, contents: false, query: 'report',
     current: () => true, getUIContext: () => ({ getHostContext: () => undefined }), releaseTextPages() {},
     systemDownload: new api.WorkdirSystemDownload({ cacheDir: '/cache' }),
@@ -410,4 +410,38 @@ test('a disconnected preparation resumes on connectivity and never replays a can
  t.page.restoreDownload()
  await settle()
  assert.deepEqual(t.picks,['report.zip'])
+})
+test('offline version read pauses without removing the receipt or reporting failure',async()=>{
+ const t=phone(),row=await t.hit()
+ t.answerWith(()=>{throw Object.assign(Error('offline'),{code:'NOT_CONNECTED'})})
+ await t.page.downloadFile(row,true)
+ assert.equal(t.page.waitingDownloads[0]?.path,row.path)
+ assert.deepEqual(t.toasts,[])
+})
+test('cancelling paused file removes its cloud staging object',async()=>{
+ const t=phone(),row=await t.hit()
+ const receipt={owner:'me',root:'/work',device:'pc',path:row.path,object:'stage'}
+ t.page.systemDownload={records:()=>[receipt],remove(){}}
+ t.page.waitingDownloads=[row]
+ t.page.cancelDownloadPath(row.path)
+ await settle()
+ assert.deepEqual(t.deleted,['stage'])
+})
+test('active OS download keeps progress while computer is offline and stat failures stay in row',async()=>{
+ const t=phone(),row=await t.hit()
+ t.page.downloadPath=row.path;t.page.downloadPhase='downloading';t.page.downloadsPaused=true
+ t.page.receipt={task:'t'};t.page.transferPercent=()=>65
+ assert.equal(t.page.meta(row),'65%')
+ t.page.transferPercent=()=>-1
+ assert.equal(t.page.meta(row),'v171_downloadBackground')
+ Object.assign(t.page,{downloadPath:'',downloadPhase:'',downloadsPaused:false,receipt:undefined})
+ t.answerWith(()=>{throw Error('failure')})
+ await t.page.downloadFile(row,true)
+ assert.equal(t.page.meta(row),'v171_downloadFailed')
+})
+test('system save uses the same safe file name as sharing',async()=>{
+ const t=phone(),row=await t.hit()
+ row.name='a:b?.zip';row.modified=7.5;row.size=4
+ await t.page.downloadFile(row)
+ assert.deepEqual(t.picks,['a_b_.zip'])
 })

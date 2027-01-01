@@ -1,6 +1,6 @@
 import { stackPageTransition } from '../components/common/StackPageTransition';
 import { ChatTopicRenameSheet } from '../components/chat/ChatTopicRenameSheet';
-import { foldImageUrls, shareMarkdown, ShareMarkdownRow } from '../core/messages/portable/taskPresentation';
+import { foldImageUrls, shareMarkdown, shareMarkdownFilename, ShareMarkdownRow } from '../core/messages/portable/taskPresentation';
 import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
 import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
 import { QuestionReadingSection } from '../core/messages/HistoryViewAdapter';
@@ -1208,6 +1208,8 @@ export struct TaskPageContent {
   private readonly taskReadDwell: TaskReadDwell = new TaskReadDwell();
   private widthAnchorPending: boolean = false;
   private pendingReadingRestore?: () => void;
+  private pendingReadingCorrection?: () => void;
+  private retainedListWidth: number = 0;
   private readMessageListMounted: boolean = false;
 
   private syncTaskRead(): void {
@@ -1238,6 +1240,7 @@ export struct TaskPageContent {
   }
   private sessionOpenResolved: boolean = false;
   private sessionSyncStarted: boolean = false;
+  private metadataReadScope: string = '';
   private messageFocusGeneration: number = 0;
   @State private questionReadingSection: QuestionReadingSection | null = null;
   @State private questionReadingItems: RenderItem[] = [];
@@ -1664,6 +1667,8 @@ export struct TaskPageContent {
     this.messageFocusLoadStarted = false;
     this.focusedMessageClientId = '';
     this.cachedReadingAnchor = '';
+    this.retainedListWidth = 0;
+    this.pendingReadingCorrection = undefined;
     this.openReadingPosition(this.takeSplitMessage?.() || this.paneMessageClientId);
     this.loadingOlder = false;
     this.historyAnchorRestoreGeneration++;
@@ -1808,10 +1813,13 @@ export struct TaskPageContent {
     this.paneActivationRevision += 1;
     if (AppServices.instance.isSharedTaskPeer(this.deviceId)) AppServices.instance.sharedTasks?.setTaskVisible(this.paneActive);
     if (this.paneActive) {
-      this.paneResumePending = this.initialLoadResolved && !this.readingPosition.fresh;
+      const retained = this.readMessageListMounted && this.initialScrolled && !this.readingPosition.target &&
+        this.retainedListWidth > 0 && this.retainedListWidth === this.messageAreaWidth;
+      this.retainedListWidth = 0;
+      this.paneResumePending = !retained && this.initialLoadResolved && !this.readingPosition.fresh;
       this.readingPosition.fresh = false;
-      this.restoreReadingPending = !!this.readingPosition.anchor;
-      this.initialScrolled = false;
+      this.restoreReadingPending = !retained && !!this.readingPosition.anchor;
+      if (!retained) this.initialScrolled = false;
       if (this.initialLoadResolved) this.refreshItems();
       this.refreshNewSessionCreation();
       this.incomingHandoff = false; this.incomingImportBusy = false;
@@ -1823,6 +1831,9 @@ export struct TaskPageContent {
     }
     this.closeDraftSync();
     if (!wasReadingQuestion) this.saveReadingPosition();
+    this.retainedListWidth = !wasReadingQuestion && this.readMessageListMounted && !this.restoreReadingPending
+      ? this.messageAreaWidth : 0;
+    this.pendingReadingCorrection = undefined;
     this.pageLifecycleGeneration += 1;
     this.itemsRefreshGeneration += 1;
     this.itemsRefreshScheduled = false;
@@ -2360,7 +2371,10 @@ export struct TaskPageContent {
       if (!this.paneActive || device !== this.deviceId || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
       if (channel === 'maker:turn-change-set:updated' && this.turnChangesEnabled()
         && this.taskTurns.receive(this.sessionId, payload)) this.scheduleItemsRefresh();
-      if (channel === 'link-opened' && this.sessionSyncStarted) this.loadTurnChanges();
+      if (channel === 'link-opened' && this.sessionSyncStarted) {
+        void this.loadMissingSession();
+        this.loadTurnChanges();
+      }
     }));
     this.refreshWallMotion();
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => this.syncCloudHome()));
@@ -2714,9 +2728,25 @@ export struct TaskPageContent {
     this.loadTurnChanges();
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
-    void this.loadComposerCapabilities();
+    if (row) void this.loadComposerCapabilities();
+    else void this.loadMissingSession();
     if (this.paneResumePending) this.resumeResidentSession();
     else this.beginInitialLoad();
+  }
+
+  private async loadMissingSession(): Promise<void> {
+    const app = AppServices.instance;
+    if (!this.paneActive || !this.sessionSyncStarted || this.session() || app.isSharedTaskPeer(this.deviceId)
+      || !app.hasDeviceLink(this.deviceId)) return;
+    const lifecycle = this.pageLifecycleGeneration;
+    const scope = JSON.stringify([lifecycle, this.deviceId, this.sessionId, app.client.connectionIdentity(this.deviceId)]);
+    if (this.metadataReadScope === scope) return;
+    this.metadataReadScope = scope;
+    const row = await app.tasks.loadSession(this.deviceId, this.sessionId);
+    if (!row || !this.isCurrentPageLifecycle(lifecycle) || scope !== this.metadataReadScope) return;
+    this.syncSessionTitle();
+    this.syncComposerContextState();
+    void this.loadComposerCapabilities();
   }
 
   private resumeResidentSession(): void {
@@ -2952,12 +2982,40 @@ export struct TaskPageContent {
       this.openingAtBottom = false;
       this.widthAnchorPending = false;
       this.pendingReadingRestore = undefined;
+      this.pendingReadingCorrection = undefined;
       if (this.restoreReadingPending) {
         this.restoreReadingPending = false;
         this.initialScrolled = true;
         this.initialScrollSettling = false;
       }
     }
+  }
+
+  private armReadingCorrection(width: number): void {
+    const anchor = this.readingPosition.anchor;
+    const generation = this.initialScrollGeneration;
+    const gesture = this.followScrollGeneration;
+    const position = new TaskReadingPosition();
+    position.width = this.readingPosition.width;
+    position.rowHeight = this.readingPosition.rowHeight;
+    position.offset = this.readingPosition.offset;
+    const correction = (): void => {
+      if (this.pendingReadingCorrection !== correction || !this.paneActive || this.listTouchActive ||
+        generation !== this.initialScrollGeneration || gesture !== this.followScrollGeneration ||
+        this.readingPosition.anchor !== anchor || !this.readMessageListMounted) return;
+      const index = this.renderItemIndexContainingAnchor(anchor);
+      if (index < 0) return;
+      const measured = this.readingRect(this.renderListIndex(index));
+      if (!measured || !measured.height) return;
+      this.pendingReadingCorrection = undefined;
+      const top = this.items[index].type === 'silent_turns' && !anchor.startsWith('silent:')
+        ? 0 : position.offsetAt(width, measured.height);
+      this.readingPosition.width = width;
+      this.readingPosition.rowHeight = measured.height;
+      this.readingPosition.offset = top;
+      if (measured.y !== top) this.listScroller.scrollBy(0, measured.y - top);
+    };
+    this.pendingReadingCorrection = correction;
   }
 
   private restoreWidthAnchor(width: number, reveal: boolean = true): void {
@@ -2975,6 +3033,7 @@ export struct TaskPageContent {
     }
     const offset = this.items[target].type === 'silent_turns' && !position.anchor.startsWith('silent:')
       ? 0 : position.offsetAt(width, rect.height);
+    this.armReadingCorrection(width);
     this.listScroller.scrollBy(0, rect.y - offset);
     position.offset = offset;
     position.width = width;
@@ -5727,6 +5786,7 @@ export struct TaskPageContent {
       if (this.isCurrentPageLifecycle(lifecycle)) {
         this.queueBusy = false;
         this.sending = false;
+        if (!this.editingQueueClientId && this.attachmentDraftHydrated) void this.reloadRouteDraft(true);
         void this.consumeIncomingShare();
       }
     });
@@ -6943,9 +7003,9 @@ export struct TaskPageContent {
       }));
       if (!rows.length) throw new Error('NO_SELECTED_MESSAGES');
       const text = shareMarkdown(rows, this.v12String('v165_reaction_you'), this.v12String('sys_assistant'),
-        this.v12String('v165_group_untitled_attachment'));
+        this.v12String('v165_group_untitled_attachment'), this.sessionTitle(), this.session()?.workingDir ?? '');
       await this.shareService.shareText(this.getUIContext().getHostContext() as common.UIAbilityContext, text,
-        (): void => finished(this.shareService.canRetry()));
+        shareMarkdownFilename(this.sessionTitle(), this.session()?.workingDir ?? ''), (): void => finished(this.shareService.canRetry()));
     } catch (_) { finished(true); }
   }
 
@@ -7402,7 +7462,7 @@ export struct TaskPageContent {
           .width(this.messageAreaWidth / getSystemFontSizeScale() < 520 ? '100%' : '36%').flexGrow(1)
         UiActionButton({ label: $r('app.string.v171_shareMarkdown'), compact: true,
           actionEnabled: this.shareSelectionCanShare(), onAction: (): void => { void this.shareSelectedText(); } }).margin({ right: UI_SPACE_INLINE })
-        UiActionButton({ label: $r('app.string.v12_share'), kind: UiActionKind.Primary,
+        UiActionButton({ label: $r('app.string.v171_shareImage'), kind: UiActionKind.Primary,
           actionEnabled: this.shareSelectionCanShare(),
           onAction: () => void this.shareConversationAsImage() })
       }
@@ -7748,6 +7808,7 @@ export struct TaskPageContent {
           }
           const offset = this.items[target].type === 'silent_turns' && !anchor.startsWith('silent:')
             ? 0 : position.offsetAt(this.messageAreaWidth, rect.height);
+          this.armReadingCorrection(this.messageAreaWidth);
           if (rect.height > 0) {
             if (rect.y !== offset) this.listScroller.scrollBy(0, rect.y - offset);
           } else {
@@ -7792,6 +7853,7 @@ export struct TaskPageContent {
     if (event.changedTouches.length === 0) return;
     const point = event.changedTouches[0];
     if (event.type === TouchType.Down) {
+      this.pendingReadingCorrection = undefined;
       this.listUntouched = false;
       this.listTouchStartY = point.displayY;
       this.listTouchActive = true;
@@ -9803,7 +9865,7 @@ export struct TaskPageContent {
               this.showProjectActions(workdirParent(relative));
             } })
           }
-          UiActionButton({ label: $r('app.string.v171_saveToPhone'), actionEnabled: !this.fileShareBusy,
+          UiIconButton({ glyph: $r('sys.symbol.arrow_down_to_line'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v171_saveToPhone'), actionEnabled: !this.fileShareBusy,
             onAction: (): void => { void this.sharePreviewFile(true); } })
           if (this.fileShareError) {
             Text(this.fileShareError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
@@ -12526,6 +12588,9 @@ export struct TaskPageContent {
             ? $r('app.color.bg_chip') : Color.Transparent)
           .borderRadius(UI_RADIUS_CONTAINER)
           .onSizeChange((oldSize: SizeOptions, size: SizeOptions) => {
+            if (this.pendingReadingCorrection && this.renderItemContainsAnchor(item, this.readingPosition.anchor)) {
+              setTimeout(this.pendingReadingCorrection, 0);
+            }
             if (oldSize.height !== size.height) this.followResizedTail();
             if (oldSize.width === size.width && oldSize.height !== size.height && this.readingPosition.anchor &&
               this.renderAnchorKey(item, this.items) === this.readingPosition.anchor) this.updateReadingHeight();
@@ -12589,7 +12654,7 @@ export struct TaskPageContent {
         this.syncTaskRead();
         if (this.sendTail.active) this.followLatestSoon();
       })
-      .onDisAppear((): void => { this.readMessageListMounted = false; this.taskReadDwell.stop(); })
+      .onDisAppear((): void => { this.readMessageListMounted = false; this.retainedListWidth = 0; this.taskReadDwell.stop(); })
       .onScrollIndex((start: number, end: number, _center: number) => {
         if (!this.paneActive) return;
         this.visibleStartIndex = start;
@@ -12616,6 +12681,7 @@ export struct TaskPageContent {
       })
       .onDidScroll((_scrollOffset: number, _scrollState: ScrollState) => {
         if (!this.paneActive) return;
+        if (this.pendingReadingCorrection) setTimeout(this.pendingReadingCorrection, 0);
         this.attemptAutoLoadEarlier();
       })
       .onTouch((event: TouchEvent) => {
@@ -16651,7 +16717,14 @@ export struct TaskPageContent {
   private sourceLinkWidth(): number {
     const wide = this.taskBarWidth * 0.3;
     const controls = 3 * UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT + 2 * (UI_SPACE_INLINE + UI_SPACE_TIGHT);
-    return this.narrowTaskHeader || this.taskBarWidth - wide - controls < 120 ? UI_TOUCH_TARGET_MIN : wide;
+    if (this.narrowTaskHeader || wide <= UI_TOUCH_TARGET_MIN) return UI_TOUCH_TARGET_MIN;
+    const context = this.getUIContext();
+    const text = context.getMeasureUtils().measureTextSize({
+      textContent: this.sessionTitle(), fontSize: UI_FONT_TITLE_S, fontWeight: FontWeight.Bold,
+    });
+    const tags = Math.min(4, this.detailTaskTags.length);
+    const title = Math.ceil(context.px2vp(Number(text.width))) + UI_SPACE_TIGHT + (tags ? tags * 13 - 3 : 0);
+    return this.taskBarWidth - wide - controls >= title ? wide : UI_TOUCH_TARGET_MIN;
   }
 
   @Builder
@@ -16675,7 +16748,9 @@ export struct TaskPageContent {
         }
       }
       .type(ButtonType.Normal)
-      .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN, maxWidth: this.sourceLinkWidth() })
+      .width(this.sourceLinkWidth())
+      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .clip(true)
       .accessibilityText(this.taskCreationSourceLabel())
       .padding({ left: 8, right: 8 })
       .backgroundColor(Color.Transparent)

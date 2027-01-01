@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "無法生成或開啟分享文字，請重試。"
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "分享圖片"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "下載失敗"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "正在下載檔案"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "新任務預設權限"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "沿用上次選擇"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "新任務會以此權限開始，建立前後都可以個別變更。僅在這支手機上生效。"
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "未能儲存，請重試。"
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "帳號可能需要重新連線"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "請在「%1$s」的 Cindy 中開啟此插件重新連線，也可以稍後重試。"
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "此帳號由另一個插件提供。請在「%1$s」的 Cindy 中到那個插件裡重新連線，也可以稍後重試。"
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "與電腦的連線中斷，無法確認授權結果。請重新連線後再試。"
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "請查看此設定步驟的狀態；未確認的操作不會自動重送。"
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "電腦"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "語音對話設定儲存在這台電腦上，手機和電腦共用。"
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "沒有線上的電腦，連上後就能設定語音對話。"
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "對話方式"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "模型"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "音色"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "請選擇"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "試聽 %1$s"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "停止試聽 %1$s"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "你好，這是我的聲音。很高興與你交流。"
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "試聽會呼叫所選模型，可能產生用量。"
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "試聽失敗"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "電腦上正在使用語音，稍後再試聽。"
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "通話結束後可以試聽。"
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "輸入音色 ID"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "使用音色 ID「%1$s」"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "即時語音"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "語音合成"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "無法讀取語音設定，請重試。"
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "儲存失敗，請重試。"
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "重試"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "暫無可用模型"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "「%1$s」上的 Cindy 版本暫不支援從手機修改語音設定，請升級電腦端後重試。"
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "跟隨電腦預設"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "介面協定"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "還有選項沒選完，選完後才會儲存。"
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "高品質"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "標準"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "配額不足，暫時無法試聽。"
     }
   ]
 }

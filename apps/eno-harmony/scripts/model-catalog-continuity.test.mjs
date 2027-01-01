@@ -111,6 +111,7 @@ test('switching computers clears the old model prompt as the next default is res
     return source.slice(start, source.indexOf('\n  }', start) + 4)
   }).join('\n')
   const deps = {
+    readNewPermission: async () => '', startingPermission: (_, __, previous) => previous,
     AppServices: {instance: {auth: {}, privateClientStorage: {get: async () => JSON.stringify({model:'DeepSeek V4.1 Flash 1017'})}}},
     harmonyV12String: (_, key) => key, RelayRoute: {instance: {cacheScope() {}}},
     runtimeDefaultsScope: (_, device) => device, hostDraftRuntimeFromDefaults: value => value

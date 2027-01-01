@@ -1,5 +1,5 @@
 import { isPortableHttpMediaUrl } from '@/session/conversationSharePortableUrl';
-import { formatConversationShareMarkdown } from '@/session/conversationShareMarkdown';
+import { formatConversationShareMarkdown, buildConversationShareMarkdownFilename } from '@/session/conversationShareMarkdown';
 export { projectionContainsInput } from '../../../../packages/device-link/src/inputDelivery';
 export { createChatReconnectBackoff } from '../../../../packages/maker-shared/src/chatReconnect';
 import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
@@ -359,16 +359,29 @@ export interface ShareMarkdownRow {
   names: string[];
 }
 
-export function shareMarkdown(rows: ShareMarkdownRow[], userLabel: string, assistantLabel: string, attachments: string): string {
+function portableShareText(text: string, workdir: string): string {
+  const dir = workdir.replace(/[\\/]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const roots = (dir ? dir + '[\\\\/]|' : '') + String.raw`/(?:Users|home|private|var|tmp|Volumes)/|~/|[a-z]:[\\/]|\\\\`
+  const url = String.raw`(?:https?|(?:cindy|xdt|file|content|internal|sandbox)(?:-[\w-]+)?):/+[^\s)\]>"'\x60，。！？；：、（）【】]+`
+  const path = String.raw`(?:${roots})[^\n\r\x60"'<>*|()\[\]，。！？；：、（）【】]+`
+  return text.replace(new RegExp('(' + url + ')|' + path, 'gi'), (match, link) => {
+    if (link) return /^https?:/i.test(link) && isPortableHttpMediaUrl(link) &&
+      !/^https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])(?:[:/?#]|$)/i.test(link) ? link : '…'
+    const parts = match.trimEnd().split(/[\\/]/)
+    return (parts.length > 3 || !/^\/(?:Users|home|Volumes)\//i.test(match) ? parts.pop() || '…' : '…') + match.slice(match.trimEnd().length)
+  })
+}
+
+export function shareMarkdownFilename(title: string, workdir: string): string {
+  return buildConversationShareMarkdownFilename(portableShareText(title, workdir), '')
+}
+
+export function shareMarkdown(rows: ShareMarkdownRow[], userLabel: string, assistantLabel: string, attachments: string,
+  title = '', workdir = ''): string {
   return formatConversationShareMarkdown(rows.map(row => ({
     kind: row.kind === 'assistant' ? 'assistant' : 'user',
     clientId: '',
-    body: row.body
-      .replace(/\bhttps?:\/\/[^\s)\]>"'`]+/gi, url => isPortableHttpMediaUrl(url) &&
-        !/^https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])(?:[:/?#]|$)/i.test(url) ? url : '…')
-      .replace(/\b(?:cindy|xdt|file|content|internal|sandbox)(?:-[\w-]+)?:\/+[^\s)\]>"'`]+/gi, '…')
-      .replace(/([`"'])(?:[a-z]:[\\/]|~?\/(?!\/)|\\\\)[^\n`"']+\1/gi, '$1…$1')
-      .replace(/(^|[\s(`"'<>\[=])(?:[a-z]:[\\/]|~?\/(?!\/)|\\\\)[^\s)`"'<>\]]+/gim, '$1…'),
+    body: portableShareText(row.body, workdir),
     attachments: row.names.map(name => ({ kind: 'file', name })),
-  })), { userLabel, assistantLabel, formatAttachments: names => attachments + ': ' + names.join(', ') });
+  })), { title: portableShareText(title, workdir), userLabel, assistantLabel, formatAttachments: names => attachments + ': ' + names.join(', ') });
 }

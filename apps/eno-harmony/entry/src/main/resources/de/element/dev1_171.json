@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "Die Markdown-Datei zum Teilen konnte nicht erstellt oder geöffnet werden. Versuch es erneut."
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "Bild teilen"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "Download fehlgeschlagen"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "Dateien werden heruntergeladen"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "Standardberechtigung für neue Aufgaben"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "Letzte Auswahl verwenden"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "Neue Aufgaben starten mit dieser Berechtigung. Sie lässt sich für jede Aufgabe einzeln ändern. Gilt nur auf diesem Smartphone."
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "Speichern fehlgeschlagen. Versuche es erneut."
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "Konto muss möglicherweise erneut verbunden werden"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "Öffne dieses Plugin in Cindy auf %1$s, um das Konto erneut zu verbinden, oder versuche es später noch einmal."
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "Dieses Konto wird von einem anderen Plugin bereitgestellt. Verbinde es in Cindy auf %1$s in jenem Plugin erneut oder versuche es später noch einmal."
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "Die Verbindung zum Computer wurde getrennt. Die Autorisierung konnte nicht bestätigt werden. Verbinde dich erneut und versuche es noch einmal."
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "Prüfe den Status dieses Einrichtungsschritts. Unbestätigte Aktionen werden nicht automatisch erneut ausgeführt."
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "Computer"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "Die Einstellungen für Sprachgespräche werden auf diesem Computer gespeichert und mit dem Smartphone geteilt."
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "Kein Computer ist online. Verbinde einen, um Sprachgespräche einzurichten."
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "Modus"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "Modell"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "Stimme"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "Auswählen"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "%1$s anhören"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "Vorschau von %1$s stoppen"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "Hallo, das ist meine Stimme. Schön, mit dir zu sprechen."
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "Die Vorschau nutzt das ausgewählte Modell und kann Nutzungskosten verursachen."
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "Diese Stimme konnte nicht angehört werden"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "Auf dem Computer wird gerade Sprache verwendet. Versuche es gleich noch einmal."
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "Nach dem Anruf kannst du Stimmen anhören."
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "Stimmen-ID eingeben"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "Stimmen-ID „%1$s“ verwenden"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "Echtzeit-Sprache"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "Sprachsynthese"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "Spracheinstellungen konnten nicht geladen werden. Bitte erneut versuchen."
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "Speichern fehlgeschlagen. Bitte erneut versuchen."
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "Erneut versuchen"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "Kein Modell verfügbar"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "Cindy auf „%1$s“ unterstützt noch keine Spracheinstellungen vom Mobilgerät. Aktualisiere die Desktop-App."
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "Computer-Standard verwenden"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "API-Protokoll"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "Wird gespeichert, sobald oben alles ausgewählt ist."
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "Hohe Qualität"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "Standard"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "Das Kontingent reicht für eine Vorschau nicht aus."
     }
   ]
 }

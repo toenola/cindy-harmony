@@ -47,7 +47,7 @@ export interface MarketItem {pluginId:string;name:string;version:string;installS
 export interface MarketPage {items:MarketItem[];cursor:string;error:string}
 export interface MarketCounts {all:number;public:number;organization:number;personal:number;custom:number;official?:number;community?:number}
 export interface PluginTool {name:string;description:string}
-export interface PluginDetail {item:MarketItem;unverified:boolean;repository:string;tools:PluginTool[]}
+export interface PluginDetail {settingsId?:string;item:MarketItem;unverified:boolean;repository:string;tools:PluginTool[]}
 export const pluginMarketCategories:string[];
 export function pluginMarketFilterCount(counts:MarketCounts|null,filter:string):number|undefined;
 export function pluginMarketOrigin(item:MarketItem):string|null;

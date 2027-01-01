@@ -20,3 +20,7 @@ await build({ absWorkingDir: root, entryPoints: ['native/management/index.ts'], 
     '@/auth/authOwnerGeneration': '../mobile/src/auth/authOwnerGeneration.ts',
     '@/device-link/remoteResources': './native/management/link.ts',
   }, outfile: 'entry/src/main/ets/core/management/portable.js' });
+await build({ absWorkingDir: root, entryPoints: ['native/management/voice.ts'], bundle: true, platform: 'neutral',
+  alias: { '@cindy/device-link': '../../packages/device-link/src/voiceCall.ts' },
+  format: 'esm', target: 'es2020', minify: true, legalComments: 'none',
+  outfile: 'entry/src/main/ets/core/voice-call/voiceSettings.js' });

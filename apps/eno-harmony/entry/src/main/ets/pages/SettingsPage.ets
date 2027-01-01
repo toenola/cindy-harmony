@@ -1,3 +1,5 @@
+import { VoiceSettingsGroup } from '../components/VoiceSettingsGroup';
+import { NewPermissionGroup } from '../components/NewPermissionGroup';
 import { stackPageTransition } from '../components/common/StackPageTransition';
 import { AccountAvatar } from '../components/auth/AccountAvatar';
 import { UsageDashboardPanel } from '../components/UsageDashboardPanel';
@@ -1071,8 +1073,11 @@ struct SettingsPage {
             rowEnabled: !this.appearanceSaving, onRowClick: (): void => { void this.saveDrawerPosition(true); } })
         }
       } else if (this.category === 'voice') {
+        VoiceSettingsGroup({ revision: this.settingsRevision, visible: this.pageVisible,
+          hosts: (): PresenceSnapshot[] => this.desktopDevices() })
         this.voiceGroup()
       } else if (this.category === 'general') {
+        NewPermissionGroup()
         this.otherSettingsGroup()
       } else if (this.category === 'connection') {
         RelaySettingsPanel({ hostsOtherSettings: false })

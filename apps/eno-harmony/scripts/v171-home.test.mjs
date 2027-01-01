@@ -215,10 +215,14 @@ test('hosted group persists plugin-only sends under their original client id',as
  assert.equal(stored.input.clientId,'original')
 })
 test('source width reserves the central title and status within measured header sides',()=>{
- const p=page('pages/TaskPage',['sourceLinkWidth'],{UI_TOUCH_TARGET_MIN:44,UI_SPACE_INLINE:8,UI_SPACE_TIGHT:4})
+ const p=page('pages/TaskPage',['sourceLinkWidth'],{UI_TOUCH_TARGET_MIN:44,UI_SPACE_INLINE:8,UI_SPACE_TIGHT:4,UI_FONT_TITLE_S:'16fp',FontWeight:{Bold:1}})
+ Object.assign(p,{sessionTitle:()=>'title',detailTaskTags:[],getUIContext:()=>({px2vp:n=>n,getMeasureUtils:()=>({measureTextSize:()=>({width:p.titleWidth})})})})
  const {TaskHeaderTitleSpace}=build(read('pages/TaskSplitLayout'),'TaskHeaderTitleSpace')
  for(const w of [320,360,390,480,768,1220]){
   p.taskBarWidth=w;p.narrowTaskHeader=w<360
+  p.titleWidth=w
+  assert.equal(p.sourceLinkWidth(),44)
+  p.titleWidth=120
   const size=p.sourceLinkWidth()
   assert.equal(size,w<=390?44:w*0.3)
   const area=new TaskHeaderTitleSpace(w,size+48,92,12)
@@ -444,4 +448,18 @@ test('standalone task fills the gesture strip and only avoids keyboard overlap w
  const route=read('pages/TaskPage').split('struct TaskPage {')[1].split('struct PanelBody')[0]
  assert.match(route,/task_detail_surface[\s\S]*expandSafeArea[\s\S]*SafeAreaEdge.BOTTOM[\s\S]*OrcaTaskDetail\(\{/)
  assert.match(route,/paneComposerBottomInset: 0, paneKeyboardInset: this.routeKeyboardInset\(\)/)
+})
+test('missing session metadata loads once on link open, refreshing the title and controls',async()=>{
+ let live=false,row,calls=0
+ const app={client:{connectionIdentity:()=>"link"},hasDeviceLink:()=>live,isSharedTaskPeer:()=>false,tasks:{loadSession:async(d,s)=>{calls++;return row={id:s,title:'伙伴'}}}}
+ const p=page('pages/TaskPage',['loadMissingSession'],{AppServices:{instance:app}})
+ Object.assign(p,{session:()=>row,paneActive:true,sessionSyncStarted:true,sessionId:'s',deviceId:'d',pageLifecycleGeneration:1,
+   isCurrentPageLifecycle:()=>true,syncSessionTitle(){this.title=row.title},syncComposerContextState(){},loadComposerCapabilities(){this.ready=true}})
+ await p.loadMissingSession()
+ assert.equal(calls,0)
+ live=true
+ await Promise.all([p.loadMissingSession(),p.loadMissingSession()])
+ assert.deepEqual([calls,p.title,p.ready],[1,'伙伴',true])
+ await p.loadMissingSession()
+ assert.equal(calls,1)
 })

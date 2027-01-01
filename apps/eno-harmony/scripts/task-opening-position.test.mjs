@@ -6,7 +6,7 @@ const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
 const readingFields = ['questionReadingSection', 'questionLocatePending'].map(name =>
   source.match(new RegExp(`^  (?:@State )?(private ${name}: [^\n]+)$`, 'm'))[1]).join('\n')
-const methods = readingFields + '\n' + ['renderAnchorKey','renderItemContainsAnchor','renderItemIndexContainingAnchor','openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest','closeQuestionReading','splitFullScreenInputKeyboardVisible'].map(name => {
+const methods = readingFields + '\n' + ['renderAnchorKey','renderItemContainsAnchor','renderItemIndexContainingAnchor','openingListIndex','followResizedTail','armReadingCorrection','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest','closeQuestionReading','splitFullScreenInputKeyboardVisible'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -579,7 +579,7 @@ test('first width measurement does not force a bottom landing',()=>{
 
 test('streaming reply follows after resizing and anchors once taller than the viewport',()=>{
   const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
-  const Pane=Function('ScrollAlign','LengthMetrics',stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')({START:'start'},{vp:n=>n})
+  const Pane=Function('ScrollAlign','LengthMetrics',stripTypeScriptTypes(positions+helpers+'class Pane {'+methods+'}')+';return Pane')({START:'start'},{vp:n=>n})
   const moves=[]
   let height=120
   const p=Object.assign(new Pane(),{paneActive:true,initialScrolled:true,followingLatest:true,sessionStreaming:true,
@@ -639,7 +639,7 @@ test('a recycled width anchor is revealed before applying the proportional offse
 test('opening pins cached and confirmed replies through late layout until a touch or a new turn',()=>{
   const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
   const Pane=Function('residentPaneAllowsPositioning','canFollowLatest','ScrollAlign','LengthMetrics','setTimeout','FOLLOW_LATEST_RETRY_DELAYS','TouchType',
-    stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')(
+    stripTypeScriptTypes(positions+helpers+'class Pane {'+methods+'}')+';return Pane')(
     ()=>true,()=>true,{START:'start',END:'end'},{vp:n=>n},fn=>fn(),[0],{Down:'down'})
   const moves=[]
   const reply=key=>({type:'message',kind:'assistant',key})
@@ -799,7 +799,7 @@ test('new work inserted above a running task card keeps the queued message clear
 for(const mode of ['short','long','stream','new','anchored','history']) test('route return preserves measured position through layout and storage: '+mode,()=>{
  const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
  const Pane=Function('residentPaneAllowsPositioning','canFollowLatest','ScrollAlign','LengthMetrics','setTimeout','FOLLOW_LATEST_RETRY_DELAYS','firstVisibleMessageRenderIndex','taskReadingTailAdvanced',
-  stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')(
+  stripTypeScriptTypes(positions+helpers+'class Pane {'+methods+'}')+';return Pane')(
   (active,pending)=>active&&!pending,()=>true,{START:'start',END:'end'},{vp:n=>n},fn=>fn(),[0],(_,start)=>start,
   Function(stripTypeScriptTypes(positions)+';return taskReadingTailAdvanced')())
  const middle=['anchored','history'].includes(mode)
@@ -884,4 +884,47 @@ for(const open of [false,true])test('silent group restores the '+(open?'expanded
  assert.deepEqual(moves,[open?680:30])
  fold.open=!open
  assert.equal(p.renderItemContainsAnchor(fold,'item:live'),open)
+})
+
+test('return to a still mounted scrolled route leaves the native list untouched',()=>{
+ const body=source.match(/^  private onPaneActiveChanged\([\s\S]*?^  }/m)[0]
+ const activate=Function('AppServices',stripTypeScriptTypes('class Pane {'+body+'}')+';return Pane.prototype.onPaneActiveChanged')({instance:{isSharedTaskPeer:()=>false}})
+ const {p,moves}=page(new RecentTaskReadingPositions(),history)
+ Object.assign(p,{routePage:true,detailMounted:true,initialScrolled:true,initialLoadResolved:true,sessionOpenResolved:true,
+   followingLatest:false,messageAreaWidth:390,retainedListWidth:390,historyReviewIntent:true,
+   refreshCall(){},syncCallQuestion(){},loadBackgroundTasks(){},syncArchiveSelection(){},restoreComposerDraft(){},
+   refreshItems(){this.paneResumePending=false;this.positionMessagesAfterRefresh(false,this.items)},refreshNewSessionCreation(){}})
+ Object.assign(p.readingPosition,{fresh:false,anchor:'middle',offset:-320,width:390})
+ p.listScroller.getItemRect=()=>({height:710,y:50})
+ p.listScroller.scrollBy=(_,dy)=>moves.push(dy)
+ p.listScroller.scrollEdge=()=>moves.push('edge')
+ activate.call(p)
+ p.positionMessagesAfterRefresh(true,p.items)
+ assert.deepEqual(moves,[])
+ assert.equal(p.hasNewMessages,true)
+})
+for(const touched of [true,false])test('estimated opening corrects once after layout unless touched='+touched,()=>{
+ const {p,moves}=page(new RecentTaskReadingPositions(),history)
+ Object.assign(p,{sessionOpenResolved:true,restoreReadingPending:true,followingLatest:false,messageAreaWidth:400})
+ Object.assign(p.readingPosition,{anchor:'middle',offset:-260,width:400,rowHeight:800})
+ p.listScroller.getItemRect=()=>({height:0,y:0})
+ p.listScroller.scrollBy=(_,dy)=>moves.push(dy)
+ p.positionOpeningMessages()
+ if(touched)p.handleListTouch({type:'down',changedTouches:[{displayY:100}]})
+ p.listScroller.getItemRect=()=>({height:800,y:-140})
+ p.pendingReadingCorrection?.()
+ p.pendingReadingCorrection?.()
+ assert.deepEqual(moves,touched?['middle']:['middle',120])
+})
+test('folded width anchor replaces estimated height with measured height once',()=>{
+ const {p,moves}=page(new RecentTaskReadingPositions(),history)
+ Object.assign(p.readingPosition,{anchor:'old',width:470,offset:-700,rowHeight:1000})
+ p.messageAreaWidth=540
+ p.listScroller.getItemRect=()=>({height:500,y:0})
+ p.listScroller.scrollBy=(_,dy)=>moves.push(dy)
+ p.restoreWidthAnchor(540)
+ p.listScroller.getItemRect=()=>({height:800,y:-350})
+ p.pendingReadingCorrection?.()
+ p.pendingReadingCorrection?.()
+ assert.deepEqual(moves,[350,210])
 })

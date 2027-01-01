@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "Impossible de créer ou d’ouvrir le fichier Markdown. Réessayez."
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "Partager l'image"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "Échec du téléchargement"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "Téléchargement de fichiers"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "Autorisation par défaut des nouvelles tâches"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "Reprendre le dernier choix"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "Les nouvelles tâches démarrent avec cette autorisation. Vous pouvez la modifier pour chaque tâche. Uniquement sur ce téléphone."
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "Échec de l’enregistrement. Réessayez."
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "Le compte doit peut-être être reconnecté"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "Ouvrez ce plugin dans Cindy sur %1$s pour le reconnecter, ou réessayez plus tard."
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "Ce compte est fourni par un autre plugin. Reconnectez-le dans ce plugin, dans Cindy sur %1$s, ou réessayez plus tard."
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "La connexion à l’ordinateur a été interrompue. Impossible de confirmer l’autorisation. Reconnectez-vous et réessayez."
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "Vérifiez l'état de cette étape de configuration. Les actions non confirmées ne sont pas rejouées automatiquement."
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "Ordinateur"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "Les réglages de conversation vocale sont enregistrés sur cet ordinateur et partagés avec le téléphone."
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "Aucun ordinateur n’est en ligne. Connectez-en un pour régler les conversations vocales."
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "Mode"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "Modèle"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "Voix"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "Choisir"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "Écouter %1$s"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "Arrêter l'aperçu de %1$s"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "Bonjour, voici ma voix. C'est un plaisir de discuter avec vous."
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "L'aperçu utilise le modèle sélectionné et peut entraîner des frais de consommation."
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "Impossible de lire un aperçu de cette voix"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "La voix est en cours d’utilisation sur cet ordinateur. Réessayez dans un instant."
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "Vous pourrez écouter un aperçu après l’appel."
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "Saisir un ID de voix"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "Utiliser l’ID de voix « %1$s »"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "Voix temps réel"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "Synthèse vocale"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "Impossible de charger les paramètres vocaux. Réessayez."
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "Impossible d’enregistrer. Réessayez."
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "Réessayer"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "Aucun modèle disponible"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "Cindy sur « %1$s » ne prend pas encore en charge les paramètres vocaux à distance. Mettez l’app de bureau à jour."
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "Utiliser la valeur par défaut"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "Protocole d’API"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "Enregistré dès que les choix ci-dessus sont complets."
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "Haute qualité"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "Standard"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "Quota insuffisant pour écouter un aperçu."
     }
   ]
 }

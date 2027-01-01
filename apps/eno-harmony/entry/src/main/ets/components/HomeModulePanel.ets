@@ -89,6 +89,7 @@ export struct HomeModulePanel {
   @State private sharedReady: boolean = false;
   private shared: SharedTasksStore | null = null;
   @State private settings: boolean = false;
+  private mediaName: string = '';
   @State private mediaUrl: string = '';
   @State private mediaOwner: string = '';
   private hostMedia: OwnedHostMedia | null = null;
@@ -197,7 +198,7 @@ export struct HomeModulePanel {
         await this.exportAttachment(media.url, media.name, current);
         return;
       }
-      await this.openResolvedMedia(kind, media.url, media.type, owner);
+      await this.openResolvedMedia(kind, media.url, media.type, owner, media.name);
     } catch (_error) { if (this.alive && generation === this.generation) this.error = this.copy('unavailable'); }
   }
   private mediaScope(): string {
@@ -212,15 +213,15 @@ export struct HomeModulePanel {
       const source = await resolver.resolve(device, reference, false); if (!current()) return;
       const kind = attachmentPreviewKind(name, mime);
       if (save || kind === 'file') await this.exportAttachment(source, name, current);
-      else await this.openResolvedMedia(kind, source, mime, owner);
+      else await this.openResolvedMedia(kind, source, mime, owner, name);
     } catch (error) {
       if (current()) this.error = error instanceof Error && exceedsAgentNetFileLimit(error.message)
         ? harmonyV12String(this.getUIContext().getHostContext(), 'v170_agent_net_file_limit') : this.copy('unavailable');
     }
   }
-  private async openResolvedMedia(kind: string, url: string, mime: string, owner: string): Promise<void> {
+  private async openResolvedMedia(kind: string, url: string, mime: string, owner: string, name: string): Promise<void> {
     if (kind === 'image' || kind === 'video' || kind === 'audio') {
-      this.mediaKind = kind; this.mediaOwner = owner; this.mediaUrl = url;
+      this.mediaName = name; this.mediaKind = kind; this.mediaOwner = owner; this.mediaUrl = url;
       return;
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -425,7 +426,17 @@ export struct HomeModulePanel {
           } else {
             FileMediaPlayer({ source: this.mediaUrl })
           }
-          UiActionButton({ label: this.copy('back'), onAction: (): void => { this.mediaUrl = ''; } }).margin(UI_SPACE_PAGE)
+          Row() {
+            UiActionButton({ label: this.copy('back'), onAction: (): void => { this.mediaUrl = ''; } })
+            if (this.mediaKind === 'image') {
+              UiIconButton({ glyph: $r('sys.symbol.arrow_down_to_line'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v171_saveToPhone'),
+                onAction: (): void => {
+                  const url = this.mediaUrl, owner = this.mediaOwner;
+                  void this.exportAttachment(url, this.mediaName, (): boolean => this.alive && this.mediaUrl === url &&
+                    owner === this.mediaScope()).catch((): void => { this.error = this.copy('unavailable'); });
+                } })
+            }
+          }.margin(UI_SPACE_PAGE)
         }.width('100%').height('100%').backgroundColor($r('app.color.bg_page'))
       }
     }.width('100%').height('100%')

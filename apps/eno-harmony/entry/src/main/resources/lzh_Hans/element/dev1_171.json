@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "分享之文未能生成或打开，请再试。"
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "分享图"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "取下未成"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "方取文件"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "新差事预设权柄"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "沿用前选"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "新差事以此权柄始，前后皆可另改。唯此机适用。"
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "未能存妥，请再试。"
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "名籍或须重连"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "请于「%1$s」之 Cindy 启此法器重连，亦可稍后再试。"
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "此名籍由他法器所供。请于「%1$s」之 Cindy 至彼法器重连，亦可稍后再试。"
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "与电脑之联已断，授权未可知。复联后请再试。"
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "请察此设置之步之状；未确之举不自重遣。"
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "电脑"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "语音对谈之设存于此电脑，手机与电脑共用。"
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "今无在线电脑，既连即可设语音对谈。"
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "对谈之法"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "模型"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "音色"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "请择"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "试听 %1$s"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "止试听 %1$s"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "幸会，此乃吾声。得与君言，甚喜。"
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "试听将呼所选模型，或生耗用。"
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "试听未成"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "彼机方用语音，少顷再试。"
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "通话既毕，方可试听。"
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "书音色编号"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "用音色编号「%1$s」"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "实时语音"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "语音合成"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "读取语音设失，请重试。"
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "存录未成，请重试。"
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "重试"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "暂无可用之模"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "「%1$s」所行 Cindy 尚未通手执改设，请升电脑端后再试。"
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "从电脑默认"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "接口规约"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "尚有未择者，择毕乃存。"
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "高质"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "标准"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "限额不足，未可试听。"
     }
   ]
 }

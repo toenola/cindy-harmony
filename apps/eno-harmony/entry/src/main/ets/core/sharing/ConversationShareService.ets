@@ -180,12 +180,12 @@ export class ConversationShareService {
     return out;
   }
 
-  async shareText(context: common.UIAbilityContext, text: string, onFinished: () => void): Promise<void> {
+  async shareText(context: common.UIAbilityContext, text: string, filename: string, onFinished: () => void): Promise<void> {
     const generation = this.begin();
     const file = new ShareImageFile();
-    file.path = context.cacheDir + '/conversation-' + Date.now() + '.md';
-    this.flow.resources().noteFile(file.path);
     try {
+      file.path = fileIo.mkdtempSync(context.cacheDir + '/conversation-XXXXXX') + '/' + filename;
+      this.flow.resources().noteFile(file.path);
       const bytes = new util.TextEncoder().encodeInto(text);
       const fd = fileIo.openSync(file.path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
       try {
@@ -343,6 +343,7 @@ export class ConversationShareService {
   private unlinkFileNow(path: string): void {
     try {
       fileIo.unlinkSync(path);
+      if (path.endsWith('.md')) fileIo.rmdirSync(path.slice(0, path.lastIndexOf('/')));
     } catch (e) {
       // 文件可能尚未创建或已被系统清理。
     }

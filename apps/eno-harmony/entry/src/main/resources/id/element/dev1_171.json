@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "Tidak bisa membuat atau membuka file Markdown untuk dibagikan. Coba lagi."
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "Bagikan gambar"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "Unduhan gagal"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "Mengunduh file"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "Izin bawaan untuk tugas baru"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "Gunakan pilihan terakhir"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "Tugas baru dimulai dengan izin ini. Kamu tetap bisa mengubahnya untuk setiap tugas. Hanya berlaku di ponsel ini."
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "Gagal menyimpan. Coba lagi."
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "Akun mungkin perlu dihubungkan ulang"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "Buka Plugin ini di Cindy pada %1$s untuk menghubungkannya lagi, atau coba lagi nanti."
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "Akun ini disediakan oleh Plugin lain. Hubungkan lagi melalui Plugin tersebut di Cindy pada %1$s, atau coba lagi nanti."
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "Koneksi ke komputer terputus sehingga otorisasi tidak dapat dikonfirmasi. Sambungkan kembali dan coba lagi."
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "Periksa status langkah penyiapan ini; tindakan yang belum terkonfirmasi tidak dikirim ulang otomatis."
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "Komputer"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "Pengaturan percakapan suara disimpan di komputer ini dan dipakai bersama ponsel."
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "Tidak ada komputer yang online. Hubungkan komputer untuk mengatur percakapan suara."
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "Mode"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "Model"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "Suara"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "Pilih"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "Pratinjau %1$s"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "Hentikan pratinjau %1$s"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "Halo, ini suaraku. Senang bisa berbincang denganmu."
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "Pratinjau memanggil model terpilih dan bisa menimbulkan biaya penggunaan."
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "Gagal mempratinjau suara ini"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "Suara sedang dipakai di komputer itu. Coba lagi sebentar lagi."
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "Pratinjau tersedia setelah panggilan berakhir."
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "Masukkan ID suara"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "Gunakan ID suara “%1$s”"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "Suara waktu nyata"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "Sintesis suara"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "Tidak dapat memuat pengaturan suara. Coba lagi."
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "Tidak dapat menyimpan pengaturan suara. Coba lagi."
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "Coba lagi"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "Tidak ada model yang tersedia"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "Cindy di “%1$s” belum mendukung pengaturan suara jarak jauh. Perbarui aplikasi desktop lalu coba lagi."
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "Pakai default komputer"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "Protokol API"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "Disimpan setelah semua pilihan di atas lengkap."
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "Kualitas tinggi"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "Standar"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "Kuota tidak cukup untuk pratinjau."
     }
   ]
 }

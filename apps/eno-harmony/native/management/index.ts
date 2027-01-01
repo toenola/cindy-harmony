@@ -169,7 +169,7 @@ function createSession(id:string,invoke:any,current:()=>boolean,uuid:()=>string,
       const match=ghosts().find(g=>marketItemMatchesPlugin(row,g));
       if((row.installState==='not-installed')!==!match)throw Error('PLUGIN_INSTALL_CHANGED');
       detail=row; installed=match;
-      return {item:{...row,category:pluginMarketCategory(row)},unverified:pluginMarketSourceUnverified(row),
+      return {settingsId:match?.enabled&&match.approval.state==='approved'?match.instanceKey:'',item:{...row,category:pluginMarketCategory(row)},unverified:pluginMarketSourceUnverified(row),
         repository:row.sourceIdentity?.kind==='git'?row.sourceIdentity.repository:'',tools:pluginMarketTools(row.manifest)};
     },
     async install(){

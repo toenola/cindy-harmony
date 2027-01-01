@@ -458,6 +458,13 @@ export struct ConversationComposer {
     }
   }
 
+  private attachmentTextWidth(file: ComposerFile): number {
+    const scale = getSystemFontSizeScale();
+    const reserve = UI_TOUCH_TARGET_MIN + 46 + uiFontSize(18) + (file.status === 'failed' ? 64 * scale : 0);
+    return Math.max(0, Math.min(file.status === 'uploading' ? (file.stalled ? 320 : 190) * scale : 112,
+      this.composerContentWidth - reserve));
+  }
+
   @Builder
   composerFileItem(file: ComposerFile) {
     Row({ space: 8 }) {
@@ -474,9 +481,9 @@ export struct ConversationComposer {
           Text(this.fileStatusLabel(file))
             .fontSize(UI_FONT_CAPTION)
             .fontColor(file.status === 'failed' ? $r('app.color.danger') : $r('app.color.text_tertiary'))
-            .maxLines(1)
+            .maxLines(file.stalled ? 2 : 1)
         }
-        .width(file.status === 'uploading' ? (file.stalled ? 320 : 190) * getSystemFontSizeScale() : 112)
+        .width(this.attachmentTextWidth(file))
         .alignItems(HorizontalAlign.Start)
       }
       .accessibilityText(file.name)
@@ -1275,7 +1282,7 @@ export struct ConversationComposer {
                   .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
                   .listDirection(Axis.Horizontal)
                   .width('100%')
-                  .height(Math.max(56, 34 * getSystemFontSizeScale() + 8))
+                  .height(Math.max(56, (this.files.some((file: ComposerFile): boolean => file.stalled) ? 52 : 34) * getSystemFontSizeScale() + 8))
                   .transition(uiRevealTransition())
                 }
 

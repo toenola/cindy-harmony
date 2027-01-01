@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "共有用の Markdown ファイルを生成または開けませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "画像を共有"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "ダウンロードに失敗しました"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "ファイルをダウンロード中"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "新しいタスクのデフォルト権限"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "前回の選択を使う"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "新しいタスクはこの権限で始まります。タスクごとに変更できます。このスマートフォンにのみ適用されます。"
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "保存できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "アカウントの再接続が必要な可能性があります"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "「%1$s」の Cindy でこのプラグインを開いて再接続するか、しばらくしてからもう一度お試しください。"
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "このアカウントは別のプラグインが提供しています。「%1$s」の Cindy でそのプラグインから再接続するか、しばらくしてからもう一度お試しください。"
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "パソコンとの接続が切れたため、認証結果を確認できません。再接続してからもう一度お試しください。"
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "設定手順の状態を確認してください。未確認の操作は自動で再送しません。"
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "パソコン"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "音声会話の設定はこのパソコンに保存され、スマートフォンと共有されます。"
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "オンラインのパソコンがありません。接続すると音声会話を設定できます。"
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "会話方式"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "モデル"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "音色"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "選択"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "%1$sを試聴"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "%1$sの試聴を停止"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "こんにちは、これが私の声です。お話しできてうれしいです。"
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "試聴には選択したモデルを使用し、利用料金が発生する場合があります。"
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "試聴に失敗しました"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "パソコンで音声を使用中です。しばらくしてからお試しください。"
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "通話の終了後に試聴できます。"
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "音色 ID を入力"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "音色 ID「%1$s」を使う"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "リアルタイム音声"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "音声合成"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "音声設定を読み込めませんでした。再試行してください。"
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "保存できませんでした。再試行してください。"
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "再試行"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "利用可能なモデルなし"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "「%1$s」の Cindy はモバイルからの音声設定変更に未対応です。デスクトップ版を更新してください。"
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "PC のデフォルトを使用"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "API プロトコル"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "上の項目をすべて選ぶと保存されます。"
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "高品質"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "標準"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "クォータが不足しているため試聴できません。"
     }
   ]
 }

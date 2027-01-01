@@ -81,4 +81,5 @@ export interface ShareMarkdownRow {
   body: string;
   names: string[];
 }
-export declare function shareMarkdown(rows: ShareMarkdownRow[], userLabel: string, assistantLabel: string, attachments: string): string;
+export declare function shareMarkdown(rows: ShareMarkdownRow[], userLabel: string, assistantLabel: string, attachments: string, title?: string, workdir?: string): string;
+export declare function shareMarkdownFilename(title: string, workdir: string): string;

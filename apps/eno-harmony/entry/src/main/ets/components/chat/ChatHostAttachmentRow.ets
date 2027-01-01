@@ -1,8 +1,9 @@
+import { harmonyV12String } from '../../core/HarmonyStrings';
 import { attachmentSizeLabel } from '../../core/attachments/ComposerFileCandidate';
 import { groupImageRatio } from '../../core/chat/ChatTimelinePresentation';
 import { ChatHostAttachment, ChatHostThumbnailQueue, ChatHostMediaOpen, chatHostMediaStrings } from '../../core/chat/ChatHostMedia';
 import { chatStrings } from '../../core/chat/ChatStrings';
-import { UiActionButton } from '../common/UiActions';
+import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from '../UiKit';
 
@@ -98,7 +99,7 @@ export struct ChatHostAttachmentRow {
         })
         .onVisibleAreaChange([0, 0.1, 1], (_visible: boolean, ratio: number): void => this.visibilityChanged(ratio))
       if (!this.attachment.state && this.attachment.reference) {
-        UiActionButton({ label: $r('app.string.v171_saveToPhone'), compact: true, actionEnabled: this.foreground,
+        UiIconButton({ glyph: $r('sys.symbol.arrow_down_to_line'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v171_saveToPhone'), actionEnabled: this.foreground,
           onAction: (): void => this.onOpen(this.deviceId, this.attachment.reference, this.name(), this.attachment.mimeType, true) })
       }
       if (this.failed && this.attachment.category === 'image' && !this.attachment.state && this.attachment.reference) {

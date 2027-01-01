@@ -35,6 +35,7 @@ class SettingsPorts {
   realm: string = AppConfig.region;
   peer: string = AppServices.instance.client.getDeviceId();
   dark: boolean = false;
+  releaseAuthorization: () => void = () => {};
   listener: PluginCallbackListener = new PluginCallbackListener();
   secrets: AccountSecrets = new AccountSecrets();
   random = (size: number): Uint8Array => cryptoFramework.createRandom().generateRandomSync(size).data;
@@ -88,8 +89,12 @@ export struct PluginSettingsSheet {
   private origin: string = '';
   private host?: SettingsHost;
   private ports?: SettingsPorts;
+  @State private retryAuthorization: boolean = false;
+  private authorizing: boolean = false;
   private active: boolean = false;
   private identity: string = '';
+  private statusOff?: () => void;
+  private accountScope: string = '';
   private unsubscribe?: () => void;
   private remote: boolean = false;
   private devices: RemoteAgentDevice[] = [];
@@ -115,14 +120,27 @@ export struct PluginSettingsSheet {
   aboutToAppear(): void {
     this.active = true;
     const app = AppServices.instance;
+    this.accountScope = app.catalogOwnerScope;
     this.owner = app.moduleScope;
+    this.statusOff = app.onStatus((status: string): void => {
+      if (status !== 'online' && this.authorizing) this.disconnected();
+    });
     this.unsubscribe = app.onModulePush((device: string, channel: string): void => {
-      if ((device === this.device && channel === 'link-closed') || !this.current()) this.stop();
+      if ((device === this.device && channel === 'link-closed') || !this.current()) this.disconnected();
     });
     void this.load();
   }
 
+  private disconnected(): void {
+    if (this.authorizing) {
+      this.retryAuthorization = true;
+      this.errorText = this.getUIContext().getHostContext()!.resourceManager.getStringSync($r('app.string.v171_authorizationDisconnected').id);
+    }
+    this.stop();
+  }
+
   aboutToDisappear(): void {
+    this.statusOff?.();
     this.active = false;
     this.unsubscribe?.();
     this.stop();
@@ -141,6 +159,7 @@ export struct PluginSettingsSheet {
     this.directoryOpen = false;
     this.bridge.send = () => {};
     this.url = '';
+    this.ports?.releaseAuthorization();
     void this.ports?.listener.close().catch(() => {});
     void this.host?.close().catch(() => {});
     this.host = undefined;
@@ -155,6 +174,18 @@ export struct PluginSettingsSheet {
     this.errorText = this.copy(/CONFLICT|REVISION/.test(message) ? 'conflict' :
       /CHANNEL_NOT_ALLOWED|UPDATE_REQUIRED|UNSUPPORTED_CAPABILITY/.test(message) ? 'update_plugin' :
       /CANCELLED|OAUTH_CLOSED/.test(message) ? 'cancelled' : 'failed_plugin');
+  }
+
+  private async retryStep(): Promise<void> {
+    const app = AppServices.instance;
+    if (this.busy || !this.active || !this.valid() || this.accountScope !== app.catalogOwnerScope) return;
+    this.owner = app.moduleScope;
+    this.identity = '';
+    await this.load();
+    if (this.retryAuthorization && this.current() && this.original && !this.errorText) {
+      await this.openPage();
+      if (this.url) this.retryAuthorization = false;
+    }
   }
 
   private async load(): Promise<void> {
@@ -337,6 +368,12 @@ export struct PluginSettingsSheet {
         this.copy('browser'), this.copy('cancel')));
       if (!accepted || !ports.current() || Date.now() >= expires) throw new Error('PLUGIN_SETTINGS_AUTHORIZATION_CANCELLED');
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      this.authorizing = true;
+      const release = AppServices.instance.authorizationWindow.begin(expires);
+      ports.releaseAuthorization = (): void => {
+        release();
+        if (this.ports === ports) this.authorizing = false;
+      };
       await context.startAbility({ action: 'ohos.want.action.viewData', uri: uri });
     };
     this.origin = 'https://' + util.generateRandomUUID() + '.invalid/';
@@ -381,7 +418,9 @@ export struct PluginSettingsSheet {
       if (this.busy) { LoadingProgress().height(32).width(32) }
       if (this.errorText) {
         Text(this.errorText).fontColor($r('app.color.danger'))
-        UiActionButton({ label: $r('app.string.v160_task_reload'), onAction: () => { void this.load(); } })
+        if (this.retryAuthorization) { Text($r('app.string.v171_authorizationCheckHint')).fontColor($r('app.color.text_secondary')) }
+        UiActionButton({ label: this.retryAuthorization ? $r('app.string.v171_voice_retry') : $r('app.string.v160_task_reload'),
+          onAction: () => { void this.retryStep(); } })
       }
       if (this.statusText) { Text(this.statusText).fontColor($r('app.color.text_primary')) }
       if (this.directoryOpen) {

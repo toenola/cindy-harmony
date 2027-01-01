@@ -535,6 +535,170 @@
     {
       "name": "v171_shareMarkdownFailed",
       "value": "공유할 Markdown 파일을 만들거나 열 수 없습니다. 다시 시도해 주세요."
+    },
+    {
+      "name": "v171_shareImage",
+      "value": "이미지 공유"
+    },
+    {
+      "name": "v171_downloadFailed",
+      "value": "다운로드에 실패했습니다"
+    },
+    {
+      "name": "v171_downloadBackground",
+      "value": "파일 다운로드 중"
+    },
+    {
+      "name": "v171_perm_title",
+      "value": "새 작업의 기본 권한"
+    },
+    {
+      "name": "v171_perm_followLast",
+      "value": "이전 선택 사용"
+    },
+    {
+      "name": "v171_perm_footer",
+      "value": "새 작업은 이 권한으로 시작합니다. 작업마다 따로 변경할 수 있습니다. 이 휴대폰에만 적용됩니다."
+    },
+    {
+      "name": "v171_perm_saveFailed",
+      "value": "저장하지 못했습니다. 다시 시도하세요."
+    },
+    {
+      "name": "v171_reconnect_title",
+      "value": "계정을 다시 연결해야 할 수 있습니다"
+    },
+    {
+      "name": "v171_reconnect_here",
+      "value": "‘%1$s’의 Cindy에서 이 플러그인을 열어 다시 연결하거나 나중에 다시 시도하세요."
+    },
+    {
+      "name": "v171_reconnect_source",
+      "value": "이 계정은 다른 플러그인이 제공합니다. ‘%1$s’의 Cindy에서 해당 플러그인으로 다시 연결하거나 나중에 다시 시도하세요."
+    },
+    {
+      "name": "v171_authorizationDisconnected",
+      "value": "컴퓨터와의 연결이 끊겨 승인 결과를 확인할 수 없습니다. 다시 연결한 후 재시도하세요."
+    },
+    {
+      "name": "v171_authorizationCheckHint",
+      "value": "설정 단계의 상태를 확인하세요. 확인되지 않은 작업은 자동으로 재전송하지 않습니다."
+    },
+    {
+      "name": "v171_voice_hostSection",
+      "value": "컴퓨터"
+    },
+    {
+      "name": "v171_voice_hostHint",
+      "value": "음성 대화 설정은 이 컴퓨터에 저장되며 휴대폰과 함께 사용합니다."
+    },
+    {
+      "name": "v171_voice_noOnlineHost",
+      "value": "온라인 컴퓨터가 없습니다. 연결하면 음성 대화를 설정할 수 있습니다."
+    },
+    {
+      "name": "v171_voice_modeLabel",
+      "value": "대화 방식"
+    },
+    {
+      "name": "v171_voice_modelLabel",
+      "value": "모델"
+    },
+    {
+      "name": "v171_voice_voiceLabel",
+      "value": "음색"
+    },
+    {
+      "name": "v171_voice_choose",
+      "value": "선택"
+    },
+    {
+      "name": "v171_voice_previewVoice",
+      "value": "%1$s 미리 듣기"
+    },
+    {
+      "name": "v171_voice_stopPreviewVoice",
+      "value": "%1$s 미리 듣기 중지"
+    },
+    {
+      "name": "v171_voice_previewText",
+      "value": "안녕하세요, 제 목소리입니다. 함께 이야기하게 되어 반갑습니다."
+    },
+    {
+      "name": "v171_voice_previewCost",
+      "value": "미리 듣기는 선택한 모델을 사용하며 사용 요금이 발생할 수 있습니다."
+    },
+    {
+      "name": "v171_voice_previewFailed",
+      "value": "미리 듣기에 실패했습니다"
+    },
+    {
+      "name": "v171_voice_previewBusy",
+      "value": "컴퓨터에서 음성을 사용 중입니다. 잠시 후 다시 시도하세요."
+    },
+    {
+      "name": "v171_voice_previewAfterCall",
+      "value": "통화가 끝나면 미리 들을 수 있습니다."
+    },
+    {
+      "name": "v171_voice_enterVoiceId",
+      "value": "음색 ID 입력"
+    },
+    {
+      "name": "v171_voice_useVoiceId",
+      "value": "음색 ID \"%1$s\" 사용"
+    },
+    {
+      "name": "v171_voice_modeRealtime",
+      "value": "실시간 음성"
+    },
+    {
+      "name": "v171_voice_modeSpeech",
+      "value": "음성 합성"
+    },
+    {
+      "name": "v171_voice_loadFailed",
+      "value": "음성 설정을 불러오지 못했습니다. 다시 시도하세요."
+    },
+    {
+      "name": "v171_voice_saveFailed",
+      "value": "저장하지 못했습니다. 다시 시도하세요."
+    },
+    {
+      "name": "v171_voice_retry",
+      "value": "다시 시도"
+    },
+    {
+      "name": "v171_voice_defaultNone",
+      "value": "사용 가능한 모델 없음"
+    },
+    {
+      "name": "v171_voice_hostUpgrade",
+      "value": "\"%1$s\"의 Cindy 버전은 모바일 원격 음성 설정을 아직 지원하지 않습니다. 데스크톱 앱을 업데이트하세요."
+    },
+    {
+      "name": "v171_voice_followDefault",
+      "value": "컴퓨터 기본값 사용"
+    },
+    {
+      "name": "v171_voice_protocolLabel",
+      "value": "API 프로토콜"
+    },
+    {
+      "name": "v171_voice_speechDraftHint",
+      "value": "위 항목을 모두 선택하면 저장됩니다."
+    },
+    {
+      "name": "v171_voice_realtimeTierPro",
+      "value": "고품질"
+    },
+    {
+      "name": "v171_voice_realtimeTierStandard",
+      "value": "표준"
+    },
+    {
+      "name": "v171_voice_previewQuota",
+      "value": "할당량이 부족해 미리 들을 수 없습니다."
     }
   ]
 }

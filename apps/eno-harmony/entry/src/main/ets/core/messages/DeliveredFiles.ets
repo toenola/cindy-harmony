@@ -100,11 +100,16 @@ export function distinctDeliveredFiles(files: DeliveredFile[]): DeliveredFile[] 
   return Array.from(byUrl.values());
 }
 
+export function safeShareName(value: string): string {
+  const original = value.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
+  if (!original || original === '.' || original === '..') throw new Error('INVALID_FILE_NAME');
+  return original;
+}
+
 export function distinctShareNames(files: DeliveredFile[]): string[] {
   const used = new Set<string>();
   return files.map((file: DeliveredFile): string => {
-    const original = (file.name || file.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
-    if (!original || original === '.' || original === '..') throw new Error('INVALID_FILE_NAME');
+    const original = safeShareName(file.name || file.title);
     const dot = original.lastIndexOf('.');
     const base = dot > 0 ? original.slice(0, dot) : original;
     const extension = dot > 0 ? original.slice(dot) : '';

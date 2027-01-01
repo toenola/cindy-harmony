@@ -74,6 +74,13 @@ class Run {
   audioStartupTimer: number = -1;
   finishAudioStartup?: () => void;
   opened: boolean = false;
+  modelName: string = '';
+  preview: boolean = false;
+
+  updateModel(value: string): void {
+    const model = value.trim();
+    this.state.model = model && model.length <= 128 ? model : this.modelName;
+  }
   generation: number = 0;
   ping: number = -1;
   deadline: number = -1;
@@ -158,7 +165,8 @@ export class VoiceCallController {
       if (run !== this.active) { await this.send(run, 'end'); return; }
       run.opened = true;
       run.generation = readNum(result, 'inputGeneration', 0);
-      run.state.model = readStr(result, 'modelName');
+      run.modelName = readStr(result, 'modelName');
+      run.updateModel(readStr(result, 'serverModel'));
       this.heartbeat(run);
       const cancelled = new Promise<void>((resolve) => { run.finishAudioStartup = (): void => resolve(); });
       run.audioStartupTimer = this.devices.schedule((): void => {
@@ -239,6 +247,27 @@ export class VoiceCallController {
     this.control(run, 'read-segment', { 'index': run.index });
   }
 
+  ownsPreview(id: string): boolean {
+    return this.active?.id === id && this.active.preview;
+  }
+
+  async preview(device: string, selection: Record<string, Object>, text: string): Promise<void> {
+    const target = new VoiceTarget();
+    target.deviceId = device;
+    const run = await this.begin(target, readStr(selection, 'voice'));
+    if (!run) return;
+    run.preview = true;
+    run.opened = true;
+    run.deadline = setTimeout((): void => this.fail(run, $r('app.string.v171_voice_previewFailed')), 45000);
+    try {
+      await this.send(run, 'preview-voice', { 'selection': selection, 'text': text });
+    } catch (error) {
+      const message = (error as Error).message;
+      this.fail(run, /VOICE_CONVERSATION_BUSY/.test(message) ? $r('app.string.v171_voice_previewBusy') :
+        /quota/i.test(message) ? $r('app.string.v171_voice_previewQuota') : $r('app.string.v171_voice_previewFailed'));
+    }
+  }
+
   private async play(run: Run, frame: Record<string, Object>): Promise<void> {
     const id = readStr(frame, 'itemId');
     const done = frame['done'] === true;
@@ -248,14 +277,16 @@ export class VoiceCallController {
     const encoded = readStr(frame, 'pcmBase64');
     const bytes = encoded ? this.codec.decodeSync(encoded) : new Uint8Array(0);
     if (run.state.messageId) {
-      if (id !== String(run.index)) return;
+      if (id !== (run.preview ? run.id : String(run.index))) return;
       const pcm = run.segment.append(seq, bytes, done);
       if (!pcm) return;
+      if (run.preview) run.opened = false;
       clearTimeout(run.deadline);
       run.deadline = setTimeout(() => this.fail(run, $r('app.string.sys_play_timeout')), 15000 + pcm.length * 500 / rate);
       await run.audio.play(id, pcm, rate, true);
       if (run !== this.active) return;
       clearTimeout(run.deadline);
+      if (run.preview) { void this.end(); return; }
       run.index++;
       this.nextSegment(run);
       return;
@@ -276,6 +307,7 @@ export class VoiceCallController {
     if (!run || run.state.target.deviceId !== device || payload['callId'] !== run.id) return;
     const frame = readObj(payload, 'event');
     const type = readStr(frame, 'type');
+    if (run.preview && !run.opened) return;
     if (type === 'ended') { void this.end(); return; }
     if (type === 'error') { this.fail(run, readStr(frame, 'text') || $r('app.string.sys_voice_failed')); return; }
     if (type === 'realtime-audio-chunk') {
@@ -301,8 +333,10 @@ export class VoiceCallController {
         } else if (text && (type === 'utterance' || frame['question'] === true)) this.question?.(text);
       }
     }
+    if (type === 'realtime-model') run.updateModel(readStr(frame, 'serverModel'));
     if (type === 'realtime-thinking') run.state.phase = 'thinking';
     if (type === 'realtime-reconnecting') {
+      run.updateModel('');
       run.audio.interrupt();
       run.pending = new Uint8Array(0);
       run.state.phase = 'reconnecting';
@@ -393,6 +427,7 @@ export class VoiceCallController {
       VoiceAudioOwner.release(run);
     }
     if (phase === 'idle') { this.state = new VoiceState(); this.question = undefined; }
+    this.state.model = '';
     this.state.phase = phase;
     this.state.error = error;
     this.emit();

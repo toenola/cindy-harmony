@@ -37,7 +37,7 @@ export struct DeliveredFilesCard {
   @State private expanded: boolean = false;
   @State private sharing: boolean = false;
   @State private progress: string = '';
-  @State private failed: string = '';
+  @State private failed: string[] = [];
   private shareGeneration: number = 0;
 
   aboutToDisappear(): void {
@@ -58,6 +58,7 @@ export struct DeliveredFilesCard {
   }
 
   private detail(file: DeliveredFile): string {
+    if (this.failed.includes(file.url)) return this.text($r('app.string.v167_delivery_share_failed'));
     if (this.pendingFile(file.url)) return this.text(this.offline ? $r('app.string.v171_downloadPaused') : $r('app.string.v171_downloadWaiting'));
     if (this.completed.includes(file.url) && this.activeFile !== file.url) return this.text($r('app.string.v171_downloadReady'));
     if (this.activeFile === file.url) return this.text($r('app.string.v167_delivery_exporting'));
@@ -77,7 +78,7 @@ export struct DeliveredFilesCard {
   }
 
   private pendingFile(key: string): boolean {
-    return this.waiting.some((job: PendingDelivery): boolean => job.files[0].url === key);
+    return this.waiting.some((job: PendingDelivery): boolean => (job.files.length > 1 ? 'batch' : job.files[0].url) === key);
   }
 
   private runNext(): void {
@@ -88,19 +89,20 @@ export struct DeliveredFilesCard {
   }
 
   private cancelDelivery(key: string): void {
+    this.failed = this.failed.filter((url: string): boolean => url !== key);
     if (this.activeFile === key) {
       this.shareGeneration++;
       this.sharing = false;
       this.activeFile = '';
       this.progress = '';
     } else {
-      this.waiting = this.waiting.filter((job: PendingDelivery): boolean => job.files[0].url !== key);
+      this.waiting = this.waiting.filter((job: PendingDelivery): boolean => (job.files.length > 1 ? 'batch' : job.files[0].url) !== key);
     }
     this.runNext();
   }
 
   private async share(selection: DeliveredFile[], save: boolean = false): Promise<void> {
-    const key = selection[0].url;
+    const key = selection.length > 1 ? 'batch' : selection[0].url;
     if (this.activeFile === key || this.pendingFile(key)) return;
     const job: PendingDelivery = { files: selection, save };
     if (this.sharing || this.offline) {
@@ -112,7 +114,7 @@ export struct DeliveredFilesCard {
     const current = (): boolean => generation === this.shareGeneration;
     let position = 0;
     this.sharing = true;
-    this.failed = '';
+    this.failed = this.failed.filter((url: string): boolean => url !== key);
     this.progress = `1/${selection.length}`;
     try {
       if (save) {
@@ -125,7 +127,7 @@ export struct DeliveredFilesCard {
       if (current()) this.completed = Array.from(new Set(this.completed.concat(selection.map((file: DeliveredFile): string => file.url))));
     } catch (_error) {
       if (current() && this.offline) this.waiting = [job].concat(this.waiting);
-      else if (current()) this.failed = selection[position].name;
+      else if (current()) this.failed = this.failed.concat(selection[position].url);
     } finally {
       if (current()) {
         this.sharing = false;
@@ -205,17 +207,15 @@ export struct DeliveredFilesCard {
             label: this.text($r('app.string.v167_delivery_show_all')) + ' (' + this.files.length + ')',
             onAction: (): void => { this.expanded = true; this.onExpand(this.files); } })
         }
-        if (this.failed.length > 0) {
-          Text(this.failed + ' · ' + this.text($r('app.string.v167_delivery_share_failed')))
-            .fontSize(UI_FONT_CAPTION)
-            .fontColor($r('app.color.danger'))
-            .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_INLINE })
-        }
         if (this.sharing) {
           Text(this.text($r('app.string.v167_delivery_exporting')) + ' ' + this.progress)
             .fontSize(UI_FONT_CAPTION)
             .fontColor($r('app.color.text_secondary'))
             .padding(UI_SPACE_INLINE)
+        }
+        if (this.activeFile === 'batch' || this.pendingFile('batch')) {
+          UiActionButton({ compact: true, label: $r('app.string.v171_cancelDownload'),
+            onAction: (): void => this.cancelDelivery('batch') })
         } else if (this.files.length > 1) {
           Divider().strokeWidth(CONVERSATION_CONTEXT_HEADER_DIVIDER).color($r('app.color.border'))
           UiActionButton({ compact: true, label: this.batchLabel(),

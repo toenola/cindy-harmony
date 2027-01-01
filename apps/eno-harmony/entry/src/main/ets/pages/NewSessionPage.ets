@@ -1,3 +1,4 @@
+import { startingPermission, readNewPermission } from '../core/settings/NewTaskPermission';
 import { stackPageTransition } from '../components/common/StackPageTransition';
 import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
 import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
@@ -456,6 +457,8 @@ export struct NewSessionPageContent {
   /** 异步能力目录返回后，不得覆盖用户在加载窗口内已经选定的运行参数。 */
   private runtimeModelTouchedGeneration: number = -1;
   private runtimeEffortTouchedGeneration: number = -1;
+  private pickedPermission: string = '';
+  private permissionSetting: string = '';
   private runtimePermissionTouchedGeneration: number = -1;
   private runtimePlanTouchedGeneration: number = -1;
   private runtimeFastTouchedGeneration: number = -1;
@@ -2795,6 +2798,9 @@ export struct NewSessionPageContent {
   private pickDraftPlugin(engine: PluginEngine, model: PluginEngineModel, speed: boolean | string): void {
     if (engine.availability !== 'available' || this.creating) return;
     this.recoveredPluginDraft = null;
+    this.permissionMode = startingPermission(this.pickedPermission, this.permissionSetting, this.permissionMode,
+      engine.permissionModes, engine.defaultPermissionMode);
+    this.permissionModeBeforePlan = this.permissionMode;
     if (engine.boundByok) this.effort = '';
     const fast = convergeFastMode(model.speeds, speed);
     this.fastMode = fast !== false;
@@ -3283,6 +3289,13 @@ export struct NewSessionPageContent {
     let cached: NewSessionRuntime | null = null;
     if (!sameScope) {
       this.resetRuntimeDefaults();
+      const setting = await readNewPermission();
+      if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope) return;
+      this.permissionSetting = setting;
+      if (!this.hasPluginTarget() && !this.pendingEditDraft) {
+        this.permissionMode = startingPermission(this.pickedPermission, setting, this.permissionMode, []);
+        this.permissionModeBeforePlan = this.permissionMode;
+      }
       if (deviceId && !this.pendingEditDraft && !this.runtimeChoices.read(scope)) {
         const raw = await storage.get(cacheKey, '').catch((): string => '');
         if (!this.runtimeRequestIsCurrent(deviceId, agent, generation) || owner !== AppServices.instance.moduleScope) return;
@@ -3388,10 +3401,11 @@ export struct NewSessionPageContent {
       if (!planTouched) {
         this.planModeEnabled = recent?.planModeEnabled === true || recent?.permissionMode === 'plan';
       }
-      if (!permissionTouched
-        && recent !== undefined && recent.permissionMode.length > 0 && recent.permissionMode !== 'plan') {
-        this.permissionMode = recent.permissionMode;
-        this.permissionModeBeforePlan = recent.permissionMode;
+      if (!permissionTouched) {
+        const previous = recent?.permissionMode === 'plan' ? '' : recent?.permissionMode ?? '';
+        this.permissionMode = startingPermission(this.pickedPermission, this.permissionSetting, previous,
+          this.permissionOptions.map((option: RuntimeChoiceOption): string => option.id));
+        this.permissionModeBeforePlan = this.permissionMode;
       }
       const source = this.providerModelAgent === agent ? this.providerModelOptions : this.modelOptions;
       let selectedModel: RuntimeModelOption | undefined = undefined;
@@ -3420,12 +3434,7 @@ export struct NewSessionPageContent {
           this.effort = this.effortOptions[0].id;
         }
       }
-      if (!permissionTouched && this.permissionOptions.length > 0
-        && !this.choiceExists(this.permissionOptions, this.permissionMode)) {
-        this.permissionMode = this.choiceExists(this.permissionOptions, 'auto')
-          ? 'auto' : this.permissionOptions[0].id;
-        this.permissionModeBeforePlan = this.permissionMode;
-      }
+
     } catch (failure) {
       if (this.runtimeRequestIsCurrent(deviceId, agent, generation)) {
         if (catalogAccessDenied(failure as Object)) this.retireCatalogs();
@@ -3833,10 +3842,10 @@ export struct NewSessionPageContent {
       params.createOptions['planMode'] = false;
       params.session.effort = this.recoveredPluginDraft || plugin.boundByok ? this.effort : '';
       params.createOptions['effort'] = params.session.effort;
-      if (this.recoveredPluginDraft) {
-        params.session.permissionMode = this.permissionMode;
-        params.createOptions['permissionMode'] = this.permissionMode;
-      }
+      params.session.permissionMode = this.recoveredPluginDraft ? this.permissionMode :
+        startingPermission(this.pickedPermission, this.permissionSetting, this.permissionMode,
+          plugin.permissionModes, plugin.defaultPermissionMode);
+      params.createOptions['permissionMode'] = params.session.permissionMode;
       params.session.fastMode = params.createOptions['fastMode'] !== false;
       params.session.fastModeTier = params.createOptions['fastMode'] === 'ultrafast' ? 'ultrafast' : '';
     }
@@ -4789,6 +4798,7 @@ export struct NewSessionPageContent {
       void uiConfirm(this.getUIContext(), copy).then((confirmed: boolean): void => {
         if (!confirmed || !this.pageActive || runtimeGeneration !== this.runtimeLoadGeneration) return;
         this.runtimePermissionTouchedGeneration = this.runtimeLoadGeneration;
+        this.pickedPermission = option.id;
         this.permissionMode = option.id;
         this.permissionModeBeforePlan = option.id;
         this.contextSheetOpen = false;
@@ -4797,6 +4807,7 @@ export struct NewSessionPageContent {
       return;
     }
     this.runtimePermissionTouchedGeneration = this.runtimeLoadGeneration;
+    this.pickedPermission = option.id;
     this.permissionMode = option.id;
     this.permissionModeBeforePlan = option.id;
     this.contextSheetOpen = false;

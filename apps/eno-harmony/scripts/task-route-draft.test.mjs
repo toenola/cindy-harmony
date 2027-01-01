@@ -124,7 +124,7 @@ for(const kind of ['images','files'])for(const timing of ['progress','before','d
  assert.deepEqual((kind==='images'?p.imageQueue:p.fileQueue)[kind],[next])
 })
 
-for(const action of ['delete','finishEdit'])test('attachment draft reconciles image and file after '+action,async()=>{
+for(const action of ['delete','finishEdit','saveEdit'])test('attachment draft reconciles image and file after '+action,async()=>{
  const writes=[]
  const q=(kind,field)=>({[kind]:[],readyImages(){return this.images.map(i=>i.ref)},readyFiles(){return this.files.map(i=>i.ref)},
   cancelPicking(){},removeSent(ids){this[kind]=this[kind].filter(i=>!ids.includes(i.localId))},swapTray(rows){this[kind]=rows},
@@ -136,7 +136,7 @@ for(const action of ['delete','finishEdit'])test('attachment draft reconciles im
    if(action==='delete'){imageQueue.removeSent(['a']);fileQueue.removeSent(['a']);return {images:[a.ref],files:[a.ref]}}
    return {images:[],files:[]}
   },save:async(o,d,s,tray)=>writes.push(tray)}}
- const p=page(task,['reloadRouteDraft','readyDraftAddresses','canReloadRouteDraft','persistComposerAttachments','cancelQueueEdit'],{
+ const p=page(task,['reloadRouteDraft','readyDraftAddresses','canReloadRouteDraft','persistComposerAttachments','cancelQueueEdit','saveQueueEdit'],{serializeComposerDocument:()=>({text:'new'}),
   AppServices:{instance:app},emptyComposerDocument:()=>({}),ComposerAttachmentDraft:class{}})
  Object.assign(p,{deviceId:'d',sessionId:'s',imageQueue,fileQueue,paneAccountEpoch:3,detailMounted:true,paneActive:true,incomingDraftRestored:true,
    incomingDelivery:null,composerDraftGeneration:1,attachmentDraftHydrated:true,editingMessageClientId:'',editingQueueClientId:'',
@@ -145,7 +145,13 @@ for(const action of ['delete','finishEdit'])test('attachment draft reconciles im
  else{
   Object.assign(p,{consumeIncomingShare(){},editingQueueClientId:'q',stashedQueueEditImages:[a],stashedQueueEditFiles:[a],borrowedQueueEditIds:new Set(),
     queueEditLockReady:Promise.resolve(),queueEditWrite:Promise.resolve()})
-  p.cancelQueueEdit()
+  if(action==='saveEdit'){
+   app.inputQueue.updateDocument=async()=>{}
+   imageQueue.allSettled=fileQueue.allSettled=()=>true
+   Object.assign(p,{queueActionBlocked:()=>false,collapseComposerAfterSend(){}})
+   p.saveQueueEdit()
+   await new Promise(resolve=>setImmediate(resolve))
+  }else p.cancelQueueEdit()
   await p.queueEditUnlock
  }
  assert.deepEqual(imageQueue.images,[])

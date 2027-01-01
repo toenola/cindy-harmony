@@ -189,6 +189,7 @@ export struct WorkdirBrowser {
   @State private completedDownloads: Map<string, number> = new Map();
   @State private waitingDownloads: WorkdirEntry[] = [];
   @State private downloadPath: string = '';
+  @State private failedDownloads: string[] = [];
   @State private downloadsPaused: boolean = false;
   @State private downloadPhase: string = '';
   @State private downloadReceived: number = 0;
@@ -246,6 +247,7 @@ export struct WorkdirBrowser {
     this.ownerWorkdir = this.workdir;
     this.path = this.initialPath;
     this.systemDownload = new WorkdirSystemDownload(getContext(this) as common.UIAbilityContext);
+    this.downloadsPaused = services.client.getStatus(this.device) !== 'online' || services.tasks.confirmedComputerOffline(this.device);
     this.restoreDownload();
     const revision = this.preferenceRevision;
     void workdirPreferences.restore(getContext(this) as common.Context, this.owner, this.device, this.workdir)
@@ -262,7 +264,7 @@ export struct WorkdirBrowser {
     this.offWatch = services.onWorkdirChanged(this.device, this.workdir, () => this.current(), () => this.changed());
     this.offStatus = services.onStatus((status: string): void => {
       if (!this.current()) { this.stopDownload(true); this.close(); return; }
-      this.downloadsPaused = status !== 'online';
+      this.downloadsPaused = status !== 'online' || services.tasks.confirmedComputerOffline(this.device);
       if (this.downloadsPaused && this.downloadPhase === 'preparing') this.stopDownload(true);
       this.resetWatch(status === 'online' && this.foreground);
       if (status === 'online' && this.foreground) {
@@ -861,6 +863,24 @@ export struct WorkdirBrowser {
     return this.waitingDownloads.some((row: WorkdirEntry): boolean => row.path === path);
   }
 
+  private pauseOnDisconnect(error: Object): boolean {
+    const code = (error as Record<string, Object>)['code'];
+    if (!this.downloadsPaused && !AppServices.instance.tasks.confirmedComputerOffline(this.device) &&
+      code !== 'NOT_CONNECTED' && code !== 'DEVICE_OFFLINE' && code !== 'PEER_UNREACHABLE') return false;
+    this.downloadsPaused = true;
+    this.pausedPreparation = true;
+    return true;
+  }
+
+  private releaseDownloadObject(owner: string, key: string): void {
+    const services = AppServices.instance;
+    const owned = (): boolean => owner === RelayRoute.instance.cacheScope(services.usageCardOwner);
+    if (!owned()) return;
+    void services.auth.getAccessToken().then((token: string | null): void => {
+      if (token && owned()) void deleteUpload(key, token).catch((): void => {});
+    }).catch((): void => {});
+  }
+
   private cancelDownloadPath(path: string): void {
     if (this.downloadPath === path) {
       this.stopDownload(false);
@@ -871,6 +891,7 @@ export struct WorkdirBrowser {
     for (const row of this.systemDownload?.records() ?? []) {
       if (row.owner === owner && row.device === this.device && row.root === this.workdir && row.path === path) {
         this.systemDownload?.remove(row);
+        if (row.object) this.releaseDownloadObject(owner, row.object);
       }
     }
   }
@@ -882,6 +903,7 @@ export struct WorkdirBrowser {
       if (!restoring) this.downloadNotice(this.downloadsPaused ? $r('app.string.v171_downloadPaused') : $r('app.string.v171_downloadWaiting'));
       return;
     }
+    this.failedDownloads = this.failedDownloads.filter((path: string): boolean => path !== source.path);
     this.pausedPreparation = false;
     this.downloadPath = source.path;
     this.downloadCancelled = false;
@@ -912,12 +934,15 @@ export struct WorkdirBrowser {
       } catch (_error) {
         if (read !== this.sizeRead) return;
         this.downloadPhase = '';
+        if (this.pauseOnDisconnect(_error as Object)) return;
+        this.failedDownloads = this.failedDownloads.concat(row.path);
         this.downloadNotice($r('app.string.workdir_download_failed'));
         return;
       }
       this.downloadPhase = '';
     }
     if (row.size > WORKDIR_DOWNLOAD_MAX_BYTES) {
+      this.failedDownloads = this.failedDownloads.concat(row.path);
       this.downloadNotice($r('app.string.workdir_download_limit'));
       return;
     }
@@ -953,13 +978,7 @@ export struct WorkdirBrowser {
     let retryWhole = false;
     let releaseSlot: (() => void) | undefined;
     let stagingKey = '';
-    const release = (key: string): void => {
-      const owned = (): boolean => owner === RelayRoute.instance.cacheScope(services.usageCardOwner);
-      if (!owned()) return;
-      void services.auth.getAccessToken().then((token: string | null): void => {
-        if (token && owned()) void deleteUpload(key, token).catch((): void => {});
-      }).catch((): void => {});
-    };
+    const release = (key: string): void => this.releaseDownloadObject(owner, key);
     const progress = (received: number, total: number): void => {
       if (valid()) { this.downloadReceived = received; this.downloadTotal = total; }
     };
@@ -1007,6 +1026,7 @@ export struct WorkdirBrowser {
         if (valid()) this.downloadNotice($r('app.string.workdir_download_saved'));
       }
     } catch (error) {
+      if (run.state.current && !receipt.ready && this.pauseOnDisconnect(error as Object)) return;
       retryWhole = !changed && !restoring && !wholeFile && !receipt.ready && !!receipt.task && valid() && this.foreground &&
         !(error instanceof Error && error.message === 'DOWNLOAD_LIMIT');
       if (run.state.current && !receipt.ready) {
@@ -1014,6 +1034,7 @@ export struct WorkdirBrowser {
         if (receipt.object) release(receipt.object);
       }
       if (run.state.current && this.active && !retryWhole && !changed) {
+        this.failedDownloads = this.failedDownloads.concat(row.path);
         if (!valid()) this.downloadNotice($r('app.string.workdir_download_interrupted'));
         else if (error instanceof Error && error.message === 'DOWNLOAD_LIMIT') {
           this.downloadNotice($r('app.string.workdir_download_limit'));
@@ -1321,9 +1342,10 @@ export struct WorkdirBrowser {
     if (this.waitingForDownload(row.path)) return harmonyV12String(getContext(this),
       this.downloadsPaused ? 'v171_downloadPaused' : 'v171_downloadWaiting');
     if (row.path === this.downloadPath && this.transferring()) {
-      if (this.downloadsPaused) return harmonyV12String(getContext(this), 'v171_downloadPaused');
-      return this.transferPercent() >= 0 ? this.transferPercent() + '%' : harmonyV12String(getContext(this), 'v171_downloadWaiting');
+      if (this.downloadsPaused && !this.receipt?.task) return harmonyV12String(getContext(this), 'v171_downloadPaused');
+      return this.transferPercent() >= 0 ? this.transferPercent() + '%' : harmonyV12String(getContext(this), 'v171_downloadBackground');
     }
+    if (this.failedDownloads.includes(row.path)) return harmonyV12String(getContext(this), 'v171_downloadFailed');
     if (this.completedDownloads.has(row.path) && (!row.modified || this.completedDownloads.get(row.path) === row.modified)) {
       return harmonyV12String(getContext(this), 'v171_downloadReady');
     }
