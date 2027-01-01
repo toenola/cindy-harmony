@@ -220,7 +220,7 @@ export struct WorkerCreateSheet {
     const permission = this.execution ? undefined : this.loadPermission().catch((): Object | undefined => undefined);
     const plugins = this.pluginOptions(this.ownerDevice).catch((): ComposerModelOption[] => []);
     this.remembered = await remembered;
-    const needsPlugin = (this.restoredModel ?? this.remembered)?.agent === 'acp';
+    const needsPlugin = (this.restoredModel ?? this.remembered ?? this.leadChoice)?.agent === 'acp';
     if (needsPlugin) this.localPlugins = await plugins;
     const initialPermission = await permission;
     if (permission && !this.execution) this.permissionDefault = parseOrcaWorkerPermissionDefault(initialPermission);

@@ -93,7 +93,6 @@ export struct PluginResultCard {
   private lost(): void {
     this.stop();
     if (AppServices.instance.appInForeground && this.galleryOwner === AppServices.instance.catalogOwnerScope) {
-      this.cardImages = [];
       this.showImages();
     }
   }
@@ -142,7 +141,6 @@ export struct PluginResultCard {
       this.content = card.text;
     } catch (_) {
       if (this.link === link) {
-        this.cardImages = [];
         this.showImages();
         this.notice = '插件卡片暂时不可用';
       }

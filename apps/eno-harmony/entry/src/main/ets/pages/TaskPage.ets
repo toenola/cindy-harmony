@@ -14290,7 +14290,7 @@ export struct TaskPageContent {
       ForEach(urls, (url: string) => {
         Stack() {
           if (this.imageSources.get(url)) {
-            Image(this.imageSources.get(url)).width('100%').height(columns === 1 ? undefined : '100%')
+            Image(this.imageSources.get(url)).width('100%').height('100%')
               .objectFit(columns === 1 ? ImageFit.Contain : ImageFit.Cover)
               .borderRadius(UI_RADIUS_CONTROL).onError(() => this.handleNativeImageError(url, this.galleryRef(url)))
           } else if (this.imageStatus(url) === 'error') {
@@ -14298,7 +14298,8 @@ export struct TaskPageContent {
           } else {
             LoadingProgress().width(20).height(20)
           }
-        }.width(String(100 / columns) + '%').aspectRatio(columns === 1 ? undefined : 1).constraintSize({ minHeight: 44 }).padding(2)
+        }.width(columns === 1 ? 220 : String(100 / columns) + '%').height(columns === 1 ? 165 : undefined)
+        .aspectRatio(columns === 1 ? undefined : 1).constraintSize({ minHeight: 44 }).padding(columns === 1 ? 0 : 2)
         .onVisibleAreaChange([0], (visible: boolean): void => {
           if (visible && this.imageStatus(url) === 'idle') this.ensureImageSource(url, this.galleryRef(url));
         })

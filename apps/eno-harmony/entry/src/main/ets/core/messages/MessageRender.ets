@@ -2024,24 +2024,28 @@ function buildLinearRenderItems(
       for (let j = 0; j < tool.media.length; j++) {
         const ref = tool.media[j];
         if (inline?.has(ref.url)) continue;
-        shown = true;
         if (seenMedia.has(ref.url)) continue;
         seenMedia.add(ref.url);
         const anchored = turnCards.get(ref.cardId);
         if (anchored) {
           if (!anchored.includes(ref.url)) anchored.push(ref.url);
-        } else media.images.push(ref);
+        } else {
+          shown = true;
+          media.images.push(ref);
+        }
       }
       for (let j = 0; j < tool.richMedia.length; j++) {
         const payload = tool.richMedia[j];
         if (inline?.has(payload.url)) continue;
-        shown = true;
         if (seenMedia.has(payload.url)) continue;
         seenMedia.add(payload.url);
         const anchored = turnCards.get(payload.cardId);
         if (anchored) {
           if (!anchored.includes(payload.url)) anchored.push(payload.url);
-        } else media.media.push(payload);
+        } else {
+          shown = true;
+          media.media.push(payload);
+        }
       }
       if (shown) mediaTools.push(tool);
     }
