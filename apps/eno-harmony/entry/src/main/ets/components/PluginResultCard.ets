@@ -10,6 +10,9 @@ import { TaskSourceTarget } from '../core/messages/MessageSourcePresentation';
 export struct PluginResultCard {
   @BuilderParam gallery: (urls: string[], columns: number) => void;
   excluded: string[] = [];
+  @Prop @Watch('showImages') anchored: string[] = [];
+  private galleryOwner: string = '';
+  private cardImages: ImageGroup[] = [];
   @State private galleries: ImageGroup[] = [];
   device: string = '';
   session: string = '';
@@ -32,7 +35,7 @@ export struct PluginResultCard {
     if (ref['id'] !== JSON.stringify([this.session, this.callId]) || ref['kind'] !== 'card'
       || ref['collectionId'] !== 'plugin-results' || !Array.isArray(resource['blocks'])) return;
     const blocks = resource['blocks'] as Record<string, Object>[];
-    this.galleries = pluginImageGroups(blocks, this.excluded);
+    this.cardImages = pluginImageGroups(blocks, this.excluded);
     const block = blocks.find((row: Record<string, Object>) => row['primitive'] === 'plugin-card-actions');
     if (!block) { this.armed = false; return; }
     const data = readObj(block, 'data');
@@ -79,12 +82,31 @@ export struct PluginResultCard {
     this.stop();
   }
 
+  private showImages(): void {
+    const urls = this.anchored.filter((url: string): boolean => !this.excluded.includes(url)
+      && !this.cardImages.some((group: ImageGroup): boolean => group.urls.includes(url)));
+    const groups = this.cardImages.slice();
+    if (urls.length) groups.push({ urls, columns: urls.length === 1 ? 1 : urls.length === 2 || urls.length === 4 ? 2 : 3 });
+    this.galleries = groups;
+  }
+
+  private lost(): void {
+    this.stop();
+    if (AppServices.instance.appInForeground && this.galleryOwner === AppServices.instance.catalogOwnerScope) {
+      this.cardImages = [];
+      this.showImages();
+    }
+  }
+
   private stop(): void {
     this.actions?.close();
     this.actions = undefined;
     this.link?.close();
     this.link = undefined;
-    this.galleries = [];
+    if (this.galleryOwner !== AppServices.instance.catalogOwnerScope) {
+      this.galleries = [];
+      this.cardImages = [];
+    }
     this.rows = [];
     this.content = '';
     this.notice = '';
@@ -94,6 +116,7 @@ export struct PluginResultCard {
   private reload(): void {
     this.stop();
     if (!this.active || !AppServices.instance.appInForeground) return;
+    this.galleryOwner = AppServices.instance.catalogOwnerScope;
     const link = new PluginLink();
     this.link = link;
     void this.load(link);
@@ -101,7 +124,7 @@ export struct PluginResultCard {
 
   private async load(link: PluginLink): Promise<void> {
     try {
-      await link.start(this.device, false, (): void => { if (this.link === link) this.stop(); });
+      await link.start(this.device, false, (): void => { if (this.link === link) this.lost(); });
       if (this.link !== link) return;
       this.actions = new PluginActions(this.session, this.callId,
         async (channel: string, input: Object): Promise<Object | undefined> => {
@@ -111,11 +134,18 @@ export struct PluginResultCard {
         },
         (message: string): void => { if (this.link === link && link.current()) this.notice = message; });
       const card = await this.actions.load();
-      if (this.link !== link || !card) return;
+      if (this.link !== link) return;
+      if (!card) this.cardImages = [];
+      this.showImages();
+      if (!card) return;
       this.rows = card.items;
       this.content = card.text;
     } catch (_) {
-      if (this.link === link) this.notice = '插件卡片暂时不可用';
+      if (this.link === link) {
+        this.cardImages = [];
+        this.showImages();
+        this.notice = '插件卡片暂时不可用';
+      }
     }
   }
 

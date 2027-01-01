@@ -1,3 +1,4 @@
+import { convergeFastMode } from '../../core/messages/portable/taskPresentation';
 import { PluginEngine, pluginPickerModels } from '../../core/plugin-engines/PluginEngines';
 import { PluginSpeedPicker } from '../PluginSpeedPicker';
 import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
@@ -219,12 +220,20 @@ export struct WorkerCreateSheet {
     const permission = this.execution ? undefined : this.loadPermission().catch((): Object | undefined => undefined);
     const plugins = this.pluginOptions(this.ownerDevice).catch((): ComposerModelOption[] => []);
     this.remembered = await remembered;
-    this.localPlugins = await plugins;
+    const needsPlugin = (this.restoredModel ?? this.remembered)?.agent === 'acp';
+    if (needsPlugin) this.localPlugins = await plugins;
     const initialPermission = await permission;
     if (permission && !this.execution) this.permissionDefault = parseOrcaWorkerPermissionDefault(initialPermission);
     if (!this.alive) return;
     this.rememberedLoaded = true;
     this.resolveModel();
+    if (!needsPlugin) {
+      const rows = await plugins;
+      if (this.alive) {
+        this.localPlugins = rows;
+        if (rows.length && this.choice === null) this.catalogChanged();
+      }
+    }
   }
 
   private catalogChanged(): void {
@@ -248,6 +257,10 @@ export struct WorkerCreateSheet {
     this.modelState = state.state;
     const option = state.state === 'ready' ? orcaWorkerOptionForChoice(options, state.choice) : undefined;
     this.choice = option === undefined ? null : state.choice;
+    if (option && this.choice?.agent === 'acp') {
+      this.choice = orcaWorkerWithEffort(this.choice, this.choice.effort);
+      this.choice.fast = convergeFastMode(option.pluginSpeeds, this.choice.fast);
+    }
     this.choiceKey = option === undefined ? '' : orcaWorkerOptionKey(option);
     this.effort = this.choice?.effort ?? '';
     if (firstResolution && state.state === 'unavailable') this.modelListOpen = true;

@@ -6472,7 +6472,7 @@ export struct TaskPageContent {
     }
     if (item.type === 'tool_media') {
       const media = item as RenderToolMediaItem;
-      return `${item.key}:media:${media.images.length}:${media.files.length}:${JSON.stringify(media.cardIds)}`;
+      return `${item.key}:media:${media.images.length}:${media.files.length}:${JSON.stringify(Array.from(media.cardImages.entries()))}`;
     }
     if (item.type === 'agent_task') {
       const task = item as RenderAgentTaskItem;
@@ -14290,14 +14290,15 @@ export struct TaskPageContent {
       ForEach(urls, (url: string) => {
         Stack() {
           if (this.imageSources.get(url)) {
-            Image(this.imageSources.get(url)).width('100%').height('100%').objectFit(ImageFit.Cover)
+            Image(this.imageSources.get(url)).width('100%').height(columns === 1 ? undefined : '100%')
+              .objectFit(columns === 1 ? ImageFit.Contain : ImageFit.Cover)
               .borderRadius(UI_RADIUS_CONTROL).onError(() => this.handleNativeImageError(url, this.galleryRef(url)))
           } else if (this.imageStatus(url) === 'error') {
             SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontColor([$r('app.color.text_secondary')])
           } else {
             LoadingProgress().width(20).height(20)
           }
-        }.width(String(100 / columns) + '%').aspectRatio(1).padding(2)
+        }.width(String(100 / columns) + '%').aspectRatio(columns === 1 ? undefined : 1).constraintSize({ minHeight: 44 }).padding(2)
         .onVisibleAreaChange([0], (visible: boolean): void => {
           if (visible && this.imageStatus(url) === 'idle') this.ensureImageSource(url, this.galleryRef(url));
         })
@@ -14322,7 +14323,7 @@ export struct TaskPageContent {
           onThumbnailError: (file: DeliveredFile): void => this.handleDeliveredFileThumbnailError(file) })
       }
       ForEach(item.cardIds, (id: string) => {
-        PluginResultCard({ gallery: (urls: string[], columns: number): void => this.mediaGallery(urls, columns), excluded: item.images.map((ref: RemoteImageRef): string => ref.url),
+        PluginResultCard({ anchored: item.cardImages.get(id) ?? [], gallery: (urls: string[], columns: number): void => this.mediaGallery(urls, columns), excluded: item.images.map((ref: RemoteImageRef): string => ref.url),
           device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
           navigate: (target: TaskSourceTarget): void => this.openTaskSource(target),
           external: (url: string): void => this.openUrl(url) })

@@ -84,6 +84,7 @@ export struct AutomationFormPanel {
       }
     }
     this.models = choices;
+    this.syncSpeed();
   }
   private async loadModels(): Promise<void> {
     const app = AppServices.instance, epoch = ++this.generation, scope = app.moduleScope;
@@ -109,10 +110,21 @@ export struct AutomationFormPanel {
       this.collect();
     } catch (err) { if (current()) this.errorText = (err as Error).message; }
   }
-  private pluginSpeeds(): string[] {
+  private pluginModel(): ComposerModelOption | undefined {
     const draft = this.form.draft;
     return this.models.find((row: ComposerModelOption): boolean => row.pickerHarness === 'acp' && row.id === draft['model']
-      && row.providerId === draft['providerId'] && row.agentDeviceId === readStr(draft, 'modelAgentDeviceId'))?.pluginSpeeds ?? [];
+      && row.providerId === draft['providerId'] && row.agentDeviceId === readStr(draft, 'modelAgentDeviceId'));
+  }
+
+  private syncSpeed(): void {
+    const model = this.pluginModel();
+    if (!model) return;
+    this.speed = convergeFastMode(model.pluginSpeeds, this.speed);
+    this.form.draft['fastMode'] = this.speed;
+  }
+
+  private pluginSpeeds(): string[] {
+    return this.pluginModel()?.pluginSpeeds ?? [];
   }
 
   private choose(row?: ComposerModelOption): void {
@@ -132,6 +144,7 @@ export struct AutomationFormPanel {
   }
   private async save(): Promise<void> {
     if (this.saving) return;
+    this.syncSpeed();
     const input: FormRequest = { draft: this.form.draft, cadence: this.form.cadence,
       cadenceTouched: this.touched, invalidClockMessage: this.copy('clock_error'), initialSchedule: this.original?.raw };
     const result = buildValidatedAutomationWriteInput(input);

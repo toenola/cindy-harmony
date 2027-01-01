@@ -667,6 +667,7 @@ export class RenderToolGroupItem extends RenderItem {
 /** 工具产出的独立图片媒体项；与 tool_group 分离，避免生成结果被折叠。 */
 export class RenderToolMediaItem extends RenderItem {
   cardIds: string[] = [];
+  cardImages: Map<string, string[]> = new Map();
   tools: RenderToolItem[] = [];
   images: RemoteImageRef[] = [];
   media: RenderMediaPayload[] = [];
@@ -991,7 +992,7 @@ function extractToolResultImages(content: string): RemoteImageRef[] {
     return [];
   }
   const record = parsed as Record<string, Object>;
-  if (record['_xdt_render_image'] === false || (record['xdt_images_in_card'] === true && readStr(record, 'xdt_anchor_card_id'))) return [];
+  if (record['_xdt_render_image'] === false) return [];
   const out: RemoteImageRef[] = [];
   const seen = new Set<string>();
   const push = (url: string, title: string = ''): void => {
@@ -1001,6 +1002,7 @@ function extractToolResultImages(content: string): RemoteImageRef[] {
     const ref = new RemoteImageRef();
     ref.url = url;
     ref.originalName = title;
+    if (record['xdt_images_in_card'] === true) ref.cardId = readStr(record, 'xdt_anchor_card_id');
     out.push(ref);
   };
   const single = record['xdt_image_url'];
@@ -1977,7 +1979,7 @@ function buildLinearRenderItems(
     }
   }
 
-  const turnCards = new Set<string>();
+  const turnCards = new Map<string, string[]>();
   let turnFiles: DeliveredFile[] = [];
   let turnFirstFileKey = '';
   const flushTurnFiles = (): void => {
@@ -2013,7 +2015,9 @@ function buildLinearRenderItems(
       let shown = false;
       for (const id of extractPayloadToolCardIds(tool.resultText)) {
         if (turnCards.has(id)) continue;
-        turnCards.add(id);
+        const urls: string[] = [];
+        turnCards.set(id, urls);
+        media.cardImages.set(id, urls);
         media.cardIds.push(id);
         shown = true;
       }
@@ -2023,7 +2027,10 @@ function buildLinearRenderItems(
         shown = true;
         if (seenMedia.has(ref.url)) continue;
         seenMedia.add(ref.url);
-        media.images.push(ref);
+        const anchored = turnCards.get(ref.cardId);
+        if (anchored) {
+          if (!anchored.includes(ref.url)) anchored.push(ref.url);
+        } else media.images.push(ref);
       }
       for (let j = 0; j < tool.richMedia.length; j++) {
         const payload = tool.richMedia[j];
@@ -2031,7 +2038,10 @@ function buildLinearRenderItems(
         shown = true;
         if (seenMedia.has(payload.url)) continue;
         seenMedia.add(payload.url);
-        media.media.push(payload);
+        const anchored = turnCards.get(payload.cardId);
+        if (anchored) {
+          if (!anchored.includes(payload.url)) anchored.push(payload.url);
+        } else media.media.push(payload);
       }
       if (shown) mediaTools.push(tool);
     }

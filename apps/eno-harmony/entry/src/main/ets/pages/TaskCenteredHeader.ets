@@ -58,7 +58,7 @@ export struct TaskCenteredHeader {
   build() {
     ForEach(this.statusText ? ['leading', 'title', 'trailing', 'status'] : ['leading', 'title', 'trailing'], (part: string) => {
       if (part === 'leading') {
-        Row() { this.leading() }
+        Row({ space: this.gap }) { this.leading() }
       } else if (part === 'title') {
         Row() { this.title() }.clip(true)
           .accessibilityGroup(this.titleText.length > 0)

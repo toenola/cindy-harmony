@@ -15,6 +15,7 @@ export function createComposerAttachmentLocalId(): string {
 
 /** 发送时随消息携带的图片引用（chatMessage.images）。 */
 export class RemoteImageRef {
+  cardId: string = '';
   url: string = '';
   /** 兼容历史 content.images 的 inline base64 形态。 */
   base64: string = '';

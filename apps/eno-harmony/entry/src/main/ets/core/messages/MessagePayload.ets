@@ -14,6 +14,7 @@ const MAX_SHORT_TEXT = 240;
 const MAX_BODY_TEXT = 200_000;
 
 export class RenderMediaPayload {
+  cardId: string = '';
   kind: string = ''; // 'image' | 'video' | 'audio'
   url: string = '';
   title: string = '';
@@ -152,10 +153,12 @@ export function extractToolResultMedia(content: string): RenderMediaPayload[] {
   const out: RenderMediaPayload[] = [];
   const seen = new Set<string>();
   const push = (kind: string, url: string, title: string = '', mimeType: string = ''): void => {
-    if (kind === 'image' && record['xdt_images_in_card'] === true && typeof record['xdt_anchor_card_id'] === 'string' && record['xdt_anchor_card_id']) return;
     if (out.length >= MAX_PAYLOAD_ITEMS || !mediaUrlAllowed(kind, url) || seen.has(url)) return;
     seen.add(url);
     const item = new RenderMediaPayload();
+    if (kind === 'image' && record['xdt_images_in_card'] === true && typeof record['xdt_anchor_card_id'] === 'string') {
+      item.cardId = record['xdt_anchor_card_id'] as string;
+    }
     item.kind = kind;
     item.url = clipped(url, MAX_BODY_TEXT);
     item.title = clipped(title, MAX_SHORT_TEXT);
