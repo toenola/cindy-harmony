@@ -6,7 +6,7 @@ const dir = new URL('../entry/src/main/ets/pages/', import.meta.url)
 const source = readFileSync(new URL('TaskPage.ets', dir),'utf8')
 const readingFields = ['questionReadingSection', 'questionLocatePending'].map(name =>
   source.match(new RegExp(`^  (?:@State )?(private ${name}: [^\n]+)$`, 'm'))[1]).join('\n')
-const methods = readingFields + '\n' + ['openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest','closeQuestionReading','splitFullScreenInputKeyboardVisible'].map(name => {
+const methods = readingFields + '\n' + ['renderAnchorKey','renderItemContainsAnchor','renderItemIndexContainingAnchor','openingListIndex','followResizedTail','restoreWidthAnchor','mountReadingList','readingRect','updateReadingHeight','handleReadingScroll','handleMessageAreaChange','restoreReadingFollow','positionMessagesAfterRefresh','positionOpeningMessages','scrollToBottomOnce','saveReadingPosition','nearReadingEnd','handleListTouch','isCurrentPageLifecycle','holdOrAnchorLatestReply','followLatestSoon','takeOverTailAfterSend','jumpToLatest','closeQuestionReading','splitFullScreenInputKeyboardVisible'].map(name => {
   const i = source.indexOf('  private ' + name + '(')
   assert.notEqual(i,-1)
   return source.slice(i,source.indexOf('\n  }',i)+4)
@@ -837,3 +837,33 @@ for(const mode of ['short','long','stream','new','anchored','history']) test('ro
  if(middle){assert.equal(p.readingPosition.anchor,'live');assert.deepEqual(moves,[])}
  else assert.equal(moves.at(-1),mode==='new'?'start':'end')
 })
+
+for(const retain of [true,false]) for(const advanced of [true,false]){
+ test('mid-reply bookmark survives persistence, retained='+retain+', new turn='+advanced,()=>{
+  const cache=new RecentTaskReadingPositions()
+  const row=(id,clientId)=>({type:'message',kind:'assistant',key:id,message:{id,clientId}})
+  const live=page(cache,[row('c','c')])
+  const before=live.p
+  delete before.renderAnchorKey
+  delete before.renderItemIndexContainingAnchor
+  Object.defineProperty(before,'readingTail',{configurable:true,value:tailOf(before.items.map(r=>r.message))})
+  Object.assign(before,{initialScrolled:true,followingLatest:false,historyReviewIntent:true,visibleEndIndex:0,messageAreaWidth:400,messageAreaHeight:500})
+  before.listScroller.getItemRect=i=>i?{height:0,y:0}:{height:1500,y:-550}
+  before.saveReadingPosition()
+  assert.equal(before.readingPosition.anchor,'item:c')
+  const rows=[row('db1','c')]
+  if(advanced)rows.push(row('db2','other'))
+  const {p,moves}=retain?live:page(cache,rows)
+  delete p.renderAnchorKey
+  delete p.renderItemIndexContainingAnchor
+  Object.defineProperty(p,'readingTail',{value:tailOf(rows.map(r=>r.message))})
+  Object.assign(p,{items:rows,initialScrolled:false,restoreReadingPending:true,sessionOpenResolved:true,messageAreaWidth:400})
+  p.listScroller.getItemRect=()=>({y:0,height:1600})
+  p.listScroller.scrollBy=(_,dy)=>moves.push(dy)
+  p.positionMessagesAfterRefresh(true,[])
+  assert.deepEqual(moves,[550])
+  assert.equal(p.followingLatest,false)
+  assert.equal(p.hasNewMessages,advanced)
+  assert.equal(p.renderItemContainsAnchor(row('db3',''),'item:'),false)
+ })
+}

@@ -8302,7 +8302,11 @@ export struct TaskPageContent {
 
   private renderItemContainsAnchor(item: RenderItem, anchor: string): boolean {
     if (anchor.length === 0) return false;
-    if (anchor.startsWith('item:') && item.key === anchor.slice(5)) return true;
+    if (anchor.startsWith('item:')) {
+      const key = anchor.slice(5);
+      if (item.key === key) return true;
+      if (item.type === 'message' && key.length > 0 && (item as RenderMessageItem).message?.clientId === key) return true;
+    }
     if (item.type === 'silent_turns' && anchor.startsWith('silent:')) {
       return (item as SilentTurnItem).turnIds.includes(anchor.slice(7));
     }
