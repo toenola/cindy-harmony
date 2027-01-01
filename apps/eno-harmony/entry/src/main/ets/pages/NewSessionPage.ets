@@ -2434,6 +2434,7 @@ export struct NewSessionPageContent {
     const owner = AppServices.instance.catalogOwnerScope;
     if (owner === this.catalogOwner) return;
     this.catalogOwner = owner;
+    this.runtimeCatalogScope = '';
     this.pickedPermission = '';
     this.permissionSetting = '';
     this.pendingEditDraft = null;

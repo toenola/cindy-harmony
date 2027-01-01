@@ -178,3 +178,23 @@ test('sheet voice input uses the shared local surface and card messages have ins
  assert.match(read('components/VoiceSettingsGroup'),/v171_voice_defaultNone[^\n]*\.padding/)
  assert.match(read('components/plugin-market/PluginDetailView'),/v171_reconnect_'[^\n]*\n?\s*}?.*\.padding/)
 })
+for(const transition of ['relay','restore'])test('same account reloads default permission on '+transition,async()=>{
+ const {startingPermission}=build(read('core/settings/NewTaskPermission'),'startingPermission')
+ const app={catalogOwnerScope:'a:1',auth:{cacheAccountId:'a'}}
+ let reads=0
+ const p=page('pages/NewSessionPage',['syncCatalogOwner','loadRuntimeDefaults'],{
+  AppServices:{instance:app},RelayRoute:{instance:{cacheScope:x=>x}},runtimeDefaultsScope:(a,d)=>a+d,
+  startingPermission,readNewPermission:async()=>{reads++;return 'auto'}})
+ Object.assign(p,{catalogOwner:'a:1',runtimeCatalogScope:'apc',runtimeLoadGeneration:1,
+  permissionSetting:'auto',permissionMode:'bypassPermissions',pickedPermission:'',retireCatalogs(){},resetRuntimeDefaults(){},
+  canCreateOnDevice:()=>false,runtimeRequestIsCurrent:()=>true,hasPluginTarget:()=>false,
+  capabilityLease:{begin(){},retain(){return true}},providerLease:{clear(){}},runtimeChoices:{read:()=>({})}})
+ if(transition==='restore'){
+  app.catalogOwnerScope='pending'
+  p.syncCatalogOwner()
+ }
+ app.catalogOwnerScope='a:2'
+ p.syncCatalogOwner()
+ await p.loadRuntimeDefaults('pc','codex')
+ assert.deepEqual([reads,p.permissionSetting,p.permissionMode],[1,'auto','auto'])
+})

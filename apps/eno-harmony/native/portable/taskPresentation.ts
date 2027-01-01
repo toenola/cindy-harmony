@@ -361,20 +361,25 @@ export interface ShareMarkdownRow {
 
 function portableShareText(text: string, workdir: string): string {
   const base = workdir.replace(/[\\/]+$/, '')
-  const dir = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const known = dir ? dir + '(?=[\\\\/\\s\\x60"\\x27<>*|()\\[\\]，。！？；：、（）【】]|$)' + '[\\\\/]?|' : ''
-  const drive = String.raw`[A-Za-z]:(?=(?:[\\/]Users[\\/]|\\[^\s\\/:*?"<>|]+\\[^\s\\]))`
+  const home = base.match(/^(?:\/(?:Users|home)\/|[A-Za-z]:[\\/]+Users[\\/]+)[^\\/]+/)?.[0]
+  const dirs = [base, home].filter((value): value is string => !!value)
+  const known = dirs.map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+    String.raw`(?=[\\/\s\x60"'<>*|()\[\]，。！？；：、（）【】]|$)[\\/]*|`).join('')
+  const users = String.raw`[A-Za-z]:[\\/]+Users[\\/]+(?:[^\r\n\\/:*?"<>|\x60，。！？；：、（）【】]+\\+)?`
+  const drive = String.raw`[A-Za-z]:(?=\\[^\s\\/:*?"<>|]+\\[^\s\\])`
   const network = String.raw`\\\\[^\s\\/:*?"<>|]+\\[^\s\\/:*?"<>|]+\\`
-  const root = String.raw`(?:${known}/(?:Users|home|private|var|tmp|Volumes)/|~/|${drive}|${network})`
+  const root = String.raw`(?:${known}/(?:Users|home|private|var|tmp|Volumes|mnt/[A-Za-z]/Users)/|~/|${users}|${drive}|${network})`
   const url = String.raw`(?:https?|ws|wss|ssh|ftp|(?:cindy|xdt|file|content|internal|sandbox)(?:-[\w-]+)?):/+[^\s)\]>"'\x60，。！？；：、（）【】]+`
-  const path = String.raw`(?<![a-zA-Z0-9_./\\-])(?:(["'\x60])${root}[^\n\r\x60"']*(?:\2)|${root}[^\s\x60"'<>*|()\[\]，。！？；：、（）【】]*)`
+  const path = String.raw`(?:(?<![a-zA-Z0-9_./\\-])|(?<=\s-[A-Za-z]))(?:(["'\x60])${root}[^\n\r\x60"']*(?:\2)|${root}[^\s\x60"'<>*|()\[\]，。！？；：、（）【】]*)`
   return text.replace(new RegExp('(' + url + ')|' + path, 'g'), (match, link, quote) => {
     if (link && /^(?:wss?|ssh|ftp):/.test(link)) return link
     if (link) return /^https?:/i.test(link) && isPortableHttpMediaUrl(link) &&
       !/^https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])(?:[:/?#]|$)/i.test(link) ? link : '…'
     const value = quote ? match.slice(1, -1) : match
-    const parts = value.split(/[\\/]/)
-    const hidden = value === base || (parts.length <= 3 && /^\/(?:Users|home|Volumes)\//.test(value))
+    const parts = value.split(/[\\/]+/)
+    const hidden = dirs.includes(value) ||
+      (parts.length <= 3 && /^(?:\/(?:Users|home|Volumes)\/|[A-Za-z]:[\\/]+Users[\\/]+)/.test(value)) ||
+      (parts.length <= 5 && /^\/mnt\/[A-Za-z]\/Users\//.test(value))
     const name = hidden ? '…' : parts.pop() || '…'
     return quote ? quote + name + quote : name
   })

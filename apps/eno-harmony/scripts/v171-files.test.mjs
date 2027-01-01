@@ -204,3 +204,16 @@ test('batch retry clears just the affected rows and unrelated jobs leave the err
  assert.equal(card.detail(b),'app.string.v171_downloadReady')
  assert.match(read('components/task/DeliveredFilesCard'),/detailError: this.failed.has\(file.url\)/)
 })
+for(const [body,expected,dir=''] of [
+ ['C:\\Users\\bob and then see src/b.ts','… and then see src/b.ts'],
+ ['C:\\Users\\bob','…'],['C:/Users/bob','…'],['C:\\Users\\bob and more','… and more'],
+ [JSON.stringify({p:'C:\\Users\\bob\\x.txt'}),'{"p":"x.txt"}'],
+ ['C:\\Users\\John Smith\\a.txt after','a.txt after'],
+ ['/'+'Users/John Smith/docs/a.ts','a.ts','/'+'Users/John Smith/work'],
+ ['/home/John Smith/docs/b.ts','b.ts','/home/John Smith/work'],
+ ['D:\\Users\\John Smith and more','… and more','D:\\Users\\John Smith\\work'],
+ ['cc -I/home/bob/inc -L/'+'Users/bob/lib','cc -Iinc -Llib'],
+ ['/mnt/c/Users/bob/w/x.txt','x.txt'],['/mnt/d/Users/bob','…']
+])test('share removes local user directory from '+body,()=>{
+ assert.equal(view.shareMarkdown([{kind:'user',body,names:[]}],'u','a','f','',dir),'## u\n\n'+expected+'\n')
+})
