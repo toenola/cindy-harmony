@@ -8580,7 +8580,7 @@ export struct TaskPageContent {
     this.companionOpenAfterSettings = (): void => {
       if (!this.isCurrentPresentationScope(scope)) return;
       if (path) void this.previewSettingsArtifact(scope, device, session, path);
-      else void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { deviceId: device, sessionId: session } });
+      else void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true, deviceId: device, sessionId: session } });
     };
     this.closeSessionActions();
   }
@@ -16437,7 +16437,7 @@ export struct TaskPageContent {
       return;
     }
     const scope = this.presentationScope();
-    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true,
       deviceId: target.deviceId, sessionId: target.sessionId, message: target.messageClientId,
     } }).catch(() => {
       if (this.isCurrentPresentationScope(scope)) uiToast(this.getUIContext(), this.v12String('v142_task_source_unavailable'));
@@ -20481,7 +20481,7 @@ export struct TaskPageContent {
       if (result.state === 'complete' && result.session !== undefined) {
         app.tasks.upsertSession(scope.deviceId, result.session);
         try {
-          await this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+          await this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true,
             deviceId: scope.deviceId, sessionId: result.session.id,
           } });
         } catch (error) {
@@ -20538,6 +20538,7 @@ struct TaskPage {
   onPageHide(): void { this.voicePageVisible = false; }
   @State routeSession: string = '';
   @State routeMessage: string = '';
+  private nestedTask: boolean = false;
   private splitDetail?: OrcaTaskDetail;
   private collabBack: (() => boolean) | undefined = undefined;
   @State safeWindowWidth: number = 0;
@@ -20572,6 +20573,7 @@ struct TaskPage {
   aboutToAppear(): void {
     this.pageActive = true;
     const params = recordOrEmpty(router.getParams());
+    this.nestedTask = params['nestedTask'] === true;
     this.routeDevice = readStr(params, 'deviceId');
     this.routeSession = readStr(params, 'sessionId');
     this.routeMessage = readStr(params, 'message');
@@ -20669,6 +20671,7 @@ struct TaskPage {
 
   /** 独立详情满足双栏尺寸时，回到承载主从双栏的任务列表页。 */
   private openSplitLayoutIfNeeded(): void {
+    if (this.nestedTask) return;
     const safe = this.safeWindowSize();
     if (!this.pageActive || this.splitNavigationPending || this.splitDetail === undefined ||
       !isWideTaskLayout(this.viewportWidth, safe.width, safe.height)) return;
@@ -21676,7 +21679,7 @@ export struct OrcaTaskDetail {
   private openWorkspaceTask(): void {
     const target = this.workspaceTarget();
     if (!target) return;
-    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true,
       deviceId: target.deviceId, sessionId: target.sessionId,
     } }).catch(() => {
       if (this.mounted) uiToast(this.getUIContext(), this.label('v142_task_source_unavailable'));

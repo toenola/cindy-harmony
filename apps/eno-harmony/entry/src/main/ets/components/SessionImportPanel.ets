@@ -22,7 +22,7 @@ export struct SessionImportControl {
   panel(scroll: PaneSheetScrollConnection) {
     SessionImportPanel({ sheetScroll: scroll, deviceId: this.deviceId, online: this.online, open: (session: string) => {
       this.shown = false;
-      void router.pushUrl({ url: 'pages/TaskPage', params: { deviceId: this.deviceId, sessionId: session } });
+      void router.pushUrl({ url: 'pages/TaskPage', params: { nestedTask: true, deviceId: this.deviceId, sessionId: session } });
     } })
   }
   build() {

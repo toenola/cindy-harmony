@@ -300,7 +300,7 @@ test('the workspace header opens only the currently selected task, including on 
     page.workspaceKey=JSON.stringify([target.deviceId,target.sessionId])
     assert.deepEqual(page.workspaceTarget(),target)
     page.openWorkspaceTask()
-    assert.deepEqual(opened.at(-1),{url:'pages/TaskPage',params:target})
+    assert.deepEqual(opened.at(-1),{url:'pages/TaskPage',params:{...target,nestedTask:true}})
   }
   for(const content of ['workers','side','topics','folder']){
     page.aux.content=content
@@ -320,4 +320,32 @@ test('image marking starts fully expanded while file previews retain their defau
   composer.draftFileOverlay({})
   assert.equal(sheets[0].initiallyExpanded,true)
   assert.equal(sheets[1].initiallyExpanded??false,false)
+})
+test('nested tasks keep their route across folding and pop one layer while list entries still hand off',()=>{
+  const src=read('pages/TaskPage').split('struct TaskPage {').at(-1)
+  const methods=['aboutToAppear','openSplitLayoutIfNeeded','onBackPress'].map(name=>src.match(new RegExp('  (?:private )?'+name+'\\([\\s\\S]*?\\n  }'))?.[0]).join('\n')
+  let params, handoffs=0
+  const {Page}=build('class Page {'+methods+'}','Page',{router:{getParams:()=>params},recordOrEmpty:x=>x,readStr:(x,k)=>x[k]??'',isWideTaskLayout:w=>w>=600})
+  const open=(sessionId,nestedTask,width)=>{
+    params={deviceId:'pc',sessionId,nestedTask}
+    const p=Object.assign(new Page(),{keyboardAvoidance:{hold(){}},getUIContext(){},observeKeyboardHeight(){},splitDetail:{},splitNavigationAttempt:0,
+      safeWindowSize(){return {width:this.viewportWidth,height:800}},returnToSplitHome(){handoffs++},cancelSplitNavigation(){}})
+    p.aboutToAppear()
+    p.resize=w=>{p.viewportWidth=w;p.openSplitLayoutIfNeeded()}
+    p.resize(width)
+    return p
+  }
+  const parent={selected:'child',scroll:52,draft:'editing'}
+  const stack=[parent,open('child',true,840),open('grandchild',true,840)]
+  for(const route of stack.slice(1)){route.resize(360);route.resize(840)}
+  assert.equal(handoffs,0)
+  for(const session of ['grandchild','child']){
+    assert.equal(stack.at(-1).routeSession,session)
+    if(!stack.at(-1).onBackPress())stack.pop()
+  }
+  assert.deepEqual(stack,[{selected:'child',scroll:52,draft:'editing'}])
+  const fromList=open('list',undefined,360)
+  assert.equal(handoffs,0)
+  fromList.resize(840)
+  assert.equal(handoffs,1)
 })

@@ -1585,7 +1585,7 @@ test('opening the selected workspace task and returning leaves its pane subscrib
   let routed
   const page=Object.assign(new Page(),{aux:{content:'workspace'},sideBySide:()=>true,label:key=>key,
     partnerTabs:()=>[target],getUIContext:()=>({getRouter:()=>({pushUrl:({params})=>{
-      assert.deepEqual(params,target)
+      assert.deepEqual(params,{...target,nestedTask:true})
       routed=open('route')
       return routed
     }})})})

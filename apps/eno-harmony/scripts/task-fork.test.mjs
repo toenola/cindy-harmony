@@ -116,7 +116,7 @@ test('actual reply action upserts and opens confirmed child on its owning comput
   const Page=Function('AppServices','uiToast','forkFailureKey','RelayRoute',stripTypeScriptTypes('class Page{'+extract('doFork')+'}')+';return Page;')({instance:app},(_,v)=>notices.push(v),api.forkFailureKey,{instance:{cacheScope:id=>id}});
   const page=Object.assign(new Page(),{isCurrentPresentationScope:()=>active,invokeContextRpc:async()=>{},v12String:k=>k,getUIContext:()=>({getRouter:()=>({pushUrl:async p=>routes.push(p)})})});
   await page.doFork('a',{accountId:'o',deviceId:'pc',sessionId:'s'});
-  assert.equal(changes.length,late?0:1);assert.equal(routes.length,late?0:1);if(!late)assert.deepEqual(routes[0].params,{deviceId:'pc',sessionId:'child'});
+  assert.equal(changes.length,late?0:1);assert.equal(routes.length,late?0:1);if(!late)assert.deepEqual(routes[0].params,{nestedTask:true,deviceId:'pc',sessionId:'child'});
  }
 });
 test('short pages trimmed by relay still search older history using the oldest persisted id',async()=>{
