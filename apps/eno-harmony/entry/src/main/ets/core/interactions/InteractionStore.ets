@@ -61,7 +61,7 @@ export class IssueConfirmDraft {
 class ActiveInteractionTarget {
   deviceId: string = '';
   sessionId: string = '';
-  references: number = 0;
+  owners: Set<string> = new Set();
 }
 
 class InteractionScopeParts {
@@ -410,22 +410,27 @@ export class InteractionStore {
   }
 
   /** 折叠屏可能同时持有同一任务的多个宿主，按引用计数登记。 */
-  activateSession(deviceId: string, sessionId: string): void {
+  activateSession(deviceId: string, sessionId: string, owner: string = ''): void {
     if (deviceId.length === 0 || sessionId.length === 0) return;
     const scope = interactionScopeKey(deviceId, sessionId);
     const target = this.activeTargets.get(scope) ?? new ActiveInteractionTarget();
     target.deviceId = deviceId;
     target.sessionId = sessionId;
-    target.references += 1;
+    target.owners.add(owner);
     this.activeTargets.set(scope, target);
   }
 
-  deactivateSession(deviceId: string, sessionId: string): void {
+  deactivateSession(deviceId: string, sessionId: string, owner: string = ''): void {
     const scope = interactionScopeKey(deviceId, sessionId);
     const target = this.activeTargets.get(scope);
     if (target === undefined) return;
-    target.references -= 1;
-    if (target.references <= 0) this.activeTargets.delete(scope);
+    if (!target.owners.delete(owner)) return;
+    if (target.owners.size === 0) this.activeTargets.delete(scope);
+  }
+
+  sessionOwners(deviceId: string, sessionId: string): string[] {
+    const target = this.activeTargets.get(interactionScopeKey(deviceId, sessionId));
+    return target ? Array.from(target.owners) : [];
   }
 
   recoverPeerReads(peer: string): void {

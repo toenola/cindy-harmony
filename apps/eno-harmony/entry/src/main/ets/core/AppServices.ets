@@ -1302,7 +1302,9 @@ export class AppServices {
       const guest = access ? this.sharedRuntime.guest(access.target.peer) : null;
       if (guest) {
         this.tasks.upsertSession(guest.target.peer, parseSession(recordOrEmpty(guest.session)));
-        void this.messages.openSession(guest.target.peer, guest.target.sessionId);
+        for (const owner of this.interactions.sessionOwners(guest.target.peer, guest.target.sessionId)) {
+          void this.messages.openSession(guest.target.peer, guest.target.sessionId, owner);
+        }
       }
     }
     this.client.start();

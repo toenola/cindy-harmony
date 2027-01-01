@@ -254,7 +254,7 @@ class UsageLimitWaitCancellation {
 
 class ActiveInputTarget {
   deviceId: string = '';
-  references: number = 0;
+  owners: Set<string> = new Set();
 }
 
 class DeferredDispatchTarget {
@@ -1780,7 +1780,7 @@ export class InputQueueStore {
   }
 
   /** 页面打开/关闭登记。相同任务可由折叠屏多个宿主同时持有，按引用计数释放。 */
-  activateSession(deviceId: string, sessionId: string): void {
+  activateSession(deviceId: string, sessionId: string, owner: string = ''): void {
     if (deviceId.length === 0 || sessionId.length === 0) return;
     this.rememberSessionDevice(deviceId, sessionId);
     if (!this.sessionDeviceMatches(sessionId, deviceId, true)) return;
@@ -1795,15 +1795,15 @@ export class InputQueueStore {
     }
     const target = this.activeTargets.get(sessionId) ?? new ActiveInputTarget();
     target.deviceId = deviceId;
-    target.references += 1;
+    target.owners.add(owner);
     this.activeTargets.set(sessionId, target);
   }
 
-  deactivateSession(deviceId: string, sessionId: string): void {
+  deactivateSession(deviceId: string, sessionId: string, owner: string = ''): void {
     const target = this.activeTargets.get(sessionId);
     if (target === undefined || target.deviceId !== deviceId) return;
-    target.references -= 1;
-    if (target.references <= 0) this.activeTargets.delete(sessionId);
+    if (!target.owners.delete(owner)) return;
+    if (target.owners.size === 0) this.activeTargets.delete(sessionId);
     this.pruneConfirmedInputDeliveries(sessionId);
   }
 

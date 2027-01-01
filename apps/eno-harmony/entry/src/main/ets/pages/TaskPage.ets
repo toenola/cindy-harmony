@@ -850,8 +850,11 @@ interface TaskPrimaryButtonBinding {
   enabled: boolean;
 }
 
+let taskPaneSequence: number = 0;
+
 @Component
 export struct TaskPageContent {
+  private readonly sessionOwner: string = String(++taskPaneSequence);
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(QUESTION_FILTER_MINE_KEY) private questionMineOnly: boolean = false;
@@ -1855,16 +1858,16 @@ export struct TaskPageContent {
     this.stopWorkClock();
     this.syncLocalSendReveal();
     if (this.inputQueueActivated) {
-      AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId);
+      AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId, this.sessionOwner);
       this.inputQueueActivated = false;
     }
     if (this.interactionSessionActivated) {
-      AppServices.instance.interactions.deactivateSession(this.deviceId, this.sessionId);
+      AppServices.instance.interactions.deactivateSession(this.deviceId, this.sessionId, this.sessionOwner);
       this.interactionSessionActivated = false;
     }
     this.sessionSyncStarted = false;
     this.sessionOpenResolved = false;
-    void AppServices.instance.messages.closeSession(this.sessionId, this.deviceId);
+    void AppServices.instance.messages.closeSession(this.sessionId, this.deviceId, this.sessionOwner);
   }
 
   private presentationScope(): TaskPresentationScope {
@@ -2534,11 +2537,11 @@ export struct TaskPageContent {
     this.editMaintenance('');
     this.suspendQueueEdit();
     if (this.inputQueueActivated && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
-      AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId);
+      AppServices.instance.inputQueue.deactivateSession(this.deviceId, this.sessionId, this.sessionOwner);
       this.inputQueueActivated = false;
     }
     if (this.interactionSessionActivated && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
-      AppServices.instance.interactions.deactivateSession(this.deviceId, this.sessionId);
+      AppServices.instance.interactions.deactivateSession(this.deviceId, this.sessionId, this.sessionOwner);
       this.interactionSessionActivated = false;
     }
     this.stopWorkClock();
@@ -2552,7 +2555,7 @@ export struct TaskPageContent {
       this.residentCacheLease = 0;
     }
     if (this.sessionSyncStarted && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) {
-      void AppServices.instance.messages.closeSession(this.sessionId, this.deviceId);
+      void AppServices.instance.messages.closeSession(this.sessionId, this.deviceId, this.sessionOwner);
     }
   }
 
@@ -2672,7 +2675,7 @@ export struct TaskPageContent {
       || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
     this.sessionSyncStarted = true;
     const inputQueue = AppServices.instance.inputQueue;
-    inputQueue.activateSession(this.deviceId, this.sessionId);
+    inputQueue.activateSession(this.deviceId, this.sessionId, this.sessionOwner);
     this.inputQueueActivated = true;
     const row = this.session();
     if (row !== undefined && (row.source === 'side-chat' || row.sideChatPromoted)
@@ -2680,7 +2683,7 @@ export struct TaskPageContent {
       inputQueue.restoreCreationFollowers(this.deviceId, this.sessionId);
       if (inputQueue.shouldDeferNewInput(this.sessionId)) inputQueue.enableDeferredDispatch(this.deviceId, row);
     }
-    AppServices.instance.interactions.activateSession(this.deviceId, this.sessionId);
+    AppServices.instance.interactions.activateSession(this.deviceId, this.sessionId, this.sessionOwner);
     this.interactionSessionActivated = true;
     void inputQueue.refreshThenPumpConnection(this.deviceId, this.sessionId);
     this.loadTurnChanges();
@@ -2693,7 +2696,7 @@ export struct TaskPageContent {
 
   private resumeResidentSession(): void {
     const generation = this.initialLoadGeneration;
-    AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then(() => {
+    AppServices.instance.messages.openSession(this.deviceId, this.sessionId, this.sessionOwner).then(() => {
       if (generation !== this.initialLoadGeneration || !this.paneActive) return;
       this.refreshItems();
       if (this.sendTail.active) this.followLatestSoon();
@@ -2870,7 +2873,7 @@ export struct TaskPageContent {
         this.showInitialSync = true;
       }
     }, 200);
-    AppServices.instance.messages.openSession(this.deviceId, this.sessionId).then(() => {
+    AppServices.instance.messages.openSession(this.deviceId, this.sessionId, this.sessionOwner).then(() => {
       if (generation !== this.initialLoadGeneration) return;
       this.refreshItems();
     });

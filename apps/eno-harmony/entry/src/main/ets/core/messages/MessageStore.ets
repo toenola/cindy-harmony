@@ -550,6 +550,7 @@ export class MessageStore {
   /** Mobile 同源的 live plan overlay；按 toolUseId 与 persistId 双重索引。 */
   private livePlanSnapshotsBySession: Map<string, Map<string, LivePlanSnapshot>> = new Map();
   /** sessionId -> deviceId（当前订阅关系）。 */
+  private sessionOwners: Map<string, Set<string>> = new Map();
   private subscribed: Map<string, string> = new Map();
   private hasMoreBySession: Map<string, boolean> = new Map();
   /** 会话列表透出的服务端消息总数，用于短页（payload 裁剪）时判断还有历史。 */
@@ -713,6 +714,7 @@ export class MessageStore {
       subscribedDeviceIds.push(deviceId);
       this.nextSessionLease(sessionId);
     });
+    this.sessionOwners.clear();
     this.subscribed.clear();
     const client = this.client;
     if (client !== undefined) {
@@ -894,6 +896,7 @@ export class MessageStore {
     this.nextSessionLease(sessionId);
     // 同一个 sessionId 在另一台 Desktop 上重新打开时，先撤销旧设备的 relay 订阅。
     // 退订必须进入同一条串行队列，保证随后新设备的 subscribe 不会被旧退订覆盖。
+    this.sessionOwners.delete(sessionId);
     this.subscribed.delete(sessionId);
     this.subscriptionAckedSessions.delete(sessionId);
     const client = this.client;
@@ -1579,7 +1582,7 @@ export class MessageStore {
     });
   }
 
-  async openSession(deviceId: string, sessionId: string): Promise<boolean> {
+  async openSession(deviceId: string, sessionId: string, owner: string = ''): Promise<boolean> {
     this.rememberSessionDevice(sessionId, deviceId);
     this.hydrateCachedMessagesIfEmpty(deviceId, sessionId);
     const client = this.client;
@@ -1588,6 +1591,9 @@ export class MessageStore {
       this.notify();
       return false;
     }
+    const owners = this.sessionOwners.get(sessionId) ?? new Set<string>();
+    owners.add(owner);
+    this.sessionOwners.set(sessionId, owners);
     const existing = this.currentSessionSync(deviceId, sessionId);
     if (existing !== undefined) return await existing.promise;
     const alreadyOpen = this.subscribed.get(sessionId) === deviceId;
@@ -1692,7 +1698,12 @@ export class MessageStore {
    * 页面离开只停用实时订阅，保留历史、分页与当前运行投影用于快速重进。
    * 真正内存回收由 LRU 负责；落盘只保留稳定消息的最近一页。
    */
-  async closeSession(sessionId: string, deviceId: string = ''): Promise<void> {
+  async closeSession(sessionId: string, deviceId: string = '', owner: string = ''): Promise<void> {
+    const owners = this.sessionOwners.get(sessionId);
+    if (owners !== undefined && (!deviceId || this.subscribed.get(sessionId) === deviceId)) {
+      if (!owners.delete(owner) || owners.size > 0) return;
+      this.sessionOwners.delete(sessionId);
+    } else if (owner) return;
     if (deviceId.length > 0 && this.subscribed.get(sessionId) !== deviceId) {
       if (!this.subscribed.has(sessionId) && this.cachedDeviceBySession.get(sessionId) === deviceId) {
         this.nextSessionLease(sessionId);

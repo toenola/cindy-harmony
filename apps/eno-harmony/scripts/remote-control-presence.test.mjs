@@ -1413,3 +1413,88 @@ for(const version of ['unknown',undefined])for(const action of ['stop','flash'])
   assert.equal(deliveryBubble(run)?.phase,version?'queued':'failed')
   if(!version)assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
 })
+function paneStores() {
+  const {MessageStore,InteractionStore}=build(['core/tasks/ModelSpeed','core/tasks/TaskModels','core/messages/RemoteReadRetries',
+    'core/messages/MessageRetentionPolicy','core/messages/GenerationStatus','core/interactions/InteractionStore','core/messages/MessageStore'].map(path=>clean(read(path))).join('\n'),{
+    SnapshotReadPool:class {},HistoryViewAdapter:class {async release(){} reset(){}},HostTurnTracker:class {},
+    sessionTopic:id=>'session:'+id,hilog:{info(){},debug(){},warn(){}},invokePhysicalPeerId:x=>x,
+  },'MessageStore,InteractionStore')
+  const messages=new MessageStore({async flush(){}})
+  const queue=new InputQueueStore(),interactions=new InteractionStore()
+  const calls=[]
+  let listening=false
+  Object.assign(messages,{client:{
+    async subscribe(){calls.push('subscribe');listening=true},
+    async unsubscribe(){calls.push('unsubscribe');listening=false},getStatus:()=> 'online'},
+    hydrateCachedMessagesIfEmpty(){},persistSessionMessages(){},loadInitial:async()=>true,scheduleHistoryHeal(){},
+    refreshSessionRunningState(){},healSessionHistory:async()=>{},historySyncedForRead:()=>true,
+    compactSessionWindowOnLeave(){calls.push('compact')},evictInactiveSessionCaches(){calls.push('evict')}})
+  const sessionId='task',device='pc'
+  const open=async owner=>{
+    queue.activateSession(device,sessionId,owner)
+    interactions.activateSession(device,sessionId,owner)
+    await messages.openSession(device,sessionId,owner)
+  }
+  const close=async owner=>{
+    queue.deactivateSession(device,sessionId,owner)
+    interactions.deactivateSession(device,sessionId,owner)
+    await messages.closeSession(sessionId,device,owner)
+  }
+  const push=()=>{
+    if(!listening)return
+    messages.handleSessionPush(device,'local-db:messages:created',{sessionId,message:{id:'next',sessionId,role:'user',content:{text:'next'},createdAt:1000}})
+    messages.handleSessionPush(device,'local-db:sessions:activity',{sessionId,phase:'running'})
+    queue.handleProjectionPush({sessionId,pendingQueue:[queuedRow({clientId:'queued',text:'queued'})]},device)
+    interactions.handleInteractionRequest({sessionId,request:{kind:'permission',requestId:'approve'}},device)
+  }
+  return {messages,queue,interactions,open,close,push,calls,disconnect:()=>{listening=false}}
+}
+
+for(const order of ['ABa','AaB','ABaAa','ABCac','ABRa','AABaa','ABb','AABa'])test('live task pane ownership '+order,async()=>{
+  const {open,close,messages,queue,interactions,push,calls}=paneStores()
+  for(const step of order){
+    if(step==='R'){
+      messages.invalidateLiveTailTrust()
+      await messages.resubscribeAndHeal('pc','task')
+    }else{
+      if(step===step.toUpperCase()) await open(step)
+      else await close(step.toUpperCase())
+    }
+  }
+  push()
+  assert.deepEqual(messages.getMessages('task','pc').map(row=>row.id),['next'])
+  assert.equal(messages.isSessionRunning('task','pc'),true)
+  assert.equal(queue.getBubbles('task','pc')[0]?.clientId,'queued')
+  assert.equal(interactions.getPending('task','pc')[0]?.requestId,'approve')
+  assert.equal(queue.activeTargets.size,1)
+  assert.equal(interactions.activeTargets.size,1)
+  assert.equal(calls.filter(x=>x==='subscribe').length,['AaB','ABRa'].includes(order)?2:1)
+  assert.equal(calls.filter(x=>x==='compact').length,order==='AaB'?1:0)
+  await close(order==='ABb'?'A':'B')
+  assert.equal(messages.isSessionOpen('task','pc'),false)
+  assert.equal(queue.activeTargets.size+interactions.activeTargets.size,0)
+  assert.deepEqual(calls.slice(-3),['unsubscribe','compact','evict'])
+})
+
+for(const leave of [false,true])test('live task pane after remote control is reenabled, first pane leaves '+leave,async()=>{
+  const {open,close,messages,queue,interactions,calls,push,disconnect}=paneStores()
+  await open('A')
+  await open('B')
+  const received=[[],[]]
+  const stop=received.map(rows=>messages.onChanged(()=>{
+    if(messages.getMessages('task','pc').length)rows.push('next')
+  }))
+  const revoked=extract('core/AppServices',"      if (reason === 'revoked') {",'      this.modulePushListeners.forEach')
+  const {revoke}=build("function revoke(deviceId,reason){"+revoked+"}",{hilog:{warn(){}},DOMAIN:0,TAG:''},'revoke')
+  disconnect()
+  revoke.call({messages,interactions,inputQueue:queue,pendingTaskReads:new Map(),invalidateUsageDevice(){}},'pc','revoked')
+  if(leave){stop[0]();await close('A')}
+  await messages.resubscribeAndHeal('pc','task')
+  push()
+  assert.equal(received[0].length>0,!leave)
+  assert.equal(received[1].length>0,true)
+  assert.equal(calls.filter(x=>x==='subscribe').length,2)
+  if(!leave)await close('A')
+  await close('B')
+  assert.equal(calls.filter(x=>x==='unsubscribe').length,1)
+})
