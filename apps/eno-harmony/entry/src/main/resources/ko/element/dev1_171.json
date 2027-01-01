@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "폴더가 비어 있습니다."
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "여러 줄을 보낼까요? 명령이 바로 실행될 수 있습니다."
     },

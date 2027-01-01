@@ -1585,6 +1585,7 @@ export struct TaskPageContent {
   @State filePreviewTitle: string = '';
   @State filePreviewPath: string = '';
   @State filePreviewDownloadRaw: string = '';
+  private filePreviewSaveName: string = '';
   @State filePreviewMimeType: string = '';
   @State filePreviewText: string = '';
   @State private filePreviewTruncated: boolean = false;
@@ -16257,7 +16258,7 @@ export struct TaskPageContent {
       this.openImagePreview(ref, [ref]);
       return;
     }
-    void this.openGeneratedFile(file.path, file.title, mimeType, file.url);
+    void this.openGeneratedFile(file.path, file.title, mimeType, file.url, file.name);
   }
 
   private async shareDeliveredFileSelection(
@@ -16282,7 +16283,7 @@ export struct TaskPageContent {
 
   private async openMessageFile(file: RemoteSerializedAttachment): Promise<void> {
     const raw = file.path.length > 0 ? file.path : file.url;
-    await this.openGeneratedFile(raw, this.attachmentTitle(file), file.mimeType, file.url);
+    await this.openGeneratedFile(raw, this.attachmentTitle(file), file.mimeType, file.url, file.originalName || file.name);
   }
 
   private absoluteRemoteFilePath(raw: string): string {
@@ -16325,13 +16326,14 @@ export struct TaskPageContent {
     if (current()) await this.openGeneratedFile(raw, title);
   }
 
-  private beginFilePreview(title: string, path: string, mimeType: string, downloadableRaw: string): number {
+  private beginFilePreview(title: string, path: string, mimeType: string, downloadableRaw: string, saveName: string = ''): number {
     const generation = ++this.filePreviewGeneration;
     this.fileShareError = '';
     this.filePreviewOpen = true;
     this.filePreviewTitle = title;
     this.filePreviewPath = path;
     this.filePreviewDownloadRaw = downloadableRaw;
+    this.filePreviewSaveName = saveName;
     this.filePreviewMimeType = mimeType;
     this.filePreviewText = '';
     this.filePreviewTruncated = false;
@@ -16347,13 +16349,14 @@ export struct TaskPageContent {
     title: string = '',
     mimeType: string = '',
     downloadableRaw: string = '',
+    saveName: string = '',
   ): Promise<void> {
     const directory = this.absoluteRemoteFilePath(raw);
     if (/[\\/]$/.test(directory)) {
       const relative = this.fileBrowserRelative(raw);
       if (relative !== null) { this.showProjectActions(relative); return; }
     }
-    const generation = this.beginFilePreview(title.length > 0 ? title : fileTitleOf(raw), raw, mimeType, downloadableRaw);
+    const generation = this.beginFilePreview(title.length > 0 ? title : fileTitleOf(raw), raw, mimeType, downloadableRaw, saveName);
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const deviceId = this.deviceId;
     const remotePath = this.absoluteRemoteFilePath(raw);
@@ -16474,7 +16477,7 @@ export struct TaskPageContent {
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       if (url.length === 0) throw new Error('文件暂时无法下载');
       const context = getContext(this) as common.UIAbilityContext;
-      if (save) await saveResolvedFile(context, url, title, current);
+      if (save) await saveResolvedFile(context, url, this.filePreviewSaveName || title, current);
       else if (this.filePreviewIsPdf()) await this.remoteFileService.openPdfUrl(context, url, title);
       else await this.remoteFileService.shareUrl(context, url, title, current);
     } catch (e) {

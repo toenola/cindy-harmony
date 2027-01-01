@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "Esta carpeta está vacía."
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "¿Enviar varias líneas? Los comandos podrían ejecutarse de inmediato."
     },

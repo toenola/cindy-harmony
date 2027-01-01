@@ -7,6 +7,7 @@ export struct ChatImageGallery {
   @Prop references: string[] = [];
   @Prop initialIndex: number = 0;
   load: ChatImageLoader = async (): Promise<string> => '';
+  onSave?: (index: number) => void;
   onClose: () => void = () => {};
   @State private sources: string[] = [];
   @State private failures: boolean[] = [];
@@ -31,7 +32,7 @@ export struct ChatImageGallery {
   }
 
   build() {
-    ImageViewer({ sources: $sources, failures: $failures, imageIndex: this.initialIndex, onClose: this.onClose,
+    ImageViewer({ sources: $sources, failures: $failures, imageIndex: this.initialIndex, onSave: this.onSave, onClose: this.onClose,
       onPage: (index: number): void => { void this.loadImage(index); },
       onRetry: (index: number): void => { this.failures[index] = false; void this.loadImage(index); } })
   }

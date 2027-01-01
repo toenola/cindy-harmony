@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "卷匣空空。"
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "欲傳送多行文字乎？命令或即行。"
     },

@@ -68,7 +68,7 @@ import { ComposerFileQueue, ComposerFile } from '../../core/attachments/Composer
 import { ComposerImageQueue } from '../../core/attachments/ComposerImageQueue';
 import { RemoteSerializedAttachment, RemoteImageRef } from '../../core/attachments/AttachmentModels';
 import { chatActionStrings, chatStrings, chatErrorText } from '../../core/chat/ChatStrings';
-import { ChatHostAttachment, ChatHostMediaResolver, ChatHostMediaOpen, ChatHostThumbnailQueue } from '../../core/chat/ChatHostMedia';
+import { ChatHostAttachment, ChatHostMediaResolver, ChatHostMediaOpen, ChatHostThumbnailQueue, chatHostMediaStrings } from '../../core/chat/ChatHostMedia';
 import { ChatHostAttachmentRow } from '../../components/chat/ChatHostAttachmentRow';
 import { ChatDraftBook, ChatDraftContent, ChatDraftEditor } from '../../core/chat/ChatDraftHandoff';
 
@@ -365,7 +365,7 @@ export struct ChatResourceWorkspace {
   }
   @State @Watch('updateMentionRead') private selectionText: string = '';
   @State @Watch('updateMentionRead') private diagramSource: string = '';
-  @State @Watch('updateMentionRead') private gallery: string[] = [];
+  @State @Watch('updateMentionRead') private gallery: ChatHostAttachment[] = [];
   @State @Watch('updateMentionRead') private publicImages: string[] = [];
   private publicImageIndex: number = 0;
   @State private galleryIndex: number = 0;
@@ -624,7 +624,14 @@ export struct ChatResourceWorkspace {
   private openGallery(message: ChatHostMessage, id: string): void {
     const images = this.imagesFor(message).filter((image: ChatHostAttachment): boolean => !!image.reference && !image.state);
     this.galleryIndex = images.findIndex((image: ChatHostAttachment): boolean => image.id === id);
-    this.gallery = images.map((image: ChatHostAttachment): string => image.reference);
+    this.gallery = images;
+  }
+
+  private saveGalleryImage(index: number): void {
+    const image = this.gallery[index];
+    if (!this.alive || !this.foreground || !this.store?.isActive() || !image) return;
+    this.onHostMedia(this.store.adapter.deviceId, image.reference,
+      image.name || chatHostMediaStrings(this.locale).attachment, image.mimeType, true);
   }
 
   private imagesFor(message: ChatHostMessage): ChatHostAttachment[] {
@@ -1033,7 +1040,8 @@ export struct ChatResourceWorkspace {
         onClose: (): void => { this.publicImages = []; } })
     }
     if (this.gallery.length) {
-      ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
+      ChatImageGallery({ references: this.gallery.map((image: ChatHostAttachment): string => image.reference), initialIndex: this.galleryIndex,
+        onSave: (index: number): void => this.saveGalleryImage(index),
         load: (source: string): Promise<string> => this.resolveHostMedia(this.store?.adapter.deviceId ?? '', source, false),
         onClose: (): void => { this.gallery = []; } })
     }

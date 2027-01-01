@@ -217,3 +217,48 @@ for(const [body,expected,dir=''] of [
 ])test('share removes local user directory from '+body,()=>{
  assert.equal(view.shareMarkdown([{kind:'user',body,names:[]}],'u','a','f','',dir),'## u\n\n'+expected+'\n')
 })
+
+test('save from attachment preview uses original names before staged paths and preserves delivery filenames',async()=>{
+ const calls=[]
+ const task=page('pages/TaskPage',['attachmentTitle','openMessageFile','beginFilePreview','openGeneratedFile','sharePreviewFile','openDeliveredFile'],{
+   getContext:()=>({}),saveResolvedFile:async(_,url,name)=>calls.push(name),fileTitleOf:path=>path.split('/').pop(),
+   generatedFileTarget:value=>value,attachmentPreviewKind:()=> 'file',isTextFileReference:()=>false,
+   composerFileMimeType:()=>'',isImageMimeType:()=>false})
+ Object.assign(task,{filePreviewGeneration:0,releaseFilePreviewPages(){},absoluteRemoteFilePath:v=>v,
+   normalizeMarkdownImageUrl:v=>v,resolveDownloadableUrl:async()=>'file://cache',isCurrentPageLifecycle:()=>true})
+ for(const originalName of ['我的 原件.docx','']){
+   await task.openMessageFile({name:'文档.docx',originalName,path:'/staged/id.bin',url:'',mimeType:''})
+   await task.sharePreviewFile(true)
+ }
+ task.openDeliveredFile({title:'交付说明',name:'report.pdf',path:'/project/report.pdf',url:'file'})
+ await task.sharePreviewFile(true)
+ await task.openGeneratedFile('/project/other.bin','链接')
+ await task.sharePreviewFile(true)
+ assert.deepEqual(calls,['我的 原件.docx','文档.docx','report.pdf','other.bin'])
+})
+
+test('gallery header saves the visible group image through the existing cloud and host attachment actions',()=>{
+ const calls=[]
+ const cloud=page('pages/chat/ChatWorkspace',['saveGalleryImage'])
+ Object.assign(cloud,{alive:true,foreground:true,store:{page:{snapshot:{room:{id:'room'}}}},gallery:['a','b'],onMedia:(...args)=>calls.push(args)})
+ cloud.saveGalleryImage(1)
+ cloud.foreground=false
+ cloud.saveGalleryImage(0)
+ const host=page('pages/chat/ChatResourceWorkspace',['openGallery','saveGalleryImage'])
+ const images=['a','b'].map(id=>({reference:id,name:id+'.png',mimeType:'image/png',id}))
+ Object.assign(host,{alive:true,foreground:true,store:{isActive:()=>true,adapter:{deviceId:'pc'}},imagesFor:()=>images,onHostMedia:(...args)=>calls.push(args)})
+ host.openGallery({},'a')
+ host.saveGalleryImage(1)
+ host.store.isActive=()=>false
+ host.saveGalleryImage(0)
+ assert.deepEqual(calls,[['room','b',true],['pc','b','b.png','image/png',true]])
+ assert.match(read('components/ImageViewer'),/this\.onSave\?\.\(this\.imageIndex\)/)
+ assert.match(read('components/chat/ChatImageGallery'),/onSave: this\.onSave/)
+})
+
+test('empty folder hint appears only after a successful unfiltered read',()=>{
+ const folder=page('pages/files/WorkdirBrowser',['showFolderEmpty'])
+ Object.assign(folder,{entries:[],loading:false,searching:false,error:''})
+ assert.equal(folder.showFolderEmpty(),true)
+ for(const x of [{loading:true},{searching:true},{entries:[{}]},{error:'offline'}])assert.equal(folder.showFolderEmpty.call({...folder,...x}),false)
+})

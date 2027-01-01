@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "Dieser Ordner ist leer."
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "Mehrere Zeilen senden? Befehle können sofort ausgeführt werden."
     },

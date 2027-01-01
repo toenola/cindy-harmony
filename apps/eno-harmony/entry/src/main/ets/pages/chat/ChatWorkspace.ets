@@ -874,6 +874,12 @@ export struct ChatWorkspace {
       .alignSelf(ItemAlign.Center)
   }
 
+  private saveGalleryImage(index: number): void {
+    const room = this.store?.page?.snapshot.room.id;
+    const id = this.gallery[index];
+    if (this.alive && this.foreground && room && id) this.onMedia(room, id, true);
+  }
+
   private live(): ChatStore | null { return this.version >= 0 ? this.store : null; }
 
   private roomPending(): ChatPending[] {
@@ -1146,6 +1152,7 @@ export struct ChatWorkspace {
       }
       if (this.gallery.length && this.store?.page) {
         ChatImageGallery({ references: this.gallery, initialIndex: this.galleryIndex,
+          onSave: (index: number): void => this.saveGalleryImage(index),
           load: (id: string): Promise<string> => this.store!.imageSource(this.store!.page!.snapshot.room.id, id),
           onClose: (): void => { this.gallery = []; } })
       }

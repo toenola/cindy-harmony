@@ -18,6 +18,7 @@ export struct ImageViewer {
   onRetry: (index: number) => void = (): void => {};
   @State imageIndex: number = 0;
   @State pageX: number = 0;
+  onSave?: (index: number) => void;
   onClose: () => void = (): void => {};
   @State zoom: number = 1;
   @State panX: number = 0;
@@ -233,6 +234,17 @@ export struct ImageViewer {
           .borderRadius(UI_RADIUS_CAPSULE)
           .position({ left: UI_SPACE_GROUP, top: UI_SPACE_GROUP })
 
+        if (this.onSave) {
+          UiIconButton({
+            glyph: $r('sys.symbol.arrow_down_to_line'),
+            label: uiAccessibleString(this.getUIContext(), $r('app.string.v171_saveToPhone')),
+            iconRole: 'onMedia',
+            onAction: () => this.onSave?.(this.imageIndex),
+          })
+            .backgroundColor($r('app.color.chat_overlay_surface'))
+            .borderRadius(UI_RADIUS_CAPSULE)
+            .position({ right: UI_SPACE_GROUP, top: UI_SPACE_GROUP })
+        }
         if (this.sources.length > 1) {
           Row() {
             Row() {

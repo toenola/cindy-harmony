@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "Folder kosong."
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "Kirim beberapa baris? Perintah bisa langsung dijalankan."
     },

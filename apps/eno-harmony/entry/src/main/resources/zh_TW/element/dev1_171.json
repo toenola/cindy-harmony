@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "資料夾為空。"
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "傳送多行內容？指令可能會立即執行。"
     },

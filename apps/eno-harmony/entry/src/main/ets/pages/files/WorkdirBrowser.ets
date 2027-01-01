@@ -1609,6 +1609,10 @@ export struct WorkdirBrowser {
     return this.bottomInset + (this.showStats() || this.transferring() ? this.statsHeight + UI_SPACE_INLINE * 2 : 0);
   }
 
+  private showFolderEmpty(): boolean {
+    return !this.loading && !this.searching && !this.error && this.entries.length === 0;
+  }
+
   @Builder
   directoryListing() {
     Refresh({ refreshing: this.pullRefreshing }) {
@@ -1618,6 +1622,11 @@ export struct WorkdirBrowser {
       Column() {
         LoadingProgress().width(28).height(28)
         Blank()
+      }.width('100%').height('100%')
+    } else if (this.showFolderEmpty()) {
+      Column() {
+        Text($r('app.string.v171_folderEmpty')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .padding(UI_SPACE_GROUP)
       }.width('100%').height('100%')
     } else if (this.listMode || this.searching) {
       List({ scroller: this.sheetList }) {

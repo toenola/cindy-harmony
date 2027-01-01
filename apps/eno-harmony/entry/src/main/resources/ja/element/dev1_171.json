@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "v171_folderEmpty",
+      "value": "フォルダは空です。"
+    },
+    {
       "name": "v171_confirmMultiline",
       "value": "複数行を送信しますか？コマンドがすぐに実行される場合があります。"
     },
