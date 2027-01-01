@@ -10,7 +10,7 @@ import { GlassListDivider } from './common/GlassListDivider';
 import { UiActionButton, UiActionKind, UiIconButton } from './common/UiActions';
 import { UiInlineError } from './common/UiStatus';
 import { UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_SPACE_PAGE } from './UiKit';
-import { uiConfirm, uiConfirmCopy } from './common/UiOverlay';
+import { uiConfirm, uiConfirmCopy, uiToast } from './common/UiOverlay';
 import { ChatHomePanel } from './chat/ChatHomePanel';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { SharedTasksStore } from '../core/shared-tasks/SharedTasksStore';
@@ -186,20 +186,37 @@ export struct HomeModulePanel {
     await saveResolvedFile(context, url, name, current);
   }
 
+  private saveFailure(error?: Error): void {
+    const context = this.getUIContext();
+    if (error && exceedsAgentNetFileLimit(error.message)) {
+      uiToast(context, harmonyV12String(context.getHostContext(), 'v170_agent_net_file_limit'));
+    } else {
+      uiToast(context, error?.message === 'DOWNLOAD_LIMIT' ? $r('app.string.workdir_download_limit') : $r('app.string.vh_failed'));
+    }
+  }
+
   private async preview(room: string, id: string, save: boolean = false): Promise<void> {
     const generation = this.generation;
+    const owner = this.mediaScope();
+    const current = (): boolean => this.alive && generation === this.generation && !!owner && owner === this.mediaScope();
     try {
-      const owner = this.mediaScope();
-      const current = (): boolean => this.alive && generation === this.generation && !!owner && owner === this.mediaScope();
       const media = await AppServices.instance.cloudChat.api?.media(room, id);
-      if (!current() || media === undefined) return;
+      if (!current()) return;
+      if (!media?.url) {
+        if (save) this.saveFailure();
+        return;
+      }
       const kind = attachmentPreviewKind(media.name, media.type);
       if (save || kind === 'file') {
         await this.exportAttachment(media.url, media.name, current);
         return;
       }
       await this.openResolvedMedia(kind, media.url, media.type, owner, media.name);
-    } catch (_error) { if (this.alive && generation === this.generation) this.error = this.copy('unavailable'); }
+    } catch (error) {
+      if (!current()) return;
+      if (save) this.saveFailure(error as Error);
+      else this.error = this.copy('unavailable');
+    }
   }
   private mediaScope(): string {
     const auth = AppServices.instance.auth;
@@ -207,7 +224,11 @@ export struct HomeModulePanel {
   }
   private async previewHost(device: string, reference: string, name: string, mime: string, save: boolean = false): Promise<void> {
     const generation = this.generation, owner = this.mediaScope(), resolver = this.hostMedia;
-    if (!owner || !resolver) return;
+    if (!owner) return;
+    if (!resolver) {
+      if (save) this.saveFailure();
+      return;
+    }
     const current = (): boolean => this.alive && generation === this.generation && owner === this.mediaScope();
     try {
       const source = await resolver.resolve(device, reference, false); if (!current()) return;
@@ -215,7 +236,9 @@ export struct HomeModulePanel {
       if (save || kind === 'file') await this.exportAttachment(source, name, current);
       else await this.openResolvedMedia(kind, source, mime, owner, name);
     } catch (error) {
-      if (current()) this.error = error instanceof Error && exceedsAgentNetFileLimit(error.message)
+      if (!current()) return;
+      if (save) this.saveFailure(error as Error);
+      else this.error = error instanceof Error && exceedsAgentNetFileLimit(error.message)
         ? harmonyV12String(this.getUIContext().getHostContext(), 'v170_agent_net_file_limit') : this.copy('unavailable');
     }
   }
@@ -432,8 +455,10 @@ export struct HomeModulePanel {
               UiIconButton({ glyph: $r('sys.symbol.arrow_down_to_line'), label: harmonyV12String(this.getUIContext().getHostContext(), 'v171_saveToPhone'),
                 onAction: (): void => {
                   const url = this.mediaUrl, owner = this.mediaOwner;
-                  void this.exportAttachment(url, this.mediaName, (): boolean => this.alive && this.mediaUrl === url &&
-                    owner === this.mediaScope()).catch((): void => { this.error = this.copy('unavailable'); });
+                  const current = (): boolean => this.alive && this.mediaUrl === url && owner === this.mediaScope();
+                  void this.exportAttachment(url, this.mediaName, current).catch((error: Error): void => {
+                    if (current()) this.saveFailure(error);
+                  });
                 } })
             }
           }.margin(UI_SPACE_PAGE)

@@ -222,7 +222,7 @@ export struct WorkdirBrowser {
   private watchDirty: boolean = false;
   @State private showIgnoredDirs: boolean = false;
   @State private showIgnoredSupported: boolean | undefined = undefined;
-  private ignoredReady: boolean = false;
+  @State private ignoredReady: boolean = false;
   private lastListedIgnored: boolean = false;
   private ignoredScope: string = '';
   private searchTimer: number = -1;
@@ -1610,7 +1610,7 @@ export struct WorkdirBrowser {
   }
 
   private showFolderEmpty(): boolean {
-    return !this.loading && !this.searching && !this.error && this.entries.length === 0;
+    return this.ignoredReady && this.cache.has(this.path) && !this.loading && !this.searching && !this.error && this.entries.length === 0;
   }
 
   @Builder
@@ -1618,7 +1618,7 @@ export struct WorkdirBrowser {
     Refresh({ refreshing: this.pullRefreshing }) {
     if (this.searching && this.searchPending) {
       Column().width('100%').height('100%')
-    } else if (this.loading && this.entries.length === 0 && !this.searching) {
+    } else if ((this.loading || !this.ignoredReady || !this.cache.has(this.path)) && this.entries.length === 0 && !this.searching && !this.error) {
       Column() {
         LoadingProgress().width(28).height(28)
         Blank()

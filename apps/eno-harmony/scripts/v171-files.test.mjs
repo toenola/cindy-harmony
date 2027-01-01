@@ -258,7 +258,52 @@ test('gallery header saves the visible group image through the existing cloud an
 
 test('empty folder hint appears only after a successful unfiltered read',()=>{
  const folder=page('pages/files/WorkdirBrowser',['showFolderEmpty'])
- Object.assign(folder,{entries:[],loading:false,searching:false,error:''})
+ Object.assign(folder,{entries:[],loading:false,searching:false,error:'',ignoredReady:false,path:'a',cache:new Map([['b',[]]])})
+ assert.equal(folder.showFolderEmpty(),false)
+ folder.ignoredReady=true
+ assert.equal(folder.showFolderEmpty(),false)
+ folder.cache.set('a',[])
  assert.equal(folder.showFolderEmpty(),true)
  for(const x of [{loading:true},{searching:true},{entries:[{}]},{error:'offline'}])assert.equal(folder.showFolderEmpty.call({...folder,...x}),false)
+})
+
+test('group saves report unavailable images, failed saves and size limits but not picker cancellation',async()=>{
+ const notices=[]
+ let media
+ const panel=page('components/HomeModulePanel',['preview','previewHost','saveFailure'],{
+  AppServices:{instance:{cloudChat:{api:{media:async()=>media}}}},attachmentPreviewKind:()=> 'image',
+  uiToast:(_,text)=>notices.push(text),$r:key=>key,harmonyV12String:(_,key)=>key,exceedsAgentNetFileLimit:text=>text==='large'
+ })
+ Object.assign(panel,{alive:true,mediaScope:()=> 'u',copy:key=>key,getUIContext:()=>({getHostContext:()=>({})}),
+  hostMedia:{resolve:async()=>{throw Error('large')}},exportAttachment:async()=>false})
+ await panel.preview('room','image',true)
+ media={url:'url',name:'a.png'}
+ await panel.preview('room','image',true)
+ await panel.previewHost('pc','image','a.png','image/png',true)
+ panel.exportAttachment=async()=>{throw Error('io')}
+ await panel.preview('room','file',true)
+ assert.deepEqual(notices,['app.string.vh_failed','v170_agent_net_file_limit','app.string.vh_failed'])
+})
+
+test('subagent prose keeps diagrams inactive until the run finishes',()=>{
+ const panel=read('components/SubagentConversationPanel'),task=read('pages/TaskPage')
+ const call=(source,pattern)=>Function('text','key','streaming','fromParent',source.match(pattern)[0].trim())
+ const values=[]
+ const renderer={alias:'child',state:{running:true},renderMessage:call(task,/^ +this\.richAnswerMarkdown\(text, key.*$/m),
+  richAnswerMarkdown:call(task,/^ +this\.mdBlocks\(this\.richAnswerMarkdownBlocks.*$/m),richAnswerMarkdownBlocks:()=>[],
+  mdBlocks:(_a,_b,_c,streaming)=>values.push(streaming)}
+ const prose=call(panel,/^ +this\.renderMessage\(text,.*$/m)
+ prose.call(renderer,'diagram')
+ renderer.state.running=false
+ prose.call(renderer,'diagram')
+ assert.deepEqual(values,[true,false])
+})
+test('shared names strip direction overrides and keep complete UTF8 characters and extensions within 255 bytes',()=>{
+ const {safeShareName,distinctShareNames}=build(read('core/messages/DeliveredFiles'),'safeShareName,distinctShareNames')
+ assert.equal(safeShareName('a\u202eb\u202c\u2066.png\u2069'),'ab.png')
+ const name='图😀'.repeat(80)+'.pdf'
+ const names=distinctShareNames([{name},{name}])
+ assert.equal(names[0],'图😀'.repeat(35)+'图.pdf')
+ assert.ok(names[1].endsWith(' (2).pdf'))
+ for(const value of names)assert.ok(Buffer.byteLength(value)<=255&&!value.includes('�')&&value.isWellFormed())
 })

@@ -8,7 +8,7 @@ import { uiFontSize, uiLineHeight, UI_FONT_SECONDARY, UI_RADIUS_CONTROL, UI_SPAC
 
 @Component
 export struct SubagentConversationPanel {
-  @BuilderParam renderMessage: (text: string, key: string) => void;
+  @BuilderParam renderMessage: (text: string, key: string, streaming: boolean) => void;
   deviceId: string = '';
   sessionId: string = '';
   provider: string = '';
@@ -141,7 +141,7 @@ export struct SubagentConversationPanel {
   @Builder
   prose(text: string, fromParent: boolean = false) {
     Column() {
-      this.renderMessage(text, this.alias + ':' + text)
+      this.renderMessage(text, this.alias + ':' + text, !fromParent && this.state.running)
     }.width('100%').padding(fromParent ? 12 : 0)
       .backgroundColor(fromParent ? $r('app.color.bg_chip') : Color.Transparent).borderRadius(UI_RADIUS_CONTROL)
   }

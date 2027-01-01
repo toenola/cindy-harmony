@@ -14393,8 +14393,8 @@ export struct TaskPageContent {
   }
 
   @LocalBuilder
-  subagentConversationMarkdown(text: string, key: string) {
-    this.richAnswerMarkdown(text, key)
+  subagentConversationMarkdown(text: string, key: string, streaming: boolean) {
+    this.richAnswerMarkdown(text, key, streaming)
   }
 
   @Builder
@@ -18676,9 +18676,9 @@ export struct TaskPageContent {
 
   /** 组件内的 Markdown / 代码 / 公式 / 图片节点复用正文 Markdown 渲染与图片链路。 */
   @Builder
-  richAnswerMarkdown(text: string, key: string) {
+  richAnswerMarkdown(text: string, key: string, streaming: boolean) {
     Column() {
-      this.mdBlocks(this.richAnswerMarkdownBlocks(text, key), true, true)
+      this.mdBlocks(this.richAnswerMarkdownBlocks(text, key), true, true, streaming)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)

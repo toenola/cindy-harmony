@@ -100,22 +100,37 @@ export function distinctDeliveredFiles(files: DeliveredFile[]): DeliveredFile[] 
   return Array.from(byUrl.values());
 }
 
-export function safeShareName(value: string): string {
-  const original = value.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
+export function safeShareName(value: string, suffix: string = ''): string {
+  const original = value.replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
   if (!original || original === '.' || original === '..') throw new Error('INVALID_FILE_NAME');
-  return original;
+  const dot = original.lastIndexOf('.');
+  const base = dot > 0 ? original.slice(0, dot) : original;
+  const tail = suffix + (dot > 0 ? original.slice(dot) : '');
+  let remaining = 255;
+  const fit = (part: string): string => {
+    let end = 0;
+    while (end < part.length) {
+      const point = part.codePointAt(end) ?? 0;
+      const size = point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+      if (size > remaining) break;
+      remaining -= size;
+      end += point > 0xffff ? 2 : 1;
+    }
+    return part.slice(0, end);
+  };
+  if (fit(tail) !== tail) throw new Error('INVALID_FILE_NAME');
+  const prefix = fit(base);
+  if (!prefix) throw new Error('INVALID_FILE_NAME');
+  return prefix + tail;
 }
 
 export function distinctShareNames(files: DeliveredFile[]): string[] {
   const used = new Set<string>();
   return files.map((file: DeliveredFile): string => {
     const original = safeShareName(file.name || file.title);
-    const dot = original.lastIndexOf('.');
-    const base = dot > 0 ? original.slice(0, dot) : original;
-    const extension = dot > 0 ? original.slice(dot) : '';
     let name = original;
     for (let index = 2; used.has(name.normalize('NFC').toLowerCase()); index++) {
-      name = base + ' (' + index + ')' + extension;
+      name = safeShareName(original, ' (' + index + ')');
     }
     used.add(name.normalize('NFC').toLowerCase());
     return name;
