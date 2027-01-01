@@ -227,6 +227,8 @@ export class TaskStore {
     return ready;
   }
   directoryRevision: number = 0;
+  confirmedDirectory?: Set<string>;
+  removedDevices: Set<string> = new Set();
   private cachedDeviceIds: Set<string> = new Set();
   private connectionDeviceEvidence: Set<string> = new Set();
   private orcaWorkerActivityHosts: Set<string> = new Set();
@@ -401,6 +403,7 @@ export class TaskStore {
     this.sourceDeviceNames.delete(id);
     this.connectionDeviceEvidence.delete(id);
     this.cachedDeviceIds.delete(id);
+    this.removedDevices.add(id);
     this.devices.delete(id);
     this.invalidateSessions(id);
     this.notify();
@@ -423,6 +426,8 @@ export class TaskStore {
     this.messageSourceDirectoryLoaded = true;
     const serverDeviceIds: Set<string> = new Set();
     for (let i = 0; i < views.length; i++) serverDeviceIds.add(views[i].deviceId);
+    for (const view of views) this.removedDevices.delete(view.deviceId);
+    this.confirmedDirectory = completeDirectory ? serverDeviceIds : undefined;
     if (completeDirectory) {
       this.directoryRevision += 1;
       this.cachedDeviceIds.forEach((deviceId: string) => {
@@ -595,6 +600,8 @@ export class TaskStore {
     this.sourceDeviceNames.clear();
     this.messageSourceDirectoryLoaded = false;
     this.directoryRevision = 0;
+    this.confirmedDirectory = undefined;
+    this.removedDevices.clear();
     this.loadedDevices.clear();
     this.sessionsByDevice.clear();
     this.earlierPages.clear();
@@ -1503,6 +1510,8 @@ export class TaskStore {
       out['orcaRemoteLead'] = remoteLead;
     }
     if (s.createdBySession !== undefined) out['createdBySession'] = s.createdBySession;
+    if (s.originGroupId) out['originGroupId'] = s.originGroupId;
+    if (s.namedGroupOrigin) out['namedGroupOrigin'] = true;
     if (s.groupSourced) out['groupSourced'] = true;
     out['tags'] = s.tags;
     if (s.snoozedAt) out['snoozedAt'] = s.snoozedAt;
@@ -1520,6 +1529,7 @@ export class TaskStore {
       const companion: Record<string, Object> = {};
       companion['id'] = s.companionId;
       companion['role'] = s.companionRole;
+      if (s.companionChannel) companion['channel'] = s.companionChannel;
       out['companion'] = companion;
     }
     if (s.taskTeammateId) {

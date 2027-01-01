@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Worker 所报 · 仅一行"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "群议所立之务"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "目录存否未明"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "此法器已不可用，请重整法器坊后再试。"
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "法器"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "发送法器"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "搜公开法器"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "未得相符法器"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "更多法器"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "公开法器"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "企业法器"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "搜企业法器"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "企业法器，无权阅之"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "阅详情"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "移除法器"
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { PermissionEvidence } from '../core/messages/portable/taskPresentation';
 import { LengthMetrics } from '@kit.ArkUI';
-import { UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, uiLineHeight } from './UiKit';
+import { UI_FONT_SECONDARY, UI_FONT_CAPTION, UI_RADIUS_PILL, UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL, uiLineHeight } from './UiKit';
 import { UiActionButton, UiActionKind } from './common/UiActions';
 
 @Component
@@ -31,7 +31,16 @@ export struct PermissionRequestCard {
   @State private footerHeight: number = 44;
   @State private evidenceHeight: number = 0;
 
+  @State private loadedAvatar: string = '';
+  @State private avatarFailed: boolean = false;
+
+  private allowReady(): boolean {
+    return !this.busy && (this.evidence.avatar === undefined || (!!this.requestId && this.loadedAvatar === this.requestId));
+  }
+
   private resetEvidence(): void {
+    this.loadedAvatar = '';
+    this.avatarFailed = false;
     this.detailsOpen = false;
     this.resetScroll();
   }
@@ -42,7 +51,7 @@ export struct PermissionRequestCard {
   }
 
   private hasEvidence(): boolean {
-    return !!(this.evidence.reason || this.evidence.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
+    return this.evidence.avatar !== undefined || !!(this.evidence.reason || this.evidence.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
   }
 
   // Keep verbose host explanations available in full without expanding the fixed header.
@@ -80,6 +89,18 @@ export struct PermissionRequestCard {
       if (this.hasEvidence()) {
         Scroll(this.scroller) {
           Column({ space: 4 }) {
+            if (this.evidence.avatar !== undefined) {
+              if (this.avatarFailed || !this.evidence.avatar) {
+                UiActionButton({ label: $r('app.string.vh_retry'), actionEnabled: !!this.evidence.avatar,
+                  onAction: (): void => { this.avatarFailed = false; } })
+              } else {
+                ForEach([this.requestId], (id: string) => {
+                  Image(this.evidence.avatar).width(112).height(112).borderRadius(UI_RADIUS_PILL).clip(true)
+                    .onComplete(() => { if (id === this.requestId) this.loadedAvatar = id; })
+                    .onError(() => { if (id === this.requestId) { this.loadedAvatar = ''; this.avatarFailed = true; } })
+                }, (id: string): string => id)
+              }
+            }
             if (this.error) {
               Text(this.error).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.danger'))
             }
@@ -132,7 +153,7 @@ export struct PermissionRequestCard {
           UiActionButton({ label: $r('app.string.permission_card_always'), actionEnabled: !this.busy, onAction: this.onAlways })
         }
         UiActionButton({ label: this.armed ? $r('app.string.permission_card_confirm') : $r('app.string.permission_card_once'), kind: UiActionKind.Primary,
-          actionEnabled: !this.busy, onAction: this.onAllow })
+          actionEnabled: this.allowReady(), onAction: this.onAllow })
       }.width('100%').onAreaChange((_old: Area, area: Area) => { this.footerHeight = Math.ceil(Number(area.height)); })
     }.width('100%').alignItems(HorizontalAlign.Start).padding(12)
       .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTAINER)

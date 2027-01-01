@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { accessibility } from '@kit.AccessibilityKit';
 import { curves, router } from '@kit.ArkUI';
 import { LoginViewport } from '../components/auth/LoginStage';
@@ -52,6 +53,7 @@ struct OnboardingPage {
     if (this.routeFlag('coldSplash')) {
       PageTransitionEnter({ type: RouteType.Push, duration: 0 }).opacity(1)
     }
+    stackPageTransition(this.routeFlag('replay'))
   }
 
   aboutToAppear(): void {

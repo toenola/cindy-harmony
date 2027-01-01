@@ -47,3 +47,16 @@ export interface GroupRenameViewer { supported: boolean; chatMode?: string; id: 
 export function canRenameChatTopic(message: Object, viewer: GroupRenameViewer): boolean
 export function chatTopicTitle(message: Object): string
 export function isUnreadGroupMentionForSelf(message: Object, selfId: string): boolean
+
+export interface SharePlugin {pluginId:string; scope:string; name:string; description:string}
+export interface SharePage {items:SharePlugin[]; cursor:string}
+export interface ShareTarget {pluginId:string; scope:string}
+export interface PluginPresentation {caption:string; market?:ShareTarget}
+export function buildBotGroupPluginCard(id:string,scope:string,name:string,label?:string):Object
+export function readBotGroupPluginCard(message:Object):Object | undefined
+export function groupPluginSharePath(url:string,base:string):string|null
+export function groupPluginUrls(text:string,base:string):string[]
+export function groupPluginPresentation(text:string,card:Object|undefined,links:Object[]):PluginPresentation|null
+export function groupPluginPage(value:Object,scope:string):SharePage
+export function batchGroupPlugin(epoch:number,scope:string,id:string,read:(body:string)=>Promise<Object>):Promise<SharePlugin|null|undefined>
+export function groupPluginShareDetail(value:Object,url:string):SharePlugin|null

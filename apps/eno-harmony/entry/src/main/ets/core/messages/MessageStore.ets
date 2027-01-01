@@ -549,8 +549,8 @@ export class MessageStore {
   private messagesBySession: Map<string, RemoteMessage[]> = new Map();
   /** Mobile 同源的 live plan overlay；按 toolUseId 与 persistId 双重索引。 */
   private livePlanSnapshotsBySession: Map<string, Map<string, LivePlanSnapshot>> = new Map();
-  /** sessionId -> deviceId（当前订阅关系）。 */
   private sessionOwners: Map<string, Set<string>> = new Map();
+  /** sessionId -> deviceId（当前订阅关系）。 */
   private subscribed: Map<string, string> = new Map();
   private hasMoreBySession: Map<string, boolean> = new Map();
   /** 会话列表透出的服务端消息总数，用于短页（payload 裁剪）时判断还有历史。 */

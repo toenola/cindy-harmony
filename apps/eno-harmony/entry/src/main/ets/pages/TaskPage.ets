@@ -1,3 +1,5 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
+import { ChatTopicRenameSheet } from '../components/chat/ChatTopicRenameSheet';
 import { foldImageUrls } from '../core/messages/portable/taskPresentation';
 import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
 import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
@@ -877,6 +879,10 @@ export struct TaskPageContent {
   private backgroundDirty: boolean = true;
   private afterVoiceInsert?: () => void;
   private focusFullScreenInput: boolean = false;
+  @Prop pinnedTopicRows: PartnerPanelRow[] = [];
+  @Prop topicCount: number = 0;
+  @Prop topicUnread: number = 0;
+  onOpenTopic?: (row?: PartnerPanelRow) => void;
   @Prop panelRunning: boolean = false;
   onStartupPositioned?: () => void;
   @Prop @Watch('syncTaskRead') passiveRestore: boolean = false;
@@ -976,6 +982,7 @@ export struct TaskPageContent {
   @Prop @Watch('onPaneActiveChanged') paneActive: boolean = true;
   /** 双栏父页面：任务列表是否已收起，决定标题栏最左侧按钮的图标与读屏文字。 */
   /** 双栏父页面提供；存在时标题栏最左侧显示收起 / 展开任务列表按钮（D-015）。 */
+  @State private taskBarWidth: number = 0;
   @State private narrowTaskHeader: boolean = false;
   @State paneActivationRevision: number = 0;
   /** 分栏父页面传入，供展开后的 Composer 对齐可用底边。 */
@@ -986,7 +993,7 @@ export struct TaskPageContent {
    */
   @Prop paneKeyboardInset: number = 0;
   @State items: RenderItem[] = [];
-  onPartnerScope?: (owner: string, bot: string) => void;
+  onPartnerScope?: (owner: string, bot: string, revision: string) => void;
   @State private teammate: TeammateRosterEntry | undefined = undefined;
   @State private wallForeground: boolean = AppServices.instance.appInForeground;
   @StorageProp('wallRevision') @Watch('refreshWallMotion') wallRevision: number = 0;
@@ -1092,7 +1099,6 @@ export struct TaskPageContent {
   @State messageAreaHeight: number = 0;
   @State private interactionViewportHeight: number = 600;
   @State private composerEditorViewport: number = 0;
-  @State private askBodyHeights: Map<string, number> = new Map();
   @State private askFooterHeights: Map<string, number> = new Map();
   private richMarkdownCache: Map<string, RichMarkdownCacheEntry> = new Map();
   private processImageRefs: Map<string, RemoteImageRef> = new Map();
@@ -1211,6 +1217,15 @@ export struct TaskPageContent {
       && !this.deviceDisabled && this.readMessageListMounted && this.items.length > 0
       && app.messages.historySyncedForRead(this.deviceId, this.sessionId);
     const activity = app.tasks.getLiveActivity(this.sessionId, this.deviceId);
+    if (ready && this.followingLatest && app.teammateRoster.topic(this.deviceId, this.sessionId)) {
+      const messages = app.messages.getMessages(this.sessionId, this.deviceId);
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i];
+        if (message.role !== 'assistant' || message.isStreaming) continue;
+        void app.teammateRoster.readTopic(this.deviceId, this.sessionId, Date.parse(message.createdAt)).catch((): void => {});
+        break;
+      }
+    }
     this.taskReadDwell.update(ready, app.client.connectionIdentity(this.deviceId), activity?.attention && (activity.phase === 'completed' || activity.phase === 'error')
       ? activity : null, (): void => {
       if (app.client.hasScopedPeer(this.deviceId)) {
@@ -2260,6 +2275,7 @@ export struct TaskPageContent {
     this.readingPosition.fresh = false;
     this.subagentDetailKey = '';
     this.focusedMessageClientId = '';
+    this.previewKeys.clear();
     this.shownTaskCreationSource = undefined;
     this.tailHiddenErrorClientIds = [];
     this.tailInterruptAcked = false;
@@ -6346,6 +6362,7 @@ export struct TaskPageContent {
       !this.shareSelectionActive && !AppServices.instance.isSharedTaskPeer(this.deviceId), this.readingPosition.target, this.initialLoadResolved);
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
+    if (!streaming) this.previewKeys.clear();
     this.sessionStreaming = streaming;
     this.syncSafetyRetry();
     this.syncGenerationStatus();
@@ -9409,8 +9426,6 @@ export struct TaskPageContent {
       embedded: this.isEmbedded(), surface: this.paneSurface,
       blurEnd: this.collabEmbedded || this.panelOpen ? CONVERSATION_NAVIGATION_PANEL_BLUR_END : CONVERSATION_NAVIGATION_BLUR_END,
       scroller: this.listScroller, questionReadingScroller: this.questionReadingScroller,
-      showBottom: !this.collabEmbedded && this.taskCreationSourceShown(),
-      bottomContent: (): void => this.taskCreationSourceLink(),
       header: (): void => this.titleBarContent(),
       backdrop: (): void => this.taskBackdrop(),
       beforeMessages: (): void => this.taskBeforeMessages(),
@@ -9450,6 +9465,18 @@ export struct TaskPageContent {
 
   @Builder
   taskBeforeMessages() {
+    if (this.topicCount && !this.searchOpen && !this.shareSelectionActive) {
+      Scroll() {
+        Row({ space: UI_SPACE_INLINE }) {
+          UiActionButton({ compact: true, label: this.v12String('link162_indexTitle') + (this.topicUnread ? ' · ' + this.topicUnread : ''),
+            onAction: (): void => this.onOpenTopic?.() })
+          ForEach(this.pinnedTopicRows, (row: PartnerPanelRow) => {
+            UiActionButton({ compact: true, label: row.title, onAction: (): void => this.onOpenTopic?.(row) })
+              .constraintSize({ maxWidth: 240 })
+          }, (row: PartnerPanelRow): string => JSON.stringify([row.sessionId, row.title]))
+        }.padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+      }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
+    }
     if (this.searchOpen) {
       this.sessionSearchBar()
     }
@@ -9730,10 +9757,7 @@ export struct TaskPageContent {
       if (this.sharedManagementOpen) {
         HomeModulePanel({ request: this.sharedManagementRequest(),
           onClose: (): void => { this.sharedManagementOpen = false; },
-          onOpenTask: (device: string, session: string): void => {
-            this.sharedManagementOpen = false;
-            if (device !== this.deviceId || session !== this.sessionId) this.leaveDetailPage();
-          } })
+          onGuestOpened: (device: string, session: string): void => this.sharedTaskOpened(device, session) })
       }
       if (!this.fullScreenInput) { this.composerImageViewer() }
       if (this.mermaidViewerSource.length > 0) {
@@ -11670,6 +11694,9 @@ export struct TaskPageContent {
       this.taskIconButton($r('sys.symbol.chevron_left'), '返回任务列表', true,
         () => { if (!this.dismissActiveComposerPicker()) this.leaveDetailPage(); }, true)
     }
+    if (this.taskCreationSourceShown()) {
+      this.taskCreationSourceLink()
+    }
   }
 
   @Builder
@@ -11711,6 +11738,7 @@ export struct TaskPageContent {
     .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
     .onAreaChange((_old: Area, area: Area) => {
       const width = Number(area.width);
+      this.taskBarWidth = width;
       const narrow = width < 360;
       if (narrow !== this.narrowTaskHeader) this.narrowTaskHeader = narrow;
     })
@@ -11828,7 +11856,7 @@ export struct TaskPageContent {
       AppServices.instance.composerDrafts.clear(sessionId, deviceId);
       router.replaceUrl({
         url: 'pages/NewSessionPage',
-        params: { deviceId: deviceId },
+        params: { deviceId: deviceId, replacing: true },
       });
       return;
     }
@@ -14547,7 +14575,7 @@ export struct TaskPageContent {
         && this.historyPreviewLines(item).length > 0) {
         this.hostedWorkPreview(this.historyPreviewLines(item), item.key)
       } else if (item.isStreaming && !this.isIn(this.expandedWorkGroups, item.key)) {
-        this.localWorkPreview(workPreviewRows(item, undefined, this.v12String('v143_tool_wait')), item.key)
+        this.localWorkPreview(this.retainedPreview(item), item.key)
       } else if (item.hasRunningTools && !this.isIn(this.expandedWorkGroups, item.key)) {
         if (runningWorkPreviewRows(item).length > 0) {
           this.localWorkPreview(runningWorkPreviewRows(item, this.v12String('v143_tool_wait')), item.key)
@@ -14595,19 +14623,38 @@ export struct TaskPageContent {
     .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
   }
 
+  private retainedPreview(item: RenderWorkGroupItem): WorkPreviewRow[] {
+    const expanded = new Set(this.expandedTools);
+    return workPreviewRows(item, undefined, this.v12String('v143_tool_wait'), (row: WorkPreviewRow): boolean =>
+      row.tool !== null && row.action !== null && expanded.has(this.toolActionKey(row.tool, row.action)));
+  }
+
+  private previewKeys: Map<string, Set<string>> = new Map();
+
+  private previewTransition(group: string, key: string, visible: string[]): TransitionEffect {
+    const keys = this.previewKeys.get(group) ?? new Set<string>();
+    for (const old of keys) if (!visible.includes(old)) keys.delete(old);
+    const fresh = !keys.has(key);
+    keys.add(key);
+    this.previewKeys.set(group, keys);
+    return fresh && !accessibility.isAnimationReduceEnabledSync() ? uiRevealTransition() : TransitionEffect.IDENTITY;
+  }
+
   @Builder
   localWorkPreview(rows: WorkPreviewRow[], groupKey: string) {
     if (rows.length > 0) {
       Column() {
         ForEach(rows, (row: WorkPreviewRow, index: number) => {
-          this.workPreviewRow(row, index === currentWorkStep(rows, isRunningWorkPreviewRow))
+          Column() {
+            this.workPreviewRow(row, index === currentWorkStep(rows, isRunningWorkPreviewRow))
+          }.width('100%').transition(this.previewTransition(groupKey, row.key,
+            rows.map((step: WorkPreviewRow): string => step.key)))
         }, (row: WorkPreviewRow, index: number) =>
           groupKey + '-' + row.key + (index === currentWorkStep(rows, isRunningWorkPreviewRow) ? '-current' : ''))
       }
       .width('100%')
       .padding({ left: 10, top: 2, bottom: 2 })
       .border({ width: { left: 2 }, color: { left: $r('app.color.border') } })
-      .transition(uiRevealTransition())
     }
   }
 
@@ -15480,20 +15527,18 @@ export struct TaskPageContent {
   private readonly askSheetScroller: Scroller = new Scroller();
 
   private askUserBodyHeight(item: PendingInteraction): number {
-    const maximum = Math.max(0, this.askUserPanelHeight() - this.askCardChrome(item));
-    return Math.min(this.askBodyHeights.get(item.requestId) ?? maximum, maximum);
+    return Math.max(0, this.askUserPanelHeight() - this.askCardChrome(item));
   }
 
-  private rememberAskHeight(requestId: string, height: number, footer: boolean): void {
+  private rememberAskFooterHeight(requestId: string, height: number): void {
     if (!Number.isFinite(height) || height <= 0) return;
-    const previous = footer ? this.askFooterHeights : this.askBodyHeights;
+    const previous = this.askFooterHeights;
     const measured = Math.ceil(height);
     if (previous.get(requestId) === measured) return;
     const next = new Map(previous);
     if (next.size >= 32 && !next.has(requestId)) next.clear();
     next.set(requestId, measured);
-    if (footer) this.askFooterHeights = next;
-    else this.askBodyHeights = next;
+    this.askFooterHeights = next;
   }
 
   private askUserSummary(item: PendingInteraction): string {
@@ -15729,7 +15774,6 @@ export struct TaskPageContent {
           }
         }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
           .onAreaChange((_old: Area, area: Area) => {
-            this.rememberAskHeight(item.requestId, Number(area.height), false);
             this.syncAskSheetChrome(item, scroll);
             scroll.measure();
           })
@@ -15746,7 +15790,7 @@ export struct TaskPageContent {
           })
         }.width('100%').flexShrink(0)
           .onAreaChange((_old: Area, area: Area) => {
-            this.rememberAskHeight(item.requestId, Number(area.height), true);
+            this.rememberAskFooterHeight(item.requestId, Number(area.height));
             this.syncAskSheetChrome(item, scroll);
           })
       } else {
@@ -15783,7 +15827,7 @@ export struct TaskPageContent {
         }
         .width('100%').flexShrink(0)
           .onAreaChange((_old: Area, area: Area) => {
-            this.rememberAskHeight(item.requestId, Number(area.height), true);
+            this.rememberAskFooterHeight(item.requestId, Number(area.height));
             this.syncAskSheetChrome(item, scroll);
           })
       }
@@ -16495,7 +16539,7 @@ export struct TaskPageContent {
   }
 
   private taskCreationSourceShown(): boolean {
-    return this.shownTaskCreationSource !== undefined && !this.isTeammateConversation() && !this.shareSelectionActive;
+    return !this.collabEmbedded && this.shownTaskCreationSource !== undefined && !this.isTeammateConversation() && !this.shareSelectionActive;
   }
 
   private taskCreationSourceLabel(): string {
@@ -16503,16 +16547,22 @@ export struct TaskPageContent {
     return title ? this.v12String('v142_task_created_by_named', title) : this.v12String('v142_task_created_by');
   }
 
+  private sourceLinkWidth(): number {
+    const wide = this.taskBarWidth * 0.3;
+    const controls = 3 * UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT + 2 * (UI_SPACE_INLINE + UI_SPACE_TIGHT);
+    return this.narrowTaskHeader || this.taskBarWidth - wide - controls < 120 ? UI_TOUCH_TARGET_MIN : wide;
+  }
+
   @Builder
   taskCreationSourceLink() {
     if (this.shownTaskCreationSource !== undefined) {
-      Row() {
-        Button() {
-          Row({ space: 6 }) {
-            Image($r('app.media.task_source_corner_down_right'))
-              .width(uiFontSize(14)).height(uiFontSize(14)).objectFit(ImageFit.Contain)
-              .fillColor($r('app.color.text_secondary'))
-              .flexShrink(0)
+      Button() {
+        Row({ space: 6 }) {
+          Image($r('app.media.task_source_corner_down_right'))
+            .width(uiFontSize(14)).height(uiFontSize(14)).objectFit(ImageFit.Contain)
+            .fillColor($r('app.color.text_secondary'))
+            .flexShrink(0)
+          if (this.sourceLinkWidth() > UI_TOUCH_TARGET_MIN) {
             Text(this.taskCreationSourceLabel())
               .fontSize(uiFontSize(13)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary'))
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -16522,19 +16572,16 @@ export struct TaskPageContent {
               .flexShrink(0)
           }
         }
-        .type(ButtonType.Normal)
-        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN, maxWidth: '100%' })
-        .padding({ left: 8, right: 8 })
-        .backgroundColor(Color.Transparent)
-        .borderRadius(UI_RADIUS_CONTROL)
-        .onClick(() => {
-          if (this.shownTaskCreationSource !== undefined) this.openTaskSource(this.shownTaskCreationSource);
-        })
       }
-      .width('100%')
-      .height(UI_TOUCH_TARGET_MIN)
-      .padding({ left: 8, right: 16 })
-      .justifyContent(FlexAlign.Start)
+      .type(ButtonType.Normal)
+      .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN, maxWidth: this.sourceLinkWidth() })
+      .accessibilityText(this.taskCreationSourceLabel())
+      .padding({ left: 8, right: 8 })
+      .backgroundColor(Color.Transparent)
+      .borderRadius(UI_RADIUS_CONTROL)
+      .onClick(() => {
+        if (this.shownTaskCreationSource !== undefined) this.openTaskSource(this.shownTaskCreationSource);
+      })
     }
   }
 
@@ -18784,7 +18831,8 @@ export struct TaskPageContent {
       && services.tasks.deviceList.some((device: PresenceSnapshot) =>
         device.deviceId === this.deviceId && device.online && device.remoteControlEnabled);
     this.onPartnerScope?.(this.teammate ? homeTeammateKey(this.teammate) : '',
-      this.teammateOnline && this.teammate ? this.teammate.id : '');
+      this.teammateOnline && this.teammate ? this.teammate.id : '',
+      JSON.stringify([this.teammate?.topicUnreadCount, this.teammate?.timestamp]));
     this.syncCloudHome();
     this.refreshCall();
     const presenceNames = new Map<string, string>();
@@ -18802,6 +18850,13 @@ export struct TaskPageContent {
 
   private isTeammateConversation(): boolean {
     return this.teammate !== undefined;
+  }
+
+  private sharedTaskOpened(device: string, session: string): void {
+    this.sharedManagementOpen = false;
+    if ((device !== this.deviceId || session !== this.sessionId) && router.getState().name === 'TaskPage') {
+      router.back({ url: 'pages/TaskListPage' });
+    }
   }
 
   private sharedManagementRequest(): HomeModuleRequest {
@@ -20579,6 +20634,10 @@ export struct TaskPageContent {
 @Entry
 @Component
 struct TaskPage {
+  pageTransition() {
+    stackPageTransition((router.getParams() as Record<string, Object>)?.['replacing'] !== true)
+  }
+
   @State viewportWidth: number = 0;
   private readingVisit: number = nextTaskReadingVisit();
   @State routeDevice: string = '';
@@ -20722,7 +20781,6 @@ struct TaskPage {
     this.openSplitLayoutIfNeeded();
   }
 
-  /** 独立详情满足双栏尺寸时，回到承载主从双栏的任务列表页。 */
   private openSplitLayoutIfNeeded(): void {
     if (this.nestedTask) return;
     const safe = this.safeWindowSize();
@@ -20814,6 +20872,7 @@ struct TaskPage {
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.handleAreaChange(oldArea, newArea);
     })
+    .backgroundColor($r('app.color.bg_page'))
   }
 }
 
@@ -20908,7 +20967,8 @@ export struct OrcaTaskDetail {
   private topicBot: string = '';
   private partnerRequest: number = 0;
   private releaseTopic?: () => void;
-  private topicTabCache: Map<string, PartnerPanelRow> = new Map();
+  private topicRevision: string = '';
+  @State private renamingTopic?: CompanionTopic = undefined;
   private partnerContent?: TaskPageContent;
   @Prop folderBottomInset: number = 0;
   private folderBack?: () => void;
@@ -21091,7 +21151,8 @@ export struct OrcaTaskDetail {
     this.topicBot = '';
     this.topics = [];
     this.topicTabs = [];
-    this.topicTabCache.clear();
+    this.topicRevision = '';
+    this.renamingTopic = undefined;
     this.topicId = '';
     this.workspaceKey = '';
     this.sideId = '';
@@ -21364,12 +21425,16 @@ export struct OrcaTaskDetail {
     return kind === 'topics' ? this.topics.length > 0 : this.collaborationRows().length > 0;
   }
 
-  private async syncPartnerScope(owner: string, bot: string): Promise<void> {
-    if (this.partnerOwner === owner && this.topicBot === bot) return;
+  private async syncPartnerScope(owner: string, bot: string, revision: string): Promise<void> {
+    const same = this.partnerOwner === owner && this.topicBot === bot;
+    if (same && this.topicRevision === revision) return;
+    this.topicRevision = revision;
     this.partnerOwner = owner;
     this.topicBot = bot;
-    this.workspaceChanged();
-    this.topics = [];
+    if (!same) {
+      this.workspaceChanged();
+      this.setTopics([]);
+    }
     if (this.pendingPartner === 'workspace' && owner) this.restorePartner();
     if (!bot) {
       if (this.aux.content === 'topics' && !this.pendingPartner) this.setAux(new TaskAuxPaneState());
@@ -21382,9 +21447,9 @@ export struct OrcaTaskDetail {
     try {
       const topics = await AppServices.instance.teammateRoster.topicIndex(this.paneDeviceId, bot, this.paneSessionId);
       if (!this.mounted || this.topicBot !== bot || this.partnerOwner !== owner) return;
-      this.topics = topics ?? [];
+      if (this.topicRevision === revision) this.setTopics(topics ?? []);
     } catch (_) {
-      if (this.topicBot === bot && this.mounted) this.topics = [];
+      if (!same && this.topicBot === bot && this.mounted) this.setTopics([]);
     }
   }
 
@@ -21412,13 +21477,13 @@ export struct OrcaTaskDetail {
       const bot = this.topicBot;
       const current = (): boolean => this.mounted && this.paneActive && this.epoch === app.auth.sessionEpoch &&
         this.partnerRequest === request && this.topicBot === bot;
-      if (row && row.sessionId === this.topicId) return;
+      if (row && row.sessionId === this.topicId && this.aux.content === kind) return;
       let topics = this.topics;
       try {
         if (!row) {
           topics = await app.teammateRoster.topicIndex(device, bot, this.paneSessionId) ?? [];
           if (!current()) return;
-          this.topics = topics;
+          this.setTopics(topics);
         }
         const topic = topics.find((item: CompanionTopic): boolean => item.sessionId === (row?.sessionId ?? this.topicId)) ?? topics[0];
         if (!topic) {
@@ -21443,19 +21508,6 @@ export struct OrcaTaskDetail {
         }
         return;
       }
-      if (!row) {
-        this.topicTabs = topics.map((item: CompanionTopic): PartnerPanelRow => {
-          const cached = this.topicTabCache.get(item.sessionId);
-          if (cached) return cached;
-          const tab = new PartnerPanelRow();
-          tab.deviceId = device;
-          tab.sessionId = item.sessionId;
-          tab.title = app.tasks.findSessionById(item.sessionId, device)?.title ?? '';
-          this.topicTabCache.set(item.sessionId, tab);
-          if (!tab.title) void this.loadTopicTitle(tab);
-          return tab;
-        });
-      }
     } else {
       const rows = this.collaborationRows();
       const selected = row ?? rows.find((item: PartnerPanelRow): boolean =>
@@ -21469,16 +21521,42 @@ export struct OrcaTaskDetail {
     if (this.aux.content !== kind) this.setAux(new TaskAuxPaneState(kind));
   }
 
-  private async loadTopicTitle(tab: PartnerPanelRow): Promise<void> {
-    let session: RemoteSession | undefined;
-    try {
-      session = await AppServices.instance.tasks.loadSession(tab.deviceId, tab.sessionId, 'bot');
-    } catch (_) {
-      return;
+  private pinnedTopics(): PartnerPanelRow[] {
+    const pinned = new Set(this.topics.filter((t: CompanionTopic): boolean => !!t.pinnedAt).map((t: CompanionTopic): string => t.sessionId));
+    return this.topicTabs.filter((row: PartnerPanelRow): boolean => pinned.has(row.sessionId));
+  }
+
+  private topicUnreadTotal(): number {
+    return this.topics.reduce((n: number, t: CompanionTopic): number => n + (t.unreadCount ?? 0), 0);
+  }
+
+  private setTopics(topics: CompanionTopic[]): void {
+    this.topics = topics;
+    this.topicTabs = topics.map((item: CompanionTopic): PartnerPanelRow => {
+      const tab = new PartnerPanelRow();
+      tab.deviceId = this.paneDeviceId;
+      tab.sessionId = item.sessionId;
+      tab.title = (item.pinnedAt ? this.label('task_detail_pin') + ' · ' : '') + (item.title || this.label('g2_topic')) +
+        (item.unreadCount ? ' · ' + item.unreadCount : '');
+      return tab;
+    });
+  }
+
+  private currentTopic(): CompanionTopic | undefined {
+    return this.topics.find((t: CompanionTopic): boolean => t.sessionId === this.topicId);
+  }
+
+  private async patchTopic(topic: CompanionTopic, title?: string): Promise<void> {
+    const patch: Record<string, Object | null> = {};
+    if (title !== undefined) patch['title'] = title;
+    else patch['pinnedAt'] = topic.pinnedAt ? null : new Date().toISOString();
+    const app = AppServices.instance;
+    const device = this.paneDeviceId;
+    await app.teammateRoster.patchTopic(device, topic.sessionId, patch);
+    if (this.mounted && this.topicBot === topic.botId && device === this.paneDeviceId) {
+      const rows = await app.teammateRoster.topicIndex(device, topic.botId, this.paneSessionId);
+      if (this.mounted && this.topicBot === topic.botId && device === this.paneDeviceId) this.setTopics(rows ?? []);
     }
-    if (!this.mounted || session?.status !== 'active') return;
-    tab.title = session.title;
-    if (this.topicTabs.includes(tab)) this.topicTabs = this.topicTabs.slice();
   }
 
   private syncSideMembership(): void {
@@ -21608,7 +21686,8 @@ export struct OrcaTaskDetail {
       (): void => this.setAux(new TaskAuxPaneState('composer')), this.leadReady ? this.leadContent?.fullScreenEditor : undefined));
     if (this.partnerAvailable('workspace')) entries.push(new PanelEntry('workspace', this.label('v151_partner_task_workspace'),
       $r('sys.symbol.person_2'), (): void => { void this.selectPartner('workspace'); }));
-    if (this.partnerAvailable('topics')) entries.push(new PanelEntry('topics', this.label('link162_indexTitle'),
+    const unread = this.topicUnreadTotal();
+    if (this.partnerAvailable('topics')) entries.push(new PanelEntry('topics', this.label('link162_indexTitle') + (unread ? ' · ' + unread : ''),
       $r('sys.symbol.list_bullet'), (): void => { void this.selectPartner('topics'); }));
     return entries;
   }
@@ -21671,6 +21750,16 @@ export struct OrcaTaskDetail {
   @Builder
   sessionChoices() {
     Menu() {
+      if (this.aux.content === 'topics' && this.currentTopic()) {
+        MenuItem({ content: this.label('g2_rename_topic') })
+          .onClick(() => { this.sessionsMenuOpen = false; this.renamingTopic = this.currentTopic(); })
+        MenuItem({ content: this.label(this.currentTopic()?.pinnedAt ? 'task_detail_unpin' : 'task_detail_pin') })
+          .onClick(() => {
+            this.sessionsMenuOpen = false;
+            const topic = this.currentTopic();
+            if (topic) void this.patchTopic(topic).catch((): void => uiToast(this.getUIContext(), this.label('link162_openFailed')));
+          })
+      }
       ForEach(this.panelSessions(), (entry: PanelEntry) => {
         MenuItem({ symbolStartIcon: new SymbolGlyphModifier(entry.glyph), content: entry.title,
           labelInfo: entry.detail || undefined })
@@ -21698,7 +21787,7 @@ export struct OrcaTaskDetail {
                 });
               } else entry.open();
             })
-        }, (entry: PanelEntry): string => JSON.stringify([entry.kind, this.aux.content]))
+        }, (entry: PanelEntry): string => JSON.stringify([entry.kind, entry.title, this.aux.content]))
       }
       if (this.workerVisible()) {
         MenuItemGroup() {
@@ -21760,15 +21849,15 @@ export struct OrcaTaskDetail {
         floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.returnToLead(); } })
     }
     if (this.workspaceTarget()) {
-      UiIconButton({ glyph: $r('sys.symbol.arrow_up_right'), label: this.label('companion_open_task'),
+      UiIconButton({ glyph: $r('sys.symbol.arrow_up_left_and_arrow_down_right'), label: this.label('companion_open_task'),
         floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.openWorkspaceTask(); } })
     }
   }
 
   @Builder
   panelHeaderTrailing() {
-    if (this.panelSessions().length > 1) {
-      UiActionButton({ label: panelExtraLabel(this.panelSessions().length), compact: true,
+    if (this.panelSessions().length > 1 || this.aux.content === 'topics') {
+      UiActionButton({ label: this.aux.content === 'topics' ? this.label('g2_topic') : panelExtraLabel(this.panelSessions().length), compact: true,
         onAction: (): void => { this.sessionsMenuOpen = true; } })
         .bindMenu(this.sessionsMenuOpen, this.sessionChoices, uiMenuOptions(() => { this.sessionsMenuOpen = false; }))
     }
@@ -21779,7 +21868,7 @@ export struct OrcaTaskDetail {
   panelConversationTitle() {
     Row({ space: UI_SPACE_INLINE }) {
       TaskAuxTypeMark({ glyph: this.currentPanel()?.glyph ?? $r('sys.symbol.open_sidebar') })
-      Text(this.panelTitle()).flexShrink(1).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+      Text(this.panelTitle()).layoutWeight(1).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
     }
   }
@@ -21856,7 +21945,7 @@ export struct OrcaTaskDetail {
             Column() {
               ForEach(this.panelEntries(), (entry: PanelEntry) => {
                 UiListRow({ label: entry.title, showChevron: true, onRowClick: entry.open })
-              }, (entry: PanelEntry): string => entry.kind)
+              }, (entry: PanelEntry): string => JSON.stringify([entry.kind, entry.title]))
             }.width('100%').padding(UI_SPACE_PAGE)
           }.width('100%').height('100%').align(Alignment.Top)
         } else if (this.currentPanel()?.body) {
@@ -21928,6 +22017,8 @@ export struct OrcaTaskDetail {
       compactDetail: this.compactDetail,
       onDetailBack: this.onBack ?? this.onCompactBack,
       onCompanionDeleted: this.onCompanionDeleted,
+      topicCount: this.topics.length, topicUnread: this.topicUnreadTotal(), pinnedTopicRows: this.pinnedTopics(),
+      onOpenTopic: (row?: PartnerPanelRow): void => { void this.selectPartner('topics', row); },
       panelOpen: !!this.aux.content, panelRunning: this.workerRunning || this.sideRunning || hasRunningBackgroundTasks(this.backgroundTasks) || this.workspaceRunning(),
       onBackgroundTasks: (lists: BackgroundTaskLists): void => { this.backgroundTasks = lists; },
       fullScreenInput: this.aux.content === 'composer',
@@ -21937,7 +22028,7 @@ export struct OrcaTaskDetail {
       passiveRestore: this.passiveRestore, onReadingInteraction: this.onReadingInteraction,
       showListToggle: this.showListToggle, onPanel: (): void => this.togglePanel(),
       onFolder: (device: string, root: string, path: string, file: string): void => this.openFolder(device, root, path, file),
-      onPartnerScope: (owner: string, bot: string): void => { void this.syncPartnerScope(owner, bot); },
+      onPartnerScope: (owner: string, bot: string, revision: string): void => { void this.syncPartnerScope(owner, bot, revision); },
       sideChatIds: this.sideIds,
       onSideList: (rows: RemoteSession[], supportsId: boolean): void => this.receiveSideChats(rows, supportsId),
       onShowSide: (id: string, supportsId?: boolean): void => this.showSideChat(id, supportsId),
@@ -22079,6 +22170,11 @@ export struct OrcaTaskDetail {
         dividerPreviewWidth: $dividerPreviewWidth,
         onExpand: (): void => this.expandAux(), onClose: (): void => { this.returnToLead(); },
       })
+      if (this.renamingTopic) {
+        ChatTopicRenameSheet({ initialTitle: this.renamingTopic.title ?? '', keyboardInset: this.paneKeyboardInset,
+          save: (value: string): Promise<void> => this.patchTopic(this.renamingTopic as CompanionTopic, value),
+          onClose: (): void => { this.renamingTopic = undefined; } })
+      }
     }
     .width('100%').height('100%')
     .onAreaChange((_old: Area, area: Area) => { this.widthVp = Number(area.width); })

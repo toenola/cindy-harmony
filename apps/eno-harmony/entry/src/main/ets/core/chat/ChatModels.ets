@@ -67,7 +67,9 @@ export interface ChatSendReceipt {
 }
 export interface ChatRead { thread_key: string; read_seq: string; muted?: boolean; following?: boolean; notification_scope?: string | null }
 export interface ChatAssistantComputer { id: string; name: string }
+export interface SnapshotReaction extends ChatReaction { message_id: string }
 export interface ChatSnapshot {
+  reactions?: SnapshotReaction[];
   assistantComputers?: ChatAssistantComputer[];
   room: ChatRoom; members: ChatMember[]; messages: ChatMessage[]; cursor: string; reads?: ChatRead[];
 }

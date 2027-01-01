@@ -48,6 +48,10 @@ struct SessionImportPanel {
   @State confirm: boolean = false;
   @State busy: boolean = false;
   @State error: boolean = false;
+  private folderWarning(item: Candidate): Resource {
+    return item.missingDir ? $r('app.string.vh_missing') : $r('app.string.v171_folderUnconfirmed');
+  }
+
   aboutToAppear(): void {
     this.store = new ImportStore(this.deviceId, false);
     void this.scan(false);
@@ -113,7 +117,7 @@ struct SessionImportPanel {
     if (row.status === 'queued') return $r('app.string.vh_queued');
     if (row.status === 'running') return row.step === 'copy' ? $r('app.string.vh_copy') :
       row.step === 'verify' ? $r('app.string.vh_verify') : $r('app.string.vh_written');
-    if (row.status === 'action') return row.issue === 'directory-unconfirmed' ? $r('app.string.vh_dir') : $r('app.string.vh_missing');
+    if (row.status === 'action') return row.issue === 'directory-unconfirmed' ? $r('app.string.v171_folderUnconfirmed') : $r('app.string.vh_missing');
     if (row.status === 'cancelled') return $r('app.string.vh_cancelled');
     if (row.status === 'ready') return row.mode === 'native' ? $r('app.string.vh_native') : $r('app.string.vh_handoff');
     return $r('app.string.vh_error');
@@ -167,7 +171,7 @@ struct SessionImportPanel {
                     Text(item.title)
                     if (item.unsupported) { Text($r('app.string.vh_unsupported')) }
                     else if (item.archived) { Text($r('app.string.vh_archived')) }
-                    if (item.missingDir) { Text($r('app.string.vh_missing')) }
+                    if (item.missingDir || item.directoryUnconfirmed) { Text(this.folderWarning(item)) }
                   }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                   Text(item.source)
                 }.constraintSize({ minHeight: 44 })

@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Relatórios dos Workers · Uma linha"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "Tarefas de conversas de grupo"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "Estado da pasta por confirmar"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "Este plugin já não está disponível. Atualize o mercado e tente novamente."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "Plugins"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "Enviar plugin"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "Pesquisar plugins públicos"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "Nenhum plugin encontrado"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "Mais plugins"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "Plugins públicos"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "Plugins da organização"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "Pesquisar plugins da organização"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "Plugin da organização · Sem acesso"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "Ver detalhes"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "Remover plugin"
     }
   ]
 }

@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Worker-Berichte · Eine Zeile"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "Aufgaben aus Gruppenchats"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "Ordnerstatus noch unbestätigt"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "Dieses Plugin ist nicht mehr verfügbar. Aktualisiere den Marktplatz und versuche es erneut."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "Plugins"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "Plugin senden"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "Öffentliche Plugins suchen"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "Keine passenden Plugins"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "Weitere Plugins"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "Öffentliche Plugins"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "Organisationsplugins"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "Plugins der Organisation suchen"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "Plugin der Organisation · Kein Zugriff"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "Details anzeigen"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "Plugin entfernen"
     }
   ]
 }

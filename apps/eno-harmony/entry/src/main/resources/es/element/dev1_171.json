@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Informes de Workers · Una línea"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "Tareas de chats grupales"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "Estado de la carpeta sin confirmar"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "Este complemento ya no está disponible. Actualiza el mercado e inténtalo de nuevo."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "Complementos"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "Enviar complemento"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "Buscar complementos públicos"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "No se encontraron complementos"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "Más complementos"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "Complementos públicos"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "Complementos de la organización"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "Buscar complementos de la organización"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "Complemento de la organización · Sin acceso"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "Ver detalles"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "Quitar complemento"
     }
   ]
 }

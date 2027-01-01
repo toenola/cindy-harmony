@@ -156,7 +156,9 @@ export struct AutomationsPanel {
         && this.store.selectedId === scheduleId && this.failure() !== undefined)) return;
     }
     if (type === 'changed' && readStr(event, 'skippedRunId') && this.skipped.get(skipKey) === readStr(event, 'skippedRunId')) return;
-    const list = !['fired', 'completed', 'failed', 'deferred', 'skipped', 'session-bound'].includes(type);
+    const list = (type === 'fired' && typeof event['lastFiredAt'] === 'number')
+      || (type === 'deferred' && typeof recordOrEmpty(event['revertedFire'])['firedAt'] === 'number')
+      || !['fired', 'completed', 'failed', 'deferred', 'skipped', 'session-bound'].includes(type);
     if (!list && (this.store.selectedDevice !== device || this.store.selectedId !== scheduleId)) return;
     this.events.set(device, list ? 'list' : this.events.get(device) || 'detail');
     if (this.eventTimers.has(device)) return;
@@ -238,7 +240,11 @@ export struct AutomationsPanel {
     try {
       await AppServices.instance.invokeOwnedModule(device, 'maker:schedule:' + action, [target]);
       if (this.alive && scope === this.owner && this.selected(device, id)) void this.store.loadRuns(false, true);
-    } catch { return; }
+    } catch (err) {
+      if (action === 'delete-run' && this.alive && scope === this.owner && this.selected(device, id)) {
+        uiToast(this.getUIContext(), safeErrorMessage(err) || this.copy('write_error'));
+      }
+    }
   }
   private openRun(run: AutomationRun): void {
     if (run.canMarkRead) void this.history('mark-run-read', run.id);

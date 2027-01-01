@@ -559,7 +559,7 @@ test('hosted group controls react to the first resource after opening an existin
   const code = read(workspace);
   const header = methods(workspace, 'groupHeaderActions')
     .replace(/if \(this\.topicRoot\(\)\?\.canRename\) \{[\s\S]*?\n    \} else \{/, '{');
-  const editor = methods(workspace, 'conversationEditor').split('\n        .bindSheet')[0] + '\n  }';
+  const editor = methods(workspace, 'conversationEditor').split('\n        .bindContentCover')[0] + '\n  }';
   const attachments = code.match(/^  private attachmentsAllowed\(\).+$/m)[0];
   const resourceMethod = code.includes('private currentResource(') ? methods(workspace, 'currentResource') : '';
   const storeSource = read('chat/ChatResourceStore').replace(/^import .*$/gm, '').replace(/^export /gm, '');

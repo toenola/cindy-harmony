@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Worker 回報 · 僅一行"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "群聊產生的任務"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "資料夾狀態尚未確認"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "該插件已不可用，請重新整理市場後重試。"
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "插件"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "傳送插件"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "搜尋公開插件"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "找不到符合的插件"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "更多插件"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "公開插件"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "企業插件"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "搜尋企業插件"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "企業插件，無權存取"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "查看詳情"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "移除插件"
     }
   ]
 }

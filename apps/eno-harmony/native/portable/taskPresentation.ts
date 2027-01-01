@@ -82,6 +82,10 @@ export function permissionEvidence(request:Record<string,unknown>, always:boolea
   const title = permissionTitle(request, localizer);
   const review = !permissionAutoReviewUnavailable(request) && permissionAutoReviewReason(request);
   const reason = review ? text('autoReviewReason',review) : '';
+  if (request.toolName === 'cindy.group.avatar') {
+    const preview = permissionInput(request).preview;
+    return {title,scope:'',reason,code:'',details:'',avatar:typeof preview==='string' && preview.startsWith('data:image/jpeg;base64,') ? preview : ''};
+  }
   const input = request.input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return {title,scope,reason,code:typeof input === 'string' ? input : input == null ? '' : JSON.stringify(input,null,2),details:''};

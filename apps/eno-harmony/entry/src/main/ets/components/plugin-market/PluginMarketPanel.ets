@@ -1,3 +1,5 @@
+import { ChatPluginSheet } from '../chat/ChatPluginSheet';
+import { SharePlugin } from '../../core/chat/groupCards';
 import { PaneSheetScrollConnection } from '../common/PaneSheetScroll';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../common/UiWindowPaneSheet';
 import { intl } from '@kit.LocalizationKit';
@@ -53,6 +55,19 @@ export struct PluginMarketPanel {
   @State private filterIndex: number = 0;
   @State private category: string = 'all';
   @State private target: MarketItem | null = null;
+  @State private shareOpen: boolean = false;
+
+  @Builder
+  private shareSheet() {
+    if (this.detail) {
+      ChatPluginSheet({ target: this.shareTarget(this.detail.item), close: (): void => { this.shareOpen = false; } })
+    }
+  }
+
+  private shareTarget(item: MarketItem): SharePlugin {
+    return { pluginId: item.pluginId, name: item.name, description: item.description ?? '', scope: item.scope };
+  }
+
   @State private detail: PluginDetail | null = null;
   @State private detailKey: string = '';
   @State private detailLoading: boolean = false;
@@ -632,6 +647,10 @@ export struct PluginMarketPanel {
           Scroll() {
             Column({ space: UI_SPACE_GROUP }) {
               this.errorText()
+              if (this.detail && (this.detail.item.scope === 'organization' || this.detail.item.scope === 'public')) {
+                UiActionButton({ label: $r('app.string.v12_share'), onAction: (): void => { this.shareOpen = true; } })
+                  .bindContentCover($$this.shareOpen, this.shareSheet(), uiWindowPaneSheetOptions((): void => { this.shareOpen = false; }))
+              }
               PluginDetailView({ item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',
                 loading: this.detailLoading, loadFailed: this.detailFailed, installReady: this.installReady(),
                 onInstall: () => { void this.run(this.marketDevice, 'install', this.detailKey); },

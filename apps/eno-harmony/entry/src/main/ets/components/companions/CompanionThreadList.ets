@@ -53,6 +53,7 @@ struct CompanionThreadRow {
   private label(): ResourceStr {
     if (this.state === 'loading' && !this.session) return $r('app.string.g2_resource_loading');
     if (this.state === 'failed' || !this.session) return $r('app.string.g2_resource_retry');
+    if (this.thread.unreadCount) return this.session.title.trim() + ' · ' + this.thread.unreadCount;
     return this.session.title.trim() || $r('app.string.g2_topic');
   }
 
@@ -135,7 +136,7 @@ export struct CompanionThreadList {
         ForEach(this.threads.slice(0, this.shown), (thread: CompanionThread) => {
           CompanionThreadRow({ deviceId: this.deviceId, thread: thread, refreshKey: this.refreshKey, now: this.now,
             onOpen: (session: RemoteSession, item: CompanionThread): void => this.onOpen(session, item) })
-        }, (thread: CompanionThread): string => `${thread.sessionId}:${thread.at}`)
+        }, (thread: CompanionThread): string => `${thread.sessionId}:${thread.at}:${thread.unreadCount}`)
         if (this.threads.length > COMPANION_THREAD_PREVIEW) {
           UiActionButton({ compact: true,
             label: this.shown < this.threads.length ? $r('app.string.g2_show_more') : $r('app.string.g2_show_less'),

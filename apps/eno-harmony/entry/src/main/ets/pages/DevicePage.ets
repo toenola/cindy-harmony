@@ -1,9 +1,14 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { router } from '@kit.ArkUI';
 import { DeviceManagementPanel } from '../components/devices/DeviceManagementPanel';
 
 @Entry
 @Component
 struct DevicePage {
+  pageTransition() {
+    stackPageTransition(true)
+  }
+
   @State private pageVisible: boolean = false;
   private panelBack?: () => boolean;
 

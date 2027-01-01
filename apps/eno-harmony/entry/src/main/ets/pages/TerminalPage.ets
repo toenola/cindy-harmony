@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { SettingsHeader } from '../components/common/SettingsHeader';
 import { UiActionButton, UiActionKind } from '../components/common/UiActions';
 import { harmonyV12String } from '../core/HarmonyStrings';
@@ -21,6 +22,10 @@ const LABELS: string[] = ['Ctrl+C', 'Tab', 'Esc', '↑', '↓', '←', '→', '�
 @Entry
 @Component
 struct TerminalPage {
+  pageTransition() {
+    stackPageTransition(true)
+  }
+
   @State private frame: TerminalFrame = { phase: 'connecting', error: '', title: '', lines: [], truncated: false, exit: '' };
   @State private draft: string = '';
   @State private secure: boolean = false;
@@ -172,6 +177,7 @@ struct TerminalPage {
         }
       }.padding(12).width('100%').layoutWeight(1)
     }.width('100%').height('100%')
+    .backgroundColor($r('app.color.bg_page'))
   }
 }
 

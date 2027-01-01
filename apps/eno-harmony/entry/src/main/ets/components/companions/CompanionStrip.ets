@@ -1,9 +1,12 @@
+import { HomeOpening } from '../../pages/HomeOpening';
+import { HOME_OPEN_CONTENT_OPACITY } from '../common/UiSurfaceTokens';
+import { READING_SIZE_KEY, DEFAULT_READING_SIZE, readingFont } from '../../core/settings/ReadingAppearance';
 import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
 import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
 import { uiToast } from '../common/UiOverlay';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { BotGroupDuoAvatar } from './BotGroupDuoAvatar';
-import { HomeGroupBadge } from './HomeGroupBadge';
+import { HomeGroupBadge, CompanionUnreadBadge } from './HomeGroupBadge';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
@@ -47,6 +50,9 @@ interface CompanionGroupBinding { row: HomeGroupRow }
 
 @Component
 export struct CompanionStrip {
+  @Require opening: HomeOpening;
+  @Prop openingKey: string = '';
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp(PIN_REVISION) private groupPinRevision: number = 0;
   @Prop keys: string[] = [];
   @Prop selectedGroupKey: string = '';
@@ -90,7 +96,7 @@ export struct CompanionStrip {
 
   private tileWidthVp(): number {
     const context = this.getUIContext();
-    const fontVp = context.px2vp(context.fp2px(parseFloat(UI_FONT_CAPTION)));
+    const fontVp = context.px2vp(context.fp2px(parseFloat(readingFont(UI_FONT_CAPTION, this.readingSize))));
     // Each full-width Han glyph uses one em. Keep a little room for pixel rounding.
     return Math.max(COMPANION_AVATAR_SIZE,
       Math.ceil(COMPANION_NAME_SINGLE_LINE_CHARS * fontVp) + COMPANION_NAME_LAYOUT_SLACK_VP);
@@ -106,7 +112,7 @@ export struct CompanionStrip {
 
   @Builder
   nameLabel(name: string, pinned: boolean, lines: number) {
-    Text(name).fontSize(UI_FONT_CAPTION).fontColor(pinned ? $r('app.color.accent') : $r('app.color.text_primary'))
+    Text(name).fontSize(readingFont(UI_FONT_CAPTION, this.readingSize)).fontColor(pinned ? $r('app.color.accent') : $r('app.color.text_primary'))
       .maxLines(lines).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
       .width('100%').textAlign(TextAlign.Center)
   }
@@ -115,8 +121,11 @@ export struct CompanionStrip {
   cell($$: CompanionCellBinding, key: string) {
     Column({ space: 5 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        TeammateAvatar({ teammate: $$.row, online: this.online($$.row), diameter: COMPANION_AVATAR_SIZE })
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          TeammateAvatar({ teammate: $$.row, online: this.online($$.row), diameter: COMPANION_AVATAR_SIZE })
           .opacity(this.offlineDeviceIds.includes($$.row.deviceId) ? 0.55 : 1)
+          CompanionUnreadBadge({ unread: $$.row.unreadCount() })
+        }
         if (this.alerts.includes(key) || this.completedKeys.includes(key)) {
           Circle().width(10).height(10).fill(this.alerts.includes(key) ? $r('app.color.project_icon_yellow') : $r('app.color.success'))
             .stroke($r('app.color.bg_page')).strokeWidth(1.5)
@@ -129,7 +138,9 @@ export struct CompanionStrip {
     .focusable(true)
     .accessibilityText($$.row.name + this.statusLabel($$.row))
     .bindContextMenu(this.pinMenu($$.row, key), ResponseType.LongPress)
-    .onClick((): void => this.open($$.row))
+    .opacity(this.openingKey === key ? HOME_OPEN_CONTENT_OPACITY : 1)
+    .onTouch((event: TouchEvent) => this.opening.touch(key, event.type))
+    .onClick(() => this.opening.open(this.getUIContext(), key, (): void => this.open($$.row)))
   }
 
   @Builder
@@ -147,7 +158,7 @@ export struct CompanionStrip {
   @Builder
   groupCell($$: CompanionGroupBinding) {
     Column({ space: 5 }) {
-      Stack({ alignContent: Alignment.TopEnd }) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
         BotGroupDuoAvatar({ group: $$.row, diameter: COMPANION_AVATAR_SIZE, identities: this.identities,
           online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
         HomeGroupBadge({ group: $$.row })
@@ -158,7 +169,9 @@ export struct CompanionStrip {
       .backgroundColor(surfaceSelectionFill(this.selectedGroupKey === $$.row.key()))
       .accessibilitySelected(this.selectedGroupKey === $$.row.key())
       .bindContextMenu(this.groupPinMenu($$.row), ResponseType.LongPress)
-      .onClick(() => this.openGroup($$.row))
+      .opacity(this.openingKey === $$.row.key() ? HOME_OPEN_CONTENT_OPACITY : 1)
+    .onTouch((event: TouchEvent) => this.opening.touch($$.row.key(), event.type))
+    .onClick(() => this.opening.open(this.getUIContext(), $$.row.key(), (): void => this.openGroup($$.row)))
   }
 
   build() {

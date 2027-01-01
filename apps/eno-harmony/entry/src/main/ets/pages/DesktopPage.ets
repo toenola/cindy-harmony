@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { UiInlineError } from '../components/common/UiStatus';
 import { UI_FONT_SECONDARY, UI_SPACE_PAGE } from '../components/UiKit';
 import { SettingsHeader } from '../components/common/SettingsHeader';
@@ -41,6 +42,10 @@ const KEYS: string[] = ['Enter', 'Backspace', 'Escape', 'Tab', 'Space', 'Delete'
 @Entry
 @Component
 struct DesktopPage {
+  pageTransition() {
+    stackPageTransition(true)
+  }
+
   @State private view: DesktopState = new DesktopState();
   @State private draft: string = '';
   @State private idleIndex: number = 2;

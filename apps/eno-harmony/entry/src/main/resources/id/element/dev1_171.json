@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Laporan Worker · Satu baris"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "Tugas dari obrolan grup"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "Status folder belum dikonfirmasi"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "Plugin ini tidak lagi tersedia. Muat ulang marketplace dan coba lagi."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "Plugin"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "Kirim plugin"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "Cari plugin publik"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "Plugin tidak ditemukan"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "Plugin lainnya"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "Plugin publik"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "Plugin organisasi"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "Cari plugin organisasi"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "Plugin organisasi · Tidak ada akses"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "Lihat detail"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "Hapus plugin"
     }
   ]
 }

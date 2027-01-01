@@ -40,6 +40,7 @@ export function mergeTeammateDisplay(
     next.set(key, prior && prior.session.id === row.session.id && prior.name === row.name &&
       prior.preview === row.preview && prior.avatarKind === row.avatarKind && prior.avatarValue === row.avatarValue &&
       prior.avatarFallback === row.avatarFallback && prior.timestamp === row.timestamp && prior.running === row.running &&
+      prior.mainUnreadCount === row.mainUnreadCount && prior.topicUnreadCount === row.topicUnreadCount &&
       prior.hostPin === row.hostPin && prior.pinnedAt === row.pinnedAt && prior.replyAt === row.replyAt && prior.readAt === row.readAt
       && JSON.stringify(prior.followingSessionRefs) === JSON.stringify(row.followingSessionRefs) ? prior : row);
   }

@@ -1,3 +1,7 @@
+import { CompanionUnreadBadge } from './HomeGroupBadge';
+import { HomeOpening } from '../../pages/HomeOpening';
+import { HOME_OPEN_CONTENT_OPACITY } from '../common/UiSurfaceTokens';
+import { READING_SIZE_KEY, DEFAULT_READING_SIZE, readingFont } from '../../core/settings/ReadingAppearance';
 import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
 import { TeammateRosterEntry } from '../../core/tasks/TeammateRoster';
 import { TeammateAvatar } from '../TeammateAvatar';
@@ -14,6 +18,10 @@ interface DrawerCompanionDetail {
 
 @Component
 export struct DrawerCompanionRow {
+  @Prop rowKey: string = '';
+  @Require opening: HomeOpening;
+  @Prop openingKey: string = '';
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop title: string = '';
   @Prop deviceLabel: string = '';
   @Prop preview: ResourceStr = '';
@@ -37,7 +45,7 @@ export struct DrawerCompanionRow {
 
   @Builder
   private detail($$: DrawerCompanionDetail) {
-    Text($$.label || ' ').fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+    Text($$.label || ' ').fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       .accessibilityLevel($$.label ? 'auto' : 'no')
   }
@@ -59,13 +67,16 @@ export struct DrawerCompanionRow {
       }
       Column({ space: UI_SPACE_TIGHT }) {
         if (this.pinned) {
-          Text($r('app.string.link162_pinned')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.accent'))
+          Text($r('app.string.link162_pinned')).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.accent'))
         }
-        Text(this.title).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        Text(this.title).fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         this.detail({ label: this.deviceLabel || this.preview })
         this.detail({ label: this.deviceLabel ? this.preview : '' })
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start).opacity(this.openingKey === this.rowKey ? HOME_OPEN_CONTENT_OPACITY : 1)
+      if (this.teammate) {
+        CompanionUnreadBadge({ unread: this.teammate.unreadCount() })
+      }
       this.badge()
       if (this.expandable) {
         Button({ type: ButtonType.Circle }) {
@@ -78,7 +89,7 @@ export struct DrawerCompanionRow {
         .onClick((): void => this.onToggle())
       } else {
         SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_tertiary')])
+          .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor([$r('app.color.text_tertiary')])
       }
     }
     .constraintSize({ minHeight: DRAWER_COMPANION_MIN_HEIGHT })
@@ -89,6 +100,7 @@ export struct DrawerCompanionRow {
     .borderRadius(UI_RADIUS_CONTAINER)
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .focusable(true)
-    .onClick(this.onOpen)
+    .onTouch((event: TouchEvent) => this.opening.touch(this.rowKey, event.type))
+    .onClick(() => this.opening.open(this.getUIContext(), this.rowKey, this.onOpen))
   }
 }

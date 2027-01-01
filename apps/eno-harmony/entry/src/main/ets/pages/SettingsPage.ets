@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { AccountAvatar } from '../components/auth/AccountAvatar';
 import { UsageDashboardPanel } from '../components/UsageDashboardPanel';
 import { SettingsHeader } from '../components/common/SettingsHeader';
@@ -58,6 +59,10 @@ import {
 @Entry
 @Component
 struct SettingsPage {
+  pageTransition() {
+    stackPageTransition((router.getParams() as Record<string, Object>)?.['replacing'] !== true)
+  }
+
   private providerShareBack: (() => boolean) | undefined = undefined;
   @State screen: SettingsScreen = 'main';
   private directUsage: boolean = false;
@@ -128,7 +133,7 @@ struct SettingsPage {
     UiListGroup({ outlined: true, heading: $r('app.string.appearance_group_reading'),
       footer: $r('app.string.reading_appearance_local') }) {
       Column({ space: 8 }) {
-        Text($r('app.string.reading_appearance_size')).fontSize(UI_FONT_BODY)
+        Text($r('app.string.reading_appearance_size')).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
           .fontColor($r('app.color.text_primary')).width('100%')
         UiSegmented({ labels: ['88%', '94%', '100%', '112%', '125%'], selectedIndex: this.readingSize,
           onSelectionChange: (index: number): void => { void this.saveAppearance(index, this.friendlyStatus); } })
@@ -242,7 +247,7 @@ struct SettingsPage {
     });
     this.deepLinkUnsubscribe = services.onDeepLink(() => {
       if (services.hasPendingRelayLink()) {
-        void router.replaceUrl({ url: 'pages/SettingsPage' });
+        void router.replaceUrl({ url: 'pages/SettingsPage', params: { replacing: true } });
         return;
       }
       const home = 'pages/TaskListPage';
@@ -1173,7 +1178,7 @@ struct SettingsPage {
               this.usagePanel(this.usageFormId)
             } else {
               Text(this.categoryTitle(this.category))
-                .fontSize(UI_FONT_TITLE_S)
+                .fontSize(readingFont(UI_FONT_TITLE_S, this.readingSize))
                 .fontWeight(FontWeight.Bold)
                 .fontColor($r('sys.color.font_primary'))
                 .maxLines(1)
@@ -1515,6 +1520,7 @@ struct SettingsPage {
     .onAreaChange((_old: Area, next: Area) => {
       this.resizeSettings(Number(next.width));
     })
+    .backgroundColor($r('app.color.bg_page'))
   }
 
   private resizeSettings(width: number): void {
@@ -1561,6 +1567,7 @@ struct SettingsPage {
 
 @Component
 struct HarmonySettingsSwitchRow {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop label: ResourceStr = '';
   @Prop detail: ResourceStr = '';
   @Prop value: boolean = false;
@@ -1575,7 +1582,7 @@ struct HarmonySettingsSwitchRow {
       Column({ space: 3 }) {
         Row({ space: 4 }) {
           Text(this.label)
-            .fontSize(UI_FONT_BODY).constraintSize({ maxWidth: '80%' })
+            .fontSize(readingFont(UI_FONT_BODY, this.readingSize)).constraintSize({ maxWidth: '80%' })
             .fontColor($r('app.color.text_primary'))
           UiIconButton({ glyph: $r('sys.symbol.info_circle'), label: uiAccessibleString(this.getUIContext(), $r('app.string.settings_audit_notification_info')),
             onAction: this.onInfo })
@@ -1604,6 +1611,7 @@ struct HarmonySettingsSwitchRow {
 
 @Component
 struct VoiceSettingToggleRow {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Require @Prop label: ResourceStr = '';
   @Prop checkedValue: boolean = true;
   @Prop rowEnabled: boolean = true;
@@ -1611,7 +1619,7 @@ struct VoiceSettingToggleRow {
 
   build() {
     Row({ space: UI_SPACE_INLINE }) {
-      Text(this.label).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+      Text(this.label).fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize)).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary')).layoutWeight(1).accessibilityLevel('no')
       Toggle({ type: ToggleType.Switch, isOn: this.checkedValue })
         .selectedColor($r('app.color.accent'))

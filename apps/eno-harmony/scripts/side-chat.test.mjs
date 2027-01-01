@@ -455,7 +455,7 @@ function partnerDetail(){
   findSessionById:id=>({title:id}),
  }};
  const methods=['captureSplitPresentation','restoreSplitPresentation','workerVisible','leadVisible','partnerKind','partnerAvailable','collaborationRows','syncPartnerScope','workspaceChanged',
-  'loadTopicTitle','activationChanged','applyWorkerPaneIntentChange','taskChanged','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
+  'setTopics','activationChanged','applyWorkerPaneIntentChange','taskChanged','partnerTabs','partnerSelection','selectPartner','setAux','restorePartner','returnToLead'].map(extract).join('\n');
  const detail=read('pages/TaskPage.ets').split('export struct OrcaTaskDetail')[1];
  const disappear=detail.match(/  aboutToDisappear\(\): void \{[\s\S]*?\n  }/)[0];
  const scroll=strip('pages/TaskScrollState.ets');
@@ -580,21 +580,17 @@ test('topic bindings follow successful tab changes, pane dismissal, task changes
  assert.equal(bindings.size,0);
 });
 
-test('topic headers reuse loaded titles and keep failed reads untitled without retry',async()=>{
- const {page,tasks}=partnerDetail();
+test('topic headers use the batch of active titles without individual retries',async()=>{
+ const {page,tasks,roster}=partnerDetail();
  const reads=[];
- tasks.findSessionById=()=>undefined;
- tasks.loadSession=async(_,id)=>{
-  reads.push(id);
-  if(id==='second')throw Error('offline');
-  return {status:'active',title:'cached'};
- };
+ tasks.loadSession=async(_,id)=>reads.push(id);
+ roster.topicIndex=async()=>[{sessionId:'first',title:'cached'},{sessionId:'second'}];
  await page.syncPartnerScope('mine','bot');
  await page.selectPartner('topics');
  page.returnToLead();
  await page.selectPartner('topics');
- assert.deepEqual(page.topicTabs.map(tab=>tab.title),['cached','']);
- assert.deepEqual(reads,['first','second']);
+ assert.deepEqual(page.topicTabs.map(tab=>tab.title),['cached','g2_topic']);
+ assert.deepEqual(reads,[]);
 });
 
 const panels=Function(stripTypeScriptTypes(strip('pages/TaskAuxPaneState.ets'))+
@@ -762,7 +758,7 @@ test('folded details and panels avoid the keyboard until returning to list searc
   strip('pages/TaskSplitLayout.ets')+strip('components/common/ManualKeyboardAvoidance.ets')+
   'class Page{'+methods+'}Page.Avoidance=ManualKeyboardAvoidance;')+';return Page;')((_,apply)=>apply(),{NONE:'none',OFFSET:'offset'},()=>1);
  let mode;
- const page=Object.assign(new Page(),{viewportWidth:390,viewportOriginX:0,windowMetrics:{safeHeight:750},
+ const page=Object.assign(new Page(),{opening:{clear(){}},viewportWidth:390,viewportOriginX:0,windowMetrics:{safeHeight:750},
   foregroundLeftInset:()=>0,foregroundRightInset:()=>0,wideLayout:true,selectedTaskKey:()=>'task',
   moduleRequest:null,expandedAuxByPane:new Map(),ensureWideSelection(){},drawerProgress:0,
   getUIContext:()=>({setKeyboardAvoidMode:value=>{mode=value}}),observeKeyboardHeight:()=>{},
@@ -805,7 +801,7 @@ test('unfolding retains all tasks or follows a scoped computer after cold and wa
  const init=source.slice(start,source.indexOf('    this.connectionStatus =',start))+'}';
  const methods=['hydratePreferences','adoptSplitRouteSelection','setSelectedTask'].map(listMethod).join('\n');
  const prefs={manualProjectOrder:[],openProjectKeys:[],fullyExpandedProjectKeys:[],searchQuery:''};
- const deps={nextTaskReadingVisit:()=>1,AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
+ const deps={RelayRoute:{instance:{cacheScope:()=>undefined}},nextTaskReadingVisit:()=>1,AppServices:{instance:{auth:{sessionEpoch:1},taskAccountTransition:{active:false},
   taskListPreferences:{read:()=>prefs,rememberView(){}},tasks:{getSessions:()=>[]}}},router:{getParams:()=>({})},
   readStr:()=>'',TASK_SPLIT_HANDOFF_PARAM:'handoff',scopedHomeFilters:()=>[],taskSplitPresentationFor:()=>undefined,
   consumeTaskSplitRouteSelection:()=>({deviceId:'target',sessionId:'task',messageClientId:'message'})};

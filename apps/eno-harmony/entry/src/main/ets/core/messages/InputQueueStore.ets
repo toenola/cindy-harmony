@@ -1779,7 +1779,7 @@ export class InputQueueStore {
     this.notify();
   }
 
-  /** 页面打开/关闭登记。相同任务可由折叠屏多个宿主同时持有，按引用计数释放。 */
+  /** 页面打开/关闭登记。相同任务可由折叠屏多个宿主同时持有，按页面编号释放。 */
   activateSession(deviceId: string, sessionId: string, owner: string = ''): void {
     if (deviceId.length === 0 || sessionId.length === 0) return;
     this.rememberSessionDevice(deviceId, sessionId);

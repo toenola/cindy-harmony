@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Worker 汇报 · 仅一行"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "群聊产生的任务"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "目录状态尚未确认"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "该插件已不可用，请刷新市场后重试。"
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "插件"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "发送插件"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "搜索公开插件"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "没有找到匹配的插件"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "更多插件"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "公开插件"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "企业插件"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "搜索企业插件"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "企业插件，无权访问"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "查看详情"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "移除插件"
     }
   ]
 }

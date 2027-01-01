@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
 import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
 import { UI_SHEET_NESTED_SCROLL } from '../components/common/UiOverlay';
@@ -297,7 +298,7 @@ export struct NewSessionPageContent {
     (deviceId: string, sessionId: string): void => {
       router.replaceUrl({
         url: 'pages/TaskPage',
-        params: { deviceId: deviceId, sessionId: sessionId },
+        params: { deviceId: deviceId, sessionId: sessionId, replacing: true },
       });
     };
   /** 首页承载时由 TaskListPage 在草稿上方打开现有「新建项目」面板；为空（独立页面）时退回目录浏览。 */
@@ -5507,6 +5508,10 @@ export struct NewSessionPageContent {
 @Entry
 @Component
 struct NewSessionPage {
+  pageTransition() {
+    stackPageTransition((router.getParams() as Record<string, Object>)?.['replacing'] !== true)
+  }
+
   @State keyboardHeight: number = 0;
   @State private voicePageVisible: boolean = true;
 
@@ -5580,5 +5585,6 @@ struct NewSessionPage {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor($r('app.color.bg_page'))
   }
 }

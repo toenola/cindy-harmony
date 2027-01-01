@@ -508,7 +508,9 @@ export class AppServices {
     this.tasks.onOrcaLeadSnapshot = (device: string, leads: string[]): void => {
       if (this.sessionSubscribedDevices.has(device)) this.orca.seedActivity(device, leads, this.auth.sessionEpoch);
     };
-    this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device));
+    this.teammateRoster = new TeammateRoster(this.client, (device: string): Promise<void> => this.openLink(device),
+      new PendingHostReads(this.settingsStore, 'companion.read.', 200),
+      (): string => this.auth.isLoggedIn ? RelayRoute.instance.cacheScope(this.auth.cacheAccountId) : '');
     this.tasks.reconcileReadAttention = (deviceId, sessionId, phase, attention, token, marker): boolean =>
       this.reconcileTaskReadSnapshot(deviceId, sessionId, phase, attention, token, marker);
     this.tasks.needsReadAttentionMarker = (deviceId: string, sessionId: string): boolean => {
@@ -1109,6 +1111,7 @@ export class AppServices {
   }
 
   private replayHostReads(device: string): void {
+    if (this.appInForeground) void this.teammateRoster.replayReads(device).catch((): void => {});
     const owner = this.cloudChat.ownerKey();
     if (!owner || !this.appInForeground) return;
     const epoch = this.auth.sessionEpoch;
@@ -1639,9 +1642,10 @@ export class AppServices {
     if (epoch !== this.auth.sessionEpoch) { runtime.dispose(); throw new Error('OWNER_CHANGED'); }
     this.sharedRuntime = runtime; return runtime.store;
   }
-  openSharedTask(target: SharedTaskSessionTarget): void {
-    if (target.guest && !this.client.hasScopedPeer(target.peer)) return;
+  openSharedTask(target: SharedTaskSessionTarget): boolean {
+    if (target.guest && !this.client.hasScopedPeer(target.peer)) return false;
     this.pendingSharedOpen = target; this.deepLinkListeners.forEach((listener: () => void): void => listener());
+    return true;
   }
   consumeSharedTaskOpen(): SharedTaskSessionTarget | null {
     const target = this.pendingSharedOpen; this.pendingSharedOpen = null;

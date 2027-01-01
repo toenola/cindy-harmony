@@ -65,7 +65,7 @@ export struct AccountControls {
         await AppServices.instance.auth.switchAccount(id);
         await enterAccount(AppServices.instance.auth.sessionEpoch);
       } else {
-        await router.pushUrl({ url: 'pages/LoginPage' });
+        await router.pushUrl({ url: 'pages/LoginPage', params: { addingAccount: true } });
       }
     } catch (error) {
       const code = error instanceof AuthApiError ? error.code : (error as Error).message;

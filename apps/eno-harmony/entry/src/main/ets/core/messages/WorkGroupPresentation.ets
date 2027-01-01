@@ -129,11 +129,12 @@ export function runningHistoryWorkLines(works: HistoryWorkPresentation[]): Recor
 }
 
 export function workPreviewRows(item: RenderWorkGroupItem, limit: number = WORK_PREVIEW_LIMIT,
-  waitingLabel: string = '等待'): WorkPreviewRow[] {
+  waitingLabel: string = '等待', keep?: (row: WorkPreviewRow) => boolean): WorkPreviewRow[] {
   const rawRows: WorkPreviewRow[] = [];
   appendWorkPreviewRows(item.children, rawRows, waitingLabel);
-  return pickWorkPreview(dedupeWorkRowsFromTail(rawRows), limit,
+  const recent = pickWorkPreview(dedupeWorkRowsFromTail(rawRows), limit,
     (row: WorkPreviewRow): boolean => item.isStreaming && isRunningWorkPreviewRow(row));
+  return keep ? rawRows.filter((row: WorkPreviewRow): boolean => recent.includes(row) || keep(row)) : recent;
 }
 
 export function runningWorkPreviewRows(item: RenderWorkGroupItem, waitingLabel: string = '等待'): WorkPreviewRow[] {

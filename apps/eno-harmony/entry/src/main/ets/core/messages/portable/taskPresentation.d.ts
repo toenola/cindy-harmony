@@ -5,6 +5,7 @@ export interface ChatReconnectBackoff { nextDelay(end: ChatConnectionEnd): numbe
 export function createChatReconnectBackoff(options: ChatBackoffOptions): ChatReconnectBackoff;
 export function sharedPermissionRiskSummary(request: Record<string,Object>): string;
 export interface PermissionEvidence {
+  avatar?: string;
   reason: string;
   title: string;
   scope: string;

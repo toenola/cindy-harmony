@@ -16,6 +16,7 @@ export class HomeGroupRow {
   unread: number = 0;
   mentioned: boolean = false;
   working: boolean = false;
+  assistantSessions: string[] = [];
   members: TeammateRosterEntry[] = [];
   key(): string { return JSON.stringify(['group', this.deviceId, this.id]); }
 }
@@ -40,6 +41,7 @@ export function hostedGroupRow(device: string, raw: Object, locale: string): Hom
   row.unread = item.lastReplyAt > item.lastReadAt ? 1 : 0;
   row.working = readStr(recordOrEmpty(display['teammateActivity']), 'phase') === 'running';
   for (const link of item.links) {
+    if (link.rel === 'assistant-session' && link.kind === 'session') row.assistantSessions.push(link.sessionId);
     if (link.rel !== 'member' || link.ref?.collectionId !== 'teammates') continue;
     const member = new TeammateRosterEntry();
     member.id = link.ref.id;

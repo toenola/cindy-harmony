@@ -87,6 +87,10 @@ class TopicQueueClient extends DlClient {
       const profile: Record<string, Object> = { 'dmThreadsSupported': true, 'canonicalSessionId': 'new', 'sessions': [thread] };
       return queueResponse(profile);
     }
+    if (options.channel === 'local-db:sessions:get-many') {
+      const session: Record<string, Object> = { 'id': 'topic', 'source': 'bot', 'status': 'active', 'title': 'pinned', 'pinnedAt': '2026-12-01T00:00:00Z' };
+      return queueResponse([session]);
+    }
     if (options.channel === 'local-db:sessions:get') {
       const session: Record<string, Object> = { 'id': 'topic', 'source': 'bot', 'status': 'active' };
       return queueResponse(session);
@@ -358,6 +362,8 @@ export default function v132QueueTests(): void {
       const roster = new TeammateRoster(client, async (): Promise<void> => {});
       const topics = await roster.topicIndex('device', 'bot', 'new');
       expect(topics?.length).assertEqual(1);
+      expect(topics?.[0].title).assertEqual('pinned');
+      expect(topics?.[0].pinnedAt).assertEqual('2026-12-01T00:00:00Z');
       await roster.verifyTopic('device', topics![0]);
       roster.enterTopic('device', topics![0]);
       expect(roster.topic('other', 'topic') === undefined).assertTrue();

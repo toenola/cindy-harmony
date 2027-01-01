@@ -463,7 +463,8 @@ export struct ChatTimeline {
                       Text(this.labels.removed).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
                         .fontColor($r('app.color.text_primary'))
                     } else if (chatBodyText(message)) {
-                      ChatMessageBody({ content: chatBodyText(message), rich: message.author.kind === 'bot',
+                      ChatMessageBody({ pluginBlocks: message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.plugin'),
+                        content: chatBodyText(message), rich: message.author.kind === 'bot',
                         messageKey: JSON.stringify(['cloud-group', this.roomId, message.id]), plain: this.isOwn(message),
                         availableWidth: this.bodyWidth(message), onPublicImage: this.onPublicImage,
                         bodyColor: this.colorsFor(message)?.foreground ?? $r('app.color.text_primary'),

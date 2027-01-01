@@ -240,7 +240,10 @@ export class RemoteSession {
   orcaRemoteLeadReleased: boolean = false;
   canonicalDeviceId: string = '';
   companionId: string = '';
+  companionChannel: string = '';
   groupSourced: boolean = false;
+  originGroupId: string = '';
+  namedGroupOrigin: boolean = false;
   taskTeammateId: string = '';
   createdBySession: TaskCreationSource | undefined;
   sideChatPromoted: boolean = false;
@@ -363,9 +366,12 @@ export function parseSession(raw: Record<string, Object>): RemoteSession {
   const companion = readObj(raw, 'companion');
   s.groupSourced = readStr(companion, 'role') === 'group' || raw['groupSourced'] === true;
   s.companionId = readStr(companion, 'id');
+  s.companionChannel = readStr(companion, 'channel');
   s.taskTeammateId = readStr(readObj(raw, 'taskTeammate'), 'id');
   const createdBy = readObj(raw, 'createdBySession');
   s.groupSourced = s.groupSourced || !!readStr(createdBy, 'groupId');
+  s.originGroupId = readStr(createdBy, 'groupId').trim() || readStr(raw, 'originGroupId');
+  s.namedGroupOrigin = readStr(createdBy, 'groupName').trim().length > 0 || raw['namedGroupOrigin'] === true;
   const sourceSessionId = readStr(createdBy, 'sessionId');
   if (sourceSessionId) {
     const source = new TaskCreationSource();

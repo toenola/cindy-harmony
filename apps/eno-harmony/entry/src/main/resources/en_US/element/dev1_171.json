@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Worker reports · One line"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "Group chat sessions"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "Folder status unconfirmed"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "This plugin is no longer available. Refresh the market and try again."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "Plugins"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "Send plugin"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "Search public plugins"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "No matching plugins"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "More plugins"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "Public plugins"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "Organization plugins"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "Search organization plugins"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "Organization plugin · No access"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "View details"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "Remove plugin"
     }
   ]
 }

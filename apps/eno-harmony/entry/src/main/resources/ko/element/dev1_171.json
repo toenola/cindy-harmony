@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Worker 보고 · 한 줄만"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "그룹 채팅에서 만든 작업"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "폴더 상태 미확인"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "이 플러그인은 더 이상 사용할 수 없습니다. 마켓을 새로 고친 후 다시 시도해 주세요."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "플러그인"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "플러그인 보내기"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "공개 플러그인 검색"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "일치하는 플러그인이 없습니다"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "더 보기"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "공개 플러그인"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "조직 플러그인"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "조직 플러그인 검색"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "조직 플러그인 · 접근 권한 없음"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "상세 정보 보기"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "플러그인 빼기"
     }
   ]
 }

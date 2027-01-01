@@ -1,9 +1,14 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { router } from '@kit.ArkUI';
 import { GiftCardPanel } from '../components/gift-card/GiftCardPanel';
 
 @Entry
 @Component
 struct GiftCardPage {
+  pageTransition() {
+    stackPageTransition(true)
+  }
+
   private panelBack?: () => boolean;
 
   onBackPress(): boolean { return this.panelBack?.() ?? false; }

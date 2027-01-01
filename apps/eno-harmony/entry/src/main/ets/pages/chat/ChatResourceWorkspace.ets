@@ -1,3 +1,7 @@
+import { ChatBlock } from '../../core/chat/ChatModels';
+import { ChatPluginSheet } from '../../components/chat/ChatPluginSheet';
+import { uiWindowPaneSheetOptions } from '../../components/common/UiWindowPaneSheet';
+import { SharePlugin, buildBotGroupPluginCard } from '../../core/chat/groupCards';
 import { groupAvatarEntry } from '../../core/chat/ChatMemberAvatar';
 import { ChatReadingPosition, ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { SURFACE_SELECTED_OPACITY } from '../../components/common/UiSurfaceTokens';
@@ -154,6 +158,8 @@ export struct ChatResourceWorkspace {
   private restoreDraft(): void {
     const store = this.store;
     if (!store) return;
+    this.pickedPlugin = null;
+    this.pluginPicker = false;
     this.draftKey = JSON.stringify(['host', store.owner, store.adapter.deviceId, store.groupId]);
     const draft = this.drafts.open(this.draftKey, this.draftEditor);
     this.applyDraft(draft);
@@ -169,6 +175,15 @@ export struct ChatResourceWorkspace {
     if (this.draftKey) this.drafts.close(this.draftKey, this.draftEditor);
   }
   private flushDictation?: () => void;
+  @State private pluginPicker: boolean = false;
+  @State private pickedPlugin: SharePlugin | null = null;
+
+  @Builder
+  private choosePlugin() {
+    ChatPluginSheet({ close: (): void => { this.pluginPicker = false; },
+      onPick: (item: SharePlugin): void => { this.pickedPlugin = item; } })
+  }
+
   @State private sending: boolean = false;
   @State private error: string = '';
   @State private images: ComposerImage[] = [];
@@ -338,9 +353,12 @@ export struct ChatResourceWorkspace {
     });
     try {
       await store.send(sent.text, sent.mentions.filter((id: string): boolean => this.groupMark().members.some((member: TeammateRosterEntry): boolean => member.id === id && sent.text.includes('@' + member.name))), util.generateRandomUUID(), attachments, (): void => {
+        if (key === this.draftKey) this.pickedPlugin = null;
         this.drafts.consume(key, sent);
         this.followOwnSend(store);
-      }, sent.quoteId); this.error = '';
+      }, sent.quoteId, this.pickedPlugin ? buildBotGroupPluginCard(this.pickedPlugin.pluginId,
+        this.pickedPlugin.scope, this.pickedPlugin.name,
+          harmonyV12String(getContext(this), this.pickedPlugin.scope === 'organization' ? 'v171_organizationPlugins' : 'v171_pluginTitle')) as ChatBlock : undefined); this.error = '';
     }
     catch (e) { this.error = e instanceof Error ? e.message : 'CHAT_UNAVAILABLE'; }
     finally { this.sending = false; }
@@ -697,6 +715,12 @@ export struct ChatResourceWorkspace {
 
   @Builder
   contextActions() {
+    if (this.store?.groupData()?.['supportsPluginCards'] === true) {
+      UiListRow({ label: $r('app.string.v171_sendPlugin'), showChevron: true, onRowClick: (): void => {
+        this.attachmentMenu = false;
+        this.pluginPicker = true;
+      } })
+    }
     ConversationAttachmentPicker({ remaining: this.imageQueue.remainingSlots(),
       onRecent: (uris: string[]): void => { this.attachmentMenu = false; this.imageQueue.enqueue(uris); },
       onPhotos: (): void => { this.attachmentMenu = false; this.imageQueue.pickImages(getContext(this) as common.UIAbilityContext,
@@ -756,8 +780,8 @@ export struct ChatResourceWorkspace {
                     if (message.deleted || message.authorKind === 'system') {
                       Text(message.deleted ? chatStrings(this.locale).removed : this.systemText(message)).fontSize(UI_FONT_BODY)
                         .fontColor($r('app.color.text_primary'))
-                    } else if (hostChatBody(message.content, this.store?.resource, message.card)) {
-                      ChatMessageBody({ content: hostChatBody(message.content, this.store?.resource, message.card), rich: message.authorKind === 'bot',
+                    } else if (message.pluginCard || hostChatBody(message.content, this.store?.resource, message.card)) {
+                      ChatMessageBody({ pluginBlocks: message.pluginCard ? [message.pluginCard] : [], content: hostChatBody(message.content, this.store?.resource, message.card), rich: message.authorKind === 'bot',
                         messageKey: JSON.stringify(['host-group', this.store?.adapter.deviceId, this.store?.groupId, message.id]), plain: message.isSelf === true,
                         availableWidth: this.bodyWidth(message),
                         onPublicImage: (url: string, gallery: string[]): void => {
@@ -904,6 +928,10 @@ export struct ChatResourceWorkspace {
 
   @Builder
   conversationEditor() {
+    if (this.pickedPlugin) {
+      UiListRow({ label: this.pickedPlugin.name, value: $r('app.string.v171_removePlugin'), rowEnabled: !this.sending,
+        onRowClick: (): void => { this.pickedPlugin = null; } })
+    }
     ConversationComposer({ input: this.draft, inputId: 'ChatResourceWorkspace-input', focused: this.inputFocused,
         inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
         images: this.images, files: this.files, sending: this.sending, floatingGlass: !this.fullScreenInput, fullScreen: this.fullScreenInput,
@@ -918,10 +946,10 @@ export struct ChatResourceWorkspace {
           onExpand: (): void => { this.inputFocused = true; },
           maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
           horizontalPadding: !this.fullScreenInput && isWideSingleTaskPane(this.paneWidth, false) ? UI_SPACE_PAGE : UI_SPACE_GROUP, floatingBottomInset: this.bottomInset,
-        showAddButton: this.attachmentsAllowed(), showStreamingStatus: false, placeholder: chatStrings(this.locale).message,
-        hasContent: !!this.draft.trim() || this.images.length > 0 || this.files.length > 0,
+        showAddButton: this.attachmentsAllowed() || this.store?.groupData()?.['supportsPluginCards'] === true, showStreamingStatus: false, placeholder: chatStrings(this.locale).message,
+        hasContent: !!this.pickedPlugin || !!this.draft.trim() || this.images.length > 0 || this.files.length > 0,
         canSend: !this.remaining && !this.sending && this.imageQueue.allSettled() && this.fileQueue.allSettled() &&
-          (!!this.draft.trim() || this.images.length > 0 || this.files.length > 0),
+          (!!this.pickedPlugin || !!this.draft.trim() || this.images.length > 0 || this.files.length > 0),
         onInputChange: (text: string): void => { this.draftRevision++; this.draft = text; this.mentionOpen = chatMentionQuery(text) !== undefined; },
         onFocusChange: (focused: boolean): void => { this.inputFocused = focused; },
         onInputReady: (): void => {
@@ -937,6 +965,7 @@ export struct ChatResourceWorkspace {
         onAdd: (): void => this.openAttachmentMenu(), onSend: (): void => { void this.send(); },
         onRemoveImage: (id: string): void => this.imageQueue.remove(id), onRetryImage: (id: string): void => this.imageQueue.retry(id),
         onRemoveFile: (id: string): void => this.fileQueue.remove(id), onRetryFile: (id: string): void => this.fileQueue.retry(id) })
+        .bindContentCover($$this.pluginPicker, this.choosePlugin(), uiWindowPaneSheetOptions((): void => { this.pluginPicker = false; }))
         .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
   }
 

@@ -1,9 +1,14 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { router } from '@kit.ArkUI';
 import { PluginMarketPanel } from '../components/plugin-market/PluginMarketPanel';
 
 @Entry
 @Component
 struct PluginPage {
+  pageTransition() {
+    stackPageTransition(true)
+  }
+
   @State private pageVisible: boolean = false;
   private panelBack?: () => boolean;
 

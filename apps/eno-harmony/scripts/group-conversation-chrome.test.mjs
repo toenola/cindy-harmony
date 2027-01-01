@@ -55,42 +55,22 @@ test('group settings and topics use the rounded pane sheet with top-leading cont
 });
 
 test('task creation source appears and disappears on the same navigation when parent state changes', () => {
-  const navigation = read('components/ConversationNavigation.ets');
   const task = read('pages/TaskPage.ets');
-  const bottomBar = navigation.match(/  private bottomBar\(\)[\s\S]+?^  \}/m)[0];
-  const visibility = task.match(/  private taskCreationSourceShown\(\)[\s\S]+?^  \}/m)[0];
-  const showBottom = task.match(/showBottom: ([^,]+),\s*bottomContent: \(\): void => this\.taskCreationSourceLink\(\)/)[1];
-  assert.match(navigation, /@Prop showBottom: boolean/);
-  assert.match(navigation, /bottomBuilder: this\.bottomBar\(\)/);
-  assert.match(task, /bottomContent: \(\): void => this\.taskCreationSourceLink\(\)/);
-
-  const create = Function('UI_TOUCH_TARGET_MIN', stripTypeScriptTypes(`
-    class Navigation { ${bottomBar} }
-    class Task {
-      ${visibility}
-      isTeammateConversation() { return false; }
-      sync(nav) { nav.showBottom = ${showBottom}; }
-    }
-  `) + 'return [new Task(), new Navigation()];');
-  const [page, nav] = create(44);
-  let opened = 0;
-  nav.bottomContent = () => { opened++; };
-  const update = () => { page.sync(nav); return nav.bottomBar(); };
-  assert.equal(update(), undefined);
-  page.shownTaskCreationSource = { title: 'Delegated task' };
-  const bottom = update();
-  assert.equal(bottom.height, 44);
-  bottom.builder();
-  assert.equal(opened, 1);
-  page.collabEmbedded = true;
-  assert.equal(update(), undefined);
-  page.collabEmbedded = false;
-  assert.ok(update());
-  page.shareSelectionActive = true;
-  assert.equal(update(), undefined);
-  page.shareSelectionActive = false;
-  page.shownTaskCreationSource = undefined;
-  assert.equal(update(), undefined);
+  const leading = task.match(/  taskHeaderLeading\(\)[\s\S]+?^  }/m)[0];
+  assert.doesNotMatch(task, /bottomContent: .*taskCreationSourceLink/);
+  assert.ok(leading.indexOf('this.taskCreationSourceLink()') > leading.indexOf('this.showListToggle'));
+  const visibility = task.match(/  private taskCreationSourceShown\(\)[\s\S]+?^  }/m)[0];
+  const page = Function(stripTypeScriptTypes('class Task {' + visibility + ' isTeammateConversation(){return this.partner} }')+'return new Task()')();
+  assert.equal(page.taskCreationSourceShown(), false);
+  page.shownTaskCreationSource = {title:'Parent'};
+  for (const key of ['partner','shareSelectionActive','collabEmbedded']) {
+    page[key]=true;
+    assert.equal(page.taskCreationSourceShown(),false);
+    page[key]=false;
+    assert.equal(page.taskCreationSourceShown(),true);
+  }
+  page.shownTaskCreationSource=undefined;
+  assert.equal(page.taskCreationSourceShown(),false);
 });
 
 test('the context sheet title is available in every application locale', () => {

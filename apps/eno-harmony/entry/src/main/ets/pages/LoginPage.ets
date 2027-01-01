@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../components/common/UiWindowPaneSheet';
 import { coldStartup, STARTUP_PHASE } from '../components/common/StartupSplash';
 import { HANDOFF_PANEL_CURVE, HANDOFF_PANEL_OFFSET, UI_MOTION_FEEDBACK_MS, UI_MOTION_HANDOFF_PANEL_MS } from '../components/common/UiSurfaceTokens';
@@ -33,6 +34,7 @@ struct LoginPage {
     if (this.coldSplashHandoff()) {
       PageTransitionEnter({ type: RouteType.Push, duration: 0 }).opacity(1)
     }
+    stackPageTransition((router.getParams() as Record<string, Object>)?.['addingAccount'] === true)
   }
 
   private handoff: boolean = false;

@@ -1,3 +1,6 @@
+import { ChatPluginSheet } from '../../components/chat/ChatPluginSheet';
+import { uiWindowPaneSheetOptions } from '../../components/common/UiWindowPaneSheet';
+import { SharePlugin, buildBotGroupPluginCard } from '../../core/chat/groupCards';
 import { ChatReadingPosition, ChatTimelineScroll } from '../../components/chat/ChatTimelineScroll';
 import { MessageDiagramViewer } from '../../components/MessageDiagramViewer';
 import { AppServices } from '../../core/AppServices';
@@ -111,6 +114,15 @@ export struct ChatWorkspace {
   private inputSession: ComposerInputSession = new ComposerInputSession();
   @State private inputGeneration: number = 0;
   @State private draft: string = '';
+  @State private pluginPicker: boolean = false;
+  @State private pickedPlugin: SharePlugin | null = null;
+
+  @Builder
+  private choosePlugin() {
+    ChatPluginSheet({ close: (): void => { this.pluginPicker = false; },
+      onPick: (item: SharePlugin): void => { this.pickedPlugin = item; } })
+  }
+
   @State private sending: boolean = false;
   @State private picking: boolean = false;
   @State private error: string = '';
@@ -200,6 +212,8 @@ export struct ChatWorkspace {
   private switchDraft(key: string): void {
     this.flushDictation?.();
     if (this.draftKey) this.drafts.close(this.draftKey, this.draftEditor);
+    this.pickedPlugin = null;
+    this.pluginPicker = false;
     this.draftKey = key;
     this.applyDraft(key ? this.drafts.open(key, this.draftEditor) : emptyChatDraft());
   }
@@ -636,9 +650,11 @@ export struct ChatWorkspace {
 
   private async send(): Promise<void> {
     const store = this.store, page = store?.page;
-    if (!store || !page || this.sending || this.picking || (!this.draft.trim() && !this.attachments.length)) return;
+    if (!store || !page || this.sending || this.picking || (!this.pickedPlugin && !this.draft.trim() && !this.attachments.length)) return;
     this.sending = true; const sent = this.draftContent(), key = this.draftKey, text = sent.text;
     const content: ChatBlock[] = text ? [{ type: 'text', text }] : [];
+    if (this.pickedPlugin) content.push(buildBotGroupPluginCard(this.pickedPlugin.pluginId, this.pickedPlugin.scope, this.pickedPlugin.name,
+          harmonyV12String(getContext(this), this.pickedPlugin.scope === 'organization' ? 'v171_organizationPlugins' : 'v171_pluginTitle')) as ChatBlock);
     const body: ChatSendBody = { operationId: util.generateRandomUUID(), content: content.concat(sent.attachments), mentions: sent.mentions.filter((id: string): boolean => {
       const member = page.snapshot.members.find((item: ChatMember): boolean => item.id === id);
       return member !== undefined && text.includes('@' + this.memberName(id, member.name));
@@ -647,6 +663,7 @@ export struct ChatWorkspace {
     if (sent.mentionAll) body.mentionAudience = 'humans';
     await this.run(async (): Promise<void> => {
       await store.send(body, sent.quoteId, (): void => {
+        if (key === this.draftKey) this.pickedPlugin = null;
         this.drafts.consume(key, sent);
         this.followOwnSend(store, key);
       });
@@ -749,6 +766,12 @@ export struct ChatWorkspace {
 
   @Builder
   contextActions() {
+    if (this.store?.page?.snapshot.room.kind !== 'direct') {
+      UiListRow({ label: $r('app.string.v171_sendPlugin'), showChevron: true, onRowClick: (): void => {
+        this.attachmentMenu = false;
+        this.pluginPicker = true;
+      } })
+    }
     ConversationAttachmentPicker({ remaining: 20 - this.attachments.length,
       onRecent: (uris: string[]): void => { void this.pick('photos', uris); }, actionEnabled: !this.picking && this.attachments.length < 20,
       onPhotos: (): void => { void this.pick('photos'); }, onCamera: (): void => { void this.pick('camera'); },
@@ -881,6 +904,10 @@ export struct ChatWorkspace {
 
   @Builder
   conversationEditor() {
+    if (this.pickedPlugin) {
+      UiListRow({ label: this.pickedPlugin.name, value: $r('app.string.v171_removePlugin'), rowEnabled: !this.sending,
+        onRowClick: (): void => { this.pickedPlugin = null; } })
+    }
     ConversationComposer({ input: this.draft, inputId: 'ChatWorkspace-input', focused: this.inputFocused,
           inputGeneration: this.inputGeneration, acceptsInput: (generation: number): boolean => this.inputSession.accepts(generation),
           images: this.draftImages(), files: this.draftFiles(), sending: this.sending, floatingGlass: !this.fullScreenInput, fullScreen: this.fullScreenInput,
@@ -895,8 +922,8 @@ export struct ChatWorkspace {
           maxContentWidth: CHAT_SINGLE_PANE_MAX_WIDTH,
           horizontalPadding: !this.fullScreenInput && isWideSingleTaskPane(this.paneWidth, false) ? UI_SPACE_PAGE : UI_SPACE_GROUP, floatingBottomInset: this.bottomInset,
           showAddButton: this.attachmentPicker !== null, showStreamingStatus: false, placeholder: this.store?.page?.threadRootId ? this.copy('g1_thread_reply') : this.copy('g1_group_draft'),
-          hasContent: !!this.draft.trim() || this.attachments.length > 0,
-          canSend: !this.remaining && !this.sending && !this.picking && (!!this.draft.trim() || this.attachments.length > 0),
+          hasContent: !!this.pickedPlugin || !!this.draft.trim() || this.attachments.length > 0,
+          canSend: !this.remaining && !this.sending && !this.picking && (!!this.pickedPlugin || !!this.draft.trim() || this.attachments.length > 0),
           onInputChange: (text: string): void => {
             this.draftRevision++; this.draft = text;
             if (chatMentionQuery(text) !== undefined) this.menu = 'members';
@@ -922,7 +949,8 @@ export struct ChatWorkspace {
             return { url: media.url, mimeType: media.type, size: Number(media.size) };
           },
           onRemoveImage: (id: string): void => this.removeAttachment(id), onRemoveFile: (id: string): void => this.removeAttachment(id) })
-          .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
+          .bindContentCover($$this.pluginPicker, this.choosePlugin(), uiWindowPaneSheetOptions((): void => { this.pluginPicker = false; }))
+        .bindSheet($$this.attachmentMenu, this.attachmentActions(), conversationContextSheetOptions((): void => { this.attachmentMenu = false; }))
   }
 
   @Builder

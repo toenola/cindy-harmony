@@ -409,7 +409,7 @@ export class InteractionStore {
     }
   }
 
-  /** 折叠屏可能同时持有同一任务的多个宿主，按引用计数登记。 */
+  /** 折叠屏可能同时持有同一任务的多个宿主，按页面编号登记。 */
   activateSession(deviceId: string, sessionId: string, owner: string = ''): void {
     if (deviceId.length === 0 || sessionId.length === 0) return;
     const scope = interactionScopeKey(deviceId, sessionId);

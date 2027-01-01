@@ -348,7 +348,7 @@ export function sessionScopedPermissionSuggestions(request: Record<string, Objec
 
 /** 高风险操作永不提供“始终允许”；普通操作必须有 session 级建议才显示。 */
 export function permissionCanAlwaysAllow(request: Record<string, Object>): boolean {
-  return permissionRiskSummary(request).length === 0
+  return request['toolName'] !== 'cindy.group.avatar' && permissionRiskSummary(request).length === 0
     && sessionScopedPermissionSuggestions(request).length > 0;
 }
 
@@ -380,6 +380,10 @@ export function buildPermissionDecision(
     return decision;
   }
   decision['behavior'] = 'allow';
+  if (action === 'allow-once' && request['toolName'] === 'cindy.group.avatar') {
+    const updated: Record<string, Object> = { 'groupAvatarPreview': request['requestId'] };
+    decision['updatedInput'] = updated;
+  }
   if (action === 'trust-share' && providerShareTrustLabel(request)) {
     const update: Record<string, Object> = {};
     update['type'] = 'providerShareCredentialTrustShare';

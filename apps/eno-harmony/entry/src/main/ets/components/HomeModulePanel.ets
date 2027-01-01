@@ -77,6 +77,7 @@ export struct HomeModulePanel {
   onUnavailableRestore: () => void = (): void => {};
   onGroupSelection: (device: string, group: string) => void = (): void => {};
   onClose: () => void = (): void => {};
+  onGuestOpened?: (device: string, session: string) => void;
   onOpenTask: (device: string, session: string, message?: string) => void = (): void => {};
   onProjectSaved: (device: string, projectKey: string) => void = (): void => {};
   @Prop localCompanions: TeammateRosterEntry[] = [];
@@ -334,7 +335,10 @@ export struct HomeModulePanel {
       SharedTasksPanel({ store: this.shared ?? undefined, labels: createSharedTaskLabels(this.locale),
         ownerDeviceId: this.request.deviceId, ownerSessionId: this.request.sessionId,
         initialInvitation: this.request.invitation, onClose: this.onClose,
-        onOpenGuest: (access: SharedTaskAccess): void => { AppServices.instance.openSharedTask(access.target); this.onClose(); },
+        onOpenGuest: (access: SharedTaskAccess): void => {
+          if (AppServices.instance.openSharedTask(access.target)) this.onGuestOpened?.(access.target.peer, access.target.sessionId);
+          this.onClose();
+        },
         onCopy: async (text: string): Promise<void> => {
           await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
         } })

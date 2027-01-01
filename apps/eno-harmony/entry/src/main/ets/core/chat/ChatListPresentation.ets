@@ -10,8 +10,8 @@ export function chatListRows(actors: ChatActor[], rooms: ChatRoom[], summaries: 
   local.forEach((entry: TeammateRosterEntry): void => {
     const actor = homes.get(entry.id); if (actor && actor.homeDeviceId !== entry.deviceId) return;
     rows.push({ key: JSON.stringify(['local',entry.deviceId,entry.id]), kind: 'local', id: entry.id, deviceId: entry.deviceId,
-      title: entry.name, avatar: entry.avatarValue, summary: entry.preview, unread: 0,
-      hasUnread: entry.readAt >= 0 && entry.replyAt > entry.readAt, timestamp: entry.timestamp });
+      title: entry.name, avatar: entry.avatarValue, summary: entry.preview, unread: entry.unreadCount(),
+      hasUnread: entry.unreadCount() > 0, timestamp: entry.timestamp });
   });
   actors.forEach((a: ChatActor): void => {
     if (a.disabled || !a.homeDeviceId || rows.some((r: ChatListRow): boolean => r.kind === 'local' && r.id === a.externalId && r.deviceId === a.homeDeviceId)) return;

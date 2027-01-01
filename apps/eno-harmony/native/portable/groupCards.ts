@@ -89,3 +89,39 @@ export function chatTopicTitle(message: { threadRootId: string | null; origin?: 
   return message.threadRootId || message.origin === 'system' ? '' : normalizeBotGroupTopicTitle(message.title) ?? ''
 }
 export { isUnreadGroupMentionForSelf } from '../../../../packages/maker-shared/src/teammateStatus'
+
+import { parsePluginCatalogPage, parsePluginResolveResponse } from '../../../../packages/plugin-protocol/src/catalog'
+import { parsePublicPluginPresentation } from '../../../../packages/plugin-protocol/src/publicPresentation'
+import { publicGroupPlugin, marketPluginPreviews } from '../../../../packages/maker-shared/src/botGroupPluginShare'
+export { buildBotGroupPluginCard, readBotGroupPluginCard, groupPluginSharePath, groupPluginCaption } from '../../../../packages/maker-shared/src/botGroupPluginShare'
+export { groupPluginUrls, groupPluginPresentation } from '../../../../packages/maker-shared/src/botGroupPluginPreview'
+export function visiblePlugin(item: {scope:string,id:string}, id:string, scope:string) {
+  return item.scope === scope && (scope === 'public' || (scope === 'organization' && item.id === id))
+}
+function shareItem(item: {id:string,name:string,scope:string,description?:string|null}) {
+  return {pluginId:item.id, name:item.name, scope:item.scope, description:item.description ?? ''}
+}
+export function groupPluginPage(value:unknown,scope:string) {
+  const page=parsePluginCatalogPage(value)
+  if(scope==='organization' && page.organizationAccessError) throw Error(page.organizationAccessError.code)
+  return {items:page.plugins.filter(p=>p.scope===scope).map(shareItem),cursor:page.nextCursor ?? ''}
+}
+const marketReads = {public:marketPluginPreviews(), organization:marketPluginPreviews()}
+let shareOwner = {epoch:-1}
+export function batchGroupPlugin(epoch:number,scope:'public'|'organization',id:string,read:(body:string)=>Promise<unknown>) {
+  if(shareOwner.epoch!==epoch) shareOwner={epoch}
+  return marketReads[scope](shareOwner,id,async ids=>{
+    const targets=ids.map((pluginId,i)=>({key:String(i),pluginId}))
+    const page=parsePluginResolveResponse(await read(JSON.stringify({targets})),targets)
+    if(scope==='organization' && page.organizationAccessError) throw Error(page.organizationAccessError.code)
+    return page.results.flatMap(row=>{
+      const pluginId=targets[Number(row.key)]?.pluginId
+      if(!pluginId || row.status!=='available' || !visiblePlugin(row.plugin,pluginId,scope)) return []
+      return [{...shareItem(row.plugin),pluginId}]
+    })
+  })
+}
+export function groupPluginShareDetail(value:unknown,url:string) {
+  const item=publicGroupPlugin(value,url,parsePublicPluginPresentation)
+  return item ? {...item,scope:'public',description:item.description ?? ''} : null
+}

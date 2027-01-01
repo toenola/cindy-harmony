@@ -1,5 +1,5 @@
 import { ChatServerApi } from './ChatServerApi';
-import { ChatMember, ChatSnapshot, ChatMessage, ChatRoomPage, ChatHttpError, chatCursor, compareChatSequence, mergeChatMessages, putChatMessage,
+import { ChatReaction, ChatMember, ChatSnapshot, ChatMessage, ChatRoomPage, ChatHttpError, chatCursor, compareChatSequence, mergeChatMessages, putChatMessage,
   validateChatMessage, ChatDelta, ChatDeltaBatch } from './ChatModels';
 
 const CHAT_HISTORY_LIMIT = 4 * 1024 * 1024;
@@ -44,6 +44,25 @@ export class ChatHistory {
   }
   setReader(reader: () => string): void { this.reader = reader; }
   private check(): void { if (this.closed || !this.current()) throw new Error('OWNER_CHANGED'); }
+  private hydrateReactions(snapshot: ChatSnapshot, cached?: ChatMessage[]): void {
+    if (!Array.isArray(snapshot.reactions)) return;
+    const groups = new Map<string, ChatReaction[]>();
+    for (const row of snapshot.reactions) {
+      if (!row || typeof row.message_id !== 'string' || typeof row.emoji !== 'string'
+        || !Number.isFinite(row.count) || row.count <= 0) continue;
+      const entries = groups.get(row.message_id) ?? [];
+      entries.push({ emoji: row.emoji, count: row.count, me: !!row.me });
+      groups.set(row.message_id, entries);
+    }
+    const rows = new Map<string, ChatMessage>();
+    cached?.forEach((row: ChatMessage): void => { rows.set(row.id, row); });
+    for (const message of snapshot.messages) {
+      const current = rows.get(message.id);
+      message.reactions = current?.reactions ?? groups.get(message.id) ?? [];
+      if (current) current.reactions = message.reactions;
+    }
+  }
+
   private async restore(room: string): Promise<ChatHistoryState | null> {
     const held = this.states.get(room) ?? this.unsaved.get(room);
     if (held) return held;
@@ -51,13 +70,14 @@ export class ChatHistory {
     const state = await this.disk.read(this.owner, room); this.check();
     const raced = this.states.get(room);
     if (raced || !state || removals !== this.removals) return raced ?? null;
+    this.hydrateReactions(state.snapshot, state.messages);
     this.states.set(room, state); this.stale.set(room, new Set(state.stale));
     return state;
   }
   private stage(state: ChatHistoryState): ChatHistoryState {
     const source = state.snapshot;
     const snapshot: ChatSnapshot = { room: source.room, members: source.members, messages: source.messages, cursor: source.cursor,
-      reads: source.reads, assistantComputers: source.assistantComputers };
+      reactions: source.reactions, reads: source.reads, assistantComputers: source.assistantComputers };
     return { version: state.version, generation: state.generation, snapshot, cursor: state.cursor, messages: state.messages,
       pages: state.pages.map((p: ChatCachedPage): ChatCachedPage => ({ thread: p.thread, before: p.before, ids: p.ids })),
       metadataDirty: state.metadataDirty, membersDirty: state.membersDirty, stale: state.stale };
@@ -118,7 +138,7 @@ export class ChatHistory {
     state.snapshot.cursor = state.cursor;
   }
   private async bootstrap(room: string): Promise<ChatHistoryState> {
-    const snapshot = await this.api.snapshot(room); this.check(); this.revised.delete(room); this.stale.set(room, new Set());
+    const snapshot = await this.api.snapshot(room); this.check(); this.hydrateReactions(snapshot); this.revised.delete(room); this.stale.set(room, new Set());
     const state: ChatHistoryState = { version: 1, generation: this.newId(), snapshot, cursor: snapshot.cursor,
       messages: snapshot.messages.slice(), pages: [], metadataDirty: false, membersDirty: false, stale: [] };
     this.verifiedAt.set(room, this.now()); this.commit(room, state); return state;
@@ -143,7 +163,7 @@ export class ChatHistory {
     }
   }
   private async verify(room: string, state: ChatHistoryState): Promise<ChatHistoryState> {
-    const snapshot = await this.api.snapshot(room); this.check();
+    const snapshot = await this.api.snapshot(room); this.check(); this.hydrateReactions(snapshot);
     if (state.membersDirty && !this.readerUnchanged(state, snapshot)) return this.bootstrap(room);
     const next = this.stage(state);
     next.messages = mergeChatMessages(next.messages, snapshot.messages); next.snapshot = snapshot;

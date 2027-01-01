@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { router } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppServices } from '../core/AppServices';
@@ -14,6 +15,10 @@ import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_SPACE_GROUP, UI_SP
 @Entry
 @Component
 struct ProviderShareInvitationPage {
+  pageTransition() {
+    stackPageTransition(true)
+  }
+
   @State private revision: number = 0;
   @State private copyNotice: string = '';
   private shown: boolean = false;

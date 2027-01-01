@@ -1,3 +1,4 @@
+import { stackPageTransition } from '../components/common/StackPageTransition';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from '../components/common/UiWindowPaneSheet';
 import { ManualKeyboardAvoidance } from '../components/common/ManualKeyboardAvoidance';
 import {
@@ -9,6 +10,8 @@ import { recordOrEmpty } from '../core/tasks/TaskModels';
 import { HomeGroupDirectory } from '../core/chat/HomeGroupDirectory';
 import { HomeGroupRow, HomeCompanionOrder, homeGroups, homeSearchNeedle, matchesHomeGroup, mergeHomeGroups, orderHomeCompanions } from '../core/chat/HomeGroupRows';
 import { DrawerCompanionRow } from '../components/companions/DrawerCompanionRow';
+import { HomeOpening } from './HomeOpening';
+import { HOME_OPEN_CONTENT_OPACITY } from '../components/common/UiSurfaceTokens';
 import { HomeGroupBadge } from '../components/companions/HomeGroupBadge';
 import { GLASS_RIM_WIDTH } from '../components/common/UiSurfaceTokens';
 import { coldStartup, STARTUP_PHASE, StartupSplash } from '../components/common/StartupSplash';
@@ -38,7 +41,7 @@ import { UiSplitHandle } from '../components/common/SplitHandle';
 import { DrawerSurface, surfaceSelectionFill, UiCardSurface } from '../components/common/UiSurfaceModifiers';
 import { homeConnectionNotice, HomeConnectionNotice } from '../core/device-link/HomeConnectionPresentation';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
-import { DRAWER_RIGHT_KEY, DRAWER_WIDTH_KEY, FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
+import { READING_SIZE_KEY, DEFAULT_READING_SIZE, readingFont, DRAWER_RIGHT_KEY, DRAWER_WIDTH_KEY, FRIENDLY_STATUS_KEY, readingStatusColor } from '../core/settings/ReadingAppearance';
 import { GlassListDivider } from '../components/common/GlassListDivider';
 import { UiListGroup, UiListRow } from '../components/common/UiList';
 import { generateTaskTitle, taskAllowsAiRename, taskTitleGenerationCanApply, taskTitleFailureKey } from '../core/tasks/TaskTitleGeneration';
@@ -131,7 +134,7 @@ import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
 import { InboxAutomationFacts } from '../core/scheduler/automationPortable';
 import { AutomationReadStore } from '../core/scheduler/AutomationReadStore';
 import {
-  homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxAutoRunWakeAt, inboxSections, InboxSignals,
+  groupAssistantKeys, homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxAutoRunWakeAt, inboxSections, InboxSignals,
   homeProjectChoices, homeTitleOnly, movePin, orderedPins, snoozeUntil, toggleHomeOption
 } from './HomeTaskProjection';
 import { TaskListPreferences, scopedHomeFilters } from '../core/tasks/TaskListPreferenceStore';
@@ -273,6 +276,9 @@ interface ProjectExpansionBinding {
 @Entry
 @Component
 struct TaskListPage {
+  @State private openingKey: string = '';
+  private opening: HomeOpening = new HomeOpening((key: string): void => { this.openingKey = key; });
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   private coldSplashHandoff(): boolean {
     const params = router.getParams() as Record<string, Object> | undefined;
     return params?.['coldSplash'] === true;
@@ -282,6 +288,7 @@ struct TaskListPage {
     if (this.coldSplashHandoff()) {
       PageTransitionEnter({ type: RouteType.Push, duration: 0 }).opacity(1)
     }
+    stackPageTransition(false)
   }
 
   @StorageProp(DRAWER_RIGHT_KEY) private drawerRight: boolean = false;
@@ -414,6 +421,7 @@ struct TaskListPage {
     (device: string, channel: string, args: Object[]): Promise<Object | undefined> => AppServices.instance.invokeOwnedModule(device, channel, args),
     (rows: HomeGroupRow[], persist: boolean): void => {
       this.hostedGroups = rows;
+      this.groupTasks = groupAssistantKeys(this.entries, rows, this.partnerClaimedTasks);
       this.refreshGroupMap();
       if (persist) AppServices.instance.homeGroupSnapshot.save(this.groupCacheScope, rows);
     });
@@ -424,6 +432,7 @@ struct TaskListPage {
   @State private partnerDone: string[] = [];
   private acknowledgedDone: string[] = [];
   @State private partnerAlerts: string[] = [];
+  @State private groupTasks: Set<string> = new Set();
   private partnerClaimedTasks: Set<string> = new Set();
   private orcaProjection: OrcaQuestionProjection = new OrcaQuestionProjection();
   private orcaProjectionEntries?: TaskListEntry[];
@@ -705,6 +714,7 @@ struct TaskListPage {
         && this.groupHosts().includes(_device)) void this.groupDirectory.changedOnHost(_device, AppConfig.locale);
       if (channel === 'app-network-unavailable') this.networkUnavailable = payload === true;
       if (channel !== 'app-foreground') return;
+      if (payload !== true) this.opening.clear();
       if (payload === true) this.now = Date.now();
       else this.groupDirectory.reconcile([], AppConfig.locale);
       this.configureInbox();
@@ -736,6 +746,7 @@ struct TaskListPage {
   onPageShow(): void {
     this.updateKeyboardAvoidance();
     this.routeVisit++;
+    this.opening.clear();
     this.tryOpenPendingDeepLink();
     this.now = Date.now();
     this.scheduleErrorExpiry();
@@ -770,6 +781,7 @@ struct TaskListPage {
   }
 
   aboutToDisappear(): void {
+    this.opening.clear();
     this.draftHost.clear();
     AppServices.instance.tasks.retainedDetailKey = '';
     this.offlineInbox.configure('', false, []);
@@ -864,12 +876,29 @@ struct TaskListPage {
     return true;
   }
 
+  private selectionOwner: string = '';
+
+  private reconcileDeviceSelection(directory?: Set<string>): void {
+    const app = AppServices.instance;
+    const owner = RelayRoute.instance.cacheScope(app.auth.cacheAccountId);
+    const changed = this.selectionOwner !== owner;
+    this.selectionOwner = owner;
+    if (!this.selectedDeviceId || (!changed && !app.tasks.removedDevices.has(this.selectedDeviceId)
+      && (!directory || directory.has(this.selectedDeviceId)))) return;
+    this.selectedDeviceId = '';
+    this.selectedDeviceNameHint = '';
+    this.persistPreferences();
+  }
+
   private hydratePreferences(): void {
     if (this.preferencesHydrated) return;
     this.preferencesHydrated = true;
     const prefs = AppServices.instance.taskListPreferences.read();
-    if (this.selectedDeviceId.length === 0) this.selectedDeviceId = prefs.selectedDeviceId;
-    this.selectedDeviceNameHint = prefs.selectedDeviceName;
+    this.selectionOwner = RelayRoute.instance.cacheScope(AppServices.instance.auth.cacheAccountId);
+    if (!this.selectedDeviceId && prefs.selectionOwner === this.selectionOwner) {
+      this.selectedDeviceId = prefs.selectedDeviceId;
+      this.selectedDeviceNameHint = prefs.selectedDeviceName;
+    }
     this.sortMode = prefs.sortMode as TaskListSortMode;
     this.searchQuery = prefs.searchQuery;
     this.searchOpen = prefs.searchQuery.length > 0;
@@ -890,6 +919,7 @@ struct TaskListPage {
   private persistPreferences(): void {
     if (!this.preferencesHydrated) return;
     const prefs = new TaskListPreferences();
+    prefs.selectionOwner = this.selectionOwner;
     prefs.selectedDeviceId = this.selectedDeviceId;
     prefs.selectedDeviceName = this.selectedDeviceLabel();
     prefs.sortMode = this.sortMode;
@@ -941,6 +971,7 @@ struct TaskListPage {
       this.updateTeammateProjection(true);
       return;
     }
+    this.reconcileDeviceSelection(AppServices.instance.tasks.confirmedDirectory);
     const devices = AppServices.instance.tasks.deviceList;
     this.reconcileTeammateDevices(devices);
     const next: TaskListEntry[] = [];
@@ -1457,6 +1488,7 @@ struct TaskListPage {
   }
 
   private setDrawer(open: boolean, byBack: boolean = false): void {
+    if (open) this.opening.clear();
     this.openedByBack = open && byBack;
     this.drawerResizing = false;
     this.drawerGripShown = false;
@@ -3431,7 +3463,7 @@ struct TaskListPage {
       Row() {
         Row({ space: UI_SPACE_INLINE }) {
           AccountAvatar({ name: this.drawerName() }).width(DRAWER_AVATAR).height(DRAWER_AVATAR).flexShrink(0)
-          Text(this.drawerName()).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          Text(this.drawerName()).fontSize(readingFont(UI_FONT_BODY, this.readingSize)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         }.layoutWeight(1).height(UI_TOUCH_TARGET_MIN).focusable(true).onClick(() => {
           this.openSettings();
@@ -3818,6 +3850,7 @@ struct TaskListPage {
     this.partnerDone = done;
     this.partnerAlerts = alerts;
     this.partnerClaimedTasks = claimed;
+    this.groupTasks = groupAssistantKeys(this.entries, this.hostedGroups, claimed);
     this.partnerTaskGroups = groups;
   }
 
@@ -3849,7 +3882,7 @@ struct TaskListPage {
   }
 
   private teammateRunning(row: TeammateRosterEntry): boolean {
-    return this.teammateStatus(row) === 'running';
+    return this.teammateOwnStatus(row) === 'running';
   }
 
   private teammateKey(row: TeammateRosterEntry): string {
@@ -4100,14 +4133,14 @@ struct TaskListPage {
       Button() {
         Row({ space: 6 }) {
           Text(this.selectedDeviceLabel())
-            .fontSize(UI_FONT_TITLE_S)
+            .fontSize(readingFont(UI_FONT_TITLE_S, this.readingSize))
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1)
           SymbolGlyph($r('sys.symbol.chevron_down'))
-            .fontSize(UI_FONT_CAPTION)
+            .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
             .fontColor([$r('app.color.text_secondary')])
         }
         .width('100%').justifyContent(FlexAlign.Start)
@@ -4266,7 +4299,7 @@ struct TaskListPage {
    * （新建伙伴 / 新建群聊 / 加入群聊）。新建伙伴可选的电脑与新建群聊同一口径（在线且可控制）；
    * 不支持新建伙伴的旧版电脑由表单里的提示说明。
    */
-  private teammateStatus(row: TeammateRosterEntry): TaskRightStatusKind {
+  private teammateOwnStatus(row: TeammateRosterEntry): TaskRightStatusKind {
     let base: TaskRightStatusKind = 'time';
     if (this.teammateAvatarOnline(row)) {
       const starting = AppServices.instance.tasks.isSessionStarting(row.session.id, row.deviceId);
@@ -4275,7 +4308,11 @@ struct TaskListPage {
         AppServices.instance.interactions.getPending(row.session.id, row.deviceId).length,
         starting || activity?.phase === 'running' || row.running || AppServices.instance.messages.isSessionRunning(row.session.id, row.deviceId));
     }
-    return aggregatePartnerTaskStatus(base, (this.partnerTaskGroups.get(homeTeammateKey(row)) ?? [])
+    return base;
+  }
+
+  private teammateStatus(row: TeammateRosterEntry): TaskRightStatusKind {
+    return aggregatePartnerTaskStatus(this.teammateOwnStatus(row), (this.partnerTaskGroups.get(homeTeammateKey(row)) ?? [])
       .map((entry: TaskListEntry): TaskRightStatusKind => this.partnerTaskStatusKind(entry)));
   }
 
@@ -4284,7 +4321,7 @@ struct TaskListPage {
     const kind = this.teammateStatus(row);
     const status = taskRightStatusLabelKey(kind === 'done' && !this.partnerDone.includes(this.teammateKey(row)) ? 'time' : kind);
     if (status) return ', ' + this.v12String(status);
-    if (row.replyAt > Math.max(0, row.readAt)) return ', ' + this.v12String('v138_unread');
+    if (row.unreadCount() > 0) return ', ' + this.v12String('v138_unread');
     return '';
   }
 
@@ -4293,7 +4330,7 @@ struct TaskListPage {
     ListItem() { this.teammateSectionHeader() }
     if (this.teammateCompact) {
       ListItem() {
-        CompanionStrip({
+        CompanionStrip({ opening: this.opening, openingKey: this.openingKey,
           onlineDeviceIds: this.connectionStatus === 'online' ? this.devices.filter((device: PresenceSnapshot): boolean =>
             device.online && device.remoteControlEnabled).map((device: PresenceSnapshot): string => device.deviceId) : [],
           offlineDeviceIds: this.teammateOfflineDeviceIds(),
@@ -4336,14 +4373,14 @@ struct TaskListPage {
     Row({ space: 8 }) {
       SymbolGlyph($r('sys.symbol.person_2')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')]).width(UI_ICON_SIZE_STANDARD)
       Text($r('app.string.v165_partners_and_groups'))
-        .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        .fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
         .accessibilityDescription(this.v12String(this.teammateCompact ? 'home_companion_expand' : 'home_companion_compact'))
         .onClick(() => this.toggleTeammateView())
       this.teammateAddMenu()
       Row({ space: UI_SPACE_INLINE }) {
-        Text(String(this.companionGroupKeys().length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
+        Text(String(this.companionGroupKeys().length)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_tertiary'))
         SymbolGlyph(this.teammateCompact ? $r('sys.symbol.chevron_forward') : $r('sys.symbol.chevron_down'))
           .fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.text_secondary')])
       }.constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, minHeight: UI_TOUCH_TARGET_MIN })
@@ -4371,7 +4408,7 @@ struct TaskListPage {
       this.teammateIdentityRow({ row: $$.row })
       if (this.threadsAvailable($$.row) && this.openThreadKeys.includes(this.teammateKey($$.row))) {
         CompanionThreadList({ deviceId: $$.row.deviceId, botId: $$.row.id, rootSessionId: $$.row.session.id, now: this.now,
-          refreshKey: [this.threadRefresh, $$.row.replyAt, $$.row.preview].join(':'),
+          refreshKey: [this.threadRefresh, $$.row.topicUnreadCount, $$.row.replyAt, $$.row.preview].join(':'),
           onOpen: (session: RemoteSession, thread: CompanionThread): void => this.openCompanionThread($$.row, session, thread) })
           .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
           .transition(uiRevealTransition())
@@ -4381,7 +4418,7 @@ struct TaskListPage {
 
   @Builder
   teammateIdentityRow($$: DrawerTeammateBinding) {
-    DrawerCompanionRow({ title: $$.row.name, deviceLabel: this.companionDeviceLabel($$.row.deviceId),
+    DrawerCompanionRow({ opening: this.opening, openingKey: this.openingKey, rowKey: this.teammateKey($$.row), title: $$.row.name, deviceLabel: this.companionDeviceLabel($$.row.deviceId),
       preview: this.teammateRunning($$.row) ? $r('app.string.teammate_activity_running') : $$.row.preview,
       pinned: this.pinnedTeammates.includes(this.teammateKey($$.row)),
       selected: this.chatDetailRequest === null && this.selectedSessionDeviceId === $$.row.deviceId && this.selectedSessionId === $$.row.session.id,
@@ -4403,7 +4440,7 @@ struct TaskListPage {
 
   @Builder
   drawerGroupRow($$: DrawerGroupBinding) {
-    DrawerCompanionRow({ title: $$.row.title, deviceLabel: $$.row.deviceId ? this.companionDeviceLabel($$.row.deviceId) : '',
+    DrawerCompanionRow({ opening: this.opening, openingKey: this.openingKey, rowKey: $$.row.key(), title: $$.row.title, deviceLabel: $$.row.deviceId ? this.companionDeviceLabel($$.row.deviceId) : '',
       preview: $$.row.previewUnavailable ? $r('app.string.v165_group_preview_unavailable') :
         ($$.row.preview || ($$.row.deviceId || $$.row.preview === '' ? $r('app.string.v165_group_no_messages') : '')),
       pinned: this.pinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0,
@@ -4699,7 +4736,7 @@ struct TaskListPage {
       Column({ space: 4 }) {
         Row({ space: 10 }) {
           Text(taskDisplayTitle(result.session))
-            .fontSize(UI_FONT_LIST_TITLE)
+            .fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize))
 
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
@@ -4709,14 +4746,14 @@ struct TaskListPage {
           if (this.searchTags(result).length) { TaskTagDots({ tags: this.searchTags(result) }) }
           if (taskRelativeTime(taskActivityAt(result.session), this.now).length > 0) {
             Text(taskRelativeTime(taskActivityAt(result.session), this.now))
-              .fontSize(UI_FONT_CAPTION)
+              .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
               .fontColor($r('app.color.text_tertiary'))
           }
         }
         .width('100%')
         if (taskPreviewText(result.contentPreview).length > 0) {
           Text(taskPreviewText(result.contentPreview))
-            .fontSize(UI_FONT_SECONDARY)
+            .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
 
             .fontColor($r('app.color.text_secondary'))
             .maxLines(1)
@@ -4724,7 +4761,7 @@ struct TaskListPage {
             .width('100%')
         }
         Text(this.taskSearchResultSubtitle(result))
-          .fontSize(UI_FONT_CAPTION)
+          .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
           .fontColor($r('app.color.text_tertiary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -4786,14 +4823,14 @@ struct TaskListPage {
         .width($$.stateKey ? UI_ICON_SIZE_STANDARD : undefined)
         .fontColor([$r('app.color.text_secondary')])
       Text($$.title)
-        .fontSize($$.stateKey ? UI_FONT_LIST_TITLE : UI_FONT_ACTION_SMALL)
+        .fontSize(readingFont($$.stateKey ? UI_FONT_LIST_TITLE : UI_FONT_ACTION_SMALL, this.readingSize))
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
       Text($$.count)
-        .fontSize(UI_FONT_SECONDARY)
+        .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
         .fontColor($r('app.color.text_tertiary'))
       this.projectFolderChevron($$.stateKey ?? '')
     }
@@ -4844,7 +4881,7 @@ struct TaskListPage {
       Column({ space: 4 }) {
         Row({ space: 10 }) {
           Text(taskDisplayTitle(entry.session))
-            .fontSize(UI_FONT_LIST_TITLE)
+            .fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize))
 
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
@@ -4880,7 +4917,7 @@ struct TaskListPage {
         if (!this.homeCompact(entry) && taskPreviewText(entry.session.preview).length > 0) {
           Row({ space: 10 }) {
             Text(taskPreviewText(entry.session.preview))
-              .fontSize(UI_FONT_SECONDARY)
+              .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
               .fontColor($r('app.color.text_secondary'))
               .maxLines(this.isPinnedCard(entry) ? 2 : 1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -4892,6 +4929,7 @@ struct TaskListPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+      .opacity(this.openingKey === entry.key ? HOME_OPEN_CONTENT_OPACITY : 1)
       if (!this.bulkMode) {
         UiIconButton({ glyph: $r('sys.symbol.ellipsis_circle'), label: this.v12String('v142_home_task_actions'),
           loading: this.titleGeneratingKey === entry.key,
@@ -4919,7 +4957,11 @@ struct TaskListPage {
       entry.session.pinnedAt && this.pinnedSort === 'manual' && !this.bulkMode ? undefined : LongPressGesture({ repeat: false })
         .onAction(() => this.beginBulkSelection(entry)),
     )
-    .onClick(() => this.openSession(entry))
+    .onTouch((event: TouchEvent) => { if (!this.bulkMode) this.opening.touch(entry.key, event.type); })
+    .onClick(() => {
+      if (this.bulkMode) this.openSession(entry);
+      else this.opening.open(this.getUIContext(), entry.key, (): void => this.openSession(entry));
+    })
   }
 
   private connected(entry: TaskListEntry): boolean {
@@ -5292,7 +5334,7 @@ struct TaskListPage {
       this.projectBadge($$.group.deviceId, this.projectNativeKey($$.group), 24)
       Column({ space: 2 }) {
         Text(AppServices.instance.taskProjectAliases.alias($$.group.deviceId, this.projectNativeKey($$.group)) || $$.group.title)
-          .fontSize(UI_FONT_LIST_TITLE)
+          .fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize))
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .maxLines(1)
@@ -5300,7 +5342,7 @@ struct TaskListPage {
           .width('100%')
         Text(this.projectMachineLabel($$.group).length > 0 ? `${this.projectMachineLabel($$.group)} · ${$$.group.entries.length}`
           : `${$$.group.entries.length}`)
-          .fontSize(UI_FONT_CAPTION)
+          .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
           .fontColor($r('app.color.text_secondary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5376,7 +5418,7 @@ struct TaskListPage {
         Text(this.projectFullyExpanded($$.stateKey)
           ? $r('app.string.v138_collapse')
           : $r('app.string.home_project_expand_more', $$.group.entries.length - PROJECT_INLINE_LIMIT))
-          .fontSize(UI_FONT_ACTION_SMALL)
+          .fontSize(readingFont(UI_FONT_ACTION_SMALL, this.readingSize))
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_secondary'))
           .layoutWeight(1)
@@ -5499,7 +5541,7 @@ struct TaskListPage {
       Column({ space: 8 }) {
         Row({ space: 8 }) {
           Text(`已选 ${this.selectedEntryKeys.length}`)
-            .fontSize(UI_FONT_SECONDARY)
+            .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
@@ -5689,7 +5731,7 @@ struct TaskListPage {
     const partner = this.creator(entry);
     const key = partner ? homeTeammateKey(partner) : this.partnerClaimedTasks.has(entry.key) ? 'claimed' : '';
     return homeMatches(entry, filters, this.now, key, this.taskRightStatusKind(entry, includeOrca),
-      AppServices.instance.isSharedTaskPeer(entry.deviceId));
+      AppServices.instance.isSharedTaskPeer(entry.deviceId), this.groupTasks.has(entry.key));
   }
 
   private inboxGroups(): InboxSection[] {
@@ -5864,6 +5906,8 @@ struct TaskListPage {
         GlassListDivider()
         this.homeSwitch('hide:im', this.v12String('v160_home_hide_im'))
         GlassListDivider()
+        this.homeSwitch('hide:group', this.v12String('v171_groupChat'))
+        GlassListDivider()
         this.homeSwitch('hide:created', this.v12String('v160_home_hide_created'))
       }
       UiListGroup({ heading: $r('app.string.v160_home_time') }) {
@@ -5963,13 +6007,13 @@ struct TaskListPage {
   @Builder
   inboxHeader(section: InboxSection) {
     Row({ space: 8 }) {
-      Text(this.v12String('v160_home_' + section.id)).fontSize(UI_FONT_ACTION_SMALL)
+      Text(this.v12String('v160_home_' + section.id)).fontSize(readingFont(UI_FONT_ACTION_SMALL, this.readingSize))
         .fontColor($r('app.color.text_primary')).layoutWeight(1)
       if (section.id === 'working' && this.inboxClosed.includes(section.id)) {
-        Text(this.workingProjects(section)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+        Text(this.workingProjects(section)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '55%' })
       }
-      Text(String(section.rows.length)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_tertiary'))
+      Text(String(section.rows.length)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_tertiary'))
       this.inboxChevron(section.id)
     }.width('100%').height(44).padding({ left: LIST_INSET, right: LIST_INSET }).clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick((): void => {

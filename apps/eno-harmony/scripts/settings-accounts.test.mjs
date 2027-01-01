@@ -359,7 +359,7 @@ test('returning to the resident home runs a launcher quick action once', async (
     '}\nclass Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant', 'acceptUsageCardWant']) + '}';
   const { Home, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', '$r',
     stripTypeScriptTypes(source) + ';return { Home, Ability }')({ instance: services }, router, () => false, key => key);
-  const home = Object.assign(new Home(), {
+  const home = Object.assign(new Home(), { opening:{clear(){}},
     pageActive: true, routeVisit: 0, updateKeyboardAvoidance() {}, selectedDeviceId: '', tryOpenUsageCard() {}, scheduleErrorExpiry() {}, adoptSplitRouteSelection() {}, configureInbox() {},
     openNewSession: device => launched.push(device),
   });

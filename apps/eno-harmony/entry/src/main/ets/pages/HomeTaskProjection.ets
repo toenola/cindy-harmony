@@ -1,3 +1,4 @@
+import { HomeGroupRow } from '../core/chat/HomeGroupRows';
 import { RemoteSession, readNum, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
 import { TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, taskVisibleInTaskList } from './TaskListPresentation';
@@ -53,12 +54,44 @@ export function toggleHomeOption(filters: string[], key: string): string[] {
   return next.concat([key]);
 }
 
-export function homeMatches(entry: TaskListEntry, filters: string[], now: number, partner: string, status: string, shared: boolean = false): boolean {
+function qualifiedGroupKey(id: string, device: string): string {
+  const split = id.indexOf('::');
+  return split > 0 && split + 2 < id.length ? id.slice(0, split) + ':' + id.slice(split + 2) : device + ':' + id;
+}
+
+export function groupAssistantKeys(entries: TaskListEntry[], groups: HomeGroupRow[], partners: Set<string>): Set<string> {
+  const keys = new Set<string>();
+  if (!groups.length) return keys;
+  const ids = new Set<string>();
+  for (const group of groups) {
+    ids.add(group.id);
+    for (const ref of group.assistantSessions) keys.add(qualifiedGroupKey(ref, group.deviceId));
+  }
+  const candidates = entries.filter((entry: TaskListEntry): boolean => !partners.has(entry.key));
+  for (const entry of candidates) {
+    if (ids.has(entry.session.originGroupId)) keys.add(entry.key);
+  }
+  for (let hop = 0; hop < 3; hop++) {
+    const size = keys.size;
+    for (const entry of candidates) {
+      const origin = entry.session.createdBySession;
+      if (!origin?.sessionId || keys.has(entry.key)) continue;
+      if (keys.has(qualifiedGroupKey(origin.sessionId, origin.deviceId || entry.deviceId)) ||
+        keys.has(entry.deviceId + ':' + origin.sessionId)) keys.add(entry.key);
+    }
+    if (keys.size === size) break;
+  }
+  return keys;
+}
+
+export function homeMatches(entry: TaskListEntry, filters: string[], now: number, partner: string, status: string, shared: boolean = false, groupAssistant: boolean = false): boolean {
   if (!filters.length) return true;
   const s = entry.session;
   const bot = s.source === 'bot';
   if (filters.includes('hide:automation') && (taskIsAutomation(s) || (bot && s.companionRole === 'routine'))) return false;
   if (filters.includes('hide:im') && (s.imChannel.trim() || IM_SOURCES.includes(s.source) || (bot && s.companionRole === 'channel'))) return false;
+  if (filters.includes('hide:group') && !shared && (groupAssistant || s.originGroupId || s.namedGroupOrigin ||
+    (bot && s.companionRole === 'group'))) return false;
   if (filters.includes('hide:created') && s.createdBySession && status !== 'waiting' && status !== 'error') return false;
   if (filters.includes('partner:none')) {
     if (!shared && (partner || s.taskTeammateId || s.companionId || s.createdBySession?.botId || s.groupSourced)) return false;

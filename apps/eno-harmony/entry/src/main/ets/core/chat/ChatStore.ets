@@ -582,11 +582,25 @@ export class ChatStore {
       exact.content.unshift(chatQuoteBlock(source));
     }
     if (this.capability('independentReplies') && snapshot.room.kind !== 'direct') exact.independentReplies = true;
+    await this.enqueueChat(room, exact, g, onEnqueued);
+  }
+
+  async sharePlugin(room: string, body: ChatSendBody): Promise<void> {
+    if (!this.me || this.pending.length >= 100) throw new Error('CHAT_NOT_READY');
+    const g = this.generation;
+    const snapshot = await this.api.snapshot(room);
+    if (!this.current(g) || snapshot.room.kind !== 'group') throw new Error('CHAT_TARGET_CHANGED');
+    this.assertSend(snapshot);
+    if (this.pending.some((p: ChatPending): boolean => p.body.operationId === body.operationId)) throw new Error('CHAT_OPERATION_EXISTS');
+    await chatSendActivity.track(this.enqueueChat(room, body, g, null));
+  }
+
+  private async enqueueChat(room: string, exact: ChatSendBody, g: number, onEnqueued: (() => void) | null): Promise<void> {
     const pending: ChatPending = { owner: this.owner, roomId: room, body: exact, state: 'queued', error: '' };
-    this.enqueuing.add(body.operationId); this.pending.push(pending); this.notify();
+    this.enqueuing.add(exact.operationId); this.pending.push(pending); this.notify();
     try { await this.persist(); }
     catch (e) { this.pending = this.pending.filter((p: ChatPending): boolean => p !== pending); this.notify(); throw e instanceof Error ? e : new Error(chatError(e)); }
-    finally { this.enqueuing.delete(body.operationId); }
+    finally { this.enqueuing.delete(exact.operationId); }
     onEnqueued?.();
     if (this.current(g)) await this.deliver(pending);
   }

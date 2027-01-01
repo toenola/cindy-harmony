@@ -75,7 +75,7 @@ export default class EntryAbility extends UIAbility {
       }
       router.replaceUrl({ url: services.auth.isLoggedIn
         ? (services.hasPendingRelayLink() ? 'pages/SettingsPage' : 'pages/TaskListPage')
-        : 'pages/LoginPage' });
+        : 'pages/LoginPage', params: { replacing: true } });
     }
   }
 

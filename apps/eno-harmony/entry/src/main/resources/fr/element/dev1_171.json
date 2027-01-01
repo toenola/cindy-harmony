@@ -439,6 +439,62 @@
     {
       "name": "v171_workerReports",
       "value": "Rapports des Workers · Une ligne"
+    },
+    {
+      "name": "v171_groupChat",
+      "value": "Tâches des discussions de groupe"
+    },
+    {
+      "name": "v171_folderUnconfirmed",
+      "value": "État du dossier à confirmer"
+    },
+    {
+      "name": "v171_pluginNotFound",
+      "value": "Ce plugin n'est plus disponible. Actualisez le marketplace et réessayez."
+    },
+    {
+      "name": "v171_pluginTitle",
+      "value": "Plugins"
+    },
+    {
+      "name": "v171_sendPlugin",
+      "value": "Envoyer un plugin"
+    },
+    {
+      "name": "v171_searchPlugins",
+      "value": "Rechercher des plugins publics"
+    },
+    {
+      "name": "v171_noPlugins",
+      "value": "Aucun plugin trouvé"
+    },
+    {
+      "name": "v171_morePlugins",
+      "value": "Plus de plugins"
+    },
+    {
+      "name": "v171_publicPlugins",
+      "value": "Plugins publics"
+    },
+    {
+      "name": "v171_organizationPlugins",
+      "value": "Plugins de l’organisation"
+    },
+    {
+      "name": "v171_searchOrganizationPlugins",
+      "value": "Rechercher des plugins de l’organisation"
+    },
+    {
+      "name": "v171_organizationPluginDenied",
+      "value": "Plugin de l’organisation · Accès refusé"
+    },
+    {
+      "name": "v171_pluginDetails",
+      "value": "Voir les détails"
+    },
+    {
+      "name": "v171_removePlugin",
+      "value": "Retirer le plugin"
     }
   ]
 }

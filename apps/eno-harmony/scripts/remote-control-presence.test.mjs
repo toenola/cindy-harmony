@@ -1418,7 +1418,7 @@ for(const version of ['unknown',undefined])for(const action of ['stop','flash'])
 
 function paneStores() {
   const {MessageStore,InteractionStore,parseMessage,parseHistoryProjection}=build(['core/tasks/ModelSpeed','core/tasks/TaskModels','core/messages/RemoteReadRetries',
-    'core/messages/HistoryWorkPresentation','core/messages/HistoryViewAdapter','core/messages/ToolPresentationHints','core/messages/MessageRetentionPolicy','core/messages/GenerationStatus','core/interactions/InteractionStore','core/messages/MessageStore'].map(path=>clean(read(path))).join('\n'),{
+    'core/messages/HistoryWindowCoverage','core/messages/HistoryWorkPresentation','core/messages/HistoryViewAdapter','core/messages/ToolPresentationHints','core/messages/MessageRetentionPolicy','core/messages/GenerationStatus','core/interactions/InteractionStore','core/messages/MessageStore'].map(path=>clean(read(path))).join('\n'),{
     SnapshotReadPool:class {},HostTurnTracker:class {},
     sessionTopic:id=>'session:'+id,hilog:{info(){},debug(){},warn(){}},invokePhysicalPeerId:x=>x,
   },'MessageStore,InteractionStore,parseMessage,parseHistoryProjection')
@@ -1599,4 +1599,39 @@ test('opening the selected workspace task and returning leaves its pane subscrib
   assert.equal(messages.getMessages('task','pc')[0].id,'next')
   assert.deepEqual(calls,['subscribe'])
   await close('pane')
+})
+test('offline edit and deletion keep the live session subscribed and allow the second queue projection to settle',async t=>{
+  const run=await reviewedQueue('not-received')
+  const {messages,calls,disconnect}=paneStores()
+  const device='a',sessionId='a-session'
+  const rows=()=>run.queue.getBubbles(sessionId,device)
+  const healed=[]
+  messages.healSessionHistory=async(d,id)=>{healed.push([d,id])}
+  await messages.openSession(device,sessionId,'pane')
+  run.queue.activateSession(device,sessionId,'pane')
+  t.after(async()=>{run.queue.clearAll();await messages.closeSession(sessionId,device,'pane')})
+  disconnect()
+  messages.invalidateOwnerLiveTailTrust()
+  run.offline()
+  for(const id of ['first','second','third'])await run.queue.enqueueText(device,run.session,id,[],id)
+  const lease=new QueueEditLease('lease')
+  await run.queue.setEditLock(device,sessionId,'first',true,lease)
+  await run.queue.updateDocument(device,sessionId,'first',Object.assign(new SerializedComposerDocument(),{text:'edited'}),[],[])
+  await run.queue.setEditLock(device,sessionId,'first',false,lease)
+  await run.queue.confirmPendingDeletion(run.queue.describePendingDeletion(device,sessionId,'second'),()=>true)
+  messages.resubscribeAll(true)
+  await run.recover()
+  assert.deepEqual(run.sentText,['edited','third'])
+  assert.deepEqual(calls,['subscribe','subscribe'])
+  assert.deepEqual(healed,[[device,sessionId]])
+  const confirmed=new Set()
+  for(const id of run.sent){
+    const pendingQueue=id==='first'?[queuedRow({clientId:'third',text:'third'})]:[]
+    run.queue.handleProjectionPush({sessionId,pendingQueue},device)
+    confirmed.add(id)
+    run.queue.setDeliveredClientIds(sessionId,confirmed,device)
+    messages.handleSessionPush(device,'local-db:messages:created',{sessionId,message:{id,sessionId,role:'assistant',content:{text:id},createdAt:1000+confirmed.size}})
+  }
+  assert.deepEqual(messages.getMessages(sessionId,device).map(row=>row.id),['first','third'])
+  assert.deepEqual(rows(),[])
 })

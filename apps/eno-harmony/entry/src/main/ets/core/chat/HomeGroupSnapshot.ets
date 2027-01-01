@@ -9,7 +9,7 @@ const GROUP_LIMIT = 200;
 
 interface SnapshotMember { id: string; name: string }
 interface SnapshotGroup {
-  id: string; deviceId: string; title: string; picture: string; timestamp: number; unread: number; members: SnapshotMember[];
+  id: string; deviceId: string; title: string; picture: string; timestamp: number; unread: number; assistantSessions?: string[]; members: SnapshotMember[];
 }
 interface Snapshot { scope: string; groups: SnapshotGroup[] }
 
@@ -38,6 +38,7 @@ export class HomeGroupSnapshot {
         row.picture = group.picture;
         row.timestamp = group.timestamp;
         row.unread = group.unread;
+        row.assistantSessions = group.assistantSessions ?? [];
         row.members = group.members.map((member: SnapshotMember): TeammateRosterEntry => {
           const entry = new TeammateRosterEntry();
           entry.id = member.id;
@@ -57,7 +58,7 @@ export class HomeGroupSnapshot {
     const groups = rows.slice().sort((a: HomeGroupRow, b: HomeGroupRow): number => b.timestamp - a.timestamp)
       .slice(0, GROUP_LIMIT).map((row: HomeGroupRow): SnapshotGroup => ({
         id: row.id, deviceId: row.deviceId, title: row.title.slice(0, 512), picture: row.picture.includes('?') ? '' : row.picture.slice(0, 2048),
-        timestamp: row.timestamp, unread: row.unread, members: row.members.slice(0, 16).map((member: TeammateRosterEntry): SnapshotMember =>
+        timestamp: row.timestamp, unread: row.unread, assistantSessions: row.assistantSessions, members: row.members.slice(0, 16).map((member: TeammateRosterEntry): SnapshotMember =>
           ({ id: member.id, name: member.name.slice(0, 160) })),
       }));
     const snapshot: Snapshot = { scope: scope, groups: groups };

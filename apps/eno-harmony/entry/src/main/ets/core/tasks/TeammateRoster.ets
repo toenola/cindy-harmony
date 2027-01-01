@@ -1,3 +1,4 @@
+import { PendingHostReads } from '../chat/ChatResourceStore';
 import { CompanionProfileData, companionProfileClient, loadCompanionProfile } from './CompanionProfile';
 import { CompanionTopic } from './CompanionTopic';
 import { DlClient, DlError, DlInvokeOptions } from '../device-link/DlClient';
@@ -23,6 +24,14 @@ export class TeammateRosterEntry {
   timestamp: number = 0;
   replyAt: number = 0;
   readAt: number = -1;
+  mainUnreadCount: number = -1;
+  topicUnreadCount: number = 0;
+
+  unreadCount(): number {
+    if (this.replyAt <= Math.max(0, this.readAt)) return this.topicUnreadCount;
+    return this.topicUnreadCount + (this.mainUnreadCount < 0 || (!this.mainUnreadCount && this.readAt <= 0) ? 1 : this.mainUnreadCount);
+  }
+
   followingSessionRefs: string[] = [];
 }
 
@@ -80,6 +89,16 @@ export function parseTeammateRoster(value: Object | undefined, device: string): 
     entry.running = phase !== 'needs-interaction' && phase !== 'error'
       && (phase === 'running' || Object.keys(readObj(display, 'generation')).length > 0);
     entry.timestamp = readNum(display, 'timestamp', 0);
+    const main = readNum(display, 'unreadCount', -1);
+    if (Number.isSafeInteger(main) && main >= 0) entry.mainUnreadCount = main;
+    const count = readNum(display, 'topicUnreadCount', 0);
+    if (Number.isSafeInteger(count) && count > 0) entry.topicUnreadCount = count;
+    const topicPreview = readStr(display, 'topicPreview');
+    const topicTimestamp = readNum(display, 'topicTimestamp', 0);
+    if (topicPreview && topicTimestamp) {
+      entry.preview = topicPreview;
+      entry.timestamp = topicTimestamp;
+    }
     entry.replyAt = readNum(display, 'lastReplyAt', 0);
     entry.readAt = readNum(display, 'lastReadAt', -1);
     result.push(entry);
@@ -99,7 +118,13 @@ export class TeammateRoster {
   private topics = new Map<string, CompanionTopic>();
   private localReadAt: Map<string, number> = new Map();
 
-  constructor(client: DlClient, openLink: (device: string) => Promise<void>) {
+  private receipts?: PendingHostReads;
+  private owner: () => string;
+
+  constructor(client: DlClient, openLink: (device: string) => Promise<void>, receipts?: PendingHostReads,
+    owner: () => string = (): string => '') {
+    this.receipts = receipts;
+    this.owner = owner;
     this.client = client;
     this.openLink = openLink;
   }
@@ -232,7 +257,30 @@ export class TeammateRoster {
   async topicIndex(device: string, bot: string, canonical: string): Promise<CompanionTopic[] | undefined> {
     const revision = this.revision;
     await this.openLink(device);
-    return await this.readTopics(device, bot, canonical, revision);
+    const topics = await this.readTopics(device, bot, canonical, revision);
+    if (!topics?.length) return topics;
+    const ids = topics.map((t: CompanionTopic): string => t.sessionId).sort();
+    const data = await this.call(device, 'local-db:sessions:get-many', [ids], revision);
+    const byId = new Map<string, CompanionTopic>();
+    topics.forEach((t: CompanionTopic): void => { byId.set(t.sessionId, t); });
+    for (const value of data as Object[]) {
+      const row = recordOrEmpty(value);
+      const topic = byId.get(readStr(row, 'id'));
+      if (!topic || row['source'] !== 'bot' || row['status'] !== 'active') continue;
+      topic.title = readStr(row, 'title');
+      topic.pinnedAt = readStr(row, 'pinnedAt');
+    }
+    return topics.sort((a: CompanionTopic, b: CompanionTopic): number =>
+      (Date.parse(b.pinnedAt ?? '') || 0) - (Date.parse(a.pinnedAt ?? '') || 0) ||
+      Number(!!b.unreadCount) - Number(!!a.unreadCount) || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0));
+  }
+
+  async patchTopic(device: string, session: string, patch: Record<string, Object | null>): Promise<void> {
+    const revision = this.revision;
+    await this.openLink(device);
+    await this.call(device, 'local-db:sessions:patch-meta', [session, patch], revision);
+    const change: Record<string, Object> = { 'collectionId': 'teammates' };
+    this.changed(device, change);
   }
 
   private async readTopics(device: string, bot: string, canonical: string, revision: number): Promise<CompanionTopic[] | undefined> {
@@ -244,7 +292,8 @@ export class TeammateRoster {
       const root = readObj(session, 'threadRoot');
       if (session['role'] !== 'thread' || session['status'] !== 'active' || !root['rootSessionId'] || !root['rootClientId']) continue;
       topics.push({ botId: bot, sessionId: readStr(session, 'id'), rootSessionId: readStr(root, 'rootSessionId'),
-        rootClientId: readStr(root, 'rootClientId') });
+        rootClientId: readStr(root, 'rootClientId'), unreadCount: readNum(session, 'unreadCount', 0),
+        lastMessageAt: readNum(session, 'lastMessageAt', 0) });
     }
     return topics;
   }
@@ -295,6 +344,45 @@ export class TeammateRoster {
     this.changed(row.deviceId, request);
   }
 
+  async readTopic(device: string, session: string, at: number): Promise<void> {
+    const topic = this.topic(device, session);
+    if (!topic || !(at > 0)) return;
+    const main = this.entriesByDevice.get(device)?.find((row: TeammateRosterEntry): boolean => row.id === topic.botId);
+    if (main && main.readAt < 0) return;
+    const key = JSON.stringify([device, topic.botId, session]);
+    if ((this.localReadAt.get(key) ?? 0) >= at) return;
+    this.localReadAt.set(key, at);
+    const request = this.request();
+    request['resourceRef'] = this.resourceRef(topic.botId);
+    request['actionId'] = 'read';
+    const input: Record<string, Object> = { 'at': at, 'threadSessionId': session };
+    request['input'] = input;
+    await this.writeRead(device, key, at, request);
+  }
+
+  private async writeRead(device: string, key: string, at: number, request: Record<string, Object>): Promise<void> {
+    const owner = this.owner();
+    const revision = this.revision;
+    if (owner) await this.receipts?.update(owner, device, key, at, request);
+    if (revision !== this.revision || owner !== this.owner()) return;
+    try {
+      await this.invoke(device, 'maker:remote-resources:invoke', request);
+    } catch (error) {
+      if (!owner || !this.receipts) throw error as Error;
+      return;
+    }
+    if (owner) await this.receipts?.update(owner, device, key, at);
+  }
+
+  async replayReads(device: string): Promise<void> {
+    const owner = this.owner();
+    if (!owner) return;
+    await this.receipts?.replay(owner, device, (_key: string, request: Record<string, Object>): Promise<Object | undefined> =>
+      this.invoke(device, 'maker:remote-resources:invoke', request, (): void => {
+        if (this.owner() !== owner) throw new Error('OWNER_CHANGED');
+      }));
+  }
+
   async markRead(row: TeammateRosterEntry): Promise<void> {
     if (row.replyAt <= 0 || row.replyAt <= row.readAt) return;
     const request = this.request();
@@ -304,7 +392,7 @@ export class TeammateRoster {
     request['actionId'] = 'read';
     request['input'] = input;
     if (row.readAt >= 0) {
-      await this.invoke(row.deviceId, 'maker:remote-resources:invoke', request);
+      await this.writeRead(row.deviceId, JSON.stringify([row.deviceId, row.id, '']), row.replyAt, request);
     }
     const key = JSON.stringify([row.deviceId, row.id]);
     this.localReadAt.set(key, Math.max(this.localReadAt.get(key) ?? 0, row.replyAt));

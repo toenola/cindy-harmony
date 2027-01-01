@@ -1,3 +1,4 @@
+import { RemoteSession, sessionListActivityAt } from '../../core/tasks/TaskModels';
 import { GlassCard } from '../common/GlassCard';
 import { AppServices } from '../../core/AppServices';
 import { COMPANION_CHANNEL_INVOKE, COMPANION_CHANNEL_LANES, COMPANION_CHANNEL_LIST,
@@ -6,6 +7,10 @@ import { COMPANION_CHANNEL_INVOKE, COMPANION_CHANNEL_LANES, COMPANION_CHANNEL_LI
   companionChannelsSupported } from '../../core/tasks/CompanionChannelReads';
 import { UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { UiCard, UiListRow } from '../common/UiList';
+
+class StandaloneChannel extends CompanionChannelConnection {
+  sessions: RemoteSession[] = [];
+}
 
 @Component
 export struct CompanionChannelTasks {
@@ -63,7 +68,7 @@ export struct CompanionChannelTasks {
     if (!this.online || this.unsubscribe === undefined || !AppServices.instance.appInForeground) return;
     const revision = ++this.listRevision;
     const current = (): boolean => revision === this.listRevision;
-    if (this.supported && this.expanded) void this.loadLanes();
+    if (this.supported && this.expanded && !this.expanded.startsWith('channel:')) void this.loadLanes();
     let checkingCaps = true;
     try {
       const app = AppServices.instance;
@@ -122,6 +127,23 @@ export struct CompanionChannelTasks {
     }
   }
 
+  private standalone(): StandaloneChannel[] {
+    const connected = new Set(this.rows.map((row: CompanionChannelConnection): string => row.channel.trim().toLowerCase()));
+    const groups = new Map<string, StandaloneChannel>();
+    const sessions = AppServices.instance.tasks.getSessions(this.deviceId).filter((row: RemoteSession): boolean =>
+      row.companionRole === 'channel' && row.status === 'active' && row.companionId === this.botId)
+      .sort((a: RemoteSession, b: RemoteSession): number => Date.parse(sessionListActivityAt(b)) - Date.parse(sessionListActivityAt(a)));
+    for (const row of sessions) {
+      const key = row.companionChannel.trim().toLowerCase() || 'other';
+      if (connected.has(key)) continue;
+      const group = groups.get(key) ?? new StandaloneChannel();
+      group.channel = key;
+      group.sessions.push(row);
+      groups.set(key, group);
+    }
+    return Array.from(groups.values());
+  }
+
   private connectionLabel(connection: CompanionChannelConnection): string {
     const platform = connection.service === 'lark' ? 'lark' : connection.channel;
     let label = platform;
@@ -164,7 +186,7 @@ export struct CompanionChannelTasks {
       if (!this.online) {
         GlassCard() { this.note($r('app.string.companion_host_offline')) }
       } else {
-        if (this.state === 'unsupported' || this.state === 'failed' || this.state === 'loading' || this.rows.length === 0) {
+        if (this.state === 'unsupported' || this.state === 'failed' || this.state === 'loading' || (!this.rows.length && !this.standalone().length)) {
           GlassCard() {
             if (this.state === 'unsupported') {
               this.note($r('app.string.companion_channel_host_upgrade', this.deviceName))
@@ -188,6 +210,20 @@ export struct CompanionChannelTasks {
             }
           }
         }, (connection: CompanionChannelConnection): string => JSON.stringify(connection))
+      }
+      if (!this.online || this.state !== 'loading') {
+        ForEach(this.standalone(), (group: StandaloneChannel) => {
+          GlassCard() {
+            UiListRow({ label: group.channel === 'other' ? $r('app.string.companion_channels_title') : this.connectionLabel(group),
+              onRowClick: (): void => { this.expanded = this.expanded === 'channel:' + group.channel ? '' : 'channel:' + group.channel; } })
+            if (this.expanded === 'channel:' + group.channel) {
+              ForEach(group.sessions, (row: RemoteSession) => {
+                UiListRow({ label: row.title || $r('app.string.companion_open_task'), showChevron: true,
+                  onRowClick: (): void => this.onOpenTask(this.deviceId, row.id) })
+              }, (row: RemoteSession): string => row.id)
+            }
+          }
+        }, (group: StandaloneChannel): string => JSON.stringify([group.channel, group.sessions.map((s: RemoteSession) => [s.id, s.title])]))
       }
     }
     .width('100%').alignItems(HorizontalAlign.Start)

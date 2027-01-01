@@ -12,7 +12,7 @@ const handlers = ['switchHomeMode', 'listPaneShown', 'setDrawer', 'onBackPress',
   return source.slice(start, source.indexOf('\n  }', start) + 4)
 }).join('\n')
 const Page = Function('uiAnimateState', 'taskListCategory', 'TaskProjectGroup', stripTypeScriptTypes(
-  source.match(/const PROJECT_INLINE_LIMIT = \d+;/)[0] + 'class Page {' + handlers + '}') + ';return Page')(
+  source.match(/const PROJECT_INLINE_LIMIT = \d+;/)[0] + 'class Page { opening={clear(){}};' + handlers + '}') + ';return Page')(
   (_, apply) => apply(), session => session.category, class {})
 
 test('inbox and drawer preserve the current search and expanded groups while the detail stays selected', () => {
@@ -641,9 +641,9 @@ test('authenticated cold startup hands off between opaque pages before the home 
   const services = { instance: { init() {}, auth: { restoreSession: async () => true }, accountClientsReady() {},
     restoreTaskListSnapshot() {}, landingPage: async () => 'pages/TaskListPage', client: { start() {} } } }
   const factory = stripTypeScriptTypes('class Index {' + bootstrap + exit + '} class Home {' + enter + '}')
-  const { boot, home } = Function('getContext', 'coldStartup', 'AppServices', 'router', 'PageTransitionExit', 'PageTransitionEnter', 'RouteType',
+  const { boot, home } = Function('stackPageTransition','getContext', 'coldStartup', 'AppServices', 'router', 'PageTransitionExit', 'PageTransitionEnter', 'RouteType',
     factory + ';return {boot: Object.assign(new Index(), { bootError: "" }), home: new Home()}')(
-    () => null, gate, services, router, capture('exit'), capture('enter'), { Push:'push' })
+    push=>assert.equal(push,false),() => null, gate, services, router, capture('exit'), capture('enter'), { Push:'push' })
   home.pageTransition()
   assert.deepEqual(transitions, [])
   await boot.bootstrap()

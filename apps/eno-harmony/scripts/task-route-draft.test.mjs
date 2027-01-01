@@ -39,10 +39,13 @@ for(const text of ['', 'unsent'])test('return restores only the latest local dra
 })
 test('wide route with its own right pane keeps the back action and exits on archive or deletion',()=>{
  let back
+ const order=[]
  const p=page(task,['taskHeaderLeading'],{$r:x=>x})
- Object.assign(p,{routePage:true,taskIconButton:(_g,_t,_e,f)=>{back=f},isEmbedded:()=>true})
+ Object.assign(p,{routePage:true,taskIconButton:(_g,_t,_e,f)=>{back=f;order.push('back')},isEmbedded:()=>true,
+   taskCreationSourceShown:()=>true,taskCreationSourceLink:()=>order.push('source')})
  p.taskHeaderLeading()
  assert.equal(typeof back,'function')
+ assert.deepEqual(order,['back','source'])
  assert.equal(task.match(/this.routePage \|\| !this.isEmbedded\(\)/g)?.length,3)
 })
 test('the newly exposed route owns manual keyboard avoidance before the covering page releases',()=>{

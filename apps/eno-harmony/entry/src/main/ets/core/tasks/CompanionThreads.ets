@@ -9,6 +9,7 @@ export class CompanionThread {
   sessionId: string = '';
   rootSessionId: string = '';
   rootClientId: string = '';
+  unreadCount: number = 0;
   at: number = 0;
 }
 
@@ -28,6 +29,7 @@ export function companionThreads(result: Object | undefined, rootSessionId: stri
     thread.sessionId = readStr(raw, 'sessionId');
     thread.rootSessionId = readStr(raw, 'rootSessionId');
     thread.rootClientId = readStr(raw, 'rootClientId');
+    thread.unreadCount = readNum(raw, 'unreadCount', 0);
     thread.at = readNum(raw, 'lastReplyAt', readNum(raw, 'createdAt', 0));
     if (thread.rootSessionId !== rootSessionId || !thread.rootClientId || !thread.sessionId
       || thread.sessionId === rootSessionId || readNum(raw, 'replyCount', 0) <= 0) continue;

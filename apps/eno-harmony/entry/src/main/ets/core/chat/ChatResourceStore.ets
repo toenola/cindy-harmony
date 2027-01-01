@@ -1,3 +1,4 @@
+import { ChatBlock } from './ChatModels';
 import { ChatModeNotice } from './ChatCards';
 import { CHAT_JOIN_REQUEST_PAGE_LIMIT, ChatJoinRequestPage, HostedJoinAction, hostedJoinControlAvailable } from './ChatJoinControl';
 import { DlError } from '../device-link/DlProtocol';
@@ -16,6 +17,7 @@ import { ChatHostAttachment, chatHostAttachments } from './ChatHostMedia';
 export interface ChatHostQuote { messageId: string; authorName: string; excerpt: string }
 export interface ChatHostMention { all?: boolean; allBots?: boolean; botIds?: string[] }
 export interface ChatHostMessage {
+  pluginCard?: ChatBlock;
   quote?: ChatHostQuote;
   mentions?: ChatHostMention;
   chatModeChange?: ChatModeNotice;
@@ -68,6 +70,7 @@ export function chatHostMessages(resource: ChatResource): ChatHostMessage[] {
         .map((reply: Record<string, Object>): ThreadResponder => ({ id: String(reply['authorBotId'] ?? reply['id'] ?? ''), name: String(reply['authorName'] ?? '') })) : [],
       threadUnread: Number(unread?.['count'] ?? 0) > 0, threadUnreadCount: Number(unread?.['count'] ?? 0), id: (r['id'] as string).slice(0, 256), sequence: r['sequence'] as number,
       isSelf: r['authorKind'] === 'user' && r['isSelf'] !== false, kind: r['kind'] as string,
+      pluginCard: r['deleted'] === true ? undefined : r['pluginCard'] as ChatBlock | undefined,
       quote: r['deleted'] === true ? undefined : r['quote'] as ChatHostQuote | undefined,
       mentions: r['mentions'] as ChatHostMention | undefined,
       chatModeChange: r['deleted'] === true ? undefined : r['chatModeChange'] as ChatModeNotice | undefined,
@@ -102,10 +105,17 @@ export class PendingHostReads {
   private writes: Promise<void> = Promise.resolve();
   private active: Set<string> = new Set();
 
-  constructor(disk: SecureStore) { this.disk = disk; }
+  private prefix: string;
+  private limit: number;
+
+  constructor(disk: SecureStore, prefix: string = 'chat.host.read.', limit: number = 128) {
+    this.disk = disk;
+    this.prefix = prefix;
+    this.limit = limit;
+  }
 
   private key(owner: string, device: string): string {
-    return 'chat.host.read.' + encodeURIComponent(JSON.stringify([owner, device]));
+    return this.prefix + encodeURIComponent(JSON.stringify([owner, device]));
   }
 
   update(owner: string, device: string, group: string, order: number, input?: Record<string, Object>): Promise<void> {
@@ -117,7 +127,7 @@ export class PendingHostReads {
       if (!input && !previous) return;
       const next = rows.filter((row: HostRead): boolean => row.group !== group);
       if (input) next.push({ group, order, input });
-      if (next.length) await this.disk.set(key, JSON.stringify(next.slice(-128)));
+      if (next.length) await this.disk.set(key, JSON.stringify(next.slice(-this.limit)));
       else await this.disk.remove(key);
     });
     this.writes = write;
@@ -242,11 +252,11 @@ export class ChatResourceStore {
   }
   /** Exact original Mobile resource send body, persisted with its clientId before
    * invoking. onEnqueued transfers only that snapshot, independently of RPC result. */
-  send(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null, quoteId: string = ''): Promise<void> {
-    return chatSendActivity.track(this.sendDraft(text, botIds, clientId, attachments, onEnqueued, quoteId));
+  send(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[] = [], onEnqueued: (() => void) | null = null, quoteId: string = '', pluginCard?: ChatBlock): Promise<void> {
+    return chatSendActivity.track(this.sendDraft(text, botIds, clientId, attachments, onEnqueued, quoteId, pluginCard));
   }
-  private async sendDraft(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[], onEnqueued: (() => void) | null, quoteId: string): Promise<void> {
-    if (!this.resource || !clientId || (!text.trim() && !attachments.length) || this.pending.length >= 100 || this.disposed) throw new Error('CHAT_NOT_READY');
+  private async sendDraft(text: string, botIds: string[], clientId: string, attachments: RemoteSerializedAttachment[], onEnqueued: (() => void) | null, quoteId: string, pluginCard?: ChatBlock): Promise<void> {
+    if (!this.resource || !clientId || (!text.trim() && !attachments.length && !pluginCard) || this.pending.length >= 100 || this.disposed) throw new Error('CHAT_NOT_READY');
     if (this.pending.some((p: ChatHostPending): boolean => p.clientId === clientId)) throw new Error('CHAT_OPERATION_EXISTS');
     if (attachments.length) {
       const data = this.resource.blocks.find((b: ChatResourceBlock): boolean => b.primitive === 'bot-group-chat')?.data;
@@ -255,6 +265,10 @@ export class ChatResourceStore {
     }
     const mentions: Record<string, Object> = {}; mentions['all'] = false; mentions['botIds'] = botIds.slice();
     const input: Record<string, Object> = {}; input['text'] = text; input['clientId'] = clientId; input['mentions'] = mentions; if (attachments.length) input['attachments'] = attachments;
+    if (pluginCard) {
+      if (this.groupData()?.['supportsPluginCards'] !== true) throw new Error('UNSUPPORTED_OPERATION');
+      input['pluginCard'] = pluginCard;
+    }
     if (quoteId) input['quote'] = { 'messageId': quoteId } as Record<string, Object>;
     const row: ChatHostPending = { owner: this.owner, deviceId: this.adapter.deviceId, groupId: this.groupId, clientId,
       input: JSON.parse(JSON.stringify(input)) as Record<string, Object>, state: 'queued', error: '' };

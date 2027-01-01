@@ -1,3 +1,4 @@
+import { READING_SIZE_KEY, DEFAULT_READING_SIZE, readingFont } from '../../core/settings/ReadingAppearance';
 import { OperationType, SubHeader } from '@kit.ArkUI';
 import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_CAPTION, UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_RADIUS_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
@@ -34,6 +35,7 @@ export struct UiCard {
 /** A single native Button owns an actionable row; its content slots never receive separate focus. */
 @Component
 export struct UiListRow {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Require @Prop label: ResourceStr = '';
   @Prop value?: ResourceStr;
   @Prop detail?: ResourceStr;
@@ -77,12 +79,12 @@ export struct UiListRow {
       }
       Column({ space: UI_SPACE_TIGHT }) {
         Text(this.label)
-          .fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+          .fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize)).fontWeight(FontWeight.Medium)
           .fontColor(this.destructive ? $r('app.color.danger') : $r('app.color.text_primary'))
           .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.detail !== undefined) {
           Text(this.detail)
-            .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
             .width('100%').maxLines(this.detailLines).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
@@ -92,7 +94,7 @@ export struct UiListRow {
         this.trailing()
       } else if (this.value !== undefined) {
         Text(this.value)
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
           .constraintSize({ maxWidth: '45%' })
           .textAlign(TextAlign.End).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -151,6 +153,7 @@ export struct UiListRow {
 /** Migration counterpart to HarmonySettingsGroup. The owning page still holds the collapsed state. */
 @Component
 export struct UiListGroup {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Require @Prop heading: ResourceStr = '';
   @Prop footer?: ResourceStr;
   @Prop outlined: boolean = false;
@@ -181,7 +184,7 @@ export struct UiListGroup {
         }
         if (this.footer !== undefined) {
           Text(this.footer)
-            .fontSize(UI_FONT_CAPTION)
+            .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
             .fontColor($r('app.color.text_secondary'))
             .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
         }

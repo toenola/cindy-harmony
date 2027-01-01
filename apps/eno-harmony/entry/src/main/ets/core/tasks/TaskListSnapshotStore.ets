@@ -49,9 +49,12 @@ function sessionRecord(session: RemoteSession): Record<string, Object | null> {
     const companion: Record<string, Object> = {};
     companion['id'] = session.companionId;
     companion['role'] = session.companionRole;
+    if (session.companionChannel) companion['channel'] = session.companionChannel;
     out['companion'] = companion;
   }
   if (session.createdBySession) out['createdBySession'] = session.createdBySession;
+  if (session.originGroupId) out['originGroupId'] = session.originGroupId;
+  if (session.namedGroupOrigin) out['namedGroupOrigin'] = true;
   if (session.groupSourced) out['groupSourced'] = true;
   if (session.taskTeammateId) {
     const teammate: Record<string, Object> = {};

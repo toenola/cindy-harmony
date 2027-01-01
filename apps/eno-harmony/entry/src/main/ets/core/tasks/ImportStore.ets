@@ -6,7 +6,7 @@ import { recordOrEmpty } from './TaskModels';
 
 export interface Candidate {
   key: string; source: string; title: string; group: string; groupName: string; dialogue: boolean;
-  archived: boolean; sizeBytes: number; missingDir: boolean; unsupported: boolean;
+  archived: boolean; sizeBytes: number; missingDir: boolean; directoryUnconfirmed?: boolean; unsupported: boolean;
 }
 export interface SessionItem {
   key: string; title: string; status: string; step: string; messagesWritten: number; mode: string;

@@ -6,6 +6,7 @@ const KEY = 'task.list.view.v1';
 const MAX_KEYS = 200;
 
 export class TaskListPreferences {
+  selectionOwner: string = '';
   selectedDeviceId: string = '';
   selectedDeviceName: string = '';
   activeListTab: string = 'projects';
@@ -68,6 +69,7 @@ export function parseTaskListPreferences(raw: string): TaskListPreferences {
     const parsed = JSON.parse(raw) as Object;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
     const record = parsed as Record<string, Object>;
+    out.selectionOwner = safeString(record, 'selectionOwner', 2048);
     out.selectedDeviceId = safeString(record, 'selectedDeviceId', 512);
     out.selectedDeviceName = safeString(record, 'selectedDeviceName', 256);
     const tab = safeString(record, 'activeListTab', 20);
@@ -111,6 +113,7 @@ function lastViewsRecord(views: Map<string, string[]>): Record<string, string[]>
 
 export function serializeTaskListPreferences(value: TaskListPreferences): string {
   const out: Record<string, Object> = {};
+  if (value.selectionOwner) out['selectionOwner'] = value.selectionOwner;
   if (value.selectedDeviceId.length > 0) out['selectedDeviceId'] = value.selectedDeviceId;
   if (value.selectedDeviceName.length > 0) out['selectedDeviceName'] = value.selectedDeviceName;
   if (value.activeListTab !== 'projects') out['activeListTab'] = value.activeListTab;
