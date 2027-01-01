@@ -1952,6 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "空の Mermaid 図。"
     },
+    {"name": "v171_diagram_open", "value": "フローチャート、タップして表示"},
     {
       "name": "v135_mermaid_open",
       "value": "拡大表示"

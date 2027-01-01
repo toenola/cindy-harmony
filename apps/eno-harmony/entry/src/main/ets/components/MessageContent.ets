@@ -17,7 +17,7 @@ import { SURFACE_SELECTED_OPACITY, UI_RADIUS_XS } from './common/UiSurfaceTokens
 import { uiFontSize, UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP, UI_FONT_TITLE_S, UI_FONT_LIST_TITLE,
   UI_FONT_CAPTION, UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_CONTAINER, UI_RADIUS_CONTROL } from './UiKit';
 import { SvgFenceBlock } from './SvgFenceBlock';
-import { MermaidDiagramView } from './MermaidDiagramView';
+import { InlineMermaidPreview } from './InlineMermaidPreview';
 import { RichAnswerView } from './RichAnswerView';
 
 function normalizeMessageSessionLink(url: string): string {
@@ -51,6 +51,7 @@ function emptyFileMenu(_url: string) {}
 
 @Component
 export struct MessageContent {
+  @Prop diagramsActive: boolean = true;
   @Prop blocks: MdBlock[] = [];
   @Prop parts: RenderRichPart[] = [];
   @Prop readingSize: number = 0;
@@ -379,7 +380,7 @@ export struct MessageContent {
     } else if (b.type === 'math') {
       this.richSourceBlock('公式', b.code, 'math')
     } else if (b.type === 'code' && b.lang.toLowerCase() === 'mermaid') {
-      this.mermaidBlock(b.code)
+      this.mermaidBlock(b.code, b.fenceClosed)
     } else if (b.type === 'code' && svgFenceLanguage(b.lang)) {
       SvgFenceBlock({
         source: b.code,
@@ -458,7 +459,7 @@ export struct MessageContent {
 
 
   @Builder
-  mermaidBlock(source: string) {
+  mermaidBlock(source: string, closed: boolean) {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.doc_text'))
@@ -467,12 +468,12 @@ export struct MessageContent {
           .fontColor(this.bodyColor).layoutWeight(1)
       }.width('100%')
       Stack() {
-        MermaidDiagramView({ source: source })
+        InlineMermaidPreview({ source: source, closed: closed, active: this.diagramsActive })
         Column()
           .width('100%')
           .height('100%')
           .backgroundColor(Color.Transparent)
-          .accessibilityText(this.localized('v135_mermaid_open'))
+          .accessibilityText(this.localized('v171_diagram_open'))
           .onClick(() => {
             this.onDiagram(source);
           })

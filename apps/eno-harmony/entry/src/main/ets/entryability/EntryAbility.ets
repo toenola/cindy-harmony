@@ -23,6 +23,10 @@ export default class EntryAbility extends UIAbility {
   private mainWindowStage: window.WindowStage | null = null;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    const reason = launchParam.lastExitReason;
+    AppServices.instance.skipLastViewRestore = reason === AbilityConstant.LastExitReason.CPP_CRASH
+      || reason === AbilityConstant.LastExitReason.JS_ERROR || reason === AbilityConstant.LastExitReason.APP_FREEZE
+      || reason === AbilityConstant.LastExitReason.ABILITY_NOT_RESPONDING;
     BackgroundUpload.context = this.context.getApplicationContext();
     void AppServices.instance.receiveIncomingShare(this.context, want);
     this.acceptUsageCardWant(want);

@@ -1952,6 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "Diagram Mermaid kosong."
     },
+    {"name": "v171_diagram_open", "value": "Diagram alur, ketuk untuk melihat"},
     {
       "name": "v135_mermaid_open",
       "value": "Lihat ukuran penuh"

@@ -1952,6 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "此 Mermaid 图空无一笔。"
     },
+    {"name": "v171_diagram_open", "value": "流程图，点按以览"},
     {
       "name": "v135_mermaid_open",
       "value": "览大图"

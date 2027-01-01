@@ -1062,6 +1062,7 @@
     {"name":"v135_mermaid_title","value":"Mermaid diagram"},
     {"name":"v135_mermaid_empty","value":"Empty Mermaid diagram."},
     {"name":"v135_mermaid_failed","value":"The diagram couldn't be rendered; showing the source"},
+    {"name": "v171_diagram_open", "value": "Flowchart, tap to view"},
     {"name":"v135_mermaid_open","value":"View larger"},
     {"name":"v135_mermaid_close","value":"Close"},
     {"name": "v133_process_image", "value": "Image"},

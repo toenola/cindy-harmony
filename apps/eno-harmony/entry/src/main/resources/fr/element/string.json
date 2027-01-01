@@ -1952,6 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "Diagramme Mermaid vide."
     },
+    {"name": "v171_diagram_open", "value": "Organigramme, touchez pour afficher"},
     {
       "name": "v135_mermaid_open",
       "value": "Afficher en taille réelle"

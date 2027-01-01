@@ -1952,6 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "빈 Mermaid 다이어그램."
     },
+    {"name": "v171_diagram_open", "value": "순서도, 탭하여 보기"},
     {
       "name": "v135_mermaid_open",
       "value": "크게 보기"

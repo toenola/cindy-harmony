@@ -18637,6 +18637,7 @@ export struct TaskPageContent {
   renderMessageContent(blocks: MdBlock[], selectable: boolean, constrainToParent: boolean, parts: RenderRichPart[],
     messageKey: string, stateKey: string, sendEnabled: boolean) {
     MessageContent({
+      diagramsActive: this.paneActive && !this.mermaidViewerSource,
       blocks: blocks, parts: parts, selectable: selectable, constrainToParent: constrainToParent,
       messageKey: messageKey, stateKey: stateKey, sendEnabled: sendEnabled, sendRevision: this.paneActivationRevision,
       parseRichMarkdown: (text: string, key: string): MdBlock[] => this.richAnswerMarkdownBlocks(text, key),
@@ -20877,7 +20878,7 @@ struct TaskPage {
   @State viewportWidth: number = 0;
   private readingVisit: number = nextTaskReadingVisit();
   @State routeDevice: string = '';
-  @State private voicePageVisible: boolean = true;
+  @Provide('diagramPageVisible') private voicePageVisible: boolean = true;
 
   onPageShow(): void {
     this.keyboardAvoidance.hold(this.getUIContext());
@@ -20890,7 +20891,7 @@ struct TaskPage {
   private splitDetail?: OrcaTaskDetail;
   private collabBack: (() => boolean) | undefined = undefined;
   @State safeWindowWidth: number = 0;
-  @State safeWindowHeight: number = 0;
+  @Provide('diagramPageHeight') safeWindowHeight: number = 0;
   @State private folderBottomInset: number = 0;
   private windowStatusListening: boolean = false;
   /** 独立详情页的键盘高度；展开横屏转入 TaskListPage 后由右侧详情栏继续接管。 */

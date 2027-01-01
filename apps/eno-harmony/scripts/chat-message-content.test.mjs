@@ -962,3 +962,42 @@ test('message cards stand outside the bubble and every row fits its own column',
     assert.doesNotMatch(source, /maxWidth: [^\n]*'82%'/);
   }
 });
+
+test('15 fenced diagrams share three centered previews and release them on scroll and page hide', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const blocks = parseMarkdown(Array.from({length:15}, (_,i) => '```mermaid\ngraph TD\nA-->B' + i + '\n```').join('\n\n'))
+  assert.equal(blocks.length,15)
+  const source = read('../components/MessageContent')
+  assert.match(source.match(/mermaidBlock\(source:[\s\S]*?\.height\(220\)/)[0], /InlineMermaidPreview/)
+  const code = read('messages/DiagramSlots').replace(/^export /gm,'')
+  const Slots = Function(stripTypeScriptTypes(code,{mode:'transform'}) + ';return DiagramSlots')()
+  const slots = new Slots(150)
+  const active = new Set()
+  let peak = 0
+  const rows = blocks.map((block,i) => slots.add(on => {
+    if (on) active.add(i)
+    else active.delete(i)
+    peak = Math.max(peak,active.size)
+  }))
+  const show = (center) => rows.forEach((row,i) => row.update(true, blocks[i].fenceClosed, Math.abs(i-center)<=2, Math.abs(i-center)))
+  show(2)
+  show(4)
+  t.mock.timers.tick(149)
+  assert.equal(active.size,0)
+  t.mock.timers.tick(1)
+  assert.deepEqual([...active].sort((a,b)=>a-b),[3,4,5])
+  show(12)
+  t.mock.timers.tick(150)
+  assert.deepEqual([...active].sort((a,b)=>a-b),[11,12,13])
+  const open = parseMarkdown('```mermaid\ngraph TD\nA-->B')[0]
+  rows[12].update(true,open.fenceClosed,true,0)
+  t.mock.timers.tick(150)
+  assert.equal(active.has(12),false)
+  rows.forEach(row => row.update(false,true,true,0))
+  assert.equal(active.size,0)
+  show(12)
+  rows.forEach(row => row.dispose())
+  t.mock.timers.tick(300)
+  assert.equal(active.size,0)
+  assert.equal(peak,3)
+})

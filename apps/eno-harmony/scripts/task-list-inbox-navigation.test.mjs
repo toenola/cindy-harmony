@@ -989,3 +989,45 @@ test('closing settings before an in-flight metadata read resolves does not switc
   assert.equal(page.selectedTaskKey(),'')
   assert.equal(page.helloVisible(),true)
 })
+
+test('abnormal launch skips task, companion and group restore once without consuming a notification target', async () => {
+  for (const group of [true,false]) {
+    const {app,page,prefs,read}=homeStartup()
+    prefs.rememberView('user','B','last')
+    if (group) prefs.rememberGroupView('user','','room')
+    else page.teammateSessionKeys.add('B:last')
+    app.skipLastViewRestore=true
+    await page.restoreLastView()
+    assert.equal(page.selectedTaskKey(),'')
+    assert.equal(page.chatDetailRequest,null)
+    assert.equal(page.helloVisible(),true)
+    assert.equal(app.skipLastViewRestore,false)
+    page.startupPending=true
+    await page.restoreLastView()
+    if(group) assert.equal(page.chatDetailRequest.cloudRoomId,'room')
+    else assert.equal(page.selectedTaskKey(),'B:last')
+    const code=read('pages/TaskListPage')
+    const start=code.indexOf('  private tryOpenPendingDeepLink(')
+    const Home=Function('AppServices',stripTypeScriptTypes('class Home {'+code.slice(start,code.indexOf('\n  }',start)+4)+'}')+';return Home')({instance:app})
+    Object.assign(app,{skipLastViewRestore:true,providerShareLinks:{takePresentation:()=>false},hasGiftUri:()=>false,
+      consumeSharedTaskOpen:()=>null,consumeModuleInvitation:()=>null,hasPendingRelayLink:()=>false,
+      peekPendingDeepLink:()=>({deviceId:'B',sessionId:'first',messageClientId:'target'}),consumePendingDeepLink(){}})
+    app.tasks.getSessions=()=>page.entries.map(row=>row.session)
+    Object.assign(page,{tryOpenUsageCard(){},showSelectedTask(){},persistPreferences(){},selectedDeviceId:''})
+    Home.prototype.tryOpenPendingDeepLink.call(page)
+    assert.equal(page.selectedTaskKey(),'B:first')
+  }
+})
+
+test('only crashes and freezes block automatic last view restore', () => {
+  const {read}=homeStartup()
+  const ability=read('entryability/EntryAbility')
+  const body=ability.slice(ability.indexOf('  onCreate('),ability.indexOf('    BackgroundUpload.context'))
+  const LastExitReason={UNKNOWN:0,ABILITY_NOT_RESPONDING:1,NORMAL:2,CPP_CRASH:3,JS_ERROR:4,APP_FREEZE:5,PERFORMANCE_CONTROL:6,RESOURCE_CONTROL:7,UPGRADE:8,USER_REQUEST:9,SIGNAL:10}
+  const app={}
+  const launch=Function('AbilityConstant','AppServices',stripTypeScriptTypes('class Entry {'+body+'}}')+';return new Entry()')({LastExitReason},{instance:app})
+  for(const lastExitReason of Object.values(LastExitReason)) {
+    launch.onCreate({}, {lastExitReason})
+    assert.equal(app.skipLastViewRestore,[1,3,4,5].includes(lastExitReason))
+  }
+})

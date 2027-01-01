@@ -1062,6 +1062,7 @@
     {"name":"v135_mermaid_title","value":"Mermaid 圖表"},
     {"name":"v135_mermaid_empty","value":"空 Mermaid 圖表。"},
     {"name":"v135_mermaid_failed","value":"圖表無法渲染，顯示原始碼"},
+    {"name": "v171_diagram_open", "value": "流程圖，點開查看"},
     {"name":"v135_mermaid_open","value":"檢視大圖"},
     {"name":"v135_mermaid_close","value":"關閉"},
     {"name": "v133_process_image", "value": "圖片"},

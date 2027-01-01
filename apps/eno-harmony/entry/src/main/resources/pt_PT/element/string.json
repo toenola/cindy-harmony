@@ -1952,6 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "Diagrama Mermaid vazio."
     },
+    {"name": "v171_diagram_open", "value": "Fluxograma, toque para ver"},
     {
       "name": "v135_mermaid_open",
       "value": "Ver em tamanho real"

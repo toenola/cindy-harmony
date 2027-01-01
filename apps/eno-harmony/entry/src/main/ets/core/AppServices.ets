@@ -222,6 +222,7 @@ export class AppServices {
   private agentNetAnnounced: Set<string> = new Set();
   private agentNetAnnouncedGeneration: number = -1;
   readonly pluginEngines: PluginEngineStore;
+  skipLastViewRestore: boolean = false;
   appInForeground: boolean = true;
   private lastForegroundAt: number = -1;
   readonly minuteClock: MinuteClock = new MinuteClock();

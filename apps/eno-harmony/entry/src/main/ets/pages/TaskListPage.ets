@@ -504,7 +504,8 @@ struct TaskListPage {
   @State private networkUnavailable: boolean = false;
   @State now: number = Date.now();
   @State viewportWidth: number = 0;
-  @State viewportHeight: number = 0;
+  @Provide('diagramPageVisible') private diagramPageVisible: boolean = true;
+  @Provide('diagramPageHeight') viewportHeight: number = 0;
   @State private viewportOriginX: number = 0;
   private lastSideAvoidance: string = '';
   @State private viewportOriginY: number = 0;
@@ -750,11 +751,13 @@ struct TaskListPage {
   @State private routeVisit: number = 0;
 
   onPageHide(): void {
+    this.diagramPageVisible = false;
     this.opening.cover();
     this.routeDetails.forEach((detail: OrcaTaskDetail): void => detail.coverRouteDrafts());
   }
 
   onPageShow(): void {
+    this.diagramPageVisible = true;
     this.updateKeyboardAvoidance();
     this.routeVisit++;
     this.opening.clear();
@@ -1098,6 +1101,10 @@ struct TaskListPage {
     const group = prefs.lastGroupViewed.get(owner);
     if (!this.startupPending) return;
     try {
+      if (app.skipLastViewRestore) {
+        app.skipLastViewRestore = false;
+        return;
+      }
       await app.taskListSnapshotReady.catch((): void => {});
       if (!current() || !this.startupPending || this.selectedTaskKey() || this.moduleRequest || this.chatDetailRequest) return;
       if (group) {
