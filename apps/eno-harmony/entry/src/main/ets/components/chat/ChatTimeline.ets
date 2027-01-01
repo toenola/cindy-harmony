@@ -39,6 +39,7 @@ import { ChatStrings } from '../../core/chat/ChatStrings';
 
 @Component
 export struct ChatTimeline {
+  @Prop diagramsActive: boolean = true;
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   author: (m: ChatMessage) => string = (m: ChatMessage): string => m.author.name;
   @Prop memberRevision: number = 0;
@@ -443,7 +444,7 @@ export struct ChatTimeline {
                 }.height(GROUP_AVATAR_SIZE).alignItems(VerticalAlign.Center).foregroundColor($r('app.color.text_tertiary'))
               }
               if (this.processTarget(message) !== null) {
-                ChatProcessLine({ memory: this.processMemory(message.id),
+                ChatProcessLine({ diagramsActive: this.diagramsActive, memory: this.processMemory(message.id),
                   onDisclosure: (): void => this.timelineScroll.release(), duration: chatProcess(message, this.roomId)?.durationMs ?? -1,
                   foreground: this.foreground, onPublicImage: this.onPublicImage,
                   target: (): ChatOwnedTaskTarget | null => this.processTarget(message) })
@@ -463,7 +464,7 @@ export struct ChatTimeline {
                       Text(this.labels.removed).fontSize(readingFont(UI_FONT_BODY, this.readingSize))
                         .fontColor($r('app.color.text_primary'))
                     } else if (chatBodyText(message)) {
-                      ChatMessageBody({ pluginBlocks: message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.plugin'),
+                      ChatMessageBody({ diagramsActive: this.diagramsActive, pluginBlocks: message.content.filter((block: ChatBlock): boolean => block.namespace === 'cindy.plugin'),
                         content: chatBodyText(message), rich: message.author.kind === 'bot',
                         messageKey: JSON.stringify(['cloud-group', this.roomId, message.id]), plain: this.isOwn(message),
                         availableWidth: this.bodyWidth(message), onPublicImage: this.onPublicImage,

@@ -1103,6 +1103,8 @@ struct TaskListPage {
     try {
       if (app.skipLastViewRestore) {
         app.skipLastViewRestore = false;
+        if (last) app.taskListPreferences.rememberView(owner, '', '');
+        if (group) app.taskListPreferences.rememberGroupView(owner, '', '');
         return;
       }
       await app.taskListSnapshotReady.catch((): void => {});

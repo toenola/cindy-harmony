@@ -1952,7 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "Leeres Mermaid-Diagramm."
     },
-    {"name": "v171_diagram_open", "value": "Flussdiagramm, zum Anzeigen tippen"},
+    {"name": "v171_diagram_open", "value": "Diagramm, zum Anzeigen tippen"},
     {
       "name": "v135_mermaid_open",
       "value": "In voller Größe anzeigen"

@@ -81,6 +81,7 @@ struct ChatProcessWork {
 
 @Component
 export struct ChatProcessLine {
+  @Prop diagramsActive: boolean = true;
   @Prop duration: number = -1;
   memory: ChatProcessMemory = new ChatProcessMemory();
   target: () => ChatOwnedTaskTarget | null = () => null;
@@ -194,7 +195,7 @@ export struct ChatProcessLine {
       }
       ForEach(this.segments, (segment: GroupProcessSegment) => {
         if (segment.kind === 'text') {
-          ChatMessageBody({ content: segment.text, rich: true, onPublicImage: this.onPublicImage,
+          ChatMessageBody({ diagramsActive: this.diagramsActive, content: segment.text, rich: true, onPublicImage: this.onPublicImage,
             messageKey: JSON.stringify(['group-process', this.target()?.executionId, segment.id]) })
         } else {
           ChatProcessWork({ segment: segment, opened: this.memory.opened, onDisclosure: this.onDisclosure })

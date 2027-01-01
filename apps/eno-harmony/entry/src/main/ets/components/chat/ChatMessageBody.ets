@@ -14,6 +14,7 @@ import { openPrLink } from '../SessionPrLinks';
 
 @Component
 export struct ChatMessageBody {
+  @Prop diagramsActive: boolean = true;
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop content: string = '';
   @Prop messageKey: string = '';
@@ -163,7 +164,7 @@ export struct ChatMessageBody {
 
   @Builder
   private messageText() {
-    MessageContent({
+    MessageContent({ diagramsActive: this.diagramsActive,
       blocks: this.blocks(), parts: this.parts(), readingSize: this.readingSize, selectable: false,
       allowBlockSelection: false, initialTableWidth: this.availableWidth,
       inlineImage: (token: InlineToken, gallery: () => string[]): void => this.publicImage(token, gallery),

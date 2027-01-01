@@ -8,7 +8,6 @@ const previews = new DiagramSlots(UI_MOTION_FAST);
 @Component
 export struct InlineMermaidPreview {
   @Prop source: string = '';
-  @Prop @Watch('syncPreview') closed: boolean = false;
   @Prop @Watch('syncPreview') active: boolean = true;
   @Consume('diagramPageVisible') @Watch('syncPreview') pageVisible: boolean;
   @Consume('diagramPageHeight') @Watch('syncPreview') pageHeight: number;
@@ -18,7 +17,7 @@ export struct InlineMermaidPreview {
   private slot: DiagramSlot = previews.add((active: boolean): void => { this.mounted = active; });
 
   private syncPreview(): void {
-    this.slot.update(this.active && this.pageVisible, this.closed, this.visible, Math.abs(this.center - this.pageHeight / 2));
+    this.slot.update(this.active && this.pageVisible, this.visible, Math.abs(this.center - this.pageHeight / 2));
   }
 
   aboutToDisappear(): void {

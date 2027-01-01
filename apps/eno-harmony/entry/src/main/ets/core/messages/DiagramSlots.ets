@@ -10,17 +10,22 @@ export class DiagramSlot {
     this.render = render;
   }
 
-  update(active: boolean, closed: boolean, visible: boolean, distance: number): void {
+  update(active: boolean, visible: boolean, distance: number): void {
+    if (!active) {
+      this.dispose();
+      return;
+    }
+    const changed = this.visible !== visible;
     this.distance = distance;
-    this.visible = active && closed && visible;
-    if (!active || !closed) this.dispose();
-    else this.slots.change(this);
+    this.visible = visible;
+    this.slots.change(this, changed);
   }
 
-  mount(value: boolean): void {
-    if (this.mounted === value) return;
+  mount(value: boolean): boolean {
+    if (this.mounted === value) return false;
     this.mounted = value;
     this.render(value);
+    return true;
   }
 
   dispose(): void {
@@ -41,28 +46,32 @@ export class DiagramSlots {
     return new DiagramSlot(this, render);
   }
 
-  change(row: DiagramSlot): void {
+  change(row: DiagramSlot, visibilityChanged: boolean): void {
     if (!row.visible && !this.rows.has(row)) return;
     this.rows.add(row);
-    this.schedule();
+    this.schedule(visibilityChanged);
   }
 
   remove(row: DiagramSlot): void {
-    if (this.rows.delete(row)) this.schedule();
+    if (this.rows.delete(row)) this.schedule(true);
   }
 
-  private schedule(): void {
+  private schedule(reset: boolean): void {
+    if (!reset && this.timer !== -1) return;
     clearTimeout(this.timer);
+    this.timer = -1;
     if (!this.rows.size) return;
     this.timer = setTimeout((): void => {
       this.timer = -1;
       const visible = Array.from(this.rows).filter((row: DiagramSlot): boolean => row.visible);
       const chosen = visible.sort((a: DiagramSlot, b: DiagramSlot): number => a.distance - b.distance).slice(0, 3);
+      let released = false;
       this.rows.forEach((row: DiagramSlot): void => {
-        if (!chosen.includes(row)) row.mount(false);
+        if (!chosen.includes(row) && row.mount(false)) released = true;
         if (!row.visible) this.rows.delete(row);
       });
-      chosen.forEach((row: DiagramSlot): void => row.mount(true));
+      if (released) this.schedule(false);
+      else chosen.forEach((row: DiagramSlot): void => { row.mount(true); });
     }, this.delay);
   }
 }

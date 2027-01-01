@@ -16731,7 +16731,7 @@ export struct TaskPageContent {
     } else if (item.mdBlocks.length > 0) {
       this.mdBlocks(item.mdBlocks,
         item.message === undefined || item.message.isStreaming !== true,
-        this.messageContentUsesFixedWidth(item))
+        this.messageContentUsesFixedWidth(item), item.message?.isStreaming === true)
     }
   }
 
@@ -18638,9 +18638,9 @@ export struct TaskPageContent {
 
   @Builder
   renderMessageContent(blocks: MdBlock[], selectable: boolean, constrainToParent: boolean, parts: RenderRichPart[],
-    messageKey: string, stateKey: string, sendEnabled: boolean) {
+    messageKey: string, stateKey: string, sendEnabled: boolean, streaming: boolean) {
     MessageContent({
-      diagramsActive: this.paneActive && !this.mermaidViewerSource,
+      diagramsActive: this.paneActive && !this.mermaidViewerSource && !streaming,
       blocks: blocks, parts: parts, selectable: selectable, constrainToParent: constrainToParent,
       messageKey: messageKey, stateKey: stateKey, sendEnabled: sendEnabled, sendRevision: this.paneActivationRevision,
       parseRichMarkdown: (text: string, key: string): MdBlock[] => this.richAnswerMarkdownBlocks(text, key),
@@ -18666,12 +18666,12 @@ export struct TaskPageContent {
   @Builder
   richAnswerBody(item: RenderMessageItem) {
     this.renderMessageContent([], true, true, item.richParts, item.key, this.richAnswerStateKey(item),
-      this.canSendRichMessage() && item.message?.isStreaming !== true)
+      this.canSendRichMessage() && item.message?.isStreaming !== true, item.message?.isStreaming === true)
   }
 
   @Builder
-  mdBlocks(blocks: MdBlock[], selectable: boolean = true, constrainToParent: boolean = false) {
-    this.renderMessageContent(blocks, selectable, constrainToParent, [], '', '', false)
+  mdBlocks(blocks: MdBlock[], selectable: boolean = true, constrainToParent: boolean = false, streaming: boolean = false) {
+    this.renderMessageContent(blocks, selectable, constrainToParent, [], '', '', false, streaming)
   }
 
   /** 组件内的 Markdown / 代码 / 公式 / 图片节点复用正文 Markdown 渲染与图片链路。 */

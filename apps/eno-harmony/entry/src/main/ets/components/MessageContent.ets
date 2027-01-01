@@ -380,7 +380,7 @@ export struct MessageContent {
     } else if (b.type === 'math') {
       this.richSourceBlock('公式', b.code, 'math')
     } else if (b.type === 'code' && b.lang.toLowerCase() === 'mermaid') {
-      this.mermaidBlock(b.code, b.fenceClosed)
+      this.mermaidBlock(b.code)
     } else if (b.type === 'code' && svgFenceLanguage(b.lang)) {
       SvgFenceBlock({
         source: b.code,
@@ -459,7 +459,7 @@ export struct MessageContent {
 
 
   @Builder
-  mermaidBlock(source: string, closed: boolean) {
+  mermaidBlock(source: string) {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.doc_text'))
@@ -468,7 +468,7 @@ export struct MessageContent {
           .fontColor(this.bodyColor).layoutWeight(1)
       }.width('100%')
       Stack() {
-        InlineMermaidPreview({ source: source, closed: closed, active: this.diagramsActive })
+        InlineMermaidPreview({ source: source, active: this.diagramsActive })
         Column()
           .width('100%')
           .height('100%')

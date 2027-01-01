@@ -978,7 +978,7 @@ export struct ChatWorkspace {
         if (this.live()?.timelineMessages().length) {
           ForEach([this.draftKey], (_scope: string) => {
             if (this.store?.page) {
-        ChatTimeline({ scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
+        ChatTimeline({ diagramsActive: !this.diagramSource, scroller: this.conversationScroller, timelineScroll: this.timelineScroll,
           readingPosition: this.readingPosition, hasEarlier: !!this.store.page.threadRootId || !!this.store.page.before,
           hasOlder: !!this.store.page.before, olderStatus: this.version >= 0 ? this.store.olderStatus() : 'idle',
           onOlder: (retry: boolean): void => { void this.store?.loadOlder(retry); }, onNewMessages: (): void => { this.hasNewMessages = true; this.atLatest = false; }, paneWidth: this.paneWidth, onSelectText: (value: string): void => { this.selectionText = value; }, quickReactions: this.quickReactions, threadReplies: this.store.threadReplySamples(), threadReads: this.store.page.snapshot.reads ?? [], roomId: this.store.page.snapshot.room.id,

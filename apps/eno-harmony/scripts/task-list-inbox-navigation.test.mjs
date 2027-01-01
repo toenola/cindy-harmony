@@ -990,22 +990,26 @@ test('closing settings before an in-flight metadata read resolves does not switc
   assert.equal(page.helloVisible(),true)
 })
 
-test('abnormal launch skips task, companion and group restore once without consuming a notification target', async () => {
-  for (const group of [true,false]) {
-    const {app,page,prefs,read}=homeStartup()
+test('abnormal launch clears only this account’s task, companion and group history but keeps notification targets', async () => {
+  for (const kind of ['group','companion','task']) {
+    const {app,page,prefs,read,roundTrip}=homeStartup()
+    prefs.rememberView('other','C','untouched')
+    prefs.rememberGroupView('other','C','untouchedRoom')
     prefs.rememberView('user','B','last')
-    if (group) prefs.rememberGroupView('user','','room')
-    else page.teammateSessionKeys.add('B:last')
+    if (kind==='group') prefs.rememberGroupView('user','','room')
+    if (kind==='companion') page.teammateSessionKeys.add('B:last')
     app.skipLastViewRestore=true
     await page.restoreLastView()
     assert.equal(page.selectedTaskKey(),'')
     assert.equal(page.chatDetailRequest,null)
     assert.equal(page.helloVisible(),true)
     assert.equal(app.skipLastViewRestore,false)
+    roundTrip()
     page.startupPending=true
     await page.restoreLastView()
-    if(group) assert.equal(page.chatDetailRequest.cloudRoomId,'room')
-    else assert.equal(page.selectedTaskKey(),'B:last')
+    assert.equal(page.helloVisible(),true)
+    assert.deepEqual(prefs.read().lastViewed.get('other'),['C','untouched'])
+    assert.deepEqual(prefs.read().lastGroupViewed.get('other'),['C','untouchedRoom'])
     const code=read('pages/TaskListPage')
     const start=code.indexOf('  private tryOpenPendingDeepLink(')
     const Home=Function('AppServices',stripTypeScriptTypes('class Home {'+code.slice(start,code.indexOf('\n  }',start)+4)+'}')+';return Home')({instance:app})

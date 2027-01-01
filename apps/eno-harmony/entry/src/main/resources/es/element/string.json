@@ -1952,7 +1952,7 @@
       "name": "v135_mermaid_empty",
       "value": "Diagrama de Mermaid vacío."
     },
-    {"name": "v171_diagram_open", "value": "Diagrama de flujo, toca para ver"},
+    {"name": "v171_diagram_open", "value": "Diagrama, toca para ver"},
     {
       "name": "v135_mermaid_open",
       "value": "Ver en tamaño completo"

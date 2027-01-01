@@ -979,7 +979,7 @@ test('15 fenced diagrams share three centered previews and release them on scrol
     else active.delete(i)
     peak = Math.max(peak,active.size)
   }))
-  const show = (center) => rows.forEach((row,i) => row.update(true, blocks[i].fenceClosed, Math.abs(i-center)<=2, Math.abs(i-center)))
+  const show = (center) => rows.forEach((row,i) => row.update(true, Math.abs(i-center)<=2, Math.abs(i-center)))
   show(2)
   show(4)
   t.mock.timers.tick(149)
@@ -988,16 +988,74 @@ test('15 fenced diagrams share three centered previews and release them on scrol
   assert.deepEqual([...active].sort((a,b)=>a-b),[3,4,5])
   show(12)
   t.mock.timers.tick(150)
+  assert.equal(active.size,0)
+  t.mock.timers.tick(150)
   assert.deepEqual([...active].sort((a,b)=>a-b),[11,12,13])
   const open = parseMarkdown('```mermaid\ngraph TD\nA-->B')[0]
-  rows[12].update(true,open.fenceClosed,true,0)
+  assert.equal(open.fenceClosed,false)
+  rows[12].update(true,true,0)
   t.mock.timers.tick(150)
-  assert.equal(active.has(12),false)
-  rows.forEach(row => row.update(false,true,true,0))
+  assert.equal(active.has(12),true)
+  rows.forEach(row => row.update(false,true,0))
   assert.equal(active.size,0)
   show(12)
   rows.forEach(row => row.dispose())
   t.mock.timers.tick(300)
   assert.equal(active.size,0)
   assert.equal(peak,3)
+})
+
+function diagramSlots(t) {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const code=read('messages/DiagramSlots').replace(/^export /gm,'')
+  const Slots=Function(stripTypeScriptTypes(code,{mode:'transform'})+';return DiagramSlots')()
+  return new Slots(150)
+}
+
+test('ten streaming message replacements mount no diagrams until final text, including a missing closing fence',t=>{
+  const slots=diagramSlots(t)
+  const task=read('../pages/TaskPage')
+  const enabled=Function('streaming','return '+task.match(/diagramsActive: ([^,]+)/)[1]).bind({paneActive:true,mermaidViewerSource:''})
+  let mounts=0
+  for(let i=0;i<=10;i++){
+    const row=slots.add(active=>{if(active) mounts++})
+    row.update(enabled(i<10),true,0)
+    t.mock.timers.tick(200)
+    row.dispose()
+  }
+  assert.equal(mounts,1)
+  assert.doesNotMatch(read('../components/InlineMermaidPreview'),/\bclosed\b/)
+  assert.match(task,/this\.mdBlocks\(item\.mdBlocks,[\s\S]*?this\.messageContentUsesFixedWidth\(item\), item\.message\?\.isStreaming === true/)
+  assert.match(task,/this\.canSendRichMessage\(\) && item\.message\?\.isStreaming !== true, item\.message\?\.isStreaming === true/)
+})
+
+test('distance changes during sustained scrolling do not postpone visible diagrams indefinitely',t=>{
+  const slots=diagramSlots(t)
+  let mounts=0
+  const row=slots.add(active=>{if(active) mounts++})
+  for(let i=0;i<60;i++) {
+    row.update(true,true,i)
+    t.mock.timers.tick(20)
+  }
+  assert.equal(mounts,1)
+})
+
+test('opening a full-screen chat diagram releases visible inline diagrams in both chat types',t=>{
+  const slots=diagramSlots(t)
+  for(const name of ['ChatWorkspace','ChatResourceWorkspace']){
+    const code=read('../pages/chat/'+name)
+    const active=Function('return '+(code.match(/diagramsActive: ([^,]+)/)?.[1]??'true'))
+    const state={diagramSource:''}
+    let live=0
+    const row=slots.add(value=>{live+=value?1:-1})
+    row.update(active.call(state),true,0)
+    t.mock.timers.tick(150)
+    assert.equal(live,1)
+    state.diagramSource='graph TD'
+    row.update(active.call(state),true,0)
+    assert.equal(live,0)
+  }
+  for(const component of ['ChatTimeline','ChatMessageBody','ChatProcessLine']){
+    assert.match(read('../components/chat/'+component),/diagramsActive: this\.diagramsActive/)
+  }
 })

@@ -2792,7 +2792,7 @@
       "name": "v135_mermaid_failed",
       "value": "圖表無法渲染，顯示原始碼"
     },
-    {"name": "v171_diagram_open", "value": "流程圖，點按以覽"},
+    {"name": "v171_diagram_open", "value": "圖表，點按以覽"},
     {
       "name": "v135_mermaid_open",
       "value": "覽大圖"

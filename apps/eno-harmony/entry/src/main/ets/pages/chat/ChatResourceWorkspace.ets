@@ -765,7 +765,7 @@ export struct ChatResourceWorkspace {
                 }
               }
               if (this.version >= 0 && this.processTarget(message) !== null) {
-                ChatProcessLine({ onDisclosure: (): void => this.timelineScroll.release(), duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
+                ChatProcessLine({ diagramsActive: !this.diagramSource, onDisclosure: (): void => this.timelineScroll.release(), duration: message.card?.process?.durationMs ?? -1, foreground: this.foreground,
                   onPublicImage: (url: string, gallery: string[]): void => {
                             this.publicImageIndex = Math.max(0, gallery.indexOf(url));
                             this.publicImages = gallery.includes(url) ? gallery : [url];
@@ -788,7 +788,7 @@ export struct ChatResourceWorkspace {
                       Text(message.deleted ? chatStrings(this.locale).removed : this.systemText(message)).fontSize(UI_FONT_BODY)
                         .fontColor($r('app.color.text_primary'))
                     } else if (message.pluginCard || hostChatBody(message.content, this.store?.resource, message.card)) {
-                      ChatMessageBody({ pluginBlocks: message.pluginCard ? [message.pluginCard] : [], content: hostChatBody(message.content, this.store?.resource, message.card), rich: message.authorKind === 'bot',
+                      ChatMessageBody({ diagramsActive: !this.diagramSource, pluginBlocks: message.pluginCard ? [message.pluginCard] : [], content: hostChatBody(message.content, this.store?.resource, message.card), rich: message.authorKind === 'bot',
                         messageKey: JSON.stringify(['host-group', this.store?.adapter.deviceId, this.store?.groupId, message.id]), plain: message.isSelf === true,
                         availableWidth: this.bodyWidth(message),
                         onPublicImage: (url: string, gallery: string[]): void => {
