@@ -12615,6 +12615,7 @@ export struct TaskPageContent {
               }
             }
             .width('100%')
+            .height(32)
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
           }
