@@ -489,7 +489,7 @@ export function parseThinkingPresentation(message: RemoteMessage): ThinkingPrese
   if (!out.redacted && out.body.trim().length === 0 && out.durationMs <= 0
     && Object.keys(readObj(message.agentMeta, 'historyWork')).length === 0) return null;
   let finishedAtMs = 0;
-  const finishedAt = record['finishedAt'];
+  const finishedAt = readObj(message.agentMeta, 'historyWork')['endedAtMs'] ?? record['finishedAt'];
   if (typeof finishedAt === 'number' && Number.isFinite(finishedAt)) finishedAtMs = finishedAt;
   else if (typeof finishedAt === 'string') finishedAtMs = Date.parse(finishedAt as string);
   if (!Number.isFinite(finishedAtMs) || finishedAtMs <= 0) finishedAtMs = Date.parse(message.createdAt);
@@ -991,7 +991,7 @@ function extractToolResultImages(content: string): RemoteImageRef[] {
     return [];
   }
   const record = parsed as Record<string, Object>;
-  if (record['_xdt_render_image'] === false) return [];
+  if (record['_xdt_render_image'] === false || (record['xdt_images_in_card'] === true && readStr(record, 'xdt_anchor_card_id'))) return [];
   const out: RemoteImageRef[] = [];
   const seen = new Set<string>();
   const push = (url: string, title: string = ''): void => {

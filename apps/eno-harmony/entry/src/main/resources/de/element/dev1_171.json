@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "Die Nachricht konnte gerade nicht gefunden werden. Bitte erneut versuchen."
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "Kontextnutzung der Engine nicht verfügbar"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "Schätzung des von Cindy übermittelten und sichtbaren Textes. Engine-Anweisungen und -Werkzeuge, intern komprimierter Verlauf und tatsächliche Tokenisierung sind ausgenommen. Gemeldete Eingabe- und Kontextwerte werden getrennt angezeigt."
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "≈ {{tokens}} Tokens (auf 12 KB gekürzt)"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "≈ {{tokens}} Tokens (vollständige Deklarationen)"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}: höchstens {{max}}, {{count}} ausgewählt. Entferne zuerst einige."
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "Die Sichtbarkeitsliste ist größer als 512 KiB. Entferne einige Einträge und versuche es erneut."
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "Vorherige Seite"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "Nächste Seite"
+    },
+    {
+      "name": "v171_specified",
+      "value": "Bestimmte Abteilungen und Mitglieder"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "Schnelle Antworten mit leichter Argumentation"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "Ausgewogene Geschwindigkeit und Tiefe"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "Tiefere Argumentation für anspruchsvollere Aufgaben"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "Erweiterte Argumentation für komplexe Probleme"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "Tiefste Einzel-Agent-Argumentation; startet keine Subagents automatisch"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "Startet automatisch parallele Subagents für komplexe mehrstufige Aufgaben"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "Langlaufende autonome Arbeit; startet keine Subagents automatisch"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "Dauerhaft"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Worker-Berichte · Eine Zeile"
     }
   ]
 }

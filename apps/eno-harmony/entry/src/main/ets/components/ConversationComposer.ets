@@ -365,7 +365,7 @@ export struct ConversationComposer {
 
   @Builder
   private markingOverlay(exit: ComposerPreviewExit<imageKit.PixelMap>) {
-    UiWindowPaneSheet({ ownHeader: true, independentContent: true, scrollBody: false,
+    UiWindowPaneSheet({ initiallyExpanded: true, ownHeader: true, independentContent: true, scrollBody: false,
       onRequestClose: (): void => this.closeMarking(), onExitFinished: (): void => this.finishMarkingExit(exit),
       nestedContent: (_scroll: PaneSheetScrollConnection): void => { this.markingEditor(); } })
   }

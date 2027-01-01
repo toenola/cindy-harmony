@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "Couldn't locate the message right now. Try again."
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "Engine context usage unavailable"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "Estimate of Cindy-supplied and visible text. Excludes engine instructions and tools, internal compressed history, and actual tokenization. Displayed separately from reported input and context totals."
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "≈ {{tokens}} tokens (12 KB projection applied)"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "≈ {{tokens}} tokens (full declarations)"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}: up to {{max}}, {{count}} selected. Remove some first."
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "The visibility list exceeds 512 KiB. Remove some entries and try again."
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "Previous page"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "Next page"
+    },
+    {
+      "name": "v171_specified",
+      "value": "Specific departments and members"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "Fast responses with light reasoning"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "Balanced speed and reasoning depth"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "Deeper reasoning for harder work"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "Extended reasoning for complex problems"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "Deepest single-Agent reasoning; does not proactively spawn Subagents"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "Automatically spawns parallel Subagents for complex multi-step work"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "Long-running autonomous work; does not proactively spawn Subagents"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "Persistent"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Worker reports · One line"
     }
   ]
 }

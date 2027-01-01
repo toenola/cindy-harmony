@@ -68,7 +68,7 @@ export class TaskTurns {
     }
   }
 
-  project(rows: RenderItem[], companion: boolean, fold: boolean, target: string): RenderItem[] {
+  project(rows: RenderItem[], companion: boolean, fold: boolean, target: string, initialLoadResolved: boolean = true): RenderItem[] {
     if (!companion && !this.history.length && !this.updates.size) return rows;
     const summaries = new Map<string, TurnSummary>();
     if (!companion) {
@@ -76,7 +76,7 @@ export class TaskTurns {
       this.updates.forEach((value: TurnSummary, key: string): void => { summaries.set(key, value); });
     }
     const result = projectTaskTurns(rows, Array.from(summaries.values()), companion && fold, Array.from(this.opened),
-      target ? [target] : [], this.unreadAt, this.shown) as RenderItem[];
+      target ? [target] : [], this.unreadAt, initialLoadResolved ? this.shown : []) as RenderItem[];
     for (const entry of result) {
       if (entry.type === 'silent_turns' && (entry as SilentTurnItem).open) {
         this.toggle((entry as SilentTurnItem).turnIds, true);

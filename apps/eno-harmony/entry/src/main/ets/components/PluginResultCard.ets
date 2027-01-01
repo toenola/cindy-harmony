@@ -1,3 +1,4 @@
+import { ImageGroup, pluginImageGroups } from '../core/messages/portable/taskPresentation';
 import { TaskArchiveCardHint } from './TaskArchiveUndoNotice';
 import { readObj, readStr, recordOrEmpty } from '../core/tasks/TaskModels';
 import { AppServices } from '../core/AppServices';
@@ -7,6 +8,9 @@ import { TaskSourceTarget } from '../core/messages/MessageSourcePresentation';
 
 @Component
 export struct PluginResultCard {
+  @BuilderParam gallery: (urls: string[], columns: number) => void;
+  excluded: string[] = [];
+  @State private galleries: ImageGroup[] = [];
   device: string = '';
   session: string = '';
   callId: string = '';
@@ -28,6 +32,7 @@ export struct PluginResultCard {
     if (ref['id'] !== JSON.stringify([this.session, this.callId]) || ref['kind'] !== 'card'
       || ref['collectionId'] !== 'plugin-results' || !Array.isArray(resource['blocks'])) return;
     const blocks = resource['blocks'] as Record<string, Object>[];
+    this.galleries = pluginImageGroups(blocks, this.excluded);
     const block = blocks.find((row: Record<string, Object>) => row['primitive'] === 'plugin-card-actions');
     if (!block) { this.armed = false; return; }
     const data = readObj(block, 'data');
@@ -79,6 +84,7 @@ export struct PluginResultCard {
     this.actions = undefined;
     this.link?.close();
     this.link = undefined;
+    this.galleries = [];
     this.rows = [];
     this.content = '';
     this.notice = '';
@@ -139,6 +145,9 @@ export struct PluginResultCard {
           armed: this.armed, observedMerge: this.observedMerge })
       }
       if (this.content) { Text(this.content).fontColor($r('app.color.text_primary')) }
+      ForEach(this.galleries, (group: ImageGroup) => {
+        this.gallery(group.urls, group.columns)
+      })
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.rows, (row: PluginAction) => {
           Button(row.label).buttonStyle(ButtonStyleMode.TEXTUAL)

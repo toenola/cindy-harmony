@@ -83,7 +83,7 @@ function denseTaskPage() {
     stripTypeScriptTypes('class Page {\n' + methods.join('\n') + '\n}', {mode:'transform'}) + ';return Page')(
     api(['messages/WorkGroupPresentation'],'historyWorkPreviewLines',models).historyWorkPreviewLines,
     api(['messages/WorkRhythmPresentation'],'projectWorkRhythm',models).projectWorkRhythm)
-  return Object.assign(new Page(), { historyPresentations: () => [{lines:many}] })
+  return Object.assign(new Page(), { historyPresentations: () => [{lines:many,awaitingDetails:true}] })
 }
 
 test('task page previews a dense phase without expanding its steps as arguments', () => {
@@ -132,6 +132,7 @@ test('trusting a shared provider still requires explicit confirmation',()=>{
 })
 
 for(const [cmd,risk,toolName="exec"] of [
+  ["echo 'literal\\\nsudo ls\n'",true,'Bash'],
   ["'/runtime-44/zsh' -lc 'rm \\\n -rf /tmp/x'",true],
   ["'/runtime-44/zsh' -lc 'echo '\\''hi'\\''; rm -rf /tmp/x'",true],
   ["'/runtime-44/zsh' -lc 'ls\nsudo rm -rf /x'",true],
@@ -160,4 +161,58 @@ for(const [cmd,risk,toolName="exec"] of [
     page.handlePermissionDecision(item,'allow-once')
   }
   assert.equal(page.resolved.length,1)
+})
+
+function workReplay(){
+  const common=api(['tasks/ModelSpeed','tasks/ErrorAttention','tasks/TaskModels','messages/HistoryWorkPresentation','messages/HistoryViewAdapter'],
+    'parseMessage,parseHistoryProjection,readAny,readBool,readObj,readStr,recordOrEmpty,historyWorkSummary',homeActions)
+  const render=api(['messages/MessageRender'],'parseThinkingPresentation,createWorkGroup,groupActiveWorkRuns,turnFinalAssistantIds',{...common,ASYNC_QUESTION_ANSWERED_CLIENT_ID_PREFIX:'async:'})
+  const tools=api(['messages/ToolPresentationHints','messages/WaitDuration','messages/ToolUsePresentation'],'projectToolUseActions',common)
+  const rhythm=api(['messages/WorkRhythmPresentation'],'projectWorkRhythm',{...tools,...common})
+  const methods=read('pages/TaskPage').match(/  private (?:historyPresentations|workRhythm)\([\s\S]*?\n  }/g)
+  const Page=Function('projectWorkRhythm',stripTypeScriptTypes('class Page {\n'+methods.join('\n')+'\n}',{mode:'transform'})+';return Page')(rhythm.projectWorkRhythm)
+  return {...common,...render,Page}
+}
+for(const [duration,end] of [[31000,32000],[104000,106000]])test('a completed history projection preserves live elapsed time '+end,()=>{
+  const {parseHistoryProjection,parseThinkingPresentation,createWorkGroup}=workReplay()
+  const start=Date.parse('2026-12-30T02:00:00Z')
+  const answer={type:'message',message:{createdAt:new Date(start+end).toISOString()}}
+  const live=createWorkGroup([{type:'thinking',key:'live',createdAt:new Date(start).toISOString(),durationMs:duration}],answer,false,start)
+  const summary={key:'work',startedAtMs:start,endedAtMs:start+duration,firstMessageId:'first',lastMessageId:'last'}
+  const row=parseHistoryProjection({version:1,items:[{type:'work',summary}]},'task').messages[0]
+  const projected=parseThinkingPresentation(row)
+  const replay=createWorkGroup([{type:'thinking',key:row.id,createdAt:projected.startedAt,durationMs:projected.durationMs}],answer,false,start)
+  assert.equal(live.durationMs,end)
+  assert.equal(replay.durationMs,end)
+})
+test('work summary, kinds and rhythm follow expanded details beyond the three live preview lines',()=>{
+  const {Page}=workReplay()
+  const page=new Page()
+  const work={lines:Array.from({length:3},()=>({kind:'tool',descriptor:{level:3}})),awaitingDetails:true}
+  page.historyWorkPresentationForReading=id=>id==='history-work:run'?work:undefined
+  const phase={type:'work_group',key:'work',children:[{type:'thinking',redacted:true,key:'history-work:run'}]}
+  assert.equal(page.workRhythm(phase).totalSteps,3)
+  work.awaitingDetails=false
+  const tools=[]
+  phase.children.push({type:'tool_group',key:'tools',tools})
+  for(let i=1;i<=60;i++){
+    tools.push({toolName:'Bash',toolUseId:'t'+i,inputRaw:JSON.stringify({command:'echo '+i}),inputText:'echo '+i})
+    if([3,40,60].includes(i)){
+      const rhythm=page.workRhythm(phase)
+      assert.equal(rhythm.totalSteps,i)
+      assert.equal(rhythm.counts.acting,i)
+      assert.equal(rhythm.clusters.flat().length,Math.min(i,40))
+    }
+  }
+})
+
+test('running tool and delivered assistant body can coexist until the final activity push',()=>{
+  const {groupActiveWorkRuns,parseMessage}=workReplay()
+  const start=Date.parse('2026-12-30T02:00:00Z')
+  const tool={type:'tool_group',key:'tools',tools:[{toolUseId:'call',createdAt:new Date(start+1).toISOString(),hasResult:false}]}
+  const message=parseMessage({id:'reply',clientId:'reply',sessionId:'task',createdAt:start+1000,role:'assistant',content:'response'})
+  const answer={type:'message',kind:'assistant',body:'response',key:'reply',message}
+  const result=groupActiveWorkRuns([tool,answer],start)
+  assert.equal(result[0].hasRunningTools,true)
+  assert.equal(result[1].message.id,'reply')
 })

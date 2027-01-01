@@ -176,3 +176,19 @@ test('intervals use the largest whole unit and every language has its text', () 
     for (const unit of ['days', 'hours', 'minutes', 'seconds']) assert.match(text('_' + unit).join(), /^\{n\}/, language + unit)
   }
 })
+
+test('changing only plugin speed keeps the schedule and sends the selected tier', async () => {
+  const initialSchedule = { id:'a', name:'A', prompt:'p', status:'active', timezone:'UTC', cronExpr:'7 11 * * 1,4',
+    recurring:true, agentKind:'acp', model:'m', providerId:'acp-plugin:demo:demo', workspaceKind:'dialogue' }
+  const {draft,cadence}=createInitialAutomationFormState(initialSchedule)
+  const source=readFileSync(new URL('../entry/src/main/ets/components/AutomationFormPanel.ets', import.meta.url),'utf8')
+  const handler=source.match(/onPick: \(speed: boolean \| string\): void => \{([^}]+)\}/)[1]
+  const panel={form:{draft},touched:false}
+  Function('speed',handler).call(panel,'ultrafast')
+  assert.equal(panel.touched,false)
+  const result=buildValidatedAutomationWriteInput({draft,cadence,cadenceTouched:panel.touched,invalidClockMessage:'',initialSchedule})
+  assert.equal(result.ok,true)
+  const payload=await automationWritePayload(result.payload,async()=>({supportsScheduleDesktopNotification:true}),()=>true)
+  assert.equal(payload.fastMode,'ultrafast')
+  assert.equal(payload.cronExpr,initialSchedule.cronExpr)
+})

@@ -1,3 +1,4 @@
+import { latexToUnicodeApproximation } from '../core/messages/portable/taskPresentation';
 import { RichValue, richGalleryMarkdown } from '../core/messages/RichAnswer';
 import { UiActionButton } from './common/UiActions';
 import { UI_SPACE_TIGHT } from './UiKit';
@@ -273,7 +274,7 @@ export struct MessageContent {
           .fontColor(this.bodyColor)
           .decoration({ type: TextDecorationType.LineThrough })
       } else if (t.kind === 'math') {
-        Span(t.value)
+        Span(latexToUnicodeApproximation(t.value))
           .fontSize(readingFont(fontSize, this.readingSize)).lineHeight(readingFont(UI_CHAT_BODY_LINE_HEIGHT, this.readingSize))
           .fontWeight(heading ? FontWeight.Medium : FontWeight.Regular)
           .fontFamily('serif').fontStyle(FontStyle.Italic)
@@ -653,7 +654,7 @@ export struct MessageContent {
           Span(t.value)
             .decoration({ type: TextDecorationType.LineThrough })
         } else if (t.kind === 'math') {
-          Span(t.value)
+          Span(latexToUnicodeApproximation(t.value))
             .fontFamily('serif')
             .fontStyle(FontStyle.Italic)
             .fontColor($r('app.color.code_text'))

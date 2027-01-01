@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 
+export const WORKER_REPORTS_KEY = 'cindyOneLineWorkerReports';
 export const READING_SIZE_KEY = 'cindyReadingSize';
 export const FRIENDLY_STATUS_KEY = 'cindyFriendlyStatus';
 export const DRAWER_RIGHT_KEY = 'cindyDrawerRight';
@@ -39,6 +40,7 @@ export class ReadingAppearance {
     try {
       const store = await preferences.getPreferences(context, { name: 'cindy_reading_appearance' });
       this.store = store;
+      AppStorage.setOrCreate<boolean>(WORKER_REPORTS_KEY, await store.get(WORKER_REPORTS_KEY, false) === true);
       const index = await store.get(READING_SIZE_KEY, DEFAULT_READING_SIZE);
       const friendly = await store.get(FRIENDLY_STATUS_KEY, false);
       const questionMine = await store.get(QUESTION_FILTER_MINE_KEY, false);
@@ -59,6 +61,11 @@ export class ReadingAppearance {
   async setReadingSize(index: number): Promise<void> {
     await this.save(READING_SIZE_KEY, index, DEFAULT_READING_SIZE);
     AppStorage.setOrCreate<number>(READING_SIZE_KEY, index);
+  }
+
+  async setOneLineReports(enabled: boolean): Promise<void> {
+    await this.save(WORKER_REPORTS_KEY, enabled, false);
+    AppStorage.setOrCreate<boolean>(WORKER_REPORTS_KEY, enabled);
   }
 
   async setFriendlyStatus(friendly: boolean): Promise<void> {

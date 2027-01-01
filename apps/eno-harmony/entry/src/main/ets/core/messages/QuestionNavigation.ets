@@ -246,7 +246,8 @@ function indexedQuestion(raw: Object): QuestionEntry | null {
   const attachments = row['attachmentsOnly'];
   if (typeof attachments === 'number' && Number.isSafeInteger(attachments) && attachments > 0) {
     entry.attachmentCount = attachments;
-    entry.attachmentKind = row['isAnswer'] === true ? 'image' : 'file';
+    const kind = readStr(row, 'attachmentKind');
+    entry.attachmentKind = kind === 'image' || kind === 'file' ? kind : row['isAnswer'] === true ? 'image' : 'file';
   }
   if (entry.isOwn) return entry;
   const origin = readObj(sender, 'automationOrigin');

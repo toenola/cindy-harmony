@@ -81,8 +81,8 @@ export default function modelPickerLogicTests(): void {
       const windows = normalizePluginUsage(raw)?.windows ?? [];
       const selected = selectSessionAntigravityQuota(windows, 'acp-plugin:agy:agy', 'opaque', 'Gemini');
       expect(selected.length).assertEqual(2);
-      expect(selected[0].remainingPercent).assertEqual(80);
-      expect(selected[1].remainingPercent).assertEqual(90);
+      expect(selected[0].remainingPercent).assertEqual(90);
+      expect(selected[1].remainingPercent).assertEqual(80);
     });
 
     it('weights healthy cycle balances and only projects a recovery line when every member is blocked', 0, (): void => {

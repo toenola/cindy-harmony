@@ -1,3 +1,4 @@
+import { rejectedRichColumns } from '../entry/src/main/ets/core/messages/portable/taskPresentation.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -188,8 +189,8 @@ test('tapping a copied markdown image token still opens the gallery for its own 
 
 test('a rich image opens a message gallery in display order with Markdown images and repeated URLs', () => {
   const raw = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  const { richGalleryMarkdown, splitRichAnswer } = Function(stripTypeScriptTypes(raw) +
-    '\nreturn { richGalleryMarkdown, splitRichAnswer };')();
+  const { richGalleryMarkdown, splitRichAnswer } = Function('rejectedRichColumns', stripTypeScriptTypes(raw) +
+    '\nreturn { richGalleryMarkdown, splitRichAnswer };')(rejectedRichColumns);
   const content = read('../components/MessageContent');
   const gallerySource = content.slice(content.indexOf('export function richMessageImageUrls'), content.indexOf('\n@Builder'));
   const collect = Function('parseMarkdown', 'richGalleryMarkdown', stripTypeScriptTypes(gallerySource.replace('export ', '')) +
@@ -326,7 +327,7 @@ test('ordinary Markdown and HTML image tokens render alt text without constructi
 test('parsed rich tables resolve row expressions, formatted values, links and edits', async () => {
   const { projectRichTable, editRichTable, projectRichSteps, richContentValues } = await import('../entry/src/main/ets/core/messages/richAnswerContent.js');
   const raw = read('messages/RichAnswer').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  const RichAnswerStream = Function(stripTypeScriptTypes(raw) + '\nreturn RichAnswerStream;')();
+  const RichAnswerStream = Function('rejectedRichColumns', stripTypeScriptTypes(raw) + '\nreturn RichAnswerStream;')(rejectedRichColumns);
   const columns = [
     { key: 'name', label: '商户', align: 'left', link: 'url', input: 'text' },
     { key: 'orders', label: '订单量', input: 'number' },

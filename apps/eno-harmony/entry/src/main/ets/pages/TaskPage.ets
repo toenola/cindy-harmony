@@ -1,3 +1,6 @@
+import { foldImageUrls } from '../core/messages/portable/taskPresentation';
+import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
+import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
 import { QuestionReadingSection } from '../core/messages/HistoryViewAdapter';
 import { ModelRouteNotice } from '../components/task/ModelRouteNotice';
 import { loadTextAttachmentPreview, readTextAttachmentPreview, TextAttachmentPreview } from '../core/files/TextAttachmentPreview';
@@ -73,7 +76,7 @@ import { orcaCatalogModelName, orcaWorkerHostModelOptions } from '../core/tasks/
 import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, truncateSideChatQuote } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
 import { taskAllowsFork, forkFailureKey } from '../core/tasks/TaskFork';
-import { DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, QUESTION_FILTER_MINE_KEY, READING_SIZE_KEY, readingFont, readingMultiplier,
+import { DEFAULT_READING_SIZE, WORKER_REPORTS_KEY, FRIENDLY_STATUS_KEY, QUESTION_FILTER_MINE_KEY, READING_SIZE_KEY, readingFont, readingMultiplier,
   readingStatusColor } from '../core/settings/ReadingAppearance';
 import { SubagentConversationPanel } from '../components/SubagentConversationPanel';
 import { modelRouteQuotaHints, readModelRouteQuotas } from '../core/model-routing/ModelRouteQuota';
@@ -182,7 +185,7 @@ import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEf
   modelRowOffersSpeed, pillSpeedFromRow, rememberedRowEffort, rememberedRowSpeed,
   rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
-  MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
+  MODEL_SOURCE_ALL, MODEL_SOURCE_FAVORITES, pluginFavorites, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
   addReceivedShareTiles, modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
 } from '../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
@@ -856,6 +859,7 @@ let taskPaneSequence: number = 0;
 export struct TaskPageContent {
   private readonly sessionOwner: string = String(++taskPaneSequence);
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  @StorageProp(WORKER_REPORTS_KEY) private oneLineReports: boolean = false;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(QUESTION_FILTER_MINE_KEY) private questionMineOnly: boolean = false;
   @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private systemBarColorMode: number = -1;
@@ -1112,6 +1116,7 @@ export struct TaskPageContent {
   @State searchOpen: boolean = false;
   @State searchQuery: string = '';
   @State searchActiveIndex: number = 0;
+  private searchActiveItemKey: string = '';
   @State searchActiveSourceKey: string = '';
   @State focusedSearchItemKey: string = '';
   @State private shownTaskCreationSource: TaskSourceTarget | undefined = undefined;
@@ -2099,6 +2104,7 @@ export struct TaskPageContent {
         if (this.wallForeground) {
           this.syncTaskRead();
           this.retryExpiredCatalog();
+          this.resumeMenuUsage();
         }
       }
       if (channel === 'app-network-unavailable') this.syncDeviceAccess();
@@ -2756,7 +2762,8 @@ export struct TaskPageContent {
     if (previousCount !== this.queueBubbles.length && this.sendTail.active) this.followLatestSoon();
     this.syncCloudStall();
     if (this.selectedQueueClientId && !this.queueBubbles.some((row: PendingQueueBubble): boolean =>
-      row.clientId === this.selectedQueueClientId && (row.phase === 'queued' || row.phase === 'paused'))) {
+      row.clientId === this.selectedQueueClientId && (row.phase === 'queued' || row.phase === 'paused'
+          || row.phase === 'connection-waiting' || row.phase === 'previous-waiting'))) {
       this.selectedQueueClientId = '';
     }
     this.reconcileMessageEdit();
@@ -4025,8 +4032,8 @@ export struct TaskPageContent {
       }
       const choice = new ComposerChoiceOption();
       choice.id = id;
-      choice.label = label.length > 0 ? label : effortLevelLabel(id, id);
-      choice.description = description;
+      choice.label = id === 'persistent' ? this.v12String('v171_persistent') : label.length > 0 ? label : effortLevelLabel(id, id);
+      choice.description = effortDescription((key: string): string => this.v12String(key), option.pickerHarness || this.modelAgentTab, option.efforts, id) || description;
       out.push(choice);
     }
     return out;
@@ -4110,9 +4117,10 @@ export struct TaskPageContent {
       if (this.modelRowSupportsUltrafast(option)) speeds.push('ultrafast');
     }
     return composerPillChoices(pill, speeds,
-      (id: string): string => option.effortDisplayNames[id] ?? this.effortOptionLabel(id, id),
+      (id: string): string => id === 'persistent' ? this.v12String('v171_persistent') : option.effortDisplayNames[id] ?? this.effortOptionLabel(id, id),
       (id: string): string => this.v12String(id === 'ultrafast' ? 'v133_speed_ultrafast'
-        : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'));
+        : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'),
+      (id: string): string => effortDescription((key: string): string => this.v12String(key), option.pickerHarness || this.modelAgentTab, option.efforts, id));
   }
 
   private applyModelRowChoice(option: ComposerModelOption, choice: ComposerPillChoice): void {
@@ -4196,35 +4204,7 @@ export struct TaskPageContent {
   private currentModelEffortOptions(): ComposerChoiceOption[] {
     const model = this.currentModelOption();
     if (model === null || model.efforts.length === 0) return [];
-    const effortSource = this.browsingCurrentAgent() ? this.effortOptions : this.alternateEffortOptions;
-    const out: ComposerChoiceOption[] = [];
-    for (const id of orderEffortsForDisplay(model.efforts)) {
-      let matched: ComposerChoiceOption | null = null;
-      for (let j = 0; j < effortSource.length; j++) {
-        if (effortSource[j].id === id) {
-          matched = effortSource[j];
-          break;
-        }
-      }
-      if (matched !== null) {
-        const customLabel = model.effortDisplayNames[id];
-        if (customLabel !== undefined && customLabel.length > 0) {
-          const customized = new ComposerChoiceOption();
-          customized.id = matched.id;
-          customized.label = customLabel;
-          customized.description = matched.description;
-          out.push(customized);
-        } else {
-          out.push(matched);
-        }
-      } else {
-        const fallback = new ComposerChoiceOption();
-        fallback.id = id;
-        fallback.label = model.effortDisplayNames[id] ?? effortLevelLabel(id, id);
-        out.push(fallback);
-      }
-    }
-    return out;
+    return this.modelEffortOptions(model);
   }
 
   private modelAgentIsActive(kind: string): boolean {
@@ -4557,6 +4537,8 @@ export struct TaskPageContent {
     const option = new ComposerModelOption();
     option.id = route.model;
     const model = engine.models.find((candidate: PluginEngineModel): boolean => candidate.id === route.model);
+    option.pluginSpeeds = model?.speeds ?? [];
+    option.pluginFast = convergeFastMode(option.pluginSpeeds, route.fastMode);
     option.label = model?.label || route.model;
     option.efforts = model?.efforts ?? [];
     option.agentDeviceName = executionDevice.length > 0 ? AppServices.instance.tasks.deviceList
@@ -4744,7 +4726,8 @@ export struct TaskPageContent {
       }
     }
     if (!pick.relocates && usesPluginSetModel(session, targetAgent, option.providerId, this.optionAgentDeviceId(option))) {
-      if (ticket === null && offer === null && session.model === option.id && this.pendingAgentSwitchIntent === null) {
+      const changeSpeed = option.pluginSpeeds.length > 0 && option.pluginFast !== fastModeWireValue(session.fastMode, session.fastModeTier);
+      if (!changeSpeed && ticket === null && offer === null && session.model === option.id && this.pendingAgentSwitchIntent === null) {
         this.returnToComposerAfterModelSheet();
         return;
       }
@@ -4756,6 +4739,7 @@ export struct TaskPageContent {
           this.invokeContextRpc(channel, args), host, session.id, option.id, option.providerId,
           async (effectiveEffort: string | undefined): Promise<void> => {
             if (!this.isCurrentPageLifecycle(lifecycleGeneration) || this.sessionId !== session.id || this.deviceId !== host) return;
+            if (changeSpeed) await this.invokeContextRpc('maker:set-fast-mode', [session.id, option.pluginFast]);
             await AppServices.instance.tasks.loadSession(host, session.id);
             if (effectiveEffort !== undefined && this.isCurrentPageLifecycle(lifecycleGeneration)
               && this.session()?.effort === session.effort) {
@@ -4848,7 +4832,7 @@ export struct TaskPageContent {
     }
     const route = resolvedRoute;
     const nextEffort = route !== null ? (option.efforts.includes(route.effort) ? route.effort : '') : reconcileModelEffort(option, option.pickerConfigurationId ? option.pickerEffort : this.modelEffortForRow(option));
-    const nextFastWire = route !== null ? (this.visibleFastModeCapability() && option.supportsFastMode
+    const nextFastWire = targetAgent === 'acp' ? option.pluginFast : route !== null ? (this.visibleFastModeCapability() && option.supportsFastMode
       && (route.fastMode !== 'ultrafast' || (targetAgent === 'codex' && option.supportsUltrafastMode)) ? route.fastMode : false)
       : option.pickerConfigurationId ? option.pickerFast && this.visibleFastModeCapability()
         : fastModeWireValue(this.modelFastForRow(option), this.modelFastTierForRow(option));
@@ -6359,7 +6343,7 @@ export struct TaskPageContent {
     if (AppServices.instance.companionReplyTargetPreference.enabled
       && (this.isTeammateConversation() || this.session()?.source === 'bot')) attachCompanionReplyQuotes(timeline);
     const nextItems = this.taskTurns.project(timeline, this.isTeammateConversation(),
-      !this.shareSelectionActive && !AppServices.instance.isSharedTaskPeer(this.deviceId), this.readingPosition.target);
+      !this.shareSelectionActive && !AppServices.instance.isSharedTaskPeer(this.deviceId), this.readingPosition.target, this.initialLoadResolved);
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
     this.sessionStreaming = streaming;
@@ -6962,7 +6946,7 @@ export struct TaskPageContent {
       sourceItems, expanded, collapsedLimit, this.shareVisibleUserTextOverrides(),
       (message: RenderMessageItem, partKey: number): Map<string, RichValue> => {
         return AppServices.instance.richAnswerMemory.get(this.richAnswerStateKey(message, partKey));
-      });
+      }, this.v12String('v133_rich_incomplete'));
     if (projection.items.length === 0) {
       this.shareSelectionBusy = false;
       uiToast(this.getUIContext(), this.v12String('v12_no_shareable_content'));
@@ -8355,6 +8339,11 @@ export struct TaskPageContent {
     return presentations;
   }
 
+  private foldedWorkImages(item: RenderWorkGroupItem): string[] {
+    return foldImageUrls(item.children, this.historyPresentations(item).map(
+      (work: HistoryWorkPresentation): Record<string, Object> => work.summary));
+  }
+
   private historyPresentationState(item: RenderItem): string {
     return JSON.stringify(this.historyPresentations(item).map((work: HistoryWorkPresentation): Object[] =>
       [work.key, work.revision, work.lines, work.artifacts, work.model, work.loading, work.failed,
@@ -8373,6 +8362,7 @@ export struct TaskPageContent {
     return projectWorkRhythm(item, (phase: RenderWorkGroupItem): Record<string, Object>[] => {
       const lines: Record<string, Object>[] = [];
       for (const work of this.historyPresentations(phase)) {
+        if (!work.awaitingDetails) continue;
         for (const line of work.lines) lines.push(line);
       }
       return lines;
@@ -8490,14 +8480,16 @@ export struct TaskPageContent {
     if (!this.searchOpen || this.searchQuery.trim().length === 0) return;
     const hits = this.searchHits();
     const next = reconcileMessageSearchIndex(
-      hits, this.searchActiveIndex, this.searchActiveSourceKey);
+      hits, this.searchActiveIndex, this.searchActiveSourceKey, this.searchActiveItemKey);
     if (next < 0) {
       this.searchActiveIndex = 0;
       this.searchActiveSourceKey = '';
+      this.searchActiveItemKey = '';
       return;
     }
     this.searchActiveIndex = next;
     this.searchActiveSourceKey = hits[next].sourceKey;
+    this.searchActiveItemKey = hits[next].itemKey;
   }
 
   private updateSearchQuery(value: string): void {
@@ -8505,6 +8497,7 @@ export struct TaskPageContent {
     this.searchActiveIndex = 0;
     const hits = this.searchHits();
     this.searchActiveSourceKey = hits.length > 0 ? hits[0].sourceKey : '';
+    this.searchActiveItemKey = hits.length > 0 ? hits[0].itemKey : '';
     this.focusedSearchItemKey = '';
     if (hits.length > 0) this.focusSearchHit(hits[0]);
   }
@@ -8533,6 +8526,7 @@ export struct TaskPageContent {
     if (next < 0) return;
     this.searchActiveIndex = next;
     this.searchActiveSourceKey = hits[next].sourceKey;
+    this.searchActiveItemKey = hits[next].itemKey;
     this.focusSearchHit(hits[next]);
   }
 
@@ -8551,6 +8545,7 @@ export struct TaskPageContent {
       this.searchQuery = '';
       this.searchActiveIndex = 0;
       this.searchActiveSourceKey = '';
+      this.searchActiveItemKey = '';
       this.focusedSearchItemKey = '';
     });
   }
@@ -9718,6 +9713,11 @@ export struct TaskPageContent {
     }
     this.prepareQuestionIndex();
     if (!this.isTeammateConversation()) void this.loadAccountUsage();
+  }
+
+  private resumeMenuUsage(): void {
+    if (this.sessionActionOpen && this.paneActive && !this.isTeammateConversation()
+      && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch) void this.loadAccountUsage();
   }
 
   private async loadAccountUsage(refreshIcon: boolean = true): Promise<void> {
@@ -11233,13 +11233,13 @@ export struct TaskPageContent {
 
   private workerLeadChoice(): OrcaWorkerModelChoice | null {
     const session = this.session();
-    if (session === undefined || !session.model || session.agentKind === 'acp') return null;
+    if (session === undefined || !session.model) return null;
     const choice = new OrcaWorkerModelChoice();
     choice.agent = session.agentKind;
     choice.model = session.model;
     choice.providerId = session.providerId;
     choice.effort = session.effort;
-    choice.fast = session.fastMode;
+    choice.fast = fastModeWireValue(session.fastMode, session.fastModeTier);
     const agentDevice = this.currentAgentDeviceId();
     choice.agentDeviceId = agentDevice === null ? undefined : agentDevice;
     return choice;
@@ -11979,7 +11979,8 @@ export struct TaskPageContent {
     .clickEffect(UI_LIST_CLICK_EFFECT)
     .onClick(() => {
       if (!this.isCreationBlockingRemoteOps()
-        && (item.phase === 'queued' || item.phase === 'paused')) {
+        && (item.phase === 'queued' || item.phase === 'paused'
+          || item.phase === 'connection-waiting' || item.phase === 'previous-waiting')) {
         this.selectedQueueClientId = this.selectedQueueClientId === item.clientId ? '' : item.clientId;
       }
     })
@@ -13168,12 +13169,14 @@ export struct TaskPageContent {
   }
 
 
-  private async pickTaskPlugin(engine: PluginEngine, model: PluginEngineModel): Promise<void> {
+  private async pickTaskPlugin(engine: PluginEngine, model: PluginEngineModel, speed: boolean | string): Promise<void> {
     if (engine.availability !== 'available' || !this.canSwitchSessionAgent()) return;
     const option = new ComposerModelOption();
     option.id = model.id;
     option.label = model.label;
     option.efforts = model.efforts;
+    option.pluginSpeeds = model.speeds;
+    option.pluginFast = convergeFastMode(model.speeds, speed);
     option.providerId = engine.providerId;
     option.pickerHarness = 'acp';
     option.agentDeviceId = engine.deviceId;
@@ -13191,7 +13194,7 @@ export struct TaskPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(this.pickerPluginEngines(), this.pickerEffectiveSource(), this.deviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(this.pickerPluginEngines(), this.pickerEffectiveSource(), this.deviceId, this.pickerFavoriteItems).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -13208,21 +13211,31 @@ export struct TaskPageContent {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('calc(100% - 36vp)').margin({ left: 18, right: 18, bottom: 4 })
         }
-          ForEach(searchedPluginModels(engine, this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : '', this.pickerModelSearch), (model: PluginEngineModel, index: number) => {
+          ForEach(searchedPluginModels(engine, this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : '', this.pickerModelSearch)
+            .filter((row: PluginEngineModel): boolean => this.pickerEffectiveSource() !== MODEL_SOURCE_FAVORITES ||
+              pluginFavorites(engine, this.pickerFavoriteItems, row.id).length > 0), (model: PluginEngineModel, index: number) => {
             if (index > 0) {
               Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
             }
-            ModelPickerListRow({
-              modelName: model.label, providerName: engine.name, providerIconUrl: engine.iconDataUrl,
-              showConfigure: false, available: engine.availability === 'available' && this.canSwitchSessionAgent() && (!engine.deviceId || this.agentLocationMovable()),
-              selected: model.id === (this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : ''),
-              onPick: (): void => { void this.pickTaskPlugin(engine, model); },
-            })
+            Row() {
+              ModelPickerListRow({
+                modelName: model.label, providerName: engine.name, providerIconUrl: engine.iconDataUrl,
+                showFavorite: pluginFavorites(engine, this.pickerFavoriteItems, model.id).length > 0, favorite: true,
+                showConfigure: false, available: engine.availability === 'available' && this.canSwitchSessionAgent() && (!engine.deviceId || this.agentLocationMovable()),
+                selected: model.id === (this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : ''),
+                onPick: (): void => { void this.pickTaskPlugin(engine, model, model.id === (this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : '') ? fastModeWireValue(this.session()?.fastMode ?? false, this.session()?.fastModeTier ?? '') : false); },
+              }).layoutWeight(1)
+              if (model.speeds.length) {
+                PluginSpeedPicker({ speeds: model.speeds, value: model.id === (this.session()?.providerId === engine.providerId && (this.currentAgentDeviceId() ?? '') === engine.deviceId ? this.session()?.model ?? '' : '') ? fastModeWireValue(this.session()?.fastMode ?? false, this.session()?.fastModeTier ?? '') : false,
+                  actionEnabled: engine.availability === 'available' && this.canSwitchSessionAgent() && (!engine.deviceId || this.agentLocationMovable()),
+                  onPick: (speed: boolean | string): void => { void this.pickTaskPlugin(engine, model, speed); } })
+              }
+            }.width('100%')
           }, (model: PluginEngineModel) => model.id)
       }
       }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
         .opacity(engine.availability === 'available' ? 1 : 0.6)
-    }, (engine: PluginEngine) => pluginChoiceKey(engine) + JSON.stringify(engine.models) + engine.availability)
+    }, (engine: PluginEngine) => pluginChoiceKey(engine) + JSON.stringify(engine.models) + engine.availability + this.pickerEffectiveSource() + JSON.stringify(this.pickerFavoriteItems))
   }
 
   private pickerCompatibleHarnesses(option: ComposerModelOption): ComposerModelOption[] {
@@ -13797,12 +13810,13 @@ export struct TaskPageContent {
           SymbolGlyph($r('sys.symbol.ellipsis_message'))
             .fontSize(uiFontSize(16))
             .fontColor([$r('app.color.text_secondary')])
-          Text(this.orcaTitle(item))
+          Text(this.oneLineReports && item.orcaCard?.variant === 'report' && !this.isIn(this.expandedOrcaCards, this.orcaExpansionKey(item))
+            ? this.orcaTitle(item) + ' · ' + this.orcaBody(item) : this.orcaTitle(item))
             .fontSize(uiFontSize(14))
             .lineHeight(uiLineHeight(20))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
-            .maxLines(2)
+            .maxLines(this.oneLineReports && item.orcaCard?.variant === 'report' ? 1 : 2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
             .textAlign(TextAlign.Start)
@@ -14264,6 +14278,37 @@ export struct TaskPageContent {
   }
 
   /** 工具产出的媒体：独立于工作过程折叠块，保留完整可见结果。 */
+  private galleryRef(url: string): RemoteImageRef {
+    const ref = new RemoteImageRef();
+    ref.url = url;
+    return ref;
+  }
+
+  @Builder
+  mediaGallery(urls: string[], columns: number) {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(urls, (url: string) => {
+        Stack() {
+          if (this.imageSources.get(url)) {
+            Image(this.imageSources.get(url)).width('100%').height('100%').objectFit(ImageFit.Cover)
+              .borderRadius(UI_RADIUS_CONTROL).onError(() => this.handleNativeImageError(url, this.galleryRef(url)))
+          } else if (this.imageStatus(url) === 'error') {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontColor([$r('app.color.text_secondary')])
+          } else {
+            LoadingProgress().width(20).height(20)
+          }
+        }.width(String(100 / columns) + '%').aspectRatio(1).padding(2)
+        .onVisibleAreaChange([0], (visible: boolean): void => {
+          if (visible && this.imageStatus(url) === 'idle') this.ensureImageSource(url, this.galleryRef(url));
+        })
+        .onClick(() => {
+          if (this.imageStatus(url) === 'error') this.retryImage(url, this.galleryRef(url));
+          else this.openGalleryUrls(url, urls);
+        })
+      })
+    }.width('100%')
+  }
+
   @Builder
   toolMediaBlock(item: RenderToolMediaItem) {
     Column({ space: 6 }) {
@@ -14277,7 +14322,8 @@ export struct TaskPageContent {
           onThumbnailError: (file: DeliveredFile): void => this.handleDeliveredFileThumbnailError(file) })
       }
       ForEach(item.cardIds, (id: string) => {
-        PluginResultCard({ device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
+        PluginResultCard({ gallery: (urls: string[], columns: number): void => this.mediaGallery(urls, columns), excluded: item.images.map((ref: RemoteImageRef): string => ref.url),
+          device: this.deviceId, session: this.sessionId, callId: id, active: this.paneActive,
           navigate: (target: TaskSourceTarget): void => this.openTaskSource(target),
           external: (url: string): void => this.openUrl(url) })
       }, (id: string): string => JSON.stringify([this.deviceId, this.sessionId, id]))
@@ -14437,7 +14483,7 @@ export struct TaskPageContent {
       }
       .id(this.disclosureId(item.key))
       .constraintSize({ minHeight: 22 })
-      .responseRegion({ x: 0, y: -11, width: '100%', height: UI_TOUCH_TARGET_MIN })
+      .responseRegion({ x: 0, y: -11, width: '100%', height: '100%+22' })
       .padding({ top: 2, bottom: 2 })
       .onClick(() => {
         if (this.canExpandWorkGroup(item)) this.toggleWorkGroup(item.key);
@@ -14458,6 +14504,10 @@ export struct TaskPageContent {
         }
       }
 
+      if (!item.isStreaming && !this.isTeammateConversation() && !this.isIn(this.expandedWorkGroups, item.key)
+        && this.foldedWorkImages(item).length > 0) {
+        this.mediaGallery(this.foldedWorkImages(item), 4)
+      }
       if (this.isIn(this.expandedWorkGroups, item.key)) {
         Column({ space: 4 }) {
           if (this.workRhythm(item).showOverview(true, this.workDetailsPending(item))) {
@@ -21617,11 +21667,29 @@ export struct OrcaTaskDetail {
       .bindMenu(this.panelMenuOpen, this.panelChoices, uiMenuOptions(() => { this.panelMenuOpen = false; }))
   }
 
+  private workspaceTarget(): PartnerPanelRow | undefined {
+    return this.aux.content === 'workspace' ? this.partnerSelection()[0] : undefined;
+  }
+
+  private openWorkspaceTask(): void {
+    const target = this.workspaceTarget();
+    if (!target) return;
+    void this.getUIContext().getRouter().pushUrl({ url: 'pages/TaskPage', params: {
+      deviceId: target.deviceId, sessionId: target.sessionId,
+    } }).catch(() => {
+      if (this.mounted) uiToast(this.getUIContext(), this.label('v142_task_source_unavailable'));
+    });
+  }
+
   @Builder
   panelHeaderLeading() {
     if (!this.sideBySide()) {
       UiIconButton({ glyph: $r('sys.symbol.chevron_left'), label: this.label('vh_back'),
         floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.returnToLead(); } })
+    }
+    if (this.workspaceTarget()) {
+      UiIconButton({ glyph: $r('sys.symbol.arrow_up_right'), label: this.label('companion_open_task'),
+        floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: (): void => { this.openWorkspaceTask(); } })
     }
   }
 

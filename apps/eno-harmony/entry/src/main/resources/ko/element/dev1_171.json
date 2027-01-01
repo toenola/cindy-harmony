@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "지금은 메시지 위치를 찾을 수 없습니다. 다시 시도해 주세요."
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "엔진에서 보고한 컨텍스트 사용량이 없습니다"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "Cindy가 전달한 텍스트와 표시되는 텍스트의 추정치입니다. 엔진 내장 지침과 도구, 내부 압축 기록, 실제 토큰화는 제외됩니다. 보고된 입력 및 컨텍스트 총량과 별도로 표시됩니다."
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "약 {{tokens}} 토큰(12 KB 제한 적용)"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "약 {{tokens}} 토큰(전체 선언)"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}은(는) 최대 {{max}}개까지입니다(현재 {{count}}개). 먼저 줄이세요."
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "공개 범위 목록이 512 KiB를 초과합니다. 일부 항목을 삭제하고 다시 시도하세요."
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "이전 페이지"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "다음 페이지"
+    },
+    {
+      "name": "v171_specified",
+      "value": "부서 및 구성원 지정"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "빠른 응답과 가벼운 추론"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "속도와 추론 깊이의 균형"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "어려운 작업을 위한 더 깊은 추론"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "복잡한 문제를 위한 확장 추론"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "단일 Agent 최고 수준 추론(하위 에이전트를 자동 분배하지 않음)"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "복잡한 다단계 작업을 위해 하위 에이전트를 자동 병렬 분배"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "장시간 자율 실행(하위 에이전트를 자동 분배하지 않음)"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "지속"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Worker 보고 · 한 줄만"
     }
   ]
 }

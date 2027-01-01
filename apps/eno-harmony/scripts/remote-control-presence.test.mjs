@@ -359,6 +359,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
   queue.setAccountScope('account')
   const { tasks, presence, seed } = setup(queue)
   const writes = []
+  const sentText = []
   const sendTimes = []
   let reads = 0
   let pendingQueue = []
@@ -404,6 +405,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
         sendTimes.push(options.args[2].sendAtMs)
         if (nextSend) await nextSend
         sent.push(options.args[1].clientId)
+        sentText.push(options.args[1].text)
         if (enqueueRefusal === options.args[1].clientId) {
           return { payload: { ok: false, error: { code: 'INVALID_PARAMS', message: 'attachment rejected' } } }
         }
@@ -423,7 +425,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
     return work
   }
   return {
-    waitLink:gate=>{connecting=gate}, sent, historyReads, setSnapshot:value=>{snapshot=value}, setHistory:rows=>{history=rows}, holdRead:p=>{projectionGate=p},
+    waitLink:gate=>{connecting=gate}, sent, sentText, historyReads, setSnapshot:value=>{snapshot=value}, setHistory:rows=>{history=rows}, holdRead:p=>{projectionGate=p},
     queue, session, writes, sendTimes, files, removals, reads: () => reads,
     refuseEnqueue: id => { enqueueRefusal = id },
     replyToRemove: reply => { removeReply = reply },
@@ -1413,17 +1415,18 @@ for(const version of ['unknown',undefined])for(const action of ['stop','flash'])
   assert.equal(deliveryBubble(run)?.phase,version?'queued':'failed')
   if(!version)assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
 })
+
 function paneStores() {
-  const {MessageStore,InteractionStore}=build(['core/tasks/ModelSpeed','core/tasks/TaskModels','core/messages/RemoteReadRetries',
-    'core/messages/MessageRetentionPolicy','core/messages/GenerationStatus','core/interactions/InteractionStore','core/messages/MessageStore'].map(path=>clean(read(path))).join('\n'),{
-    SnapshotReadPool:class {},HistoryViewAdapter:class {async release(){} reset(){}},HostTurnTracker:class {},
+  const {MessageStore,InteractionStore,parseMessage,parseHistoryProjection}=build(['core/tasks/ModelSpeed','core/tasks/TaskModels','core/messages/RemoteReadRetries',
+    'core/messages/HistoryWorkPresentation','core/messages/HistoryViewAdapter','core/messages/ToolPresentationHints','core/messages/MessageRetentionPolicy','core/messages/GenerationStatus','core/interactions/InteractionStore','core/messages/MessageStore'].map(path=>clean(read(path))).join('\n'),{
+    SnapshotReadPool:class {},HostTurnTracker:class {},
     sessionTopic:id=>'session:'+id,hilog:{info(){},debug(){},warn(){}},invokePhysicalPeerId:x=>x,
-  },'MessageStore,InteractionStore')
+  },'MessageStore,InteractionStore,parseMessage,parseHistoryProjection')
   const messages=new MessageStore({async flush(){}})
   const queue=new InputQueueStore(),interactions=new InteractionStore()
   const calls=[]
   let listening=false
-  Object.assign(messages,{client:{
+  Object.assign(messages,{parseTestRow:parseMessage,parseTestProjection:parseHistoryProjection,client:{connectionIdentity:()=>'link',
     async subscribe(){calls.push('subscribe');listening=true},
     async unsubscribe(){calls.push('unsubscribe');listening=false},getStatus:()=> 'online'},
     hydrateCachedMessagesIfEmpty(){},persistSessionMessages(){},loadInitial:async()=>true,scheduleHistoryHeal(){},
@@ -1497,4 +1500,103 @@ for(const leave of [false,true])test('live task pane after remote control is ree
   if(!leave)await close('A')
   await close('B')
   assert.equal(calls.filter(x=>x==='unsubscribe').length,1)
+})
+
+test('offline bubbles stay editable in place, send only edits and forget locally deleted messages',async t=>{
+  const run=await reviewedQueue('not-received')
+  t.after(()=>run.queue.clearAll())
+  run.offline()
+  for(const id of ['first','second','third'])await run.queue.enqueueText('a',run.session,id,[],id)
+  const source=read('pages/TaskPage')
+  const click=extract('pages/TaskPage',"      if (!this.isCreationBlockingRemoteOps()\n        && (item.phase === 'queued'",'\n    })')
+  const refresh=source.slice(source.indexOf('    if (this.selectedQueueClientId && !this.queueBubbles.some'),source.indexOf('    this.reconcileMessageEdit();',source.indexOf('    if (this.selectedQueueClientId && !this.queueBubbles.some')))
+  const {Page}=build('class Page {'+methods('pages/TaskPage',['queueActionBlocked','canDeletePendingInput'])+'\ntap(item){'+click+'}\nrefresh(){'+refresh+'}}',
+    {AppServices:{instance:{inputQueue:run.queue}}},'Page')
+  const rows=()=>run.queue.getBubbles('a-session','a')
+  const page=Object.assign(new Page(),{deviceId:'a',sessionId:'a-session',queueBubbles:rows(),remoteControlsUnavailable:true,
+    queueInteractionLocked:false,isCreationBlockingRemoteOps:()=>false})
+  assert.deepEqual(page.queueBubbles.map(x=>x.phase),['connection-waiting','connection-waiting','connection-waiting'])
+  for(const item of page.queueBubbles){
+    page.tap(item)
+    page.refresh()
+    assert.equal(page.selectedQueueClientId,item.clientId)
+    assert.ok(!page.queueActionBlocked()&&page.canDeletePendingInput(item))
+    assert.ok(run.queue.editableConnectionInput('a','a-session',item.clientId))
+  }
+  page.queueBubbles=[{phase:'sending',clientId:'third'}]
+  page.refresh()
+  assert.equal(page.selectedQueueClientId,'')
+  const lease=new QueueEditLease('lease')
+  await run.queue.setEditLock('a','a-session','first',true,lease)
+  await run.queue.updateDocument('a','a-session','first',Object.assign(new SerializedComposerDocument(),{text:'edited'}),[],[])
+  await run.queue.setEditLock('a','a-session','first',false,lease)
+  assert.deepEqual(rows().map(x=>x.text),['edited','second','third'])
+  await run.queue.confirmPendingDeletion(run.queue.describePendingDeletion('a','a-session','second'),()=>true)
+  await run.recover()
+  assert.deepEqual(run.sent,['first','third'])
+  assert.equal(rows().find(x=>x.clientId==='first')?.text,'edited')
+  assert.deepEqual(run.sentText,['edited','third'])
+  const upload=uploadFixture()
+  run.queue.adoptUploads('a',run.session,new SerializedComposerDocument(),'upload',upload.batch)
+  await run.queue.enqueueText('a',run.session,'following',[],'following')
+  page.queueBubbles=rows()
+  const follower=rows().find(item=>item.clientId==='following')
+  assert.equal(follower.phase,'previous-waiting')
+  page.tap(follower)
+  page.refresh()
+  assert.equal(page.selectedQueueClientId,'following')
+  assert.ok(!page.queueActionBlocked()&&page.canDeletePendingInput(follower))
+  upload.finish()
+})
+
+test('projected history merges a delayed tool and its authoritative detail before the answer on reentry',async()=>{
+  const {messages,open,close}=paneStores()
+  await open('page')
+  const start=Date.parse('2026-12-30T02:00:00Z')
+  const row=(id,role,offset)=>({id,clientId:id,sessionId:'task',role,content:{text:id},createdAt:new Date(start+offset).toISOString()})
+  const user=row('user','user',0),answer=row('answer','assistant',90000),next=row('next','user',153000)
+  const call={...row('use','tool_use',85000),toolUseId:'call',content:{toolName:'Bash',input:{command:'echo step'}}}
+  const summary={key:'work',startedAtMs:start,endedAtMs:start+89000,firstMessageId:'use',lastMessageId:'result',revision:'1'}
+  messages.materializeStreamingProjection('task',{createdAt:new Date(start+91000).toISOString(),text:'',
+    tools:[{toolName:'Bash',input:call.content.input,toolUseId:'call',settled:true,hints:{}}]})
+  messages.invalidateLiveTailTrust()
+  const details=[call,{...row('result','tool_result',86000),toolUseId:'call'}].map(messages.parseTestRow)
+  const snapshot=()=>({projected:true,projectionPatchRevision:0,projectionLease:messages.snapshotIdentity('pc','task'),
+    hasMore:false,authorityRevision:-1,items:messages.parseTestProjection({version:1,items:[
+      {type:'messages',messages:[user]},{type:'work',summary},{type:'messages',messages:[answer,next]}]},'task').messages})
+  messages.applyLatestWindow('task',snapshot())
+  assert.ok(messages.getMessages('task','pc').some(row=>row.id==='streaming-tool-call'))
+  for(let i=0;i<2;i++){
+    await close('page')
+    await open('page')
+    messages.historyDetailBodies.set(messages.historyDetailKey('pc','task','history-work:work'),details)
+    const merged=messages.applyLatestWindow('task',snapshot())
+    assert.deepEqual(merged.filter(row=>row.role==='tool_use').map(row=>row.id),['use'])
+    assert.deepEqual(merged.slice(-2).map(row=>row.id),['answer','next'])
+  }
+})
+
+test('opening the selected workspace task and returning leaves its pane subscribed',async()=>{
+  const {open,close,push,messages,calls}=paneStores()
+  const buttons=[]
+  const {Page}=build('class Page {'+methods('pages/TaskPage',['partnerSelection','workspaceTarget','openWorkspaceTask','panelHeaderLeading'])+'}',
+    {UiIconButton:button=>buttons.push(button),$r:value=>value,FLOATING_GLASS_LEVEL:2},'Page')
+  const target={deviceId:'pc',sessionId:'task'}
+  let routed
+  const page=Object.assign(new Page(),{aux:{content:'workspace'},sideBySide:()=>true,label:key=>key,
+    partnerTabs:()=>[target],getUIContext:()=>({getRouter:()=>({pushUrl:({params})=>{
+      assert.deepEqual(params,target)
+      routed=open('route')
+      return routed
+    }})})})
+  await open('pane')
+  page.panelHeaderLeading()
+  assert.equal(buttons.length,1)
+  buttons[0].onAction()
+  await routed
+  await close('route')
+  push()
+  assert.equal(messages.getMessages('task','pc')[0].id,'next')
+  assert.deepEqual(calls,['subscribe'])
+  await close('pane')
 })

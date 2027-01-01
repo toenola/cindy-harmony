@@ -1,3 +1,4 @@
+import { rejectedRichColumns } from './portable/taskPresentation';
 /**
  * `cindy-ui` 富组件回答协议（ArkTS 移植）。
  *
@@ -41,6 +42,7 @@ export class RichDocument {
   /** 子节点 → 父节点；渲染端继承文字样式与判断排布方向用。 */
   parents: Map<string, string> = new Map();
   revision: number = 0;
+  rejectedColumns: boolean = false;
   issues: number = 0;
 }
 
@@ -242,6 +244,7 @@ export class RichAnswerStream {
     doc.nodes = new Map(this.nodes);
     doc.roots = this.roots.slice();
     this.nodes.forEach((node: RichNode) => {
+      if (rejectedRichColumns(node)) doc.rejectedColumns = true;
       node.children.forEach((child: string) => { doc.parents.set(child, node.id); });
     });
     doc.revision = this.revision;
@@ -1203,13 +1206,15 @@ export function richAnswerText(source: string): string {
 }
 
 export function richAnswerVisibleText(source: string,
-  readEdited?: (partKey: number) => Map<string, RichValue>, complete: boolean = true): RichTextSnapshot {
+  readEdited?: (partKey: number) => Map<string, RichValue>, complete: boolean = true, incomplete: string = ''): RichTextSnapshot {
   const snapshot = new RichTextSnapshot();
   snapshot.text = splitRichAnswer(source).map((part: RichPart) => {
     if (part.kind === 'markdown') return part.source;
     const doc = new RichAnswerStream().update(part.source, part.complete || complete);
     const values = richResolvedValues(doc, readEdited !== undefined ? readEdited(part.key) : undefined);
-    return doc.roots.map((id: string) => richTextNode(doc, values, id, snapshot))
+    const lines = doc.roots.map((id: string) => richTextNode(doc, values, id, snapshot));
+    if (doc.issues || doc.rejectedColumns) lines.push(incomplete);
+    return lines
       .filter((text: string) => text.length > 0).join('\n\n');
   }).join('\n\n');
   return snapshot;

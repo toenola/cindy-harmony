@@ -1,6 +1,6 @@
 import { ComposerModelGroup, ComposerModelOption, modelProviderKind } from '../ComposerCatalog';
 import { RemoteAgentCatalog } from '../tasks/RemoteAgentCatalogs';
-import { PluginEngine } from '../plugin-engines/PluginEngines';
+import { PluginEngine, PluginEngineModel } from '../plugin-engines/PluginEngines';
 import { PickerComputerPresentation, PickerSourcePresentation, pickerSourceKey } from './ModelPickerPresentation';
 
 export const MODEL_SOURCE_ALL = 'picker:all';
@@ -149,7 +149,18 @@ export function filterGroupsBySource(groups: ComposerModelGroup[], key: string, 
   return result;
 }
 
-export function filterPluginsBySource(plugins: PluginEngine[], key: string, hostDeviceId: string): PluginEngine[] {
+export function pluginFavorites(engine: PluginEngine, items: Object[], model: string): Record<string, Object>[] {
+  const source = engine.deviceId ? 'agent-device-favorite:' + JSON.stringify([engine.deviceId, engine.providerId]) : engine.providerId;
+  return (items as Record<string, Object>[]).filter((row: Record<string, Object>): boolean =>
+    !!row['uid'] && row['providerId'] === source && row['modelId'] === model);
+}
+
+export function filterPluginsBySource(plugins: PluginEngine[], key: string, hostDeviceId: string, items: Object[] = []): PluginEngine[] {
+  if (key === MODEL_SOURCE_FAVORITES) {
+    return plugins.filter((engine: PluginEngine): boolean => engine.availability === 'available' &&
+      (engine.models.some((model: PluginEngineModel): boolean => pluginFavorites(engine, items, model.id).length > 0)
+        || (engine.defaultModelAllowed && pluginFavorites(engine, items, 'default').length > 0)));
+  }
   if (key === MODEL_SOURCE_ALL) return plugins;
   return plugins.filter((engine: PluginEngine): boolean => pluginSourceKey(engine, hostDeviceId) === key);
 }

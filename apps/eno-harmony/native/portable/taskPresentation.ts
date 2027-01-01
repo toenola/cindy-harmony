@@ -53,7 +53,9 @@ export function sharedPermissionRiskSummary(request:Record<string,unknown>):stri
     if (!command) continue;
     for (const source of [command, shellScript(command.replace(/(?:\r?\n# (?:cwd|environment):[^\n]*)+$/, ''))]) {
       if (!source) continue;
-      for (const line of source.replace(/\\\r?\n/g, '').split(/\r?\n/)) {
+      const joined = source.replace(/\\\r?\n/g, '');
+      const lines = source.split(/\r?\n/);
+      for (const line of joined === source ? lines : lines.concat(joined.split(/\r?\n/))) {
         const risk = permissionRiskSummary({ ...request, input: { command: line } });
         if (risk) return risk;
         const expanded = line.replace(/(\s)-([A-Za-z]{2,})(?=\s|$)/g, (_, space, flags) => space + '-' + flags.split('').join(' -'));
@@ -285,4 +287,62 @@ export function projectTaskTurns(items,summaries,companion,opened,targets,unread
     if(open)for(const child of children)result.push(child);
   }
   return result;
+}
+
+import { richTableColumns } from '../../../../packages/maker-shared/src/richAnswer';
+import { commandStepImages, latestWorkFoldImages } from '../../../../packages/maker-shared/src/toolProcessMedia';
+import { managedToolMediaKind } from '../../../../packages/maker-shared/src/payloadSummary';
+import { selectPluginWindowsForModel } from '../../../../packages/maker-shared/src/pluginEngineQuota';
+import { isAntigravityProviderId } from '../../../../packages/maker-shared/src/branding';
+import { codexEffortDescription } from '../../../mobile/src/session/modelQuickConfig';
+export { latexToUnicodeApproximation } from '../../../../packages/maker-shared/src/mathMarkdown';
+export { normalizeModelSpeeds, convergeFastMode } from '../../../../packages/maker-shared/src/agentCapabilities';
+
+export function rejectedRichColumns(node) {
+  return node.kind==='table' && Array.isArray(node.props.columns) &&
+    richTableColumns(node).length<Math.min(20,node.props.columns.length);
+}
+
+export function effortDescription(label:Label,agent:string,efforts:string[],effort:string) {
+  return codexEffortDescription(key=>label('v171_effort_'+key.split('.').pop()),agent,efforts,effort)??'';
+}
+
+export function sessionPluginWindows(windows,provider:string,id:string,displayName:string) {
+  const knownMultiPool=isAntigravityProviderId(provider);
+  return selectPluginWindowsForModel(windows,{id,displayName},Date.now(),{
+    strictModelMatch:knownMultiPool&&!!id.trim()&&id.trim()!=='default',includeExpired:true,knownMultiPool,
+  }).windows;
+}
+
+export function foldImageUrls(children, summaries = []) {
+  function collect(rows){
+    return rows.flatMap(row=>row.type==='work_group'?collect(row.children):
+      row.type==='tool_group'?row.tools.flatMap(tool=>commandStepImages(tool.resultText)):[]);
+  }
+  return latestWorkFoldImages(summaries.flatMap(summary=>summary.images ?? []).concat(collect(children))).map(image=>image.url);
+}
+
+export function pluginImageGroups(blocks,excluded:string[]) {
+  const groups=[];
+  let urls:string[]=[];
+  function flush(){
+    if(urls.length)groups.push({urls,columns:urls.length===1?1:urls.length===2||urls.length===4?2:3});
+    urls=[];
+  }
+  for(const block of blocks){
+    const url=block.data?.url;
+    if(excluded.includes(url))continue;
+    if(managedToolMediaKind(url)==='image')urls.push(url);
+    else flush();
+  }
+  flush();
+  return groups;
+}
+
+
+
+import { audienceOverLimit, draftOf } from '../../../../packages/plugin-protocol/src/audienceDraft';
+
+export function publicationLimit(scope, facts, audience) {
+  return audienceOverLimit(draftOf(scope), {sizeBytes:facts?.sizeBytes,current:audience?.current,...audience?.write});
 }

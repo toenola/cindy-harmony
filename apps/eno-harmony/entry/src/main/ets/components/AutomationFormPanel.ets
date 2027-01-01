@@ -1,3 +1,5 @@
+import { PluginSpeedPicker } from './PluginSpeedPicker';
+import { convergeFastMode } from '../core/messages/portable/taskPresentation';
 import { AppServices } from '../core/AppServices';
 import { harmonyV12String } from '../core/HarmonyStrings';
 import { automationWritePayload } from '../core/scheduler/AutomationWriteStore';
@@ -29,6 +31,7 @@ export struct AutomationFormPanel {
   @State private errorText: string = '';
   @State private preset: string = '';
   @State private workspace: string = '';
+  @State private speed: boolean | string = false;
   @State private modelName: string = '';
   @State private models: ComposerModelOption[] = [];
   private form: FormState = createInitialAutomationFormState();
@@ -50,6 +53,7 @@ export struct AutomationFormPanel {
     this.preset = this.form.cadence.preset;
     this.workspace = readStr(this.form.draft, 'workspaceKind');
     this.modelName = readStr(this.form.draft, 'model');
+    this.speed = this.form.draft['fastMode'] === 'ultrafast' ? 'ultrafast' : this.form.draft['fastMode'] === true;
     this.device = this.original || this.computers.some((row: AutomationComputer): boolean => row.id === this.initialDevice)
       ? this.initialDevice : this.computers[0]?.id ?? '';
     this.off = AppServices.instance.remoteAgentCatalogs.onChanged((): void => this.collect());
@@ -73,6 +77,7 @@ export struct AutomationFormPanel {
       for (const model of pluginPickerModels(engine, '')) {
         const choice = new ComposerModelOption();
         choice.pickerHarness = 'acp'; choice.providerId = engine.providerId; choice.providerName = engine.name;
+        choice.pluginSpeeds = model.speeds;
         choice.id = model.id; choice.label = model.label; choice.agentDeviceName = engine.deviceName;
         choice.agentDeviceId = engine.deviceId === this.device ? '' : engine.deviceId;
         choices.push(choice);
@@ -104,12 +109,19 @@ export struct AutomationFormPanel {
       this.collect();
     } catch (err) { if (current()) this.errorText = (err as Error).message; }
   }
+  private pluginSpeeds(): string[] {
+    const draft = this.form.draft;
+    return this.models.find((row: ComposerModelOption): boolean => row.pickerHarness === 'acp' && row.id === draft['model']
+      && row.providerId === draft['providerId'] && row.agentDeviceId === readStr(draft, 'modelAgentDeviceId'))?.pluginSpeeds ?? [];
+  }
+
   private choose(row?: ComposerModelOption): void {
     const draft = this.form.draft;
     this.modelName = row ? this.modelLabel(row) : '';
     draft['agentKind'] = row?.pickerHarness ?? (draft['agentKind'] === 'acp' ? 'claude-code' : draft['agentKind']);
     draft['model'] = row?.id ?? ''; draft['providerId'] = row?.providerId ?? '';
-    draft['effort'] = ''; draft['fastMode'] = false;
+    this.speed = convergeFastMode(row?.pluginSpeeds ?? [], false);
+    draft['effort'] = ''; draft['fastMode'] = this.speed;
     if (row?.agentDeviceId || draft['modelAgentDeviceId'] !== undefined) draft['modelAgentDeviceId'] = row?.agentDeviceId ?? '';
     const patch: Record<string, Object | undefined> = draft;
     patch['modelGroup'] = undefined;
@@ -231,6 +243,10 @@ export struct AutomationFormPanel {
                 (row.agentDeviceId ?? '') === readStr(draft, 'modelAgentDeviceId')) return;
               this.choose(row);
             })
+          if (this.pluginSpeeds().length) {
+            PluginSpeedPicker({ speeds: this.pluginSpeeds(), value: this.speed, actionEnabled: !this.saving,
+              onPick: (speed: boolean | string): void => { this.speed = speed; this.form.draft['fastMode'] = speed; } })
+          }
         }
         this.flag('persistentSession', 'persistent')
         this.flag('silentWhenIdle', 'silent')

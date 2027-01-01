@@ -209,11 +209,15 @@ export default function v143VisualsTests(): void {
       expect(orcaWorkerPermissionKeys('').join(',')).assertEqual('auto,bypassPermissions');
       const paid = option('paid', 'codex', 'openai');
       paid.availability = 'requires_payment';
-      const plugin = option('agy', 'acp', 'acp:agy');
+      const plugin = option('agy', 'acp', 'acp-plugin:agy:agy');
+      plugin.pluginSpeeds = ['ultrafast'];
       const preferred = option('preferred', 'claude-code', 'anthropic');
       preferred.newSessionDefaultAgents = ['claude-code'];
       const remote = option('remote', 'claude-code', 'anthropic', 'pc-2');
       expect(orcaWorkerOptionAvailable(paid)).assertFalse();
+      expect(orcaWorkerOptionAvailable(plugin)).assertTrue();
+      expect(orcaWorkerChoiceFromOption(plugin).fast).assertEqual('ultrafast');
+      plugin.suspended = true;
       expect(orcaWorkerOptionAvailable(plugin)).assertFalse();
       const fallback = orcaWorkerCatalogDefault([paid, remote, option('other', 'claude-code', 'anthropic'), preferred], 'cc');
       expect(fallback?.model).assertEqual('preferred');

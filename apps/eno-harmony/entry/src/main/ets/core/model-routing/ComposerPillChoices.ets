@@ -6,6 +6,7 @@ export class ComposerPillChoice {
   group: string = 'effort';
   id: string = '';
   label: string = '';
+  description: string = '';
   selected: boolean = false;
 }
 
@@ -18,7 +19,8 @@ export function rowSpeedFromPill(speed: string): string {
 }
 
 export function composerPillChoices(pill: PickerPillPresentation, allowedSpeeds: string[],
-  effortLabel: (id: string) => string, speedLabel: (id: string) => string): ComposerPillChoice[] {
+  effortLabel: (id: string) => string, speedLabel: (id: string) => string,
+  describe?: (id: string) => string): ComposerPillChoice[] {
   const choices: ComposerPillChoice[] = [];
   if (pill.efforts.length > 1) {
     for (const id of orderEffortsForDisplay(pill.efforts)) {
@@ -26,6 +28,7 @@ export function composerPillChoices(pill: PickerPillPresentation, allowedSpeeds:
       choice.group = 'effort';
       choice.id = id;
       choice.label = effortLabel(id);
+      choice.description = describe?.(id) ?? '';
       choice.selected = id === pill.effort;
       choices.push(choice);
     }

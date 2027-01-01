@@ -220,10 +220,13 @@ export function normalizeMessageSearchIndex(hitCount: number, currentIndex: numb
 }
 
 export function reconcileMessageSearchIndex(
-  hits: MessageSearchHit[], currentIndex: number, sourceKey: string,
+  hits: MessageSearchHit[], currentIndex: number, sourceKey: string, itemKey: string = '',
 ): number {
+  if (!hits.length) return -1;
+  if (hits[currentIndex]?.sourceKey === sourceKey) return currentIndex;
   const preserved = messageSearchHitIndexBySource(hits, sourceKey);
-  return preserved >= 0 ? preserved : normalizeMessageSearchIndex(hits.length, currentIndex);
+  if (preserved >= 0) return preserved;
+  return Math.max(0, hits.findIndex((hit: MessageSearchHit): boolean => hit.itemKey === itemKey));
 }
 
 export function nextMessageSearchIndex(

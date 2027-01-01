@@ -1,3 +1,5 @@
+import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
+import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
 import { UI_SHEET_NESTED_SCROLL } from '../components/common/UiOverlay';
 import { ManualKeyboardAvoidance } from '../components/common/ManualKeyboardAvoidance';
 import { conversationContextSheetOptions } from '../components/ConversationContextSheet';
@@ -69,7 +71,7 @@ import { ComposerPillChoice, RememberedRowSpeed, composerPillChoices, modelRowEf
   modelRowOffersSpeed, pillSpeedFromRow, rememberedRowEffort, rememberedRowSpeed,
   rowSpeedFromPill } from '../core/model-routing/ComposerPillChoices';
 import {
-  MODEL_SOURCE_ALL, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
+  MODEL_SOURCE_ALL, MODEL_SOURCE_FAVORITES, pluginFavorites, ModelSourceRailLabels, ModelSourceTile, filterGroupsBySource, filterPluginsBySource,
   addReceivedShareTiles, modelSourceTiles, pluginSourceKey, sourceShowsRoutes,
 } from '../core/model-routing/ModelSourceRail';
 import { ModelQuotaPresentation } from '../core/messages/ModelQuotaPool';
@@ -1148,6 +1150,8 @@ export struct NewSessionPageContent {
     this.permissionMode = draft.permissionMode;
     this.planModeEnabled = false;
     this.effort = draft.effort;
+    this.fastMode = draft.fastMode;
+    this.fastModeTier = draft.fastModeTier;
     this.recoveredPluginDraft = draft;
     this.recoveredPluginVerified = false;
   }
@@ -2787,10 +2791,13 @@ export struct NewSessionPageContent {
     return engine;
   }
 
-  private pickDraftPlugin(engine: PluginEngine, model: PluginEngineModel): void {
+  private pickDraftPlugin(engine: PluginEngine, model: PluginEngineModel, speed: boolean | string): void {
     if (engine.availability !== 'available' || this.creating) return;
     this.recoveredPluginDraft = null;
     if (engine.boundByok) this.effort = '';
+    const fast = convergeFastMode(model.speeds, speed);
+    this.fastMode = fast !== false;
+    this.fastModeTier = fast === 'ultrafast' ? 'ultrafast' : '';
     this.pickerPluginProvider = engine.providerId;
     this.pickerPluginModel = model.id;
     this.pickerPluginModelLabel = model.label;
@@ -3157,6 +3164,7 @@ export struct NewSessionPageContent {
   }
 
   private modelEffortLabel(option: RuntimeModelOption, effort: string): string {
+    if (effort === 'persistent') return harmonyV12String(this.getUIContext().getHostContext(), 'v171_persistent');
     const custom = option.effortDisplayNames[effort];
     return custom !== undefined && custom.length > 0 ? custom : effortLevelLabel(effort, effort);
   }
@@ -3176,7 +3184,8 @@ export struct NewSessionPageContent {
       const option = new RuntimeChoiceOption();
       option.id = id;
       option.label = matched === undefined ? this.modelEffortLabel(model, id) : this.modelEffortLabel(model, matched.id);
-      option.description = matched?.description ?? '';
+      option.description = effortDescription((key: string): string => harmonyV12String(this.getUIContext().getHostContext(), key),
+        model.pickerHarness || this.selectedAgentKind, model.efforts, id) || matched?.description || '';
       out.push(option);
     }
     return out;
@@ -3211,7 +3220,8 @@ export struct NewSessionPageContent {
     const context = this.getUIContext().getHostContext();
     return composerPillChoices(pill, speeds, (id: string): string => this.modelEffortLabel(option, id),
       (id: string): string => harmonyV12String(context, id === 'ultrafast' ? 'v133_speed_ultrafast'
-        : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'));
+        : id === 'fast' ? 'v133_speed_fast' : 'v133_speed_standard'),
+      (id: string): string => effortDescription((key: string): string => harmonyV12String(this.getUIContext().getHostContext(), key), option.pickerHarness || this.selectedAgentKind, option.efforts, id));
   }
 
   private applyModelRowChoice(option: RuntimeModelOption, choice: ComposerPillChoice): void {
@@ -3813,7 +3823,7 @@ export struct NewSessionPageContent {
     }
     if (pluginChosen && plugin !== undefined) {
       params.createOptions = pluginCreateOptions(params.createOptions, plugin, this.pickerPluginModel,
-        this.pickerPluginExecution);
+        this.pickerPluginExecution, fastModeWireValue(this.fastMode, this.fastModeTier));
       params.session.agentDeviceId = this.pickerPluginExecution;
       params.session.agentKind = 'acp';
       params.session.providerId = plugin.providerId;
@@ -3826,8 +3836,8 @@ export struct NewSessionPageContent {
         params.session.permissionMode = this.permissionMode;
         params.createOptions['permissionMode'] = this.permissionMode;
       }
-      params.session.fastMode = false;
-      params.session.fastModeTier = '';
+      params.session.fastMode = params.createOptions['fastMode'] !== false;
+      params.session.fastModeTier = params.createOptions['fastMode'] === 'ultrafast' ? 'ultrafast' : '';
     }
     if (worktreeRequested && worktreeContext !== undefined && !this.planModeNative && this.planModeEnabled) {
       const app = AppServices.instance;
@@ -5039,7 +5049,7 @@ export struct NewSessionPageContent {
 
   private filteredPickerPluginRows(): PluginEngine[] {
     const query = this.pickerModelSearch.trim().toLowerCase();
-    return filterPluginsBySource(this.pickerPluginEngines(), this.pickerEffectiveSource(), this.selectedDeviceId).filter((engine: PluginEngine): boolean =>
+    return filterPluginsBySource(this.pickerPluginEngines(), this.pickerEffectiveSource(), this.selectedDeviceId, this.pickerFavoriteItems).filter((engine: PluginEngine): boolean =>
       engine.name.toLowerCase().includes(query) || engine.providerId.toLowerCase().includes(query)
       || engine.deviceName.toLowerCase().includes(query) || engine.models.some((model: PluginEngineModel): boolean =>
         model.label.toLowerCase().includes(query) || model.id.toLowerCase().includes(query)));
@@ -5060,21 +5070,31 @@ export struct NewSessionPageContent {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('calc(100% - 36vp)').margin({ left: 18, right: 18, bottom: 4 })
         }
-          ForEach(searchedPluginModels(engine, this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : '', this.pickerModelSearch), (model: PluginEngineModel, index: number) => {
+          ForEach(searchedPluginModels(engine, this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : '', this.pickerModelSearch)
+            .filter((row: PluginEngineModel): boolean => this.pickerEffectiveSource() !== MODEL_SOURCE_FAVORITES ||
+              pluginFavorites(engine, this.pickerFavoriteItems, row.id).length > 0), (model: PluginEngineModel, index: number) => {
             if (index > 0) {
               Divider().color($r('app.color.border')).margin({ left: 16, right: 16 })
             }
-            ModelPickerListRow({
-              modelName: model.label, providerName: engine.name, providerIconUrl: engine.iconDataUrl,
-              showConfigure: false, available: engine.availability === 'available' && !this.creating && !(this.worktreeEnabled && this.workspaceKind === 'project'),
-              selected: model.id === (this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : ''),
-              onPick: (): void => { this.pickDraftPlugin(engine, model); },
-            })
+            Row() {
+              ModelPickerListRow({
+                modelName: model.label, providerName: engine.name, providerIconUrl: engine.iconDataUrl,
+                showFavorite: pluginFavorites(engine, this.pickerFavoriteItems, model.id).length > 0, favorite: true,
+                showConfigure: false, available: engine.availability === 'available' && !this.creating && !(this.worktreeEnabled && this.workspaceKind === 'project'),
+                selected: model.id === (this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : ''),
+                onPick: (): void => { this.pickDraftPlugin(engine, model, model.id === (this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : '') ? fastModeWireValue(this.fastMode, this.fastModeTier) : false); },
+              }).layoutWeight(1)
+              if (model.speeds.length) {
+                PluginSpeedPicker({ speeds: model.speeds, value: model.id === (this.pickerPluginProvider === engine.providerId && this.pickerPluginExecution === engine.deviceId ? this.pickerPluginModel : '') ? fastModeWireValue(this.fastMode, this.fastModeTier) : false,
+                  actionEnabled: engine.availability === 'available' && !this.creating && !(this.worktreeEnabled && this.workspaceKind === 'project'),
+                  onPick: (speed: boolean | string): void => { void this.pickDraftPlugin(engine, model, speed); } })
+              }
+            }.width('100%')
           }, (model: PluginEngineModel) => model.id)
       }
       }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
         .opacity(engine.availability === 'available' ? 1 : 0.6)
-    }, (engine: PluginEngine) => pluginChoiceKey(engine) + JSON.stringify(engine.models) + engine.availability)
+    }, (engine: PluginEngine) => pluginChoiceKey(engine) + JSON.stringify(engine.models) + engine.availability + this.pickerEffectiveSource() + JSON.stringify(this.pickerFavoriteItems))
   }
 
   private pickerCompatibleHarnesses(option: ComposerModelOption): ComposerModelOption[] {

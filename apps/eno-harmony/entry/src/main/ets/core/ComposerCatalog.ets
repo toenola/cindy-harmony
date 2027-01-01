@@ -7,7 +7,7 @@
 
 import { readBool, readNum, readObj, readStr, recordOrEmpty } from './tasks/TaskModels';
 
-const DISPLAY_EFFORT_ORDER: string[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const DISPLAY_EFFORT_ORDER: string[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 export function orderEffortsForDisplay(efforts: string[]): string[] {
   if (efforts.some((effort: string): boolean => !DISPLAY_EFFORT_ORDER.includes(effort))) return efforts;
@@ -22,6 +22,8 @@ export class ComposerChoiceOption {
 }
 
 export class ComposerModelOption {
+  pluginSpeeds: string[] = [];
+  pluginFast: boolean | string = false;
   hostProxyAllowed: boolean = false;
   xaiNative: boolean = false;
   wireModelId: string = '';

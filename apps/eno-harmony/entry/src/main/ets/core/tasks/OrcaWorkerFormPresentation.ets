@@ -26,7 +26,7 @@ export function orcaWorkerOptionKey(option: ComposerModelOption): string {
 }
 
 export function orcaWorkerOptionAvailable(option: ComposerModelOption): boolean {
-  return !option.suspended && option.availability !== 'requires_payment' && option.pickerHarness !== 'acp';
+  return !option.suspended && option.availability !== 'requires_payment';
 }
 
 export function orcaWorkerChoiceFromOption(option: ComposerModelOption): OrcaWorkerModelChoice {
@@ -35,7 +35,7 @@ export function orcaWorkerChoiceFromOption(option: ComposerModelOption): OrcaWor
   choice.model = option.id;
   choice.providerId = option.providerId;
   choice.effort = option.defaultEffort || (option.efforts.length > 0 ? option.efforts[0] : '');
-  choice.fast = false;
+  choice.fast = option.pluginSpeeds?.[0] === 'ultrafast' ? 'ultrafast' : option.pluginSpeeds?.[0] === 'fast';
   choice.agentDeviceId = option.agentDeviceId ? option.agentDeviceId : undefined;
   return choice;
 }

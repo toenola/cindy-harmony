@@ -479,7 +479,7 @@ export class MessageStore {
         this.historyDetailDisplayReferences.set(owner, summary);
         const retained = latest.filter((row: RemoteMessage) => !previousIds.has(row.id)
           || sourceIds.has(row.id) || newerRows.indexOf(row) >= 0);
-        const merged = this.mergeWithoutDuplicates(collected, retained);
+        const merged = this.reconcileHistoryTools(sessionId, this.mergeWithoutDuplicates(collected, retained));
         merged.sort(sortMessagesAsc);
         this.setSessionMessages(sessionId, merged);
         this.historyDetailsComplete.add(key);
@@ -2803,6 +2803,20 @@ export class MessageStore {
     keys.add(messageIdentity(message));
   }
 
+  private reconcileHistoryTools(sessionId: string, rows: RemoteMessage[]): RemoteMessage[] {
+    const pending = this.pendingStreamingProjectionKeysBySession.get(sessionId);
+    if (pending === undefined) return rows;
+    const replaced = new Set<string>();
+    for (const row of rows) {
+      if ((row.role !== 'tool_use' && row.role !== 'tool_result') || !row.toolUseId) continue;
+      const id = (row.role === 'tool_use' ? 'streaming-tool-' : 'streaming-result-') + row.toolUseId;
+      if (row.id === id || !pending.has('id:' + id)) continue;
+      this.discardPendingStreamingProjection(sessionId, row);
+      if (!pending.has('id:' + id)) replaced.add(id);
+    }
+    return replaced.size > 0 ? rows.filter((row: RemoteMessage): boolean => !replaced.has(row.id)) : rows;
+  }
+
   private discardPendingStreamingProjection(sessionId: string, message: RemoteMessage): void {
     if (message.isStreaming || readBool(message.agentMeta, 'remoteContentTruncated', false)) return;
     const keys = this.pendingStreamingProjectionKeysBySession.get(sessionId);
@@ -4130,7 +4144,7 @@ export class MessageStore {
           ?? this.retainedHistoryDetails(deviceId, sessionId, row);
         projected = this.mergeWithoutDuplicates(body, projected);
       }
-      projected = this.mergeWithoutDuplicates(localOnly, projected);
+      projected = this.reconcileHistoryTools(sessionId, this.mergeWithoutDuplicates(localOnly, projected));
       projected.sort(sortMessagesAsc);
       this.setSessionMessages(sessionId, projected);
       this.pruneHistoryDetails(deviceId, sessionId, projected);

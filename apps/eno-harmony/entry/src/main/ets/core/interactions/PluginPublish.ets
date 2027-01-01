@@ -1,3 +1,4 @@
+import { publicationLimit } from '../messages/portable/taskPresentation';
 import { AppConfig } from '../../AppConfig';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
@@ -43,16 +44,20 @@ export function initialAudience(audience: Record<string, Object>): AudienceOptio
   return selected;
 }
 
-export function publishAudience(all: boolean, selected: AudienceOption[]): Record<string, Object> | null {
+export function audienceScope(all: boolean, selected: AudienceOption[]): Record<string, Object> | null {
   const result: Record<string, Object> = { 'type': all ? 'all' : 'matchAny' };
   if (all) return result;
   if (!selected.length) return null;
   for (const group of ['departmentIds', 'membershipIds', 'emails', 'roles']) {
     const ids = selected.filter((row: AudienceOption) => row.group === group).map((row: AudienceOption) => row.id);
-    if (ids.length > 500) return null;
     if (ids.length) result[group] = ids;
   }
   return result;
+}
+
+export function publishAudience(all: boolean, selected: AudienceOption[], facts?: Object, audience?: Object): Record<string, Object> | null {
+  const scope = audienceScope(all, selected);
+  return scope && !publicationLimit(scope, facts, audience) ? scope : null;
 }
 
 export async function audienceDirectory(token: string, query: string): Promise<AudienceOption[]> {

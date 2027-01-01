@@ -64,14 +64,14 @@ export struct PermissionRequestCard {
             SymbolGlyph($r('sys.symbol.lock')).fontSize(UI_FONT_SECONDARY).fontColor([$r('app.color.text_secondary')])
             Text(this.evidence.title).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary')).layoutWeight(1)
-            if (this.warning) {
-              Text($r('app.string.permission_card_risk')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.chat_status_accent'))
-            }
           }.width('100%')
           Text(this.description && !this.longDescription() ? this.description + ' · ' + this.toolName : this.toolName)
             .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).copyOption(CopyOptions.LocalDevice)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        if (this.warning) {
+          Text($r('app.string.permission_card_risk')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.chat_status_accent'))
+        }
         if (this.evidence.details) {
           UiActionButton({ label: this.detailsOpen ? $r('app.string.v171_collapse') : $r('app.string.v171_details'),
             compact: true, onAction: () => { this.detailsOpen = !this.detailsOpen; this.resetScroll(); } })

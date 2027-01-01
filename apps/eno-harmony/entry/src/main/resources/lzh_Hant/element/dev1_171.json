@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "暫未尋得，請再試。"
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "引擎未報上下文用量"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "僅估 Cindy 所發及所見之文。不計引擎內置諸令及器具、內壓之舊事與實分詞。與實報輸入及上下文總數分列。"
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "約 {{tokens}} tokens（已依 12 KB 裁節）"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "約 {{tokens}} tokens（全宣告）"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}至多 {{max}} 項，今有 {{count}} 項，請先刪之。"
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "所選逾 512 KiB，請刪減再試。"
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "前頁"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "後頁"
+    },
+    {
+      "name": "v171_specified",
+      "value": "擇部與人"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "疾應淺思"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "速與思兼顧"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "深思熟慮，宜於繁務"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "極意深研，宜於難題"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "單 Agent 至深籌思，不自遣 Subagent 並作"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "自遣 Subagent 並行分治，宜於繁複重務"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "長時自進重務，不自遣 Subagent"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "恆久"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Worker 所報 · 僅一行"
     }
   ]
 }

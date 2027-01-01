@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "Pesan belum bisa ditemukan. Coba lagi."
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "Penggunaan konteks mesin tidak tersedia"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "Perkiraan teks yang dikirim Cindy dan terlihat. Tidak mencakup instruksi dan alat mesin, riwayat internal terkompresi, atau tokenisasi aktual. Ditampilkan terpisah dari total masukan dan konteks yang dilaporkan."
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "≈ {{tokens}} token (batas 12 KB diterapkan)"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "≈ {{tokens}} token (deklarasi lengkap)"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}: maksimal {{max}}, {{count}} dipilih. Hapus beberapa terlebih dahulu."
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "Daftar visibilitas melebihi 512 KiB. Hapus beberapa entri dan coba lagi."
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "Halaman sebelumnya"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "Halaman berikutnya"
+    },
+    {
+      "name": "v171_specified",
+      "value": "Departemen dan anggota tertentu"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "Respons cepat dengan penalaran ringan"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "Kecepatan dan kedalaman penalaran seimbang"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "Penalaran lebih dalam untuk tugas sulit"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "Penalaran lanjutan untuk masalah kompleks"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "Penalaran terdalam satu Agent; tidak memecah Subagent secara otomatis"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "Memecah Subagent paralel secara otomatis untuk tugas kompleks bertahap"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "Kerja otonom jangka panjang; tidak memecah Subagent secara otomatis"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "Persisten"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Laporan Worker · Satu baris"
     }
   ]
 }

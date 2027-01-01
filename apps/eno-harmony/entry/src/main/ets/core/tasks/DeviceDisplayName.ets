@@ -16,7 +16,7 @@ export function deviceDisplayName(deviceId: string, name: string, unnamed: strin
 }
 
 const UNKNOWN_DEVICE_LABELS: Set<string> = new Set<string>([
-  'another computer', 'ein anderer computer', 'otra computadora', 'un autre ordinateur', 'komputer lain',
+  'another computer', 'ein anderer computer', 'anderer computer', '別のコンピューター', 'otra computadora', 'un autre ordinateur', 'komputer lain',
   '別のパソコン', '다른 컴퓨터', 'outro computador', '另一台电脑', '另一台電腦', '另一机', '另一機',
   'unnamed computer', 'unbenannter computer', 'computadora sin nombre', 'ordinateur sans nom',
   'komputer tanpa nama', '名称未設定のパソコン', '이름 없는 컴퓨터', 'computador sem nome',

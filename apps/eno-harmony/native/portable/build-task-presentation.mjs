@@ -12,6 +12,10 @@ const result = await build({
   alias: { ...alias, '@/session': '../mobile/src/session', 'pako': './.cache/view/node_modules/pako/dist/pako.esm.mjs',
     '@cindy/device-link/orca-remote-worker': '../../packages/device-link/src/orcaRemoteWorker.ts' },
   plugins: [{name: 'mobile-presentation', setup(ctx) {
+    ctx.onLoad({filter: /audienceDraft\.ts$/}, ({path}) => ({
+      loader: 'ts', contents: readFileSync(path, 'utf8').replace('new TextEncoder().encode(JSON.stringify(request)).length',
+        "encodeURIComponent(JSON.stringify(request)).replace(/%../g, 'x').length"),
+    }));
     ctx.onResolve({filter: /^(react|@cindy\/device-link|@\/session\/(messageNormalize|subagentGrouping)|\.\/(expandedBlockMemory|messageRenderReconcile|companionStartedTasks))$/},
       ({path}) => ({path, external: true, sideEffects: false}));
   }}],

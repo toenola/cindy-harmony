@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "今はメッセージの位置を特定できません。もう一度お試しください。"
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "エンジンのコンテキスト使用量は未報告です"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "Cindy が送信したテキストと表示されるテキストの推定値です。エンジン内蔵の指示やツール、内部で圧縮された履歴、実際のトークン化は含みません。報告された入力とコンテキストの合計とは分けて表示します。"
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "約 {{tokens}} トークン（12 KB の制限を適用）"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "約 {{tokens}} トークン（完全な宣言）"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}は最大 {{max}} 件です（現在 {{count}} 件）。先に減らしてください。"
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "公開範囲のリストが 512 KiB を超えています。選択を減らしてもう一度お試しください。"
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "前のページ"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "次のページ"
+    },
+    {
+      "name": "v171_specified",
+      "value": "部門とメンバーを指定"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "素早い応答と軽い推論"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "速度と推論の深さのバランス"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "難しいタスク向けのより深い推論"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "複雑な問題向けの拡張推論"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "単一 Agent での最深推論（サブエージェントを自動分割しません）"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "サブエージェントを自動分割して並列処理（複雑な多段階タスク向け）"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "長時間の自律実行（サブエージェントを自動分割しません）"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "持続"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Worker の報告 · 1 行のみ"
     }
   ]
 }

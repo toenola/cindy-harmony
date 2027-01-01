@@ -13,7 +13,7 @@ import { AccountControls } from '../components/auth/AccountControls';
 import { legalLink } from '../core/auth/LoginFlow';
 import { ProviderSharesPanel } from '../components/ProviderSharesPanel';
 import { UiSegmented } from '../components/common/UiSegmented';
-import { DRAWER_RIGHT_KEY, DEFAULT_READING_SIZE, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
+import { DRAWER_RIGHT_KEY, DEFAULT_READING_SIZE, WORKER_REPORTS_KEY, FRIENDLY_STATUS_KEY, READING_SIZE_KEY, readingFont, readingStatusColor, StatusTone } from '../core/settings/ReadingAppearance';
 import { UiEmptyState } from '../components/common/UiStatus';
 import { uiAccessibleString } from '../components/common/UiAccessibility';
 import {
@@ -82,16 +82,18 @@ struct SettingsPage {
   @State taskCompletionPushStatus: string = '';
 
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  @StorageProp(WORKER_REPORTS_KEY) private oneLineReports: boolean = false;
   @StorageProp(FRIENDLY_STATUS_KEY) private friendlyStatus: boolean = false;
   @StorageProp(DRAWER_RIGHT_KEY) private drawerRight: boolean = false;
   @State private appearanceSaving: boolean = false;
 
-  private async saveAppearance(size: number, friendly: boolean): Promise<void> {
-    if (this.appearanceSaving || (size === this.readingSize && friendly === this.friendlyStatus)) return;
+  private async saveAppearance(size: number, friendly: boolean, reports: boolean = this.oneLineReports): Promise<void> {
+    if (this.appearanceSaving || (size === this.readingSize && friendly === this.friendlyStatus && reports === this.oneLineReports)) return;
     this.appearanceSaving = true;
     try {
       const appearance = AppServices.instance.readingAppearance;
       if (size !== this.readingSize) await appearance.setReadingSize(size);
+      else if (reports !== this.oneLineReports) await appearance.setOneLineReports(reports);
       else await appearance.setFriendlyStatus(friendly);
     } catch (_) {
       uiToast(this.getUIContext(), $r('app.string.reading_appearance_save_failed'));
@@ -132,6 +134,10 @@ struct SettingsPage {
           onSelectionChange: (index: number): void => { void this.saveAppearance(index, this.friendlyStatus); } })
           .constraintSize({ minHeight: 44 }).enabled(!this.appearanceSaving)
       }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 8 })
+      this.settingsDivider()
+      VoiceSettingToggleRow({ label: $r('app.string.v171_workerReports'), checkedValue: this.oneLineReports,
+        rowEnabled: !this.appearanceSaving,
+        onChange: (enabled: boolean): void => { void this.saveAppearance(this.readingSize, this.friendlyStatus, enabled); } })
       this.settingsDivider()
       VoiceSettingToggleRow({ label: $r('app.string.reading_appearance_colors'), checkedValue: this.friendlyStatus,
         rowEnabled: !this.appearanceSaving,

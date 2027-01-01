@@ -63,3 +63,14 @@ export function turnHistory(data: Object | undefined, sessionId: string): TurnSu
 export function turnSummary(data: Object | undefined, sessionId: string): TurnSummary | null;
 export function projectTaskTurns(items: Object[], summaries: TurnSummary[], companion: boolean, opened: string[], targets: string[], unreadAt: number, shown: string[]): Object[];
 export function disclosureFollows(expanding: boolean, remaining: number, height: number, viewport: number): boolean;
+export function rejectedRichColumns(node: Object): boolean;
+export function latexToUnicodeApproximation(value: string): string;
+export function effortDescription(label: (key: string) => string, agent: string, efforts: string[], effort: string): string;
+export function normalizeModelSpeeds(value: Object | undefined): string[] | undefined;
+export function convergeFastMode(speeds: string[], value: Object): boolean | string;
+export function sessionPluginWindows(windows: Object[], provider: string, id: string, displayName: string): Object[];
+export function foldImageUrls(children: Object[], summaries?: Record<string, Object>[]): string[];
+export interface ImageGroup { urls: string[]; columns: number; }
+export function pluginImageGroups(blocks: Object[], excluded: string[]): ImageGroup[];
+export interface PublicationLimit { kind: string; count?: number; max?: number; }
+export function publicationLimit(scope: Object, facts?: Object, audience?: Object): PublicationLimit | null;

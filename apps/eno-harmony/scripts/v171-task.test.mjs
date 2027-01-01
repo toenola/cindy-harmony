@@ -177,3 +177,147 @@ for(const wake_kind of ['created','resumed'])test('task dispatch receipt '+wake_
   if(wake_kind==='created')assert.equal(result[0].type,'message')
   else assert.deepEqual(result[0].taskIds,['target'])
 })
+
+test('table refusal warns without rejecting punctuation or spaces',()=>{
+  const table={kind:'table',id:'a',props:{columns:[{key:'金额(元)'},{key:'完成率%'},{key:'my field'}]}}
+  assert.equal(view.rejectedRichColumns(table),false)
+  table.props.columns.push({key:'a.b'})
+  assert.equal(view.rejectedRichColumns(table),true)
+})
+test('inline formula keeps source separate from readable text',()=>{
+  const raw='\\displaystyle \\frac{1}{2}'
+  assert.doesNotMatch(view.latexToUnicodeApproximation(raw),/displaystyle|frac/)
+})
+test('search keeps the card when the matching tool changes',()=>{
+  const {reconcileMessageSearchIndex:pick}=build(read('core/messages/MessageSearch'),'reconcileMessageSearchIndex')
+  const rows=[{sourceKey:'new',itemKey:'other'},{sourceKey:'changed',itemKey:'card'}]
+  assert.equal(pick(rows,0,'gone','card'),1)
+  assert.equal(pick(rows,1,'gone','gone'),0)
+})
+test('question index honors explicit media kind',()=>{
+  const {indexedQuestion}=build(read('core/messages/QuestionNavigation'),'indexedQuestion',{recordOrEmpty:x=>x??{},readStr:(r,k)=>r[k]??''})
+  const row={isOwn:true,id:'q',preview:'',sender:{},attachmentsOnly:2}
+  assert.equal(indexedQuestion({...row,attachmentKind:'image'}).attachmentKind,'image')
+  assert.equal(indexedQuestion({...row,isAnswer:true,attachmentKind:'file'}).attachmentKind,'file')
+  assert.equal(indexedQuestion({...row,isAnswer:true}).attachmentKind,'image')
+})
+test('placeholder names cannot become collaboration targets',()=>{
+  const {isUnknownDevicePlaceholder:unknown}=build(read('core/tasks/DeviceDisplayName'),'isUnknownDevicePlaceholder')
+  assert.ok(unknown('Anderer Computer (2)')&&unknown('別のコンピューター'))
+})
+test('plugin publication checks email count separately and checks serialized byte size',()=>{
+  const {publishAudience}=build(read('core/interactions/PluginPublish'),'publishAudience',view)
+  const emails=Array.from({length:5000},(_,i)=>({group:'emails',id:i+'@x.org'}))
+  assert.equal(publishAudience(false,emails)?.emails.length,5000)
+  assert.equal(publishAudience(false,[...emails,{group:'emails',id:'x@y.org'}]),null)
+  assert.equal(publishAudience(false,emails.slice(0,501).map(e=>({...e,group:'membershipIds'}))),null)
+  assert.equal(publishAudience(false,emails.map(e=>({...e,id:'x'.repeat(108)+e.id}))),null)
+})
+test('plugin speeds preserve explicitly supported ultrafast only',()=>{
+  const {pluginCreateOptions}=build(read('core/plugin-engines/PluginEngines'),'pluginCreateOptions',view)
+  const engine={providerId:'acp-plugin:a:b',models:[{id:'m',speeds:['standard','ultrafast']}]}
+  assert.equal(pluginCreateOptions({},engine,'m','','ultrafast').fastMode,'ultrafast')
+  assert.equal(pluginCreateOptions({},engine,'m','',true).fastMode,false)
+})
+test('persistent and ultra describe different delegation behavior',()=>{
+  const label=k=>k
+  assert.match(view.effortDescription(label,'codex',['ultra','persistent'],'ultra'),/ultra/)
+  assert.match(view.effortDescription(label,'codex',['ultra','persistent'],'persistent'),/persistent/)
+  assert.equal(view.effortDescription(label,'codex',['high'],'high'),'')
+})
+test('work fold shows the newest four distinct command images',()=>{
+  const images=[1,2,3,4,5,5].map(i=>({url:'xdt-image://'+i,source:'command',kind:'image'}))
+  assert.deepEqual(view.foldImageUrls([], [{images}]),images.slice(1,5).map(i=>i.url))
+  assert.deepEqual(view.foldImageUrls([{type:'tool_group',tools:[{resultText:JSON.stringify({cindy_process_media:images})}]}]),images.slice(1,5).map(i=>i.url))
+})
+test('card gallery groups consecutive images without repeating outside media',()=>{
+  const blocks=Array.from({length:5},(_,i)=>({id:String(i),data:{url:'xdt-image://'+i}}))
+  for(const length of [2,3,4,5]){
+    const group=view.pluginImageGroups(blocks.slice(0,length),[])[0]
+    assert.equal(group.columns,[2,4].includes(length)?2:3)
+    assert.equal(group.urls.length,length)
+  }
+  assert.equal(view.pluginImageGroups(blocks,['xdt-image://0'])[0].urls.length,4)
+})
+test('quota default model selects the tightest window like mobile',()=>{
+  const windows=[{label:'Claude · weekly',remainingPercent:50,models:['claude']},{label:'Gemini · weekly',remainingPercent:60,models:['gemini']}]
+  assert.deepEqual(view.sessionPluginWindows(windows,'acp-plugin:agy:agy','default',''),[windows[0]])
+})
+test('worker report appearance survives reopening the store',async()=>{
+  const values=new Map(),app=new Map()
+  const store={get:(k,v)=>values.get(k)??v,put:(k,v)=>values.set(k,v),flush(){}}
+  const {ReadingAppearance,WORKER_REPORTS_KEY}=build(read('core/settings/ReadingAppearance'),'ReadingAppearance,WORKER_REPORTS_KEY',{preferences:{getPreferences:()=>store},AppStorage:{setOrCreate:(k,v)=>app.set(k,v)}})
+  const appearance=new ReadingAppearance()
+  await appearance.init({})
+  await appearance.setOneLineReports(true)
+  app.clear()
+  await new ReadingAppearance().init({})
+  assert.equal(app.get(WORKER_REPORTS_KEY),true)
+})
+test('usage refresh on foreground requires the menu to still be open and the same account',()=>{
+  const methods=read('pages/TaskPage').match(/  private resumeMenuUsage\([\s\S]*?\n  }/g)
+  const {Page}=build('class Page {isTeammateConversation(){return false}'+methods.join('')+'}','Page',{AppServices:{instance:{auth:{sessionEpoch:1}}}})
+  let calls=0
+  const page=Object.assign(new Page(),{paneActive:true,paneAccountEpoch:1,loadAccountUsage(){calls++}})
+  page.resumeMenuUsage()
+  page.sessionActionOpen=true
+  page.resumeMenuUsage()
+  page.paneAccountEpoch=2
+  page.resumeMenuUsage()
+  assert.equal(calls,1)
+})
+test('cached unsilenced trigger does not keep the synchronized silent turn open',()=>{
+  const turns=new TaskTurns()
+  turns.enter('host',-1)
+  const trigger=quiet()
+  trigger.message.agentMeta.turnSilenced=false
+  turns.project([trigger,msg('r','assistant')],true,true,'',false)
+  assert.equal(turns.project([quiet(),msg('r','assistant')],true,true,'',true)[0].type,'silent_turns')
+})
+test('routed plugin favorites stay with their own provider and current device',()=>{
+  const {pluginFavorites}=build(read('core/model-routing/ModelSourceRail'),'pluginFavorites')
+  const engine={providerId:'acp-plugin:a:b@byok-A',deviceId:'',hostAccount:'a'}
+  const rows=[{uid:'x',providerId:engine.providerId,modelId:'m',fast:'ultrafast'}]
+  assert.deepEqual(pluginFavorites(engine,rows,'m'),rows)
+  assert.deepEqual(pluginFavorites({...engine,deviceId:'peer'},rows,'m'),[])
+  assert.deepEqual(pluginFavorites({...engine,providerId:'acp-plugin:a:b@byok-B'},rows,'m'),[])
+})
+test('ACP text estimates localize the missing usage and distinguish an absent cache receipt from zero',async()=>{
+  const {contextDetails}=await import('../entry/src/main/ets/core/tasks/portable/details.js')
+  const context=contextDetails({apiUsage:{cacheUsageUnavailable:true},textEstimate:{method:'text-heuristic',scope:'acp-host',items:[]}},k=>k)
+  assert.match(context.detail,/v171_engineUsageUnavailable/)
+  assert.ok(context.rows.some(r=>r.value==='v171_acpNote'))
+  assert.ok(context.rows.some(r=>r.label==='Cache read'&&r.value==='—'))
+})
+test('the workspace header opens only the currently selected task, including on another computer',async()=>{
+  const src=read('pages/TaskPage')
+  const methods=['partnerSelection','workspaceTarget','openWorkspaceTask'].map(name=>src.match(new RegExp('  private '+name+'\\([\\s\\S]*?\\n  }'))?.[0]).join('\n')
+  const {Page}=build('class Page {'+methods+'}','Page')
+  const opened=[]
+  const tabs=[{deviceId:'a',sessionId:'first'},{deviceId:'b',sessionId:'second'}]
+  const page=Object.assign(new Page(),{aux:{content:'workspace'},partnerTabs:()=>tabs,getUIContext:()=>({getRouter:()=>({pushUrl:async x=>opened.push(x)})})})
+  for(const target of tabs){
+    page.workspaceKey=JSON.stringify([target.deviceId,target.sessionId])
+    assert.deepEqual(page.workspaceTarget(),target)
+    page.openWorkspaceTask()
+    assert.deepEqual(opened.at(-1),{url:'pages/TaskPage',params:target})
+  }
+  for(const content of ['workers','side','topics','folder']){
+    page.aux.content=content
+    assert.equal(page.workspaceTarget(),undefined)
+  }
+  tabs.length=0
+  page.aux.content='workspace'
+  assert.equal(page.workspaceTarget(),undefined)
+})
+test('image marking starts fully expanded while file previews retain their default height',()=>{
+  const source=read('components/ConversationComposer')
+  const methods=source.slice(source.indexOf('  private markingOverlay('),source.indexOf('  markingEditor()')).replace(/@Builder/g,'')
+  const sheets=[]
+  const {Composer}=build('class Composer {'+methods+'}','Composer',{UiWindowPaneSheet:props=>sheets.push(props)})
+  const composer=new Composer()
+  composer.markingOverlay({})
+  composer.draftFileOverlay({})
+  assert.equal(sheets[0].initiallyExpanded,true)
+  assert.equal(sheets[1].initiallyExpanded??false,false)
+})

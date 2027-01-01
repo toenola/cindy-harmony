@@ -66,7 +66,7 @@ export struct ModelPickerListRow {
   @Builder
   effortMenuItem(choice: ComposerPillChoice) {
     MenuItem({
-      content: choice.label,
+      content: choice.label, labelInfo: choice.description,
       symbolEndIcon: choice.selected ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined,
     })
       .onClick(() => this.onChooseEffort(choice))

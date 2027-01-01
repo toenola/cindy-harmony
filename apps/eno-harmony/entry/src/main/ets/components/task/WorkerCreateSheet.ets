@@ -1,3 +1,5 @@
+import { PluginEngine, pluginPickerModels } from '../../core/plugin-engines/PluginEngines';
+import { PluginSpeedPicker } from '../PluginSpeedPicker';
 import { SHEET_GLASS_LEVEL } from '../common/UiSurfaceTokens';
 import { AppServices } from '../../core/AppServices';
 import { readTaskDetail } from '../../core/tasks/TaskDetails';
@@ -90,7 +92,8 @@ export struct WorkerCreateSheet {
         for (const agent of ['claude-code', 'codex', 'pi']) {
           options.push(...orcaWorkerHostModelOptions(data, agent, new Map<string, boolean>(), null));
         }
-        this.remoteOptions = options;
+        const plugins = await this.pluginOptions(id);
+        if (current()) this.remoteOptions = options.concat(plugins);
       }
     } catch (_) {
       if (current()) this.errorText = this.taskCopy('v160_task_permission_error');
@@ -151,7 +154,29 @@ export struct WorkerCreateSheet {
   @State private permissionDefault: OrcaWorkerPermissionDefault = new OrcaWorkerPermissionDefault();
   @State private submitting: boolean = false;
   @State private errorText: string = '';
-  private choice: OrcaWorkerModelChoice | null = null;
+  @State private choice: OrcaWorkerModelChoice | null = null;
+  @State private localPlugins: ComposerModelOption[] = [];
+
+  private async pluginOptions(device: string): Promise<ComposerModelOption[]> {
+    if (!device) return [];
+    const engines = await AppServices.instance.pluginEngines.load(device);
+    const options: ComposerModelOption[] = [];
+    for (const engine of engines) {
+      if (engine.hidden || engine.availability !== 'available') continue;
+      for (const model of pluginPickerModels(engine, '')) {
+        const option = new ComposerModelOption();
+        option.pickerHarness = 'acp';
+        option.providerId = engine.providerId;
+        option.providerName = engine.name;
+        option.id = model.id;
+        option.label = model.label;
+        option.efforts = model.efforts;
+        option.pluginSpeeds = model.speeds;
+        options.push(option);
+      }
+    }
+    return options;
+  }
   private remembered: OrcaWorkerModelChoice | null = null;
   private rememberedLoaded: boolean = false;
   private taskEdited: boolean = false;
@@ -192,7 +217,9 @@ export struct WorkerCreateSheet {
   private async loadDefaults(): Promise<void> {
     const remembered = this.loadRemembered().catch((): OrcaWorkerModelChoice | null => null);
     const permission = this.execution ? undefined : this.loadPermission().catch((): Object | undefined => undefined);
+    const plugins = this.pluginOptions(this.ownerDevice).catch((): ComposerModelOption[] => []);
     this.remembered = await remembered;
+    this.localPlugins = await plugins;
     const initialPermission = await permission;
     if (permission && !this.execution) this.permissionDefault = parseOrcaWorkerPermissionDefault(initialPermission);
     if (!this.alive) return;
@@ -205,7 +232,7 @@ export struct WorkerCreateSheet {
   }
 
   private workerOptions(): ComposerModelOption[] {
-    return (this.execution ? this.remoteOptions : this.options).filter((option: ComposerModelOption): boolean => option.pickerHarness !== 'acp');
+    return this.execution ? this.remoteOptions : this.options.concat(this.localPlugins);
   }
 
   private resolveModel(): void {
@@ -540,6 +567,16 @@ export struct WorkerCreateSheet {
         .onClick(() => { this.modelListOpen = !this.modelListOpen; })
         if (this.modelListOpen) {
           this.modelList()
+        }
+        if ((this.selectedOption()?.pluginSpeeds.length ?? 0) > 0) {
+          PluginSpeedPicker({ speeds: this.selectedOption()?.pluginSpeeds ?? [], value: this.choice?.fast ?? false,
+            actionEnabled: !this.submitting, onPick: (speed: boolean | string): void => {
+              if (this.choice === null) return;
+              this.userPickedModel = true;
+              const next = orcaWorkerWithEffort(this.choice, this.effort);
+              next.fast = speed;
+              this.choice = next;
+            } })
         }
         if (this.teamMode && (this.selectedOption()?.efforts.length ?? 0) > 0) { this.effortRow() }
         Divider().strokeWidth(0.5).color($r('app.color.border')).margin({ left: UI_SPACE_GROUP })

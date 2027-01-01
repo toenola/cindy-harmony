@@ -1,3 +1,4 @@
+import { normalizeModelSpeeds, convergeFastMode } from '../messages/portable/taskPresentation';
 import { readNum, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
 
 const PREFIX = 'acp-plugin:';
@@ -8,6 +9,7 @@ export class PluginEngineModel {
   id: string = 'default';
   label: string = '默认模型';
   efforts: string[] = [];
+  speeds: string[] = [];
 }
 
 export class HostModelRouting {
@@ -126,6 +128,7 @@ export function normalizePluginEngines(value: Object | undefined): PluginEngine[
         const model = new PluginEngineModel();
         model.id = id;
         model.label = (readStr(row, 'displayName').trim() || readStr(row, 'label').trim() || id).slice(0, 200);
+        model.speeds = normalizeModelSpeeds(row['speeds']) ?? [];
         const efforts = row['efforts'];
         if (Array.isArray(efforts)) {
           model.efforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -159,7 +162,7 @@ export function boundByokEngines(payload: Object | undefined): PluginEngine[] {
     const id = readStr(row, 'routeProviderId');
     const modelId = readStr(row, 'modelId');
     if (!provider.startsWith('byok-') || !id.endsWith('@' + provider) || modelId === 'default') continue;
-    const model: Record<string, Object> = { 'id': modelId, 'displayName': row['modelName'], 'efforts': row['efforts'] };
+    const model: Record<string, Object> = { 'id': modelId, 'displayName': row['modelName'], 'efforts': row['efforts'], 'speeds': row['speeds'] };
     const raw: Record<string, Object> = { 'providerId': id, 'name': row['engineName'], 'models': [model],
       'permissionModes': row['permissionModes'], 'defaultPermissionMode': row['defaultPermissionMode'] };
     const engine = normalizePluginEngines([raw])[0];
@@ -300,7 +303,7 @@ export function remotePluginRows(remote: PluginEngine[], device: string, name: s
 
 /** Build plugin creation options without inheriting a previous built-in route's device. */
 export function pluginCreateOptions(previous: Record<string, Object>, engine: PluginEngine, model: string,
-  executionDevice: string): Record<string, Object> {
+  executionDevice: string, fast: boolean | string = false): Record<string, Object> {
   const options: Record<string, Object> = {};
   for (const key of Object.keys(previous)) {
     if (key !== 'agentDeviceId') options[key] = previous[key];
@@ -308,7 +311,7 @@ export function pluginCreateOptions(previous: Record<string, Object>, engine: Pl
   options['agentKind'] = 'acp';
   options['providerId'] = engine.providerId;
   options['model'] = model;
-  options['fastMode'] = false;
+  options['fastMode'] = convergeFastMode(engine.models.find((row: PluginEngineModel) => row.id === model)?.speeds ?? [], fast);
   options['effort'] = '';
   if (executionDevice) options['agentDeviceId'] = executionDevice;
   return options;

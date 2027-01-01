@@ -5,7 +5,11 @@ import { summarizeContextUsage } from '../../../../packages/maker-shared/src/ses
 
 
 export function contextDetails(value, copy) {
-  return summarizeContextUsage(value, { translate(key) {
+  return summarizeContextUsage(value, { translate(key, _, values) {
+    const field = key.split('.').pop()
+    if (['engineUsageUnavailable', 'acpNote', 'mcpTrimmed', 'mcpUntrimmed'].includes(field)) {
+      return copy('v171_' + field).replace('{{tokens}}', values?.tokens ?? '')
+    }
     return copy('v160_detail_' + key.split('.').slice(3).join('_').toLowerCase())
   } })
 }

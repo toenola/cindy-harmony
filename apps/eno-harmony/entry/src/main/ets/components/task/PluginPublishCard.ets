@@ -1,6 +1,8 @@
 import { AppServices } from '../../core/AppServices';
 import { PendingInteraction } from '../../core/interactions/InteractionStore';
-import { AudienceOption, audienceDirectory, initialAudience, publishAudience } from '../../core/interactions/PluginPublish';
+import { publicationLimit } from '../../core/messages/portable/taskPresentation';
+import { harmonyV12String } from '../../core/HarmonyStrings';
+import { audienceScope, AudienceOption, audienceDirectory, initialAudience, publishAudience } from '../../core/interactions/PluginPublish';
 import { readObj, readStr } from '../../core/tasks/TaskModels';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiListRow, UiListGroup } from '../common/UiList';
@@ -12,6 +14,7 @@ export struct PluginPublishCard {
   @Prop failure: string = '';
   decide: (decision: Record<string, Object>) => void = () => {};
   @State private allMembers: boolean = false;
+  @State private emailPage: number = 0;
   @State private selected: AudienceOption[] = [];
   @State private departments: AudienceOption[] = [];
   @State private matches: AudienceOption[] = [];
@@ -41,6 +44,7 @@ export struct PluginPublishCard {
     this.failed = false;
     this.matches = [];
     this.departments = [];
+    this.emailPage = 0;
     this.selected = initialAudience(this.audience());
     this.allMembers = readStr(readObj(this.audience(), 'initial'), 'type') === 'all';
     if (this.mode() === 'editable' && !this.allMembers) void this.load('');
@@ -79,14 +83,34 @@ export struct PluginPublishCard {
     return rows.filter((row: AudienceOption) => !this.selected.some((picked: AudienceOption) => picked.key() === row.key()));
   }
 
+  private limitText(): string {
+    const scope = audienceScope(this.allMembers, this.selected);
+    if (!scope) return '';
+    const limit = publicationLimit(scope, this.facts(), this.audience());
+    if (!limit) return '';
+    const context = this.getUIContext().getHostContext();
+    if (limit.kind === 'payload') return harmonyV12String(context, 'v171_payloadTooLarge');
+    return harmonyV12String(context, 'v171_tooMany').replace('{{kind}}', harmonyV12String(context, 'v171_specified'))
+      .replace('{{max}}', String(limit.max)).replace('{{count}}', String(limit.count));
+  }
+
+  private emailPages(): number {
+    return Math.ceil(this.selected.filter((row: AudienceOption) => row.group === 'emails').length / 50);
+  }
+
+  private visibleAudience(): AudienceOption[] {
+    return this.selected.filter((row: AudienceOption) => row.group !== 'emails').concat(
+      this.selected.filter((row: AudienceOption) => row.group === 'emails').slice(this.emailPage * 50, this.emailPage * 50 + 50));
+  }
+
   private canPublish(): boolean {
-    return this.mode() === 'locked' || (this.mode() === 'editable' && publishAudience(this.allMembers, this.selected) !== null);
+    return this.mode() === 'locked' || (this.mode() === 'editable' && publishAudience(this.allMembers, this.selected, this.facts(), this.audience()) !== null);
   }
 
   private answer(confirmed: boolean): void {
     const result: Record<string, Object> = { 'kind': this.item.kind, 'confirmed': confirmed };
     if (confirmed && this.mode() === 'editable') {
-      const scope = publishAudience(this.allMembers, this.selected);
+      const scope = publishAudience(this.allMembers, this.selected, this.facts(), this.audience());
       if (!scope) return;
       result['visibilityAudience'] = scope;
     }
@@ -131,9 +155,20 @@ export struct PluginPublishCard {
               UiListRow({ label: $r('app.string.v162_publish_loadFailed'), value: $r('app.string.v162_publish_retry'),
                 onRowClick: () => { this.failed = false; void this.load(''); if (this.query) void this.load(this.query); } })
             }
-            ForEach(this.selected, (row: AudienceOption) => {
+            if (this.limitText()) { Text(this.limitText()).fontColor($r('app.color.danger')) }
+            if (this.emailPages() > 1) {
+              Row({ space: 8 }) {
+                UiActionButton({ label: $r('app.string.v171_previousPage'), compact: true, actionEnabled: this.emailPage > 0,
+                  onAction: () => { this.emailPage--; } })
+                Text(String(this.emailPage + 1) + ' / ' + String(this.emailPages())).fontColor($r('app.color.text_secondary'))
+                UiActionButton({ label: $r('app.string.v171_nextPage'), compact: true, actionEnabled: this.emailPage + 1 < this.emailPages(),
+                  onAction: () => { this.emailPage++; } })
+              }
+            }
+            ForEach(this.visibleAudience(), (row: AudienceOption) => {
               UiListRow({ label: row.name, checkedRow: true,
-                onRowClick: () => { this.selected = this.selected.filter((value: AudienceOption) => value.key() !== row.key()); } })
+                onRowClick: () => { this.selected = this.selected.filter((value: AudienceOption) => value.key() !== row.key());
+                  if (this.emailPage > 0 && this.emailPage >= this.emailPages()) this.emailPage--; } })
             }, (row: AudienceOption) => row.key())
             ForEach(this.available(), (row: AudienceOption) => {
               UiListRow({ label: row.name, onRowClick: () => { this.selected = this.selected.concat([row]); } })

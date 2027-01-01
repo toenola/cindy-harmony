@@ -390,7 +390,7 @@ export struct RichAnswerView {
       ForEach(this.richDoc.roots, (id: string) => {
         RichNodeView({ nodeId: id, host: this.host, renderMarkdown: this.renderMarkdown })
       }, (id: string) => id)
-      if (this.richDoc.issues > 0) {
+      if (this.richDoc.issues > 0 || this.richDoc.rejectedColumns) {
         Text(this.richState.incomplete)
           .fontSize(UI_FONT_SECONDARY)
           .fontColor($r('app.color.text_secondary'))

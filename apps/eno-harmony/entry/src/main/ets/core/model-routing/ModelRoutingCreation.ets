@@ -1,3 +1,4 @@
+import { convergeFastMode } from '../messages/portable/taskPresentation';
 import { PluginEngine, PluginEngineModel, findPluginEngine, acceptsPluginModel } from '../plugin-engines/PluginEngines';
 import { ComposerModelOption } from '../ComposerCatalog';
 import { readBool, readObj, readStr, recordOrEmpty } from '../tasks/TaskModels';
@@ -17,6 +18,7 @@ export function routedCreationRuntime(route: ModelRoute, capabilities: Record<st
     out.permissionMode = routedAcpPermission(pluginCapabilities, preferredPermission, planEnabled);
     out.planModeEnabled = planEnabled;
     const pluginModel = pluginCapabilities.models.find((row: PluginEngineModel): boolean => row.id === route.model);
+    out.fastMode = convergeFastMode(pluginModel?.speeds ?? [], route.fastMode);
     out.effort = pluginModel?.efforts.includes(route.effort) ? route.effort : '';
     return out;
   }

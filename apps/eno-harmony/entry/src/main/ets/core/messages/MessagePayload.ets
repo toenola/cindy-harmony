@@ -152,6 +152,7 @@ export function extractToolResultMedia(content: string): RenderMediaPayload[] {
   const out: RenderMediaPayload[] = [];
   const seen = new Set<string>();
   const push = (kind: string, url: string, title: string = '', mimeType: string = ''): void => {
+    if (kind === 'image' && record['xdt_images_in_card'] === true && typeof record['xdt_anchor_card_id'] === 'string' && record['xdt_anchor_card_id']) return;
     if (out.length >= MAX_PAYLOAD_ITEMS || !mediaUrlAllowed(kind, url) || seen.has(url)) return;
     seen.add(url);
     const item = new RenderMediaPayload();

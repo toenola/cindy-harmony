@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "Impossible de localiser le message pour le moment. Réessayez."
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "Utilisation du contexte du moteur indisponible"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "Estimation du texte fourni par Cindy et visible. Elle exclut les instructions et outils du moteur, son historique interne compressé et la tokenisation réelle. Elle apparaît séparément de la saisie et du contexte rapportés."
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "≈ {{tokens}} jetons (limite de 12 Ko appliquée)"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "≈ {{tokens}} jetons (déclarations complètes)"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}} : {{max}} au maximum, {{count}} sélectionnés. Retirez-en d’abord."
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "La liste de visibilité dépasse 512 Kio. Retirez des éléments et réessayez."
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "Page précédente"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "Page suivante"
+    },
+    {
+      "name": "v171_specified",
+      "value": "Services et membres précis"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "Réponses rapides avec raisonnement léger"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "Équilibre entre vitesse et profondeur"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "Raisonnement approfondi pour les tâches difficiles"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "Raisonnement étendu pour les problèmes complexes"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "Raisonnement maximal sur un seul Agent ; ne lance pas de sous-Agents automatiquement"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "Lance automatiquement des sous-Agents en parallèle pour les tâches complexes"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "Travail autonome prolongé ; ne lance pas de sous-Agents automatiquement"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "Persistant"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Rapports des Workers · Une ligne"
     }
   ]
 }

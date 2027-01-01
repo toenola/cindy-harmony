@@ -63,7 +63,7 @@ export class NewSessionRuntimePreparation {
       const runtime = routedCreationRuntime(route, data, undefined,
         params.legacyPlanRestore || params.session.permissionMode, params.session.planModeEnabled, engine);
       const permission = runtime.permissionMode;
-      params.createOptions = pluginCreateOptions(params.createOptions, engine, route.model, executionDevice);
+      params.createOptions = pluginCreateOptions(params.createOptions, engine, route.model, executionDevice, runtime.fastMode);
       params.createOptions['permissionMode'] = permission;
       params.createOptions['planMode'] = false;
       params.planModeArm = false;
@@ -76,8 +76,8 @@ export class NewSessionRuntimePreparation {
       params.session.planModeEnabled = permission === 'plan';
       params.createOptions['effort'] = runtime.effort;
       params.session.effort = runtime.effort;
-      params.session.fastMode = false;
-      params.session.fastModeTier = '';
+      params.session.fastMode = runtime.fastMode !== false;
+      params.session.fastModeTier = runtime.fastMode === MODEL_SPEED_ULTRAFAST ? MODEL_SPEED_ULTRAFAST : '';
       return;
     }
     const kind: NewAgentKind = route.agentKind === 'codex' ? 'codex' : route.agentKind === 'pi' ? 'pi' : 'claude-code';

@@ -154,6 +154,7 @@ export function workerRememberArgs(draft: OrcaWorkerDraft, fallbackAgent: string
   if (worker.effort) model['effort'] = worker.effort;
   if (worker.modelGroup) model['modelGroup'] = worker.modelGroup;
   if (worker.agent === 'acp' && worker.model && worker.providerId) {
+    model['fast'] = worker.fast;
     mutation['pluginEngine'] = model;
     choice['pluginEngine'] = model;
   } else if (worker.modelGroup && !worker.model) {

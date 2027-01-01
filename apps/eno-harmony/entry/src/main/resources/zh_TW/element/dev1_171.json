@@ -367,6 +367,78 @@
     {
       "name": "v171_locateMessageTimedOut",
       "value": "暫時定位不到，請重試。"
+    },
+    {
+      "name": "v171_engineUsageUnavailable",
+      "value": "引擎未回報上下文用量"
+    },
+    {
+      "name": "v171_acpNote",
+      "value": "僅估算 Cindy 傳送和可見的文字。不含引擎內建提示詞和工具、引擎內部壓縮歷史及實際斷詞。與回報的輸入和上下文總量分開顯示。"
+    },
+    {
+      "name": "v171_mcpTrimmed",
+      "value": "約 {{tokens}} tokens（已按 12 KB 裁剪）"
+    },
+    {
+      "name": "v171_mcpUntrimmed",
+      "value": "約 {{tokens}} tokens（完整宣告）"
+    },
+    {
+      "name": "v171_tooMany",
+      "value": "{{kind}}最多 {{max}} 項，目前 {{count}} 項，請先刪減。"
+    },
+    {
+      "name": "v171_payloadTooLarge",
+      "value": "可見範圍超過 512 KiB，請減少選取的項目後再試。"
+    },
+    {
+      "name": "v171_previousPage",
+      "value": "上一頁"
+    },
+    {
+      "name": "v171_nextPage",
+      "value": "下一頁"
+    },
+    {
+      "name": "v171_specified",
+      "value": "指定部門和成員"
+    },
+    {
+      "name": "v171_effort_low",
+      "value": "快速回應，輕度推理"
+    },
+    {
+      "name": "v171_effort_medium",
+      "value": "速度與思考品質均衡"
+    },
+    {
+      "name": "v171_effort_high",
+      "value": "更深推理，適合較複雜任務"
+    },
+    {
+      "name": "v171_effort_xhigh",
+      "value": "大幅加深推理，適合高難度問題"
+    },
+    {
+      "name": "v171_effort_max",
+      "value": "單 Agent 最深思考，不主動拆分 Subagent"
+    },
+    {
+      "name": "v171_effort_ultra",
+      "value": "自動拆分 Subagent 平行分工，適合複雜多步任務"
+    },
+    {
+      "name": "v171_effort_persistent",
+      "value": "超長自主推進複雜任務，不主動拆分 Subagent"
+    },
+    {
+      "name": "v171_persistent",
+      "value": "持久"
+    },
+    {
+      "name": "v171_workerReports",
+      "value": "Worker 回報 · 僅一行"
     }
   ]
 }

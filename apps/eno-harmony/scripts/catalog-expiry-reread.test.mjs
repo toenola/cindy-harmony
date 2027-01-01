@@ -11,7 +11,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const shared = ['clearCapabilityDisplay', 'clearProviderDisplay', 'retireCatalogs', 'markCatalogOffline', 'requestCatalogRefresh', 'catalogTimedOut',
   'retryExpiredCatalog', 'loadProviderModelOptions'];
 const kinds = {
-  TaskPage: { methods: [...shared, 'loadComposerCapabilities', 'modelEntryLocked', 'runtimeRouteLocked', 'canSwitchSessionAgent'], load: page => page.loadComposerCapabilities() },
+  TaskPage: { methods: [...shared, 'resumeMenuUsage', 'loadComposerCapabilities', 'modelEntryLocked', 'runtimeRouteLocked', 'canSwitchSessionAgent'], load: page => page.loadComposerCapabilities() },
   NewSessionPage: { methods: [...shared, 'loadRuntimeDefaults', 'canOpenModelPicker', 'runtimeRequestIsCurrent'], load: page => page.loadRuntimeDefaults('pc', 'codex') },
 };
 
