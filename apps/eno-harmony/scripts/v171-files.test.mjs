@@ -91,7 +91,7 @@ test('markdown keeps portable links and fences without quoted paths or private U
 test('delivered files can pause offline, cancel one waiting file and resume the others in order',async()=>{
  const card=page('components/task/DeliveredFilesCard',['share','cancelDelivery','runNext','pendingFile','detail'])
  const calls=[]
- Object.assign(card,{waiting:[],completed:[],failed:[],pending:[],offline:true,activeFile:'',shareGeneration:0,
+ Object.assign(card,{waiting:[],completed:[],failed:new Map(),pending:[],offline:true,activeFile:'',shareGeneration:0,
   onShare:async rows=>calls.push(rows[0].url),onSave:async f=>{calls.push(f.url);return true}})
  const file=url=>({name:url,url})
  await card.share([file('a')])
@@ -130,7 +130,7 @@ test('Markdown goes through the system panel as a UTF-8 file and releases it on 
 })
 test('share removes known roots adjacent to text and preserves code, commands, public routes and punctuation',()=>{
  const code=['</div>','/* comment */','const r = /foo\\/bar/g','"/api/users"','/help /clear /api/v1/users'].join('\n')
- const body=['路径：/'+'Users/alice/My Project/b.ts','（/home/test/c.ts）','**/private/data/d.ts**','已写入/'+'Users/alice/e.ts','、~/secret/k','/work dir/a b/z.ts','C:\\Users\\alice\\Desktop\\wow.txt','\\\\server\\share\\keep.pdf','https://example.org/help，继续。','https://localhost/x。正文','```js',code,'```'].join('\n')
+ const body=['路径：\x60/'+'Users/alice/My Project/b.ts\x60','（/home/test/c.ts）','**/private/data/d.ts**','已写入/'+'Users/alice/e.ts','、~/secret/k','\x60/work dir/a b/z.ts\x60','C:\\Users\\alice\\Desktop\\wow.txt','\\\\server\\share\\keep.pdf','https://example.org/help，继续。','https://localhost/x。正文','```js',code,'```'].join('\n')
  const md=view.shareMarkdown([{kind:'user',body,names:[]}],'u','a','f','任务标题','/work dir')
  assert.doesNotMatch(md,/alice|Project|private|secret|work dir|Desktop|server|localhost/)
  for(const part of ['# 任务标题','b.ts','c.ts','d.ts','e.ts','k','z.ts','wow.txt','keep.pdf','https://example.org/help，继续。','。正文',code])assert.ok(md.includes(part),part)
@@ -139,14 +139,20 @@ test('share removes known roots adjacent to text and preserves code, commands, p
 test('batch delivery has a separate key and a later job keeps the failed row',async()=>{
  const card=page('components/task/DeliveredFilesCard',['share','cancelDelivery','runNext','pendingFile','detail'],{$r:x=>x})
  const a={url:'a',name:'a'},b={url:'b',name:'b'},calls=[]
- Object.assign(card,{waiting:[],completed:[],failed:[],offline:true,activeFile:'',shareGeneration:0,text:x=>x,
+ Object.assign(card,{waiting:[],completed:[],failed:new Map(),offline:true,activeFile:'',shareGeneration:0,text:x=>x,
   onShare:async rows=>{calls.push(rows.length);if(rows.length===1)throw Error('failed')}})
  await card.share([a]);await card.share([a,b])
  assert.equal(card.waiting.length,2)
  card.offline=false;card.runNext()
  await new Promise(resolve=>setImmediate(resolve))
  assert.deepEqual(calls,[1,2])
- assert.match(card.detail(a),/failed/)
+ assert.doesNotMatch(card.detail(a),/failed/)
+ card.onSave=async()=>{throw Error('save')}
+ await card.share([a],true)
+ assert.equal(card.detail(a),'app.string.vh_failed')
+ card.offline=true
+ await card.share([a,b])
+ assert.doesNotMatch(card.detail(a),/failed/)
  card.cancelDelivery('a')
  assert.doesNotMatch(card.detail(a),/failed/)
 })
@@ -160,4 +166,41 @@ test('group image preview and all file save actions use the same download symbol
  for(const file of ['components/HomeModulePanel','pages/TaskPage','components/chat/ChatHostAttachmentRow','components/task/DeliveredFilesCard']){
  assert.match(read(file).match(/UiIconButton\(\{[^}]*v171_saveToPhone[^}]*/)?.[0]??'',/arrow_down_to_line/)
  }
+})
+test('share preserves prose, table, code, formulas and URLs around distinct local paths',()=>{
+ const root='/'+'Users/person/w'
+ const body=[
+ '改了 '+root+'/a.ts and then see src/b.ts for details',
+ 'cp '+root+'/a.ts /tmp/x/b.ts',
+ 'ws://host/home/index ssh://host/private/data ftp://host/tmp/a',
+ '| A | B |','|---|---|','| ./src/private/foo | src/home/index |',
+ '\x60\x60\x60js','printf("value:\\n")','"\\\\d+/\\\\w+"','\x60\x60\x60',
+ '$$a \\\\ b + c \\\\ d$$','/HOME/user/file /Private/a /users/a/f',
+ '根：/work dir 文字，/work dir/file.ts C:\\dir\\path.txt',
+ '“位置” \x60/home/my name/a file.ts\x60'
+ ].join('\n')
+ const expected=body.replaceAll(root+'/','').replace('/tmp/x/','').replace('/work dir ','… ').replace('/work dir/','').replace('C:\\dir\\','').replace('/home/my name/','')
+ const md=s=>view.shareMarkdown([{kind:'user',body:s,names:[]}],'u','a','f','','/work dir')
+ assert.equal(md(body),'## u\n\n'+expected+'\n')
+})
+test('workdir with spaces is hidden as a whole, unknown unquoted paths end at spaces',()=>{
+ const base='/'+'Users/alice/My Project'
+ const md=(body,dir)=>view.shareMarkdown([{kind:'user',body,names:[]}],'u','a','f','',dir)
+ assert.equal(md(base+' '+base+'/b.ts and '+base+'/e.ts',base),'## u\n\n… b.ts and e.ts\n')
+ assert.equal(md(base+'/b.ts and /work dir/a b/z.ts','/work dir'),'## u\n\nMy Project/b.ts and a b/z.ts\n')
+ assert.equal(md('"'+base+'/b.ts" \'/work dir/a b/z.ts\'','/work dir'),'## u\n\n"b.ts" \'z.ts\'\n')
+})
+test('batch retry clears just the affected rows and unrelated jobs leave the error visible',async()=>{
+ const card=page('components/task/DeliveredFilesCard',['share','cancelDelivery','runNext','pendingFile','detail'],{$r:x=>x})
+ const a={url:'a',name:'a'},b={url:'b',name:'b'},c={url:'c',name:'c'}
+ Object.assign(card,{waiting:[],completed:[],failed:new Map(),activeFile:'',shareGeneration:0,text:x=>x,
+  onShare:async(rows,current,progress)=>{progress(1);throw Error('failed')}})
+ await card.share([a,b])
+ assert.match(card.detail(b),/share_failed/)
+ card.onShare=async()=>{}
+ await card.share([c])
+ assert.match(card.detail(b),/share_failed/)
+ await card.share([a,b])
+ assert.equal(card.detail(b),'app.string.v171_downloadReady')
+ assert.match(read('components/task/DeliveredFilesCard'),/detailError: this.failed.has\(file.url\)/)
 })

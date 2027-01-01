@@ -57,6 +57,12 @@ export class TaskStore {
   accountOwner: () => string = (): string => '';
   onSessionUnavailable?: (deviceId: string, sessionId: string) => void;
   private botSessionDetails: Map<string, Map<string, RemoteSession>> = new Map();
+  private completedLoads: Map<string, number> = new Map();
+
+  completedSessionLoad(deviceId: string): number {
+    return this.completedLoads.get(deviceId) ?? 0;
+  }
+
   private sessionLoadRevisions: Map<string, number> = new Map();
   private earlierPages: Map<string, EarlierTaskPages> = new Map();
   /** 同一设备的列表恢复 single-flight；代次仍负责拒绝清理后的旧结果。 */
@@ -530,6 +536,7 @@ export class TaskStore {
       this.liveActivityBySession.delete(ownedActivityKeys[i]);
     }
     this.loadedDevices.delete(deviceId);
+    this.completedLoads.delete(deviceId);
     this.earlierPages.delete(deviceId);
     this.sessionsByDevice.delete(deviceId);
     this.botSessionDetails.delete(deviceId);
@@ -605,6 +612,7 @@ export class TaskStore {
     this.confirmedDirectory = undefined;
     this.removedDevices.clear();
     this.loadedDevices.clear();
+    this.completedLoads.clear();
     this.sessionsByDevice.clear();
     this.earlierPages.clear();
     this.retainedDetailKey = '';
@@ -773,6 +781,7 @@ export class TaskStore {
           this.onSessionUnavailable?.(deviceId, retained.id);
         }
       }
+      this.completedLoads.set(deviceId, revision);
       this.loadedDevices.add(deviceId);
       this.sessionsByDevice.set(deviceId, sessions);
       this.syncOrcaLeads(deviceId, sessions);

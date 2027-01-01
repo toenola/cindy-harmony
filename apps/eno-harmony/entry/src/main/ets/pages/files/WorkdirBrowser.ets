@@ -866,7 +866,8 @@ export struct WorkdirBrowser {
   private pauseOnDisconnect(error: Object): boolean {
     const code = (error as Record<string, Object>)['code'];
     if (!this.downloadsPaused && !AppServices.instance.tasks.confirmedComputerOffline(this.device) &&
-      code !== 'NOT_CONNECTED' && code !== 'DEVICE_OFFLINE' && code !== 'PEER_UNREACHABLE') return false;
+      code !== 'NOT_CONNECTED' && code !== 'DEVICE_OFFLINE' && code !== 'PEER_UNREACHABLE'
+      && code !== 'LINK_NOT_OPEN' && code !== 'NETWORK_UNAVAILABLE') return false;
     this.downloadsPaused = true;
     this.pausedPreparation = true;
     return true;
@@ -1343,7 +1344,7 @@ export struct WorkdirBrowser {
       this.downloadsPaused ? 'v171_downloadPaused' : 'v171_downloadWaiting');
     if (row.path === this.downloadPath && this.transferring()) {
       if (this.downloadsPaused && !this.receipt?.task) return harmonyV12String(getContext(this), 'v171_downloadPaused');
-      return this.transferPercent() >= 0 ? this.transferPercent() + '%' : harmonyV12String(getContext(this), 'v171_downloadBackground');
+      return this.transferPercent() >= 0 ? this.transferPercent() + '%' : harmonyV12String(getContext(this), 'v160_device_downloading');
     }
     if (this.failedDownloads.includes(row.path)) return harmonyV12String(getContext(this), 'v171_downloadFailed');
     if (this.completedDownloads.has(row.path) && (!row.modified || this.completedDownloads.get(row.path) === row.modified)) {

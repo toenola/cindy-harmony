@@ -2434,6 +2434,8 @@ export struct NewSessionPageContent {
     const owner = AppServices.instance.catalogOwnerScope;
     if (owner === this.catalogOwner) return;
     this.catalogOwner = owner;
+    this.pickedPermission = '';
+    this.permissionSetting = '';
     this.pendingEditDraft = null;
     this.recoveredPluginDraft = null;
     this.pickerPluginProvider = '';

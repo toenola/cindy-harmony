@@ -23,7 +23,7 @@ test('new task applies this task then explicit default then previous, without up
 })
 test('browser authorization expires within 25s and releasing it preserves a concurrent send',()=>{
  let now=100, timers=[]
- const {AuthorizationWindow}=build(read('core/plugin-view/AuthorizationWindow'),'AuthorizationWindow',{Date:{now:()=>now},setTimeout:(fn,ms)=>timers.push({fn,ms}),clearTimeout:()=>{}})
+ const {AuthorizationWindow}=build(read('core/plugin-view/AuthorizationWindow'),'AuthorizationWindow',{backgroundTaskManager:{requestSuspendDelay:()=>({requestId:9,actualDelayTime:40000}),cancelSuspendDelay(){}},backgroundSendBudget:n=>Math.min(25000,n),Date:{now:()=>now},setTimeout:(fn,ms)=>timers.push({fn,ms}),clearTimeout:()=>{}})
  let releases=0
  const w=new AuthorizationWindow(()=>releases++)
  const close=w.begin(90000)
@@ -144,4 +144,37 @@ test('preview consumes only its audio and normal completion does not cancel twic
  assert.equal(c.state.phase,'idle')
  assert.deepEqual(requests.map(x=>x.op),['preview-voice'])
  }finally{await c.end()}
+})
+test('switching accounts on the same page clears full access and the former default',()=>{
+ const app={catalogOwnerScope:'first'}
+ const p=page('pages/NewSessionPage',['syncCatalogOwner'],{AppServices:{instance:app}})
+ Object.assign(p,{catalogOwner:'first',pickedPermission:'bypassPermissions',permissionSetting:'bypassPermissions',retireCatalogs(){}})
+ p.syncCatalogOwner()
+ assert.equal(p.pickedPermission,'bypassPermissions')
+ app.catalogOwnerScope='second'
+ p.syncCatalogOwner()
+ assert.deepEqual([p.pickedPermission,p.permissionSetting],['',''])
+})
+test('authorization has an independent suspend grant bounded by system time and released on every exit',()=>{
+ for(const action of ['close','foreground','expiry','system']){
+ let timer,expire,delay,released=0
+ const cancelled=[]
+ const backgroundTaskManager={requestSuspendDelay(_,f){expire=f;return {requestId:7,actualDelayTime:4800}},cancelSuspendDelay(id){cancelled.push(id)}}
+ const {AuthorizationWindow}=build(read('core/plugin-view/AuthorizationWindow'),'AuthorizationWindow',{backgroundTaskManager,backgroundSendBudget:n=>Math.min(n,25000),Date:{now:()=>100},setTimeout:(fn,ms)=>{timer=fn;delay=ms;return 1},clearTimeout(){}})
+ const w=new AuthorizationWindow(()=>released++)
+ const close=w.begin(90000)
+ assert.equal(w.background(8000),8000)
+ assert.equal(delay,4800)
+ if(action==='close')close()
+ if(action==='expiry')timer()
+ if(action==='system')expire()
+ if(action==='foreground')w.foreground()
+ assert.deepEqual(cancelled,[7])
+ assert.equal(released,0)
+ }
+})
+test('sheet voice input uses the shared local surface and card messages have inset',()=>{
+ assert.match(read('components/VoiceSettingsGroup'),/TextInput\([\s\S]*?attributeModifier\(new LocalControl/)
+ assert.match(read('components/VoiceSettingsGroup'),/v171_voice_defaultNone[^\n]*\.padding/)
+ assert.match(read('components/plugin-market/PluginDetailView'),/v171_reconnect_'[^\n]*\n?\s*}?.*\.padding/)
 })

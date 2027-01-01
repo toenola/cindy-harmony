@@ -1241,6 +1241,7 @@ export struct TaskPageContent {
   private sessionOpenResolved: boolean = false;
   private sessionSyncStarted: boolean = false;
   private metadataReadScope: string = '';
+  private metadataRetryAfter: number = -1;
   private messageFocusGeneration: number = 0;
   @State private questionReadingSection: QuestionReadingSection | null = null;
   @State private questionReadingItems: RenderItem[] = [];
@@ -2436,6 +2437,7 @@ export struct TaskPageContent {
 
     // 撤权检查：设备关闭远程控制时只读。
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
+      this.retryMissingSession();
       this.syncSafetyRetry();
       this.syncSessionTitle();
       this.syncTeammate();
@@ -2734,19 +2736,41 @@ export struct TaskPageContent {
     else this.beginInitialLoad();
   }
 
-  private async loadMissingSession(): Promise<void> {
+  private retryMissingSession(): void {
+    if (this.metadataRetryAfter < 0 || !this.paneActive || !this.sessionSyncStarted ||
+      AppServices.instance.tasks.completedSessionLoad(this.deviceId) <= this.metadataRetryAfter) return;
+    this.metadataRetryAfter = -1;
+    if (this.session()) void this.loadComposerCapabilities();
+    else void this.loadMissingSession(true);
+  }
+
+  private async loadMissingSession(retry: boolean = false): Promise<void> {
     const app = AppServices.instance;
-    if (!this.paneActive || !this.sessionSyncStarted || this.session() || app.isSharedTaskPeer(this.deviceId)
-      || !app.hasDeviceLink(this.deviceId)) return;
+    if (!this.paneActive || !this.sessionSyncStarted || this.session()) return;
+    if (app.isSharedTaskPeer(this.deviceId)) {
+      void this.loadComposerCapabilities();
+      return;
+    }
+    if (!app.hasDeviceLink(this.deviceId)) return;
     const lifecycle = this.pageLifecycleGeneration;
     const scope = JSON.stringify([lifecycle, this.deviceId, this.sessionId, app.client.connectionIdentity(this.deviceId)]);
     if (this.metadataReadScope === scope) return;
     this.metadataReadScope = scope;
+    this.metadataRetryAfter = -1;
+    const revision = app.tasks.completedSessionLoad(this.deviceId);
     const row = await app.tasks.loadSession(this.deviceId, this.sessionId);
-    if (!row || !this.isCurrentPageLifecycle(lifecycle) || scope !== this.metadataReadScope) return;
-    this.syncSessionTitle();
-    this.syncComposerContextState();
+    if (!this.isCurrentPageLifecycle(lifecycle) || scope !== this.metadataReadScope) return;
     void this.loadComposerCapabilities();
+    if (row) {
+      this.syncSessionTitle();
+      this.syncComposerContextState();
+    } else {
+      this.metadataReadScope = '';
+      if (!retry) {
+        this.metadataRetryAfter = revision;
+        this.retryMissingSession();
+      }
+    }
   }
 
   private resumeResidentSession(): void {

@@ -163,7 +163,7 @@ export struct PluginDetailView {
       this.hero()
       if (this.reconnect) {
         UiListGroup({ outlined: true, heading: $r('app.string.v171_reconnect_title') }) {
-          this.note(this.copy('v171_reconnect_' + this.reconnect, this.hostName))
+          Column() { this.note(this.copy('v171_reconnect_' + this.reconnect, this.hostName)) }.padding(UI_SPACE_PAGE)
           if (this.reconnect === 'here') {
             UiActionButton({ label: $r('app.string.v160_task_connect'), onAction: this.onConnect })
           }

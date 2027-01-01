@@ -451,7 +451,7 @@ test('standalone task fills the gesture strip and only avoids keyboard overlap w
 })
 test('missing session metadata loads once on link open, refreshing the title and controls',async()=>{
  let live=false,row,calls=0
- const app={client:{connectionIdentity:()=>"link"},hasDeviceLink:()=>live,isSharedTaskPeer:()=>false,tasks:{loadSession:async(d,s)=>{calls++;return row={id:s,title:'伙伴'}}}}
+ const app={client:{connectionIdentity:()=>"link"},hasDeviceLink:()=>live,isSharedTaskPeer:()=>false,tasks:{completedSessionLoad:()=>0,loadSession:async(d,s)=>{calls++;return row={id:s,title:'伙伴'}}}}
  const p=page('pages/TaskPage',['loadMissingSession'],{AppServices:{instance:app}})
  Object.assign(p,{session:()=>row,paneActive:true,sessionSyncStarted:true,sessionId:'s',deviceId:'d',pageLifecycleGeneration:1,
    isCurrentPageLifecycle:()=>true,syncSessionTitle(){this.title=row.title},syncComposerContextState(){},loadComposerCapabilities(){this.ready=true}})
@@ -462,4 +462,47 @@ test('missing session metadata loads once on link open, refreshing the title and
  assert.deepEqual([calls,p.title,p.ready],[1,'伙伴',true])
  await p.loadMissingSession()
  assert.equal(calls,1)
+})
+for(const mode of ['failed','race','shared'])test('missing task metadata and composer after '+mode,async()=>{
+ let revision=0,calls=0,controls=0,row
+ const app={client:{connectionIdentity:()=>'link'},hasDeviceLink:()=>true,isSharedTaskPeer:()=>mode==='shared',
+ tasks:{completedSessionLoad:()=>revision,loadSession:async()=>{if(++calls===1){if(mode==='race')revision++;return}return row={title:'ok'}}}}
+ const p=page('pages/TaskPage',['loadMissingSession','retryMissingSession'],{AppServices:{instance:app}})
+ Object.assign(p,{session:()=>row,paneActive:true,sessionSyncStarted:true,sessionId:'s',deviceId:'d',pageLifecycleGeneration:1,
+ isCurrentPageLifecycle:()=>true,syncSessionTitle(){},syncComposerContextState(){},loadComposerCapabilities(){controls++}})
+ await p.loadMissingSession()
+ if(mode==='failed'){
+  assert.equal(p.metadataReadScope,'')
+  assert.equal(controls,1)
+  revision++
+  p.retryMissingSession()
+ }
+ await new Promise(setImmediate)
+ assert.deepEqual([calls,controls],mode==='shared'?[0,1]:[2,2])
+})
+test('list revision invalidates the first detail and a completed list permits one new read',async()=>{
+ const tasks=page('core/tasks/TaskStore',['completedSessionLoad','loadSessionsOnce','loadSession'],{
+  DlInvokeOptions:class{},DlChannels:{SESSIONS_GET:'get',SESSIONS_LIST:'list'},invokePhysicalPeerId:x=>x,
+  TASK_PAGE_LIMIT:32,unwrapInvokeResult:x=>x,parseSession:x=>x,sortSessionsByUpdatedAt:()=>0})
+ let resolveFirst,row,reads=0,controls=0
+ const client={connectionIdentity:()=>1,invoke:async(_,opts)=>{
+  if(opts.channel==='list')return []
+  if(++reads===1)return new Promise(resolve=>resolveFirst=resolve)
+  return {id:'s',title:'new'}
+ }}
+ const app={client,tasks,isSharedTaskPeer:()=>false,hasDeviceLink:()=>true}
+ const p=page('pages/TaskPage',['loadMissingSession','retryMissingSession'],{AppServices:{instance:app}})
+ Object.assign(p,{session:()=>row,paneActive:true,sessionSyncStarted:true,sessionId:'s',deviceId:'d',pageLifecycleGeneration:1,
+ isCurrentPageLifecycle:()=>true,syncSessionTitle(){},syncComposerContextState(){},loadComposerCapabilities(){controls++}})
+ Object.assign(tasks,{client,accountOwner:()=>1,devices:new Map(),sessionLoadRevisions:new Map(),completedLoads:new Map(),
+ titleReadRevisions:new Map(),pendingTitles:new Map(),sessionsByDevice:new Map(),earlierPages:new Map(),loadedDevices:new Set(),
+ pendingActivityByDevice:new Map(),parseSessionList:x=>x,applyPendingActivity(){},syncOrcaLeads(){},refreshActiveSessions(){},
+ notify:()=>p.retryMissingSession(),upsertSession:(_,s)=>row=s})
+ const first=p.loadMissingSession()
+ assert.equal(await tasks.loadSessionsOnce('d'),true)
+ resolveFirst({id:'s',title:'stale'})
+ await first
+ await new Promise(setImmediate)
+ tasks.notify()
+ assert.deepEqual([reads,controls,row?.title],[2,2,'new'])
 })

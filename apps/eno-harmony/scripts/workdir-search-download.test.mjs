@@ -411,9 +411,9 @@ test('a disconnected preparation resumes on connectivity and never replays a can
  await settle()
  assert.deepEqual(t.picks,['report.zip'])
 })
-test('offline version read pauses without removing the receipt or reporting failure',async()=>{
+for(const code of ['NOT_CONNECTED','LINK_NOT_OPEN','NETWORK_UNAVAILABLE'])test('offline version read pauses '+code,async()=>{
  const t=phone(),row=await t.hit()
- t.answerWith(()=>{throw Object.assign(Error('offline'),{code:'NOT_CONNECTED'})})
+ t.answerWith(()=>{throw Object.assign(Error('offline'),{code})})
  await t.page.downloadFile(row,true)
  assert.equal(t.page.waitingDownloads[0]?.path,row.path)
  assert.deepEqual(t.toasts,[])
@@ -433,7 +433,7 @@ test('active OS download keeps progress while computer is offline and stat failu
  t.page.receipt={task:'t'};t.page.transferPercent=()=>65
  assert.equal(t.page.meta(row),'65%')
  t.page.transferPercent=()=>-1
- assert.equal(t.page.meta(row),'v171_downloadBackground')
+ assert.equal(t.page.meta(row),'v160_device_downloading')
  Object.assign(t.page,{downloadPath:'',downloadPhase:'',downloadsPaused:false,receipt:undefined})
  t.answerWith(()=>{throw Error('failure')})
  await t.page.downloadFile(row,true)

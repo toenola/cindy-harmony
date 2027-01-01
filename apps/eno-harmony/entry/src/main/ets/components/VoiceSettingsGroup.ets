@@ -8,10 +8,13 @@ import { UiListGroup, UiListRow } from './common/UiList';
 import { UiIconButton, UiActionButton } from './common/UiActions';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { uiAccessibleString } from './common/UiAccessibility';
-import { UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from './UiKit';
+import { LocalControl, glassTint } from './common/UiSurfaceModifiers';
+import { SHEET_GLASS_LEVEL } from './common/UiSurfaceTokens';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from './UiKit';
 
 @Component
 export struct VoiceSettingsGroup {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
   @Prop @Watch('syncHosts') revision: number = 0;
   @Prop @Watch('syncVisibility') visible: boolean = false;
   hosts: () => PresenceSnapshot[] = () => [];
@@ -228,6 +231,8 @@ export struct VoiceSettingsGroup {
       if (this.settings?.custom) {
         UiListGroup({ heading: '', headingHidden: true }) {
           TextInput({ text: this.custom, placeholder: $r('app.string.v171_voice_enterVoiceId') })
+            .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
+            .margin(UI_SPACE_GROUP)
             .onChange((value: string): void => { this.custom = value; })
           if (this.custom.trim()) {
             Row() {
@@ -283,7 +288,7 @@ export struct VoiceSettingsGroup {
         }
         UiListGroup({ outlined: true, heading: $r('app.string.v171_voice_modelLabel') }) {
           if (!this.settings.models.length) {
-            Text($r('app.string.v171_voice_defaultNone')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+            Text($r('app.string.v171_voice_defaultNone')).padding(UI_SPACE_PAGE).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
           } else if (this.settings.showDefault) {
             UiListRow({ label: $r('app.string.v171_voice_followDefault'), rowEnabled: !this.saving,
               checkedRow: !this.settings.models.some((row: VoiceModel): boolean => row.selected),

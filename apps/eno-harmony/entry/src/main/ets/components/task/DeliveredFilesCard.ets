@@ -37,7 +37,7 @@ export struct DeliveredFilesCard {
   @State private expanded: boolean = false;
   @State private sharing: boolean = false;
   @State private progress: string = '';
-  @State private failed: string[] = [];
+  @State private failed: Map<string, boolean> = new Map();
   private shareGeneration: number = 0;
 
   aboutToDisappear(): void {
@@ -58,7 +58,8 @@ export struct DeliveredFilesCard {
   }
 
   private detail(file: DeliveredFile): string {
-    if (this.failed.includes(file.url)) return this.text($r('app.string.v167_delivery_share_failed'));
+    if (this.failed.has(file.url)) return this.text(this.failed.get(file.url)
+      ? $r('app.string.vh_failed') : $r('app.string.v167_delivery_share_failed'));
     if (this.pendingFile(file.url)) return this.text(this.offline ? $r('app.string.v171_downloadPaused') : $r('app.string.v171_downloadWaiting'));
     if (this.completed.includes(file.url) && this.activeFile !== file.url) return this.text($r('app.string.v171_downloadReady'));
     if (this.activeFile === file.url) return this.text($r('app.string.v167_delivery_exporting'));
@@ -89,7 +90,7 @@ export struct DeliveredFilesCard {
   }
 
   private cancelDelivery(key: string): void {
-    this.failed = this.failed.filter((url: string): boolean => url !== key);
+    this.failed.delete(key);
     if (this.activeFile === key) {
       this.shareGeneration++;
       this.sharing = false;
@@ -104,6 +105,7 @@ export struct DeliveredFilesCard {
   private async share(selection: DeliveredFile[], save: boolean = false): Promise<void> {
     const key = selection.length > 1 ? 'batch' : selection[0].url;
     if (this.activeFile === key || this.pendingFile(key)) return;
+    for (const file of selection) this.failed.delete(file.url);
     const job: PendingDelivery = { files: selection, save };
     if (this.sharing || this.offline) {
       this.waiting = this.waiting.concat(job);
@@ -114,7 +116,6 @@ export struct DeliveredFilesCard {
     const current = (): boolean => generation === this.shareGeneration;
     let position = 0;
     this.sharing = true;
-    this.failed = this.failed.filter((url: string): boolean => url !== key);
     this.progress = `1/${selection.length}`;
     try {
       if (save) {
@@ -127,7 +128,7 @@ export struct DeliveredFilesCard {
       if (current()) this.completed = Array.from(new Set(this.completed.concat(selection.map((file: DeliveredFile): string => file.url))));
     } catch (_error) {
       if (current() && this.offline) this.waiting = [job].concat(this.waiting);
-      else if (current()) this.failed = this.failed.concat(selection[position].url);
+      else if (current()) this.failed.set(selection[position].url, save);
     } finally {
       if (current()) {
         this.sharing = false;
@@ -185,7 +186,7 @@ export struct DeliveredFilesCard {
             .accessibilityLevel('no-hide-descendants')
             .onClick((): void => this.onOpen(file))
             UiListRow({ label: file.title, detail: this.detail(file) || undefined, showChevron: true,
-              rowMinHeight: ROW_MIN_HEIGHT,
+              detailError: this.failed.has(file.url), rowMinHeight: ROW_MIN_HEIGHT,
               onRowClick: (): void => this.onOpen(file) })
               .layoutWeight(1)
             UiIconButton({ label: this.text($r('app.string.v171_saveToPhone')) + ' ' + file.name,

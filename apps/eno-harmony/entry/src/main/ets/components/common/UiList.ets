@@ -40,6 +40,7 @@ export struct UiListRow {
   @Prop value?: ResourceStr;
   @Prop detail?: ResourceStr;
   @Prop detailLines: number = 2;
+  @Prop detailError: boolean = false;
   @Prop leadingGlyph?: Resource;
   @Prop hasTrailing: boolean = false;
   @BuilderParam trailing: () => void = this.emptyTrailing;
@@ -84,7 +85,8 @@ export struct UiListRow {
           .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.detail !== undefined) {
           Text(this.detail)
-            .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
+            .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
+            .fontColor(this.detailError ? $r('app.color.danger') : $r('app.color.text_secondary'))
             .width('100%').maxLines(this.detailLines).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }

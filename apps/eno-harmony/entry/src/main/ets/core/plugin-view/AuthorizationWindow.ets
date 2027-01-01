@@ -1,4 +1,8 @@
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { backgroundSendBudget } from '../messages/BackgroundSendWindow';
+
 export class AuthorizationWindow {
+  private requestId?: number;
   deadline: number = 0;
   private expires: number = 0;
   private timer: number = -1;
@@ -13,7 +17,7 @@ export class AuthorizationWindow {
     this.expires = expires;
     const finish = (): void => {
       if (this.finish !== finish) return;
-      clearTimeout(this.timer);
+      this.cancelGrant();
       this.finish = undefined;
       this.deadline = 0;
       if (this.sendDeadline <= Date.now()) this.release();
@@ -22,8 +26,16 @@ export class AuthorizationWindow {
     return finish;
   }
 
-  foreground(): void {
+  private cancelGrant(): void {
     clearTimeout(this.timer);
+    if (this.requestId === undefined) return;
+    const id = this.requestId;
+    this.requestId = undefined;
+    try { backgroundTaskManager.cancelSuspendDelay(id); } catch (_) {}
+  }
+
+  foreground(): void {
+    this.cancelGrant();
     this.deadline = 0;
     this.sendDeadline = 0;
   }
@@ -32,8 +44,13 @@ export class AuthorizationWindow {
     this.sendDeadline = sendDeadline;
     if (this.finish && !this.deadline) {
       const now = Date.now();
-      this.deadline = Math.min(this.expires, now + 25000);
-      this.timer = setTimeout(this.finish, this.deadline - now);
+      if (this.expires <= now) return sendDeadline;
+      try {
+        const grant = backgroundTaskManager.requestSuspendDelay('等待插件授权', this.finish);
+        this.requestId = grant.requestId;
+        this.deadline = Math.min(this.expires, now + backgroundSendBudget(grant.actualDelayTime));
+        this.timer = setTimeout(this.finish, this.deadline - now);
+      } catch (_) { this.finish(); }
     }
     return Math.max(sendDeadline, this.deadline);
   }
