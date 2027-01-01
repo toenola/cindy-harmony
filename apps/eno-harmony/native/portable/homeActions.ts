@@ -4,7 +4,7 @@ export { normalizeOfflineInboxIntents, createOfflineCompleteIntent, resolveOffli
   projectSessionWithOfflineInboxIntent, evaluateOfflineInboxIntentReplay } from '../../../../packages/maker-shared/src/offlineInboxIntent'
 export { taskSnoozeOptions } from '../../../../packages/maker-shared/src/taskSnoozeOptions'
 export { INDEFINITE_SNOOZE_UNTIL, isTeammateOwnInboxTask, taskInboxSection } from '../../../../packages/maker-shared/src/liveTaskPriority'
-export { getSessionInboxActivityAt } from '../../../../packages/maker-shared/src/sessionActivity'
+export { pendingSessionInterruptionKind, getSessionInboxActivityAt } from '../../../../packages/maker-shared/src/sessionActivity'
 export { beginSessionStart, cancelSessionStart, createSessionStartingTracker, goalStartId, isInputHeldByHost,
   setSessionStartingSink, trackSessionStart } from '../../../mobile/src/session/sessionStarting'
 export { isTransientRemoteError, isDeviceUnresponsiveRemoteError, isTaskBusyArchiveBlockedError } from '../../../../packages/maker-shared/src/deviceLinkContract'

@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "Delete"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "Auto review needs your decision: {{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "View related images"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "Jump to original question"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "Questions from before restart · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "Asked {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "This question was already handled or is no longer available"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "Couldn't check this question right now. Try again."
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "Your answer wasn't sent. Try again."
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "Show questions from before restart"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "Hide questions from before restart"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "Stop reminding"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "No message is sent to the session; the cards stay in the chat history"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "Asked before the restart. The session will check whether your answer still applies."
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "Previous"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "Next"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "Couldn't load this question right now"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "Retry"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "Changed files ({{count}})"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "Only the changes captured exactly are shown"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "Handled {{count}} background exchange"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "Handled {{count}} background exchanges"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "Couldn't find the message to jump to."
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "Couldn't locate the message right now. Try again."
     }
   ]
 }

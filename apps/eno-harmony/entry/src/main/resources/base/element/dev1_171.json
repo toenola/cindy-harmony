@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "删除"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "自动审批需要你决定：{{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "查看对应图片"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "定位原位置"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "重启前的问题 · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "提问于 {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "这个问题已处理或已失效"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "暂时没核对成功，请重试"
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "补答没有发出去，请重试"
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "展开重启前的问题"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "收起重启前的问题"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "不再提醒"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "不会给任务发消息，卡片仍在对话记录里"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "重启前的问题，提交后由任务判断是否还适用。"
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "上一张"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "下一张"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "暂时读不到这个问题"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "重试"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "已更改 {{count}} 个文件"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "仅显示已精确记录的变更"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "已处理 {{count}} 轮后台协作"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "已处理 {{count}} 轮后台协作"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "未找到要定位的消息。"
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "暂时定位不到，请重试。"
     }
   ]
 }

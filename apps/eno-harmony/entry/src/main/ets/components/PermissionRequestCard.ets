@@ -42,7 +42,7 @@ export struct PermissionRequestCard {
   }
 
   private hasEvidence(): boolean {
-    return !!(this.evidence.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
+    return !!(this.evidence.reason || this.evidence.code || this.source || this.reviewNotice || this.warning || this.error || this.trustLabel || this.longDescription());
   }
 
   // Keep verbose host explanations available in full without expanding the fixed header.
@@ -83,9 +83,6 @@ export struct PermissionRequestCard {
             if (this.error) {
               Text(this.error).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.danger'))
             }
-            if (this.warning) {
-              Text(this.warning).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.chat_status_accent'))
-            }
             if (this.longDescription()) {
               Text(this.description).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
             }
@@ -94,6 +91,12 @@ export struct PermissionRequestCard {
             }
             if (this.reviewNotice) {
               Text(this.reviewNotice).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+            }
+            if (this.evidence.reason) {
+              Text(this.evidence.reason).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).copyOption(CopyOptions.LocalDevice)
+            }
+            if (this.warning) {
+              Text(this.warning).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.chat_status_accent'))
             }
             if (this.trustLabel) {
               Text(this.trustLabel).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary'))

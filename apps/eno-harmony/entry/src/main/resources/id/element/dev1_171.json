@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "Hapus"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "Peninjauan otomatis butuh keputusanmu: {{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "Lihat gambar terkait"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "Lompat ke pertanyaan asli"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "Pertanyaan sebelum mulai ulang · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "Ditanyakan {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "Pertanyaan ini sudah ditangani atau tidak tersedia lagi"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "Pertanyaan ini belum bisa diperiksa. Coba lagi."
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "Jawaban belum terkirim. Coba lagi."
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "Tampilkan pertanyaan sebelum mulai ulang"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "Sembunyikan pertanyaan sebelum mulai ulang"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "Jangan ingatkan lagi"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "Tidak ada pesan yang dikirim ke tugas; kartu tetap ada di riwayat obrolan"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "Pertanyaan sebelum mulai ulang. Tugas akan memeriksa apakah jawabanmu masih berlaku."
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "Sebelumnya"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "Berikutnya"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "Pertanyaan ini belum bisa dimuat"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "Coba lagi"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "File yang diubah ({{count}})"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "Hanya perubahan yang tercatat dengan tepat yang ditampilkan"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "{{count}} kolaborasi latar belakang ditangani"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "{{count}} kolaborasi latar belakang ditangani"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "Pesan yang dituju tidak ditemukan."
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "Pesan belum bisa ditemukan. Coba lagi."
     }
   ]
 }

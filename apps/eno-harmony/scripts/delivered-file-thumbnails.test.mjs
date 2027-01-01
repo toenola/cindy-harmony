@@ -91,7 +91,7 @@ function makePage(isShared = false) {
   const page = Object.assign(new Page(), {
     deviceId: 'host', imageStates: new Map(), imageSources: new Map(), imageResolutions: new Map(),
     interruptedImages: new Map(), syncCloudStall() {}, items: [], questionReadingSection: null,
-    subagentDetailKey: '', loadDeferredWorkChildren() {}, expandedWorkGroups: [], getUIContext() {},
+    subagentDetailKey: '', holdDisclosure() {}, loadDeferredWorkChildren() {}, expandedWorkGroups: [], getUIContext() {},
     renderItemContainsClientId(row, clientId) { return row.clientId === clientId || (row.children ?? []).some(child => child.clientId === clientId) },
     session() { return { workingDir: '/task', remoteHostId: '' } },
   })

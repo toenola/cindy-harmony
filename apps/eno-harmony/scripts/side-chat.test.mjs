@@ -243,7 +243,7 @@ test('confirmed side-chat startup restores and releases deferred input only afte
  const Page=Function('AppServices',stripTypeScriptTypes('class Page{'+extract('refreshNewSessionCreation')
   +extract('startSessionSyncOnce')+extract('shouldDeferComposerSend')+'}')+';return Page;')({instance:app});
  const page=Object.assign(new Page(),{deviceId:'pc',sessionId:'c',paneActive:true,paneAccountEpoch:1,
-  session:()=>row,isCreationBlockingRemoteOps:()=>false,loadComposerCapabilities:async()=>{},invokeContextRpc:async()=>{},beginInitialLoad:()=>{}});
+  session:()=>row,isCreationBlockingRemoteOps:()=>false,loadComposerCapabilities:async()=>{},loadTurnChanges(){},invokeContextRpc:async()=>{},beginInitialLoad:()=>{}});
  page.refreshNewSessionCreation();assert.deepEqual(calls,[]);
  assert.equal(page.shouldDeferComposerSend(),true);
  queued=true;

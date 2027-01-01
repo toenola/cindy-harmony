@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "删"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "自核待君定夺：{{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "观对应之图"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "寻原处"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "重启前之问 · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "问于 {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "此问已处置或已失效"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "暂未核得，请再试"
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "补答未发，请再试"
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "展重启前之问"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "收重启前之问"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "勿复提醒"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "不致书于任务，卡仍存于言录"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "重启前之问，既呈则由任务自断其可否。"
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "前一"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "后一"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "此问暂不可读"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "再试"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "已改 {{count}} 卷"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "仅录可精确捕获之部分变更"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "已理后台协作 {{count}} 轮"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "已理后台协作 {{count}} 轮"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "未得所欲定位之讯。"
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "暂未寻得，请再试。"
     }
   ]
 }

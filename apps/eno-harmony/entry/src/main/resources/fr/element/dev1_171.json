@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "Supprimer"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "La revue automatique nécessite votre décision : {{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "Voir les images associées"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "Aller à la question d'origine"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "Questions d’avant le redémarrage · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "Posée {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "Cette question a déjà été traitée ou n’est plus disponible"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "Impossible de vérifier cette question pour le moment. Réessayez."
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "La réponse n'a pas été envoyée. Réessayez."
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "Afficher les questions d’avant le redémarrage"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "Masquer les questions d’avant le redémarrage"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "Ne plus rappeler"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "Aucun message n’est envoyé à la tâche ; les cartes restent dans l’historique"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "Question d’avant le redémarrage. La tâche vérifiera si ta réponse s’applique encore."
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "Précédente"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "Suivante"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "Impossible de charger cette question pour le moment"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "Réessayer"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "{{count}} fichiers modifiés"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "Seules les modifications capturées avec exactitude sont affichées"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "{{count}} échange en arrière-plan traité"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "{{count}} échanges en arrière-plan traités"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "Impossible de trouver le message à atteindre."
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "Impossible de localiser le message pour le moment. Réessayez."
     }
   ]
 }

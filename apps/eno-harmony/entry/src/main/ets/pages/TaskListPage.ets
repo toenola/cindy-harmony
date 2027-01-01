@@ -26,7 +26,7 @@ import { VoiceCallPanel } from '../components/VoiceCallPanel';
 import { TaskTagDots, TaskTagShortcuts } from '../components/TaskTagsPanel';
 import { TaskSnoozePanel } from '../components/TaskSnoozePanel';
 import { OfflineInboxStore, inboxActivityChanged } from '../core/tasks/OfflineInboxStore';
-import { TaskTag } from '../core/tasks/homeActions';
+import { pendingSessionInterruptionKind, TaskTag } from '../core/tasks/homeActions';
 import { acceptTags, tagCatalog, runTags } from '../core/tasks/TaskTagStore';
 import { changeProjectArchive } from '../components/projects/ProjectActions';
 import { operationHaptic } from '../components/common/OperationHaptics';
@@ -4511,6 +4511,11 @@ struct TaskListPage {
     return group;
   }
 
+  private collapsedAutomationEntries(entries: TaskListEntry[]): TaskListEntry[] | undefined {
+    const asking = entries.find((entry: TaskListEntry): boolean => this.taskRightStatusKind(entry) === 'waiting');
+    return asking ? [asking] : undefined;
+  }
+
   @Builder
   flatSection($$: TaskProjectSectionBinding) {
     if ($$.group.entries.length) {
@@ -4525,6 +4530,8 @@ struct TaskListPage {
         if ($$.group.entries.length > PROJECT_INLINE_LIMIT) {
           ListItem() { this.projectExpansionButton({ group: $$.group, stateKey: $$.group.key }) }
         }
+      } else if ($$.category === 'automations' && this.collapsedAutomationEntries($$.group.entries)) {
+        this.taskCategoryRows({ category: $$.category, entries: this.collapsedAutomationEntries($$.group.entries) as TaskListEntry[] })
       }
       ListItem() { this.projectGroupDivider() }
     }
@@ -5161,7 +5168,7 @@ struct TaskListPage {
     const activity = starting ? null : app.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     const online = this.teammateAvatarOnlineForDevice(entry.deviceId);
     const status = resolvePartnerTaskStatus(activity?.phase ?? '', activity?.attention === true,
-      app.interactions.getPending(entry.session.id, entry.deviceId).length,
+      pendingSessionInterruptionKind(entry.session) === 'awaiting-answer' ? 1 : app.interactions.getPending(entry.session.id, entry.deviceId).length,
       online && (starting || activity?.phase === 'running' || entry.running || app.messages.isSessionRunning(entry.session.id, entry.deviceId)));
     return status === 'time' && activity?.phase === 'completed' ? 'done' : status;
   }
@@ -5172,7 +5179,7 @@ struct TaskListPage {
     return resolveTaskRightStatus(
       activity?.phase ?? '',
       activity?.attention === true && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now())),
-      (includeOrca ? this.orcaQuestions().pendingCounts.get(entry.key) : undefined)
+      pendingSessionInterruptionKind(entry.session) === 'awaiting-answer' ? 1 : (includeOrca ? this.orcaQuestions().pendingCounts.get(entry.key) : undefined)
         ?? AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
       starting || entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
     );

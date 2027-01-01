@@ -2393,7 +2393,7 @@ export class AppServices {
       return;
     }
     if (channel === 'maker:model-catalog:changed') this.remoteAgentCatalogs.invalidateReceived(deviceId);
-    if (channel === 'git-context:pr-refs-changed' || channel === 'git-context:pr-status-changed'
+    if (channel === 'maker:turn-change-set:updated' || channel === 'git-context:pr-refs-changed' || channel === 'git-context:pr-status-changed'
       || channel === 'device-link:remote-terminal:event' || channel === 'local-db:task-tags:changed' || channel === 'maker:schedule:event' || channel === 'maker:remote-resources:changed'
       || channel === 'maker:bot-delegation:changed' || channel === PROJECT_ALIASES_CHANGED
       || channel === 'maker:new-maker-draft:changed' || channel === 'maker:new-maker-worktree-branch:changed'

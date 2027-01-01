@@ -144,6 +144,7 @@ function richPartMarkdownBlocks(parts: RenderRichPart[]): MdBlock[] {
 // ─── 渲染项类型 ──────────────────────────────────────────────────────────────
 
 export class RenderItem {
+  startsHiddenTurn: boolean = false;
   type: string = '';
   key: string = '';
 }
@@ -182,6 +183,8 @@ export class RenderRichPart {
 
 /** 普通消息块（user / assistant / system / error / agent_switch …）。 */
 export class RenderMessageItem extends RenderItem {
+  restored: boolean = false;
+  hasOpenQuestion: boolean = false;
   kind: string = '';
   label: string = '';
   body: string = '';
@@ -240,6 +243,23 @@ function renderRecord(value: Object | undefined): Record<string, Object> {
 /** 已结束的提问历史按共享 classifyAskUserCard 分类；待回答项由实时交互卡承载。 */
 function askUserHistoryCard(content: Object | undefined): AskUserHistoryCard | null {
   return classifyAskUserContent(renderRecord(content));
+}
+
+export function restoredQuestionItem(message: RemoteMessage): RenderMessageItem | null {
+  const raw = renderRecord(message.content);
+  if (message.role !== 'ask_user' || raw['status'] === 'answered') return null;
+  const content: Record<string, Object> = {};
+  for (const key of Object.keys(raw)) content[key] = raw[key];
+  content['status'] = 'cancelled';
+  const card = classifyAskUserContent(content);
+  if (!card?.canFollowUp) return null;
+  const row = new RenderMessageItem();
+  row.type = 'message';
+  row.key = 'restored:' + message.clientId;
+  row.message = message;
+  row.restored = true;
+  row.askHistoryCard = card;
+  return row;
 }
 
 /** 复制与无障碍用的纯文本，口径同 Mobile normalizeAskUser 的 body。 */
@@ -2265,7 +2285,17 @@ function buildLinearRenderItems(
     }
 
     const askCard = role === 'ask_user' ? askUserHistoryCard(m.content) : null;
-    if (role === 'ask_user' && askCard === null) continue;
+    if (role === 'ask_user' && askCard === null) {
+      if (renderRecord(m.content)['status'] === 'pending') {
+        for (let index = items.length - 1; index >= 0; index--) {
+          if (items[index].type === 'message' && (items[index] as RenderMessageItem).kind === 'user') {
+            (items[index] as RenderMessageItem).hasOpenQuestion = true;
+            break;
+          }
+        }
+      }
+      continue;
+    }
     const item = new RenderMessageItem();
     item.type = 'message';
     item.key = m.id;
@@ -2327,7 +2357,16 @@ function isHiddenOrcaDispatchBoundary(item: RenderItem): boolean {
 }
 
 function attachOrcaDispatch(items: RenderItem[], messages: RemoteMessage[]): RenderItem[] {
-  const visible = items.filter((item: RenderItem): boolean => !isHiddenOrcaDispatchBoundary(item));
+  let boundary = false;
+  const visible = items.filter((item: RenderItem): boolean => {
+    if (isHiddenOrcaDispatchBoundary(item)) {
+      boundary = true;
+      return false;
+    }
+    item.startsHiddenTurn = boundary;
+    boundary = false;
+    return true;
+  });
   const calls = new Map<string, OrcaDispatchCall>();
   for (const message of messages) {
     if (message.role !== 'tool_use') continue;

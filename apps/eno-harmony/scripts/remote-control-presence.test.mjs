@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
-import { projectionContainsInput } from '../entry/src/main/ets/core/messages/portable/taskPresentation.js'
+import { isRestoredQuestionAlreadyAnswered, projectionContainsInput } from '../entry/src/main/ets/core/messages/portable/taskPresentation.js'
 import * as homeActions from '../entry/src/main/ets/core/tasks/homeActions.js'
 
 const root = new URL('../entry/src/main/ets/', import.meta.url)
@@ -29,7 +29,7 @@ const build = (source, dependencies, exports) => Function(...Object.keys(depende
   stripTypeScriptTypes(source, { mode: 'transform' }) + '\nreturn {' + exports + '}')(...Object.values(dependencies))
 const clientPath = 'core/device-link/DlClient'
 const appPath = 'core/AppServices'
-const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SuspendedQueueEdit, SerializedComposerDocument } = build(
+const { DlError, TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SuspendedQueueEdit, SerializedComposerDocument } = build(
   paths.concat(['core/device-link/ReadPresence', 'core/shared-tasks/SharedCooldown', 'core/tasks/TaskReadState',
     'core/messages/RemoteReadRetries', 'core/messages/PersistentInputOutbox', 'core/messages/InputDeliveryProjection',
     'core/messages/UsageLimitWait', 'core/messages/InputLanguage', 'core/messages/ComposerDocument', 'core/messages/InputQueueStore'])
@@ -47,7 +47,7 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
     'nextId', 'nextSeq', 'clearTimer', 'takePending', 'handlePresence', 'payloadObj', 'readStr', 'readBool', 'readNum']) + '\n}\n' +
   'class PresenceApp {\n' + methods(appPath, ['onLocalNetworkChanged', 'buildEvents', 'loadDevicesOnce', 'createSharedTasks']) + '\n}',
   {
-    ...homeActions, projectionContainsInput,
+    ...homeActions, isRestoredQuestionAlreadyAnswered, projectionContainsInput,
     delay:ms=>new Promise(resolve=>setTimeout(resolve,ms)),
     isControllerCoalescibleListingChannel: () => false,
     hilog: { info() {}, warn() {} },
@@ -62,7 +62,7 @@ const { TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, 
       scope() { return '' }
       current() { return true }
     },
-  }, 'TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SuspendedQueueEdit, SerializedComposerDocument')
+  }, 'DlError, TaskStore, RemoteSession, PresenceClient, PresenceApp, InputQueueStore, QueueEditLease, SuspendedQueueEdit, SerializedComposerDocument')
 
 function setup(inputQueue) {
   const tasks = new TaskStore()
@@ -1317,6 +1317,80 @@ for(const mode of ['receipt','legacy','retry','delete'])test('offline before lin
   await run.recover()
   assert.deepEqual(run.sent,mode==='receipt'?['local']:[])
   assert.equal(deliveryBubble(run)?.phase,mode==='receipt'?'queued':mode==='delete'?undefined:'failed')
+})
+
+test('restored projections preserve missing fields, clear explicit empty batches and skip without sending',async t=>{
+  const run=await reviewedQueue()
+  t.after(()=>run.queue.clearAll())
+  const state=()=>run.queue.getProjection('a-session','a')
+  const push=data=>run.queue.handleProjectionPush({sessionId:'a-session',pendingQueue:[],...data},'a')
+  push({restoredQuestionClientIds:['q'],restoredQuestionBatch:'batch'})
+  push({})
+  assert.deepEqual(state().restoredQuestionClientIds,['q'])
+  assert.equal(state().restoredQuestionBatch,'batch')
+  push({restoredQuestionClientIds:[]})
+  assert.deepEqual(state().restoredQuestionClientIds,[])
+  push({restoredQuestionClientIds:['q'],restoredQuestionBatch:'batch'})
+  const ops=[]
+  run.queue.invoke=async(_,channel,args)=>{ops.push([channel,...args]);return true}
+  await run.queue.dismissRestored('a','a-session','batch')
+  assert.deepEqual(ops,[['agent-island:completion-action','a-session','dismiss-restored-questions','batch']])
+  assert.deepEqual(state().restoredQuestionClientIds,[])
+})
+for(const mode of ['sent','stale','steer','pause']) test('restored question submission '+mode+' rechecks and never sends twice',async t=>{
+  const run=await reviewedQueue()
+  t.after(()=>run.queue.clearAll())
+  const snapshot={sessionId:'a-session',pendingQueue:[],restoredQuestionClientIds:['q'],queuePaused:mode==='pause'}
+  run.queue.handleProjectionPush(snapshot,'a')
+  const writes=[]
+  run.queue.invoke=async(_,channel,args)=>{
+    if(channel==='maker:input:get-projection')return mode==='stale'?{...snapshot,restoredQuestionClientIds:[]}:snapshot
+    writes.push([channel,...args])
+    if(mode==='steer')return true
+    return {...snapshot,restoredQuestionClientIds:[]}
+  }
+  const submit=()=>run.queue.answerRestored('a',run.session,'q','reply','visible','late',mode==='steer')
+  await Promise.all([submit(),submit()])
+  run.queue.handleProjectionPush(snapshot,'a')
+  assert.deepEqual(run.queue.getProjection('a-session','a').restoredQuestionClientIds,[])
+  await submit()
+  assert.deepEqual(writes.map(w=>w[0]),mode==='stale'?[]:mode==='steer'?['maker:input:steer']:mode==='pause'?['maker:input:enqueue','maker:input:resume']:['maker:input:enqueue'])
+  if(writes.length){
+    assert.equal(writes[0][2].text,'late')
+    assert.equal(writes[0][2].chatMessage.content,'visible')
+    assert.equal(writes[0][2].createOpts.planMode,false)
+    assert.equal(writes[0][3].restoredQuestion,true)
+  }
+})
+for(const mode of ['unwritten','unknown','stale','resume'])test('restored answer retains the draft until confirmed '+mode,async t=>{
+  const run=await reviewedQueue()
+  t.after(()=>run.queue.clearAll())
+  const snapshot={sessionId:'a-session',pendingQueue:[],restoredQuestionClientIds:['q'],queuePaused:mode==='resume'}
+  run.queue.handleProjectionPush(snapshot,'a')
+  const writes=[]
+  let reads=0
+  run.queue.invoke=async(_,channel,args)=>{
+    if(channel==='maker:input:get-projection'){reads++;return snapshot}
+    if(channel==='maker:input:resume')throw Error('timeout')
+    if(channel==='maker:input:steer'){
+      run.queue.handleProjectionPush({...snapshot,restoredQuestionClientIds:[]},'a')
+      return false
+    }
+    writes.push(args[1].clientId)
+    if(writes.length===1 && mode==='unknown')throw Error('timeout')
+    if(writes.length===1 && mode==='unwritten')throw new DlError('NOT_CONNECTED','offline',false)
+    return {...snapshot,restoredQuestionClientIds:[]}
+  }
+  const submit=()=>run.queue.answerRestored('a',run.session,'q','reply','visible','late',mode==='stale')
+  assert.equal(await submit(),{unwritten:'refused',unknown:'unconfirmed',stale:'stale',resume:'sent'}[mode])
+  if(mode==='unknown'||mode==='unwritten'){
+    assert.deepEqual(writes,['reply'])
+    assert.deepEqual(run.queue.getProjection('a-session','a').restoredQuestionClientIds,['q'])
+    assert.equal(await submit(),'sent')
+    assert.equal(reads,2)
+    assert.deepEqual(writes,['reply','reply'])
+  }
+  assert.deepEqual(run.queue.getProjection('a-session','a').restoredQuestionClientIds,[])
 })
 
 for(const version of ['unknown',undefined])for(const action of ['stop','flash'])test('online recovery after link '+action+' '+(version?'receipt':'legacy'),async t=>{

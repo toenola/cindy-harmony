@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "Löschen"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "Die automatische Prüfung braucht deine Entscheidung: {{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "Zugehörige Bilder anzeigen"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "Zur ursprünglichen Frage springen"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "Fragen vor dem Neustart · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "Gefragt {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "Diese Frage wurde bereits bearbeitet oder ist nicht mehr verfügbar"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "Diese Frage konnte gerade nicht geprüft werden. Bitte erneut versuchen."
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "Die Antwort wurde nicht gesendet. Bitte erneut versuchen."
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "Fragen vor dem Neustart anzeigen"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "Fragen vor dem Neustart ausblenden"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "Nicht mehr erinnern"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "Es wird keine Nachricht an die Aufgabe gesendet; die Karten bleiben im Chatverlauf"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "Vor dem Neustart gefragt. Die Aufgabe prüft, ob deine Antwort noch passt."
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "Zurück"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "Weiter"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "Diese Frage kann gerade nicht geladen werden"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "Erneut versuchen"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "{{count}} Dateien geändert"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "Es werden nur exakt erfasste Änderungen angezeigt"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "{{count}} Hintergrundaustausch erledigt"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "{{count}} Hintergrundaustausche erledigt"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "Die Nachricht, zu der du springen möchtest, wurde nicht gefunden."
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "Die Nachricht konnte gerade nicht gefunden werden. Bitte erneut versuchen."
     }
   ]
 }

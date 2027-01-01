@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "Excluir"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "A análise automática precisa da sua decisão: {{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "Ver imagens relacionadas"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "Ir para a pergunta original"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "Perguntas de antes de reiniciar · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "Perguntado {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "Esta pergunta já foi tratada ou não está mais disponível"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "Não foi possível verificar esta pergunta agora. Tente novamente."
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "A resposta não foi enviada. Tente novamente."
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "Mostrar perguntas de antes de reiniciar"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "Ocultar perguntas de antes de reiniciar"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "Parar de lembrar"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "Nenhuma mensagem é enviada à tarefa; os cartões continuam no histórico do chat"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "Pergunta de antes de reiniciar. A tarefa vai verificar se sua resposta ainda vale."
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "Anterior"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "Próxima"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "Não foi possível carregar esta pergunta agora"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "Tentar novamente"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "{{count}} arquivos alterados"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "Somente as alterações capturadas com exatidão são exibidas"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "{{count}} troca em segundo plano concluída"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "{{count}} trocas em segundo plano concluídas"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "Não foi possível encontrar a mensagem para navegar até ela."
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "Não foi possível localizar a mensagem agora. Tente novamente."
     }
   ]
 }

@@ -85,7 +85,7 @@ function setup(t) {
 }
 
 function openPage() {
-  const page = Object.assign(new Page(), { deviceId: 'pc', sessionId: 'session', paneActive: true, queueBubbles: [],
+  const page = Object.assign(new Page(), { deviceId: 'pc', sessionId: 'session', paneActive: true, queueBubbles: [], restoredIds: [],
     localSendRevealTimer: -1, localSendHiddenIds: [], sendTail: { active: false }, selectedQueueClientId: '',
     newSessionCreationClientId: '', newSessionCreationStatus: '', session: () => undefined, syncCloudStall() {},
     reconcileMessageEdit() {}, composerEngineProvider: () => '', piContextReselectionError: () => false, syncSafetyRetry() {},

@@ -1251,7 +1251,24 @@ export class MessageStore {
     return this.hasMessageClientId(sessionId, clientId, deviceId);
   }
 
-  private async readAroundClientId(deviceId: string, sessionId: string, clientId: string, radius: number,
+  async restoredQuestion(deviceId: string, sessionId: string, clientId: string, current: () => boolean): Promise<RemoteMessage | undefined> {
+    const rows = await this.readAroundClientId(deviceId, sessionId, clientId, 0, current).catch((error: Error): RemoteMessage[] => {
+      const message = safeErrorMessage(error);
+      if (message === '[IPC_ERROR] [NOT_FOUND] Message 不存在' || message === '[NOT_FOUND] [NOT_FOUND] Message 不存在'
+        || message === '[NOT_FOUND] Message 不存在') return [];
+      throw error;
+    });
+    if (rows === null) throw new Error('CANCELLED');
+    const row = rows?.find((item: RemoteMessage): boolean =>
+      item.sessionId === sessionId && item.clientId === clientId && item.role === 'ask_user');
+    if (row && current() && this.hasMessageClientId(sessionId, clientId, deviceId)) {
+      this.mergeHistoryRows(sessionId, [row]);
+      this.notify();
+    }
+    return row;
+  }
+
+  async readAroundClientId(deviceId: string, sessionId: string, clientId: string, radius: number,
     current: () => boolean = (): boolean => true): Promise<RemoteMessage[] | null> {
     const client = this.client;
     if (!client || clientId.length === 0) return null;
@@ -1264,7 +1281,7 @@ export class MessageStore {
     if (this.linkOpener !== undefined) await this.linkOpener(deviceId);
     if (!current() || !this.sessionLeaseCurrent(sessionId, deviceId, expectedLease)) return null;
     const options: Record<string, Object> = {};
-    options['radius'] = Math.max(1, Math.min(200, Math.floor(radius)));
+    options['radius'] = Math.max(0, Math.min(200, Math.floor(radius)));
     const invoke = new DlInvokeOptions();
     invoke.channel = 'local-db:messages:around-client-id';
     invoke.args = [sessionId, clientId, options];

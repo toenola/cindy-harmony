@@ -98,7 +98,11 @@ import { createVoiceLearningTracker, loadVoiceContext, recordVoiceHistory, repla
 import { VoiceDictionaryLearningTracker, VoiceLearningInsertion } from '../core/voice/VoiceDictionaryLearning';
 import { i18n } from '@kit.LocalizationKit';
 import { UI_FONT_CHAT_BODY, UI_CHAT_BODY_LINE_FP, UI_CHAT_BODY_LINE_HEIGHT, UI_CHAT_PARAGRAPH_GAP } from '../components/UiKit';
-import { PermissionEvidence, permissionEvidence, modelGroupText, versionNotice, windowNotice, toolLoopText, outboxFailureText } from '../core/messages/portable/taskPresentation';
+import { RestoredQuestionsBar } from '../components/RestoredQuestionsBar';
+import { TaskTurnHeader, TurnChangesCard } from '../components/TaskTurnRows';
+import { FileTurnItem, SilentTurnItem, TaskTurns } from '../core/messages/TaskTurns';
+import { QuestionRadius, QuestionTarget, askSource, resolveMobileAskQuestionSourceTarget, formatAsyncQuestionReplyDisplay,
+  disclosureFollows, PermissionEvidence, permissionEvidence, modelGroupText, versionNotice, windowNotice, toolLoopText, outboxFailureText } from '../core/messages/portable/taskPresentation';
 import { PermissionRequestCard } from '../components/PermissionRequestCard';
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from '../components/common/PaneSheetScroll';
 import { paneSheetNodeId, UiPaneSheet } from '../components/common/UiPaneSheet';
@@ -1576,6 +1580,11 @@ export struct TaskPageContent {
   @State issueEditingRequestId: string = '';
   /** 多卡时只展示一个 active request；新快照优先保留用户正在处理的卡。 */
   @State activeInteractionRequestId: string = '';
+  @State private askSourceRows: RemoteMessage[] = [];
+  @State private restoredIds: string[] = [];
+  @State private restoredBatch: string = '';
+  private readonly taskTurns: TaskTurns = new TaskTurns();
+  @State private expandedChanges: string[] = [];
   /** 历史提问卡里展开的补答草稿，按消息 key 区分。 */
   @State askFollowUpDrafts: Map<string, AskFollowUpDraft> = new Map();
   @State askFollowUpBusyKey: string = '';
@@ -2318,6 +2327,13 @@ export struct TaskPageContent {
     this.sentInlineTokenSeq = -1;
     this.syncMessagePresentationSources();
     this.syncTeammate();
+    this.taskTurns.enter(JSON.stringify([this.paneAccountEpoch, this.deviceId, this.sessionId]), this.teammate?.readAt ?? -1);
+    this.unsubs.push(AppServices.instance.onModulePush((device: string, channel: string, payload: Object | undefined): void => {
+      if (!this.paneActive || device !== this.deviceId || this.paneAccountEpoch !== AppServices.instance.auth.sessionEpoch) return;
+      if (channel === 'maker:turn-change-set:updated' && this.turnChangesEnabled()
+        && this.taskTurns.receive(this.sessionId, payload)) this.scheduleItemsRefresh();
+      if (channel === 'link-opened' && this.sessionSyncStarted) this.loadTurnChanges();
+    }));
     this.refreshWallMotion();
     this.unsubs.push(AppServices.instance.cloudChat.onChanged(() => this.syncCloudHome()));
     this.unsubs.push(AppServices.instance.onReachability((): void => this.syncDeviceAccess()));
@@ -2638,6 +2654,18 @@ export struct TaskPageContent {
     AppServices.instance.newSessionCreations.finishDraftHandoff(this.sessionId);
   }
 
+  private turnChangesEnabled(): boolean {
+    const session = this.session();
+    return !!session && !this.deviceDisabled && !this.isTeammateConversation() && session.source !== 'bot'
+      && !AppServices.instance.isSharedTaskPeer(this.deviceId);
+  }
+
+  private loadTurnChanges(): void {
+    if (!this.turnChangesEnabled() || !AppServices.instance.hasDeviceLink(this.deviceId)) return;
+    void this.taskTurns.load(this.sessionId, (channel: string, args: Object[]): Promise<Object | undefined> =>
+      this.invokeContextRpc(channel, args), (): void => this.scheduleItemsRefresh()).catch((): void => {});
+  }
+
   /** 创建完成后只启动一次详情页的完整远端同步。 */
   private startSessionSyncOnce(): void {
     if (!this.paneActive || this.sessionSyncStarted || this.deviceId.length === 0 || this.sessionId.length === 0
@@ -2655,6 +2683,7 @@ export struct TaskPageContent {
     AppServices.instance.interactions.activateSession(this.deviceId, this.sessionId);
     this.interactionSessionActivated = true;
     void inputQueue.refreshThenPumpConnection(this.deviceId, this.sessionId);
+    this.loadTurnChanges();
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
     void this.loadComposerCapabilities();
@@ -2712,6 +2741,11 @@ export struct TaskPageContent {
 
   private refreshQueueState(): void {
     const projection = AppServices.instance.inputQueue.getProjection(this.sessionId, this.deviceId);
+    const ids = projection.restoredQuestionClientIds ?? [];
+    if (ids.length !== this.restoredIds.length || ids.some((id: string, index: number): boolean => id !== this.restoredIds[index])) {
+      this.restoredIds = ids.slice();
+    }
+    this.restoredBatch = projection.restoredQuestionBatch;
     const bubbles = AppServices.instance.inputQueue.getBubbles(this.sessionId, this.deviceId);
     const previousCount = this.queueBubbles.length;
     this.queueBubbles = bubbles.filter((item: PendingQueueBubble): boolean => item.phase !== 'settling');
@@ -6287,6 +6321,7 @@ export struct TaskPageContent {
       this.reconcilingDeliveredClientIds = false;
     }
     messages = AppServices.instance.inputQueue.mergeSettlingMessages(this.deviceId, this.sessionId, messages);
+    this.askSourceRows = messages;
     this.syncAskFollowUpIndex(messages, projection.pendingQueue.map((queued: QueuedInputItem) => queued.clientId));
     const streaming = AppServices.instance.messages.isSessionStreaming(this.sessionId, this.deviceId);
     const updates = AppServices.instance.messages.getTaskUpdates(this.sessionId, this.deviceId);
@@ -6317,9 +6352,11 @@ export struct TaskPageContent {
       if ((content.rawMessage || content.text) === projection.error && (!target || !reply || target === reply)
         && (!projection.errorReason || !content.reason || projection.errorReason === content.reason)) activeId = tail.clientId;
     }
-    const nextItems = withoutActiveErrorRow(builtItems, activeId);
+    const timeline = withoutActiveErrorRow(builtItems, activeId);
     if (AppServices.instance.companionReplyTargetPreference.enabled
-      && (this.isTeammateConversation() || this.session()?.source === 'bot')) attachCompanionReplyQuotes(nextItems);
+      && (this.isTeammateConversation() || this.session()?.source === 'bot')) attachCompanionReplyQuotes(timeline);
+    const nextItems = this.taskTurns.project(timeline, this.isTeammateConversation(),
+      !this.shareSelectionActive && !AppServices.instance.isSharedTaskPeer(this.deviceId), this.readingPosition.target);
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
     this.sessionStreaming = streaming;
@@ -6517,6 +6554,11 @@ export struct TaskPageContent {
     if (!this.paneActive) return;
     const target = this.readingPosition.target;
     if (target.length === 0) return;
+    if (this.items.some((item: RenderItem): boolean => item.type === 'silent_turns' && !(item as SilentTurnItem).open
+      && (item as SilentTurnItem).children.some((child: RenderItem): boolean => this.renderItemContainsClientId(child, target)))) {
+      this.refreshItems();
+      if (this.readingPosition.target !== target) return;
+    }
     if (this.readingPosition.hidden) {
       this.readingPosition.unrestricted = true;
       this.refreshItems();
@@ -6570,7 +6612,7 @@ export struct TaskPageContent {
           this.initialScrolled = false;
           this.scrollToBottomOnce();
         }
-        uiToast(this.getUIContext(), '找不到这条消息，可能已被删除');
+        uiToast(this.getUIContext(), this.v12String('v171_locateMessageNotFound'));
       }
     }).catch(() => {
       if (generation !== this.messageFocusGeneration) return;
@@ -8021,13 +8063,72 @@ export struct TaskPageContent {
     });
   }
 
+  private disclosureId(key: string): string {
+    return 'task-disclosure:' + JSON.stringify([this.deviceId, this.sessionId, key]);
+  }
+
+  private silentAttention(item: SilentTurnItem): string {
+    const app = AppServices.instance;
+    let status = '';
+    for (const id of item.taskIds) {
+      const link = parseSessionDeepLink(id);
+      const session = link?.sessionId || id;
+      const device = link?.deviceId || this.deviceId;
+      const live = app.tasks.getLiveActivity(session, device);
+      if (live?.phase === 'needs-interaction' || app.interactions.getPending(session, device).length) return 'waiting';
+      if (live?.phase === 'error') status = 'error';
+    }
+    return status;
+  }
+
+  private holdDisclosure(key: string, expanding: boolean): void {
+    const context = this.getUIContext();
+    const geometry = context.getComponentUtils();
+    const id = this.disclosureId(key);
+    const before = geometry.getRectangleById(id);
+    const section = this.questionReadingSection;
+    const wasFollowing = this.followingLatest;
+    const generation = ++this.followScrollGeneration;
+    this.followScrollScheduled = false;
+    this.followScrollTrailingRequested = false;
+    this.initialScrollSettling = false;
+    this.openingAtBottom = false;
+    this.anchoredReplyKey = '';
+    this.sendTail.review();
+    this.followingLatest = false;
+    this.historyReviewIntent = true;
+    const restore = (finished: boolean): void => {
+      if (generation !== this.followScrollGeneration || !this.paneActive || this.listTouchActive
+        || section !== this.questionReadingSection || this.loadingOlder || this.readingPosition.target) return;
+      const after = geometry.getRectangleById(id);
+      if (before.size.height > 0 && after.size.height > 0) {
+        const delta = context.px2vp(after.windowOffset.y - before.windowOffset.y);
+        if (Math.abs(delta) >= 1) this.currentReadingScroller().scrollBy(0, delta);
+      }
+      if (!finished || section || (expanding && !wasFollowing)) return;
+      const tail = this.readingRect(this.bottomSentinelListIndex());
+      if (!tail || tail.height <= 0) return;
+      const bottom = tail.y + tail.height;
+      const height = this.listScroller.currentOffset().yOffset + bottom;
+      if (disclosureFollows(expanding, bottom - this.messageAreaHeight, height, this.messageAreaHeight)) {
+        this.followingLatest = true;
+        this.hasNewMessages = false;
+        this.historyReviewIntent = false;
+      }
+    };
+    setTimeout((): void => restore(false), 0);
+    setTimeout((): void => restore(true), UI_MOTION_FAST);
+  }
+
   private toggleThinkingBlock(key: string): void {
+    this.holdDisclosure(key, !this.isIn(this.expandedThinking, key));
     uiAnimateState(this.getUIContext(), () => {
       this.expandedThinking = this.toggleExpanded(this.expandedThinking, key);
     });
   }
 
   private toggleWorkGroup(key: string): void {
+    this.holdDisclosure(key, !this.isIn(this.expandedWorkGroups, key));
     uiAnimateState(this.getUIContext(), () => {
       this.expandedWorkGroups = this.toggleExpanded(this.expandedWorkGroups, key);
     });
@@ -8146,6 +8247,7 @@ export struct TaskPageContent {
   }
 
   private toggleToolDetails(key: string): void {
+    this.holdDisclosure(key, !this.isIn(this.expandedTools, key));
     uiAnimateState(this.getUIContext(), () => {
       this.expandedTools = this.toggleExpanded(this.expandedTools, key);
     });
@@ -8157,6 +8259,7 @@ export struct TaskPageContent {
 
   /** 保存稳定叶子，而不是可能因 prepend 改名的外层 work_group key。 */
   private renderAnchorKey(item: RenderItem, allItems: RenderItem[]): string {
+    if (item.type === 'silent_turns') return 'silent:' + (item as SilentTurnItem).turnIds[0];
     if (item.type === 'todo') {
       const todo = item as RenderTodoCardItem;
       const cards: RenderTodoCardItem[] = [];
@@ -8187,6 +8290,9 @@ export struct TaskPageContent {
   private renderItemContainsAnchor(item: RenderItem, anchor: string): boolean {
     if (anchor.length === 0) return false;
     if (anchor.startsWith('item:') && item.key === anchor.slice(5)) return true;
+    if (item.type === 'silent_turns' && anchor.startsWith('silent:')) {
+      return (item as SilentTurnItem).turnIds.includes(anchor.slice(7));
+    }
     if (anchor.startsWith('todo:') && item.type === 'todo') {
       const payload = anchor.slice(5);
       const separator = payload.indexOf('\u001e');
@@ -8211,6 +8317,11 @@ export struct TaskPageContent {
 
   /** 业务 key 保持稳定；展示签名只负责让捕获旧普通对象的节点按需重建。 */
   private renderItemNodeKey(item: RenderItem, prefix: string = ''): string {
+    if (item.type === 'silent_turns') {
+      const fold = item as SilentTurnItem;
+      return prefix + item.key + ':' + this.silentAttention(fold) + ':' + fold.open + ':' + fold.count + ':' + fold.preview;
+    }
+    if (item.type === 'turn_changes') return prefix + item.key + JSON.stringify((item as FileTurnItem).summary);
     const streaming = item.type === 'work_group'
       && (item as RenderWorkGroupItem).isStreaming;
     return messageListRenderNodeKey(
@@ -9343,6 +9454,16 @@ export struct TaskPageContent {
         ? this.paneSurface : Color.Transparent)
     }
 
+    if (this.restoredIds.length && this.paneActive && !this.shareSelectionActive && !this.deviceDisabled
+      && !this.moveReadOnlyNotice && !this.sideChatClosed && !AppServices.instance.isSharedTaskPeer(this.deviceId)) {
+      Column() {
+        RestoredQuestionsBar({ device: this.deviceId, session: this.sessionId, ids: this.restoredIds, batch: this.restoredBatch,
+        viewport: this.interactionViewportHeight, live: this.pendingInteractions.length > 0, busy: !!this.askFollowUpBusyKey,
+        onEdit: (key: string): void => { if (!this.askFollowUpDrafts.has(key)) this.toggleAskFollowUp(key); },
+        body: (row: RenderMessageItem): void => { this.restoredAnswer(row); } })
+      }.width('100%').constraintSize({ maxWidth: this.messageFrameMaxWidth() })
+        .alignSelf(ItemAlign.Center).padding({ left: 16, right: 16, top: 4, bottom: 4 })
+    }
     if (!this.fullScreenInput) { this.composerError() }
 
     if (this.shareSelectionActive) {
@@ -10671,13 +10792,60 @@ export struct TaskPageContent {
     }
   }
 
+  private pendingAskSource(item: PendingInteraction): QuestionTarget | null {
+    return askSource(this.askSourceRows, {
+      persistId: item.persistId || readStr(item.raw, 'persistId'), requestId: item.requestId,
+      questions: this.askQuestions(item), hasUnloadedOlderHistory: this.hasOlderMessages
+    }, true);
+  }
+
+  private historyAskSource(item: RenderMessageItem): QuestionTarget | null {
+    const card = this.askCard(item);
+    return askSource(this.questionReadingSection?.messages ?? this.askSourceRows, {
+      messageClientId: item.message?.clientId, requestId: card.requestId,
+      questions: card.items.map((entry: AskQuestionHistoryItem) => entry.question)
+    }, false);
+  }
+
+  private async jumpPendingAsk(item: PendingInteraction): Promise<void> {
+    const target = this.pendingAskSource(item);
+    if (!target) return;
+    this.minimizedAskId = item.requestId;
+    if (!target.resolveAroundAnchor) {
+      this.jumpToQuestion(target.clientId);
+      return;
+    }
+    const scope = this.presentationScope();
+    const generation = ++this.messageFocusGeneration;
+    const boundary = this.questionClearBoundary();
+    const session = this.session();
+    const current = (): boolean => generation === this.messageFocusGeneration &&
+      this.isCurrentPresentationScope(scope) && boundary === this.questionClearBoundary();
+    try {
+      const id = await resolveMobileAskQuestionSourceTarget({
+        anchorClientId: target.clientId, sessionId: scope.sessionId, requestId: item.requestId,
+        questions: this.askQuestions(item), clearedAtMs: boundary, isCurrent: current,
+        sideChatBoundary: session && (session.source === 'side-chat' || session.sideChatPromoted) ? Date.parse(session.createdAt) : undefined,
+        around: (sid: string, client: string, options: QuestionRadius): Promise<RemoteMessage[] | null> =>
+          AppServices.instance.messages.readAroundClientId(scope.deviceId, sid, client, options.radius, current)
+      });
+      if (!current()) return;
+      if (id) this.jumpToQuestion(id);
+      else uiToast(this.getUIContext(), this.v12String('v171_locateMessageNotFound'));
+    } catch (_) {
+      if (current()) uiToast(this.getUIContext(), this.v12String('v171_locateMessageTimedOut'));
+    }
+  }
+
   private jumpToQuestion(clientId: string): void {
     this.closeQuestionNavigator();
     if (this.questionReadingItems.some((row: RenderItem): boolean => this.renderItemContainsClientId(row, clientId))) {
       this.focusQuestionInSection(clientId);
       return;
     }
-    if (this.messageRenderIndex(clientId) >= 0) {
+    if (this.messageRenderIndex(clientId) >= 0 || this.items.some((row: RenderItem): boolean =>
+      row.type === 'silent_turns' && (row as SilentTurnItem).children.some((child: RenderItem): boolean =>
+        this.renderItemContainsClientId(child, clientId)))) {
       this.jumpToMessageClientId(clientId, true);
       return;
     }
@@ -10721,7 +10889,7 @@ export struct TaskPageContent {
       this.refreshQuestionReading();
       this.focusQuestionInSection(clientId);
     } catch (_error) {
-      if (current()) uiToast(this.getUIContext(), '消息定位失败，请检查连接后重试');
+      if (current()) uiToast(this.getUIContext(), this.v12String('v171_locateMessageTimedOut'));
     } finally {
       if (generation === this.messageFocusGeneration) this.questionLocatePending = false;
     }
@@ -13501,7 +13669,23 @@ export struct TaskPageContent {
 
   @Builder
   renderItem(item: RenderItem) {
-    if (item.type === 'message') {
+    if (item.type === 'silent_turns') {
+      TaskTurnHeader({ attention: this.silentAttention(item as SilentTurnItem), title: this.v12String((item as SilentTurnItem).count === 1 ? 'v171_silentOne' : 'v171_silentOther')
+        .replace('{{count}}', String((item as SilentTurnItem).count)), detail: (item as SilentTurnItem).preview,
+        expanded: (item as SilentTurnItem).open, onToggle: (): void => {
+          const expand = !(item as SilentTurnItem).open;
+          this.holdDisclosure(item.key, expand);
+          this.taskTurns.toggle((item as SilentTurnItem).turnIds, expand);
+          this.refreshItems();
+        } }).id(this.disclosureId(item.key))
+    } else if (item.type === 'turn_changes') {
+      TurnChangesCard({ summary: (item as FileTurnItem).summary, expanded: this.isIn(this.expandedChanges, item.key),
+        onToggle: (): void => {
+          this.holdDisclosure(item.key, !this.isIn(this.expandedChanges, item.key));
+          this.expandedChanges = this.toggleExpanded(this.expandedChanges, item.key);
+        }, onOpen: (path: string, name: string): void => { void this.openGeneratedFile(path, name); }
+      }).id(this.disclosureId(item.key))
+    } else if (item.type === 'message') {
       if (!(item as RenderMessageItem).hidden) {
         if ((item as RenderMessageItem).message?.voiceCall) {
           VoiceCallHistoryCard({ record: (item as RenderMessageItem).message?.voiceCall as VoiceRecord })
@@ -13788,6 +13972,7 @@ export struct TaskPageContent {
         }
       }
       .width('100%')
+      .id(this.disclosureId(item.key))
       .clickEffect(this.agentTaskHasDetails(item) ? UI_LIST_CLICK_EFFECT : undefined)
       .onClick(() => {
         if (this.agentTaskHasDetails(item)) this.toggleToolDetails(item.key);
@@ -14042,6 +14227,7 @@ export struct TaskPageContent {
         .clickEffect(UI_ICON_CLICK_EFFECT)
         .accessibilityText(this.v12String(this.isIn(this.expandedWorkGroups, item.key)
           ? 'v12_collapse_subagent_content' : 'v12_expand_subagent_content'))
+        .id(this.disclosureId(item.key))
         .onClick(() => this.toggleWorkGroup(item.key))
       }
       .width('100%')
@@ -14246,7 +14432,9 @@ export struct TaskPageContent {
           this.disclosureChevron({ expanded: this.isIn(this.expandedWorkGroups, item.key), tint: $r('app.color.text_tertiary') })
         }
       }
+      .id(this.disclosureId(item.key))
       .constraintSize({ minHeight: 22 })
+      .responseRegion({ x: 0, y: -11, width: '100%', height: UI_TOUCH_TARGET_MIN })
       .padding({ top: 2, bottom: 2 })
       .onClick(() => {
         if (this.canExpandWorkGroup(item)) this.toggleWorkGroup(item.key);
@@ -15369,6 +15557,11 @@ export struct TaskPageContent {
         })
       Scroll(this.askSheetScroller) {
         Column({ space: 12 }) {
+          if (this.pendingAskSource(item)) {
+            UiActionButton({ compact: true, label: this.pendingAskSource(item)?.kind === 'image'
+              ? $r('app.string.v171_jumpToSourceImages') : $r('app.string.v171_jumpToSourceContext'),
+              onAction: (): void => { void this.jumpPendingAsk(item); } })
+          }
           if (this.askWithdrawn(item)) {
             Text('原问题已被撤回。发送前会确认原回答状态；只有确认取消后才会作为补充消息发送。')
               .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
@@ -16341,9 +16534,30 @@ export struct TaskPageContent {
   }
 
   @Builder
+  restoredAnswer(item: RenderMessageItem) {
+    Column({ space: UI_SPACE_INLINE }) {
+      Text($r('app.string.v171_restoredFollowUpDisclaimer')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+      ForEach(this.askCard(item).items, (entry: AskQuestionHistoryItem) => {
+        if (entry.status === 'unanswered') {
+          Text(entry.title).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          this.askFollowUpEditor(item, entry)
+        }
+      }, (entry: AskQuestionHistoryItem) => item.key + ':' + entry.key)
+      Row() {
+        Blank().layoutWeight(1)
+        this.askFollowUpSendButton(item)
+      }.width('100%')
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
   askHistoryBlock(item: RenderMessageItem) {
     Column({ space: 6 }) {
       Column({ space: 12 }) {
+        if (this.historyAskSource(item)?.kind === 'image') {
+          UiActionButton({ compact: true, label: $r('app.string.v171_jumpToSourceImages'),
+            onAction: (): void => { this.jumpToQuestion(this.historyAskSource(item)?.clientId ?? ''); } })
+        }
         if (this.askHistoryHeaderVisible(item)) {
           Row({ space: 8 }) {
             Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
@@ -16559,7 +16773,9 @@ export struct TaskPageContent {
 
   /** 只有历史 ask_user 有未答项且未撤回时才能补答；权限和计划审批没有这个入口。 */
   private askFollowUpAllowed(item: RenderMessageItem): boolean {
-    return this.askCard(item).canFollowUp && !this.deviceDisabled;
+    return this.askCard(item).canFollowUp && !this.deviceDisabled
+      && (item.restored || (!this.restoredIds.includes(item.message?.clientId ?? '')
+        && !AppServices.instance.inputQueue.handledRestored(this.deviceId, this.sessionId, item.message?.clientId ?? '')));
   }
 
   private askAnsweredByLabel(item: RenderMessageItem): string {
@@ -16684,7 +16900,7 @@ export struct TaskPageContent {
   }
 
   private askFollowUpSendable(item: RenderMessageItem): boolean {
-    return this.askFollowUpBusyKey !== item.key && this.askFollowUpAnswers(item).size > 0;
+    return !this.askFollowUpBusyKey && this.askFollowUpAnswers(item).size > 0;
   }
 
   private syncAskFollowUpIndex(messages: RemoteMessage[], pendingClientIds: string[]): void {
@@ -16716,12 +16932,12 @@ export struct TaskPageContent {
    * 同一题仍在等待回答时直接切到实时卡，不另发消息。
    */
   private async submitAskFollowUp(item: RenderMessageItem): Promise<void> {
-    if (!this.askFollowUpSendable(item)) return;
+    if (!this.askFollowUpAllowed(item) || !this.askFollowUpSendable(item)) return;
     const card = this.askCard(item);
     if (card.requestId.length > 0
       && this.pendingInteractions.some((pending: PendingInteraction) => pending.requestId === card.requestId)) {
       this.selectPendingInteraction(card.requestId);
-      this.closeAskFollowUp(item.key);
+      if (!item.restored) this.closeAskFollowUp(item.key);
       return;
     }
     const answers = this.askFollowUpAnswers(item);
@@ -16737,8 +16953,22 @@ export struct TaskPageContent {
     let sent = '';
     try {
       this.cancelArchiveForSend();
-      sent = await AppServices.instance.inputQueue.enqueueText(deviceId, session, text, [],
-        askUserFollowUpClientId(card.requestId, questions, answers));
+      const replyId = askUserFollowUpClientId(card.requestId, questions, answers);
+      if (item.restored && item.message) {
+        const values: Record<string, string> = {};
+        answers.forEach((value: string, key: string): void => { values[key] = value; });
+        const outcome = await AppServices.instance.inputQueue.answerRestored(deviceId, session, item.message.clientId, replyId,
+          formatAsyncQuestionReplyDisplay(questions, values), text, AppServices.instance.messages.isSessionRunning(session.id, deviceId));
+        if (!this.isCurrentPageLifecycle(lifecycle)) return;
+        if (outcome !== 'sent') {
+          const key = outcome === 'verify' ? 'restoredVerifyFailed' : outcome === 'refused' ? 'restoredSendFailed'
+            : outcome === 'stale' ? 'restoredStale' : 'deliveryUnconfirmed';
+          uiToast(this.getUIContext(), this.v12String('v171_' + key));
+        }
+        if (outcome === 'sent' || outcome === 'stale') this.closeAskFollowUp(item.key);
+        return;
+      }
+      sent = await AppServices.instance.inputQueue.enqueueText(deviceId, session, text, [], replyId);
     } finally {
       if (this.askFollowUpBusyKey === item.key) this.askFollowUpBusyKey = '';
     }
@@ -17479,6 +17709,7 @@ export struct TaskPageContent {
       .width('100%')
       .constraintSize({ minHeight: 32 })
       .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+      .id(this.disclosureId(item.key))
       .clickEffect(UI_LIST_CLICK_EFFECT)
       .onClick(() => {
         this.toggleThinkingBlock(item.key);
@@ -17737,6 +17968,7 @@ export struct TaskPageContent {
       .width('100%')
       .constraintSize({ minHeight: 28 })
       .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+      .id(this.disclosureId(this.toolActionKey(t, action)))
       .clickEffect(this.toolHasDetails(t, action) ? UI_LIST_CLICK_EFFECT : undefined)
       .onClick(() => {
         if (this.toolHasDetails(t, action)) {

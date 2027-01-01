@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "削除"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "自動承認があなたの判断を求めています：{{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "関連画像を見る"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "元の位置へ移動"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "再起動前の質問 · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "{{time}} に質問"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "この質問は処理済みか、利用できなくなりました"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "この質問を今は確認できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "回答を送信できませんでした。もう一度お試しください。"
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "再起動前の質問を表示"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "再起動前の質問を隠す"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "今後通知しない"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "タスクにメッセージは送信されず、カードはチャット履歴に残ります"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "再起動前の質問です。送信後、まだ有効かはタスクが判断します。"
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "前へ"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "次へ"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "この質問を今は読み込めません"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "再試行"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "{{count}} ファイルを変更"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "正確に取得できた変更のみ表示しています"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "バックグラウンドの連携を {{count}} 件処理しました"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "バックグラウンドの連携を {{count}} 件処理しました"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "移動先のメッセージが見つかりませんでした。"
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "今はメッセージの位置を特定できません。もう一度お試しください。"
     }
   ]
 }

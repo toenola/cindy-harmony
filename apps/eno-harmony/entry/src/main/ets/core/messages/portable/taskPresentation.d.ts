@@ -5,6 +5,7 @@ export interface ChatReconnectBackoff { nextDelay(end: ChatConnectionEnd): numbe
 export function createChatReconnectBackoff(options: ChatBackoffOptions): ChatReconnectBackoff;
 export function sharedPermissionRiskSummary(request: Record<string,Object>): string;
 export interface PermissionEvidence {
+  reason: string;
   title: string;
   scope: string;
   code: string;
@@ -21,3 +22,44 @@ export function versionNotice(devices: DeviceVersion[], host: string, supplier: 
 export function windowNotice(message: string, current: string, pending: string, devices: DeviceVersion[], host: string, supplier: string, text: string, template: string): string;
 export function toolLoopText(details: Object | undefined, label: (key:string)=>string): string;
 export function outboxFailureText(message: string, label: (key:string)=>string): string;
+export interface TurnSummary {
+  id: string;
+  anchorClientId: string;
+  fileCount: number;
+  additions: number;
+  deletions: number;
+  paths: string[];
+  fileNames: string[];
+  partial: boolean;
+}
+export interface QuestionTarget {
+  clientId: string;
+  kind: string;
+  resolveAroundAnchor?: boolean;
+}
+export interface QuestionSourceOptions {
+  persistId?: string;
+  requestId: string;
+  messageClientId?: string;
+  questions: Record<string,Object>[];
+  hasUnloadedOlderHistory?: boolean;
+}
+export interface QuestionResolveOptions {
+  anchorClientId: string;
+  requestId: string;
+  questions: Record<string,Object>[];
+  sessionId: string;
+  sideChatBoundary?: number;
+  clearedAtMs: number | null;
+  around: (sessionId: string, clientId: string, options: QuestionRadius) => Promise<Object[] | null>;
+  isCurrent: () => boolean;
+}
+export interface QuestionRadius { radius: number; }
+export function askSource(rows: Object[], anchor: QuestionSourceOptions, pending: boolean): QuestionTarget | null;
+export function resolveMobileAskQuestionSourceTarget(options: QuestionResolveOptions): Promise<string | null>;
+export function isRestoredQuestionAlreadyAnswered(error: Object): boolean;
+export function formatAsyncQuestionReplyDisplay(questions: Record<string,Object>[], answers: Record<string,string>): string;
+export function turnHistory(data: Object | undefined, sessionId: string): TurnSummary[];
+export function turnSummary(data: Object | undefined, sessionId: string): TurnSummary | null;
+export function projectTaskTurns(items: Object[], summaries: TurnSummary[], companion: boolean, opened: string[], targets: string[], unreadAt: number, shown: string[]): Object[];
+export function disclosureFollows(expanding: boolean, remaining: number, height: number, viewport: number): boolean;

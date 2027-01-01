@@ -271,6 +271,102 @@
     {
       "name": "v171_deliveryDelete",
       "value": "刪除"
+    },
+    {
+      "name": "v171_autoReviewReason",
+      "value": "自動審批需要你決定：{{reason}}"
+    },
+    {
+      "name": "v171_jumpToSourceImages",
+      "value": "查看對應圖片"
+    },
+    {
+      "name": "v171_jumpToSourceContext",
+      "value": "定位原位置"
+    },
+    {
+      "name": "v171_restoredTitle",
+      "value": "重新啟動前的問題 · {{count}}"
+    },
+    {
+      "name": "v171_restoredAskedAt",
+      "value": "提問於 {{time}}"
+    },
+    {
+      "name": "v171_restoredStale",
+      "value": "這個問題已處理或已失效"
+    },
+    {
+      "name": "v171_restoredVerifyFailed",
+      "value": "暫時沒核對成功，請重試"
+    },
+    {
+      "name": "v171_restoredSendFailed",
+      "value": "補答沒有發出去，請重試"
+    },
+    {
+      "name": "v171_restoredExpand",
+      "value": "展開重新啟動前的問題"
+    },
+    {
+      "name": "v171_restoredCollapse",
+      "value": "收合重新啟動前的問題"
+    },
+    {
+      "name": "v171_restoredDismiss",
+      "value": "不再提醒"
+    },
+    {
+      "name": "v171_restoredDismissHint",
+      "value": "不會傳訊息給任務，卡片仍保留在對話記錄中"
+    },
+    {
+      "name": "v171_restoredFollowUpDisclaimer",
+      "value": "重新啟動前的問題，送出後由任務判斷是否仍適用。"
+    },
+    {
+      "name": "v171_restoredPage",
+      "value": "{{index}}/{{total}}"
+    },
+    {
+      "name": "v171_restoredPrevious",
+      "value": "上一張"
+    },
+    {
+      "name": "v171_restoredNext",
+      "value": "下一張"
+    },
+    {
+      "name": "v171_restoredLoadFailed",
+      "value": "暫時讀不到這個問題"
+    },
+    {
+      "name": "v171_restoredRetry",
+      "value": "重試"
+    },
+    {
+      "name": "v171_changesTitle",
+      "value": "已更改 {{count}} 個檔案"
+    },
+    {
+      "name": "v171_changesPartial",
+      "value": "僅記錄了可精確捕獲的部分變更"
+    },
+    {
+      "name": "v171_silentOne",
+      "value": "已處理 {{count}} 輪背景協作"
+    },
+    {
+      "name": "v171_silentOther",
+      "value": "已處理 {{count}} 輪背景協作"
+    },
+    {
+      "name": "v171_locateMessageNotFound",
+      "value": "未找到要定位的訊息。"
+    },
+    {
+      "name": "v171_locateMessageTimedOut",
+      "value": "暫時定位不到，請重試。"
     }
   ]
 }

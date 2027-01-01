@@ -107,6 +107,7 @@ export interface InboxActivityTimes {
   createdAt: string | null
   updatedAt: string
 }
+export function pendingSessionInterruptionKind(session: Object): string | null;
 export function getSessionInboxActivityAt(session: InboxActivityTimes): string
 export interface StartingBaseline {
   completionToken?: string

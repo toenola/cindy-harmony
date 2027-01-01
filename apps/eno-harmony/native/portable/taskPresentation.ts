@@ -2,7 +2,7 @@ export { projectionContainsInput } from '../../../../packages/device-link/src/in
 export { createChatReconnectBackoff } from '../../../../packages/maker-shared/src/chatReconnect';
 import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
 import { formatCommandArguments, normalizeDisplayCommand } from '../../../../packages/maker-shared/src/commandDisplay';
-import { permissionRiskSummary, permissionInput, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
+import { permissionAutoReviewReason, permissionAutoReviewUnavailable, permissionRiskSummary, permissionInput, permissionTitle, permissionToolName, describePermissionAction, permissionActionShownWhole, permissionPreviewText,
   sessionScopedPermissionSuggestions } from '../../../../packages/maker-shared/src/interaction';
 import { describeSessionPermissionScope } from '../../../../packages/maker-shared/src/permissionSuggestionScope';
 import { mobileProviderLimitFromMessage, isMobileOverloadError, isMobileNetworkError } from '../../../mobile/src/session/chatErrorExplain';
@@ -78,14 +78,16 @@ export function permissionEvidence(request:Record<string,unknown>, always:boolea
       .replace(/\{\{(\w+)\}\}/g, (_, name) => String(values?.[name] ?? '')),
   };
   const title = permissionTitle(request, localizer);
+  const review = !permissionAutoReviewUnavailable(request) && permissionAutoReviewReason(request);
+  const reason = review ? text('autoReviewReason',review) : '';
   const input = request.input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return {title,scope,code:typeof input === 'string' ? input : input == null ? '' : JSON.stringify(input,null,2),details:''};
+    return {title,scope,reason,code:typeof input === 'string' ? input : input == null ? '' : JSON.stringify(input,null,2),details:''};
   }
   const fields = input as Record<string,unknown>;
   const action = describePermissionAction(permissionToolName(request),fields);
   const raw = JSON.stringify(fields,null,2);
-  if (action.kind === 'tool') return {title,scope,code:raw,details:''};
+  if (action.kind === 'tool') return {title,scope,reason,code:raw,details:''};
   const code = permissionPreviewText(action,{
     maxLength:permissionActionShownWhole(action) ? Infinity : 20000,
     listAllFiles:true,
@@ -96,10 +98,10 @@ export function permissionEvidence(request:Record<string,unknown>, always:boolea
     const extra = Object.entries(fields).filter(([key,value]) => value !== null && !['changes','file_path','path','notebook_path'].includes(key));
     const metadata = action.patch ? [] : extra.map(([key,value]) => key + ': ' + JSON.stringify(value,null,2));
     const details = [full,...metadata].join('\n\n');
-    return {title,scope,code,details:details === code ? '' : details};
+    return {title,scope,reason,code,details:details === code ? '' : details};
   }
   const single = Object.keys(fields).length === 1 && [fields.command,fields.file_path,fields.path].includes(code);
-  return {title,scope,code,details:single ? '' : raw};
+  return {title,scope,reason,code,details:single ? '' : raw};
 }
 
 export function modelGroupText(message:string, label:Label) {
@@ -174,4 +176,113 @@ export function windowNotice(message:string,current:string,pending:string,device
 export function outboxFailureText(message:string,label:Label) {
   if (/^(?:background|invoke(?: [^\s]+)? timeout(?: after \d+ms)?|wait online timeout|INVOKE_TIMEOUT)$/.test(message)) return label('v171_transient');
   return message;
+}
+
+import { normalizeAskQuestions } from '../../../../packages/maker-shared/src/interaction';
+import { findHistoryMobileAskSourceTarget, findPendingMobileAskSourceTarget, toMobileAskQuestionContextMessages } from '../../../mobile/src/session/askUserContextMessages';
+import { parseMobileTurnChanges, insertMobileTurnChanges } from '../../../mobile/src/session/mobileTurnChanges';
+import { isHiddenTurnBoundary } from '../../../mobile/src/session/messageRenderModel';
+export { resolveMobileAskQuestionSourceTarget } from '../../../mobile/src/session/mobileQuestionJump';
+export { isRestoredQuestionAlreadyAnswered, formatAsyncQuestionReplyDisplay } from '../../../../packages/maker-shared/src/interaction';
+
+const askContexts=new WeakMap<object,ReturnType<typeof toMobileAskQuestionContextMessages>>();
+
+export function askSource(rows,anchor,pending){
+  let messages=askContexts.get(rows);
+  if(!messages){
+    messages=toMobileAskQuestionContextMessages(rows);
+    askContexts.set(rows,messages);
+  }
+  const options={...anchor,questions:normalizeAskQuestions(anchor.questions)};
+  return pending ? findPendingMobileAskSourceTarget(messages,options) : findHistoryMobileAskSourceTarget(messages,options);
+}
+
+export function turnSummary(raw,sessionId:string){
+  const parsed=parseMobileTurnChanges(raw,sessionId);
+  if(!parsed)return null;
+  const paths=raw.files.slice(0, Math.min(parsed.fileCount,50)).map(file=>file?.path).filter(path=>{
+    const name=typeof path==='string' && path.split(/[\\/]/).at(-1);
+    return name && name!=='.' && name!=='..';
+  });
+  return {...parsed,paths};
+}
+
+export function disclosureFollows(expanding:boolean,remaining:number,height:number,viewport:number){
+  return expanding ? height<=viewport : remaining<24;
+}
+
+import { startedTaskFromTool } from '../../../mobile/src/session/companionStartedTasks';
+import { projectCompanionSilentTurns } from '../../../mobile/src/session/companionSilentTurns';
+import { decodeGzipBase64TextBounded } from '../../../mobile/src/utils/gzipBase64';
+
+export function turnHistory(data, sessionId:string){
+  if(!data?.ok)return [];
+  const rows=typeof data.resultGz==='string'?JSON.parse(decodeGzipBase64TextBounded(data.resultGz,16*1024*1024)):data.result;
+  return Array.isArray(rows)?rows.map(row=>turnSummary(row,sessionId)).filter(Boolean):[];
+}
+
+function mobileItem(item){
+  const {type,key}=item;
+  if(type==='message' && item.message){
+    const source=item.message;
+    const meta=source.agentMeta??{};
+    return {type,key,item,message:{source,kind:source.role,body:item.body,files:item.files,media:item.images,
+      isSyntheticTrigger:source.isSyntheticTrigger,isStreaming:source.isStreaming,systemCardType:source.systemCardType,
+      turnCompleted:source.turnCompleted,failedSamplingAttempt:source.failedSamplingAttempt,rawError:item.rawError||item.errorGuidance,
+      explicitDelivery:meta.explicitDelivery,sourceGroup:meta.sourceGroup,modelMismatch:meta.modelMismatch,
+      authorization:meta.botAuthorization?.snapshot,hasOpenQuestion:item.hasOpenQuestion,
+      errorReason:item.errorReason||meta.errorReason,actionRequired:item.actionRequired||meta.actionRequired,
+      cardIds:item.cardIds||meta.cardIds,turnEndCardIds:item.turnEndCardIds||meta.turnEndCardIds,
+      orcaCard:item.orcaCard,askUserCard:item.askHistoryCard,voiceCall:source.voiceCall,botStartedTasks:item.orcaDispatch?.map(task=>({...task,created:!task.workerRef})),
+      hookSource:source.agentMeta?.hookSource,sourcePlugin:source.agentMeta?.sourcePlugin}};
+  }
+  if(type==='agent_task')return {type,key,item,update:item.update,toolCall:item.tool?{
+    source:{content:{toolName:item.tool.toolName,input:item.tool.inputRaw}},secondaryBody:item.tool.resultText,
+    agentTaskStatus:item.tool.agentTaskStatus}:undefined};
+  if(type==='work_group'){
+    const children=item.children.map(mobileItem);
+    const tasks=children.flatMap(row=>row.tasks??[]);
+    return {type,key,item,tasks,teammateJournal:!tasks.some(task=>task.created),children,
+      isStreaming:item.isStreaming,hasRunningTools:item.hasRunningTools};
+  }
+  if(type==='tool_group')return {type,key,item,
+    tasks:item.tools.map(tool=>startedTaskFromTool(tool.toolName,tool.inputRaw,tool.resultText)).filter(Boolean),
+    tools:item.tools.map(tool=>({source:{content:{toolName:tool.toolName,input:tool.inputRaw}},
+    secondaryBody:tool.resultText,toolResultIsError:tool.hasError}))};
+  return {type,key,item};
+}
+
+export function projectTaskTurns(items,summaries,companion,opened,targets,unreadAt=-1,shown=[]){
+  if(!summaries.length && !companion)return items;
+  const source=items.map(mobileItem);
+  const starts=new Set();
+  if(companion){
+    let hidden=false;
+    for(const row of source){
+      if(isHiddenTurnBoundary(row)){hidden=true;continue;}
+      if(hidden||row.item.startsHiddenTurn)starts.add(row.key);
+      hidden=false;
+    }
+  }
+  const mapped=insertMobileTurnChanges(source,summaries);
+  const focused=new Set(targets);
+  const expanded=new Set(opened);
+  const reveal=child=>focused.has(child.message?.clientId)||focused.has(child.message?.id)
+    || unreadAt>=0 && child.message?.role==='assistant' && Date.parse(child.message.createdAt)>unreadAt
+    || child.children?.some(reveal);
+  const keep=new Set(shown);
+  const projection=companion?projectCompanionSilentTurns(mapped,{keepOpen:id=>keep.has(id)},starts):null;
+  if(projection)for(const id of projection.shownTurnIds)if(!keep.has(id)){keep.add(id);shown.push(id);}
+  const projected=projection?.items??mapped;
+  const result=[];
+  for(const row of projected){
+    if(row.type!=='silent_turns'){result.push(row.item??row);continue;}
+    const children=row.turns.flatMap(turn=>turn.items.map(child=>child.item));
+    const turnIds=row.turns.map(turn=>turn.turnId);
+    const open=turnIds.some(id=>expanded.has(id))||children.some(reveal);
+    const taskIds=row.turns.flatMap(turn=>turn.items.flatMap(child=>(child.tasks??[]).map(task=>task.sessionId)));
+    result.push({key:row.key,type:row.type,preview:row.preview,count:turnIds.length,turnIds,children,open,taskIds});
+    if(open)for(const child of children)result.push(child);
+  }
+  return result;
 }

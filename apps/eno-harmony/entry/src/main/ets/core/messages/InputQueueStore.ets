@@ -1,7 +1,7 @@
 import { taskReadFailure } from '../tasks/TaskReadState';
 import { CompanionTopic } from '../tasks/CompanionTopic';
 import { applyInputLanguage } from './InputLanguage';
-import { projectionContainsInput, queuedModelUnavailable } from './portable/taskPresentation';
+import { isRestoredQuestionAlreadyAnswered, projectionContainsInput, queuedModelUnavailable } from './portable/taskPresentation';
 import { requiresAgentErrorConfigurationChange } from './SessionTailPresentation';
 import { taskMoveReadOnly } from '../tasks/TaskModels';
 import { invokePhysicalPeerId } from '../device-link/InvokeScheduler';
@@ -131,6 +131,8 @@ export class PendingInputDeleteIntent {
 }
 
 export class InputProjectionState {
+  restoredQuestionClientIds?: string[];
+  restoredQuestionBatch: string = '';
   unsentInputs: UnsentInput[] = [];
   sessionId: string = '';
   legacyMisses: Set<string> = new Set();
@@ -441,6 +443,10 @@ export function parseInputProjection(
     return state;
   }
   const raw = value as Record<string, Object>;
+  if (Array.isArray(raw['restoredQuestionClientIds'])) {
+    state.restoredQuestionClientIds = readStringArray(raw['restoredQuestionClientIds']).slice(0, 50);
+    state.restoredQuestionBatch = readStr(raw, 'restoredQuestionBatch');
+  }
   state.heldByHost = isInputHeldByHost(raw);
   const boundary = raw['clearBoundaryMs'];
   if (boundary === null || (typeof boundary === 'number' && Number.isFinite(boundary) && boundary >= 0)) {
@@ -1474,6 +1480,13 @@ export class InputQueueStore {
     next.pendingQueue = next.pendingQueue.filter((item: QueuedInputItem): boolean => !retained.has(item.clientId));
     this.applyInputDeliveryReceipts(sessionId, next, ownerDeviceId);
     const previous = this.projections.get(sessionId);
+    if (next.restoredQuestionClientIds === undefined) {
+      next.restoredQuestionClientIds = previous?.restoredQuestionClientIds;
+      next.restoredQuestionBatch = previous?.restoredQuestionBatch ?? '';
+    } else {
+      next.restoredQuestionClientIds = next.restoredQuestionClientIds.filter((id: string): boolean =>
+        !this.handledRestored(ownerDeviceId, sessionId, id));
+    }
     const known = previous?.clearBoundaryMs;
     if (next.clearBoundaryMs === undefined) next.clearBoundaryMs = known;
     else if (typeof known === 'number') next.clearBoundaryMs = Math.max(known, next.clearBoundaryMs ?? 0);
@@ -1986,6 +1999,8 @@ export class InputQueueStore {
     this.readRetries.clear();
     this.projections.clear();
     this.hostQueues.clear();
+    this.restoredHandled.clear();
+    this.restoredSubmitting.clear();
     this.settlingBySession.clear();
     this.settlingAnchors.clear();
     this.settlingExpiryTimers.forEach((timer: number) => clearTimeout(timer));
@@ -2025,6 +2040,105 @@ export class InputQueueStore {
     this.remoteEvidenceEpochs.clear();
     this.remoteEvidenceEpochFloor = ++this.nextRemoteEvidenceEpoch;
     this.notify();
+  }
+
+  private restoredHandled: Set<string> = new Set();
+  private restoredSubmitting: Set<string> = new Set();
+
+  handledRestored(device: string, sessionId: string, id: string): boolean {
+    return this.restoredHandled.has(inputQueueScopeKey(device, sessionId) + ':' + id);
+  }
+
+  finishRestored(device: string, sessionId: string, id: string): void {
+    const projection = this.getProjection(sessionId, device);
+    this.restoredHandled.add(inputQueueScopeKey(device, sessionId) + ':' + id);
+    if (!projection.restoredQuestionClientIds?.includes(id)) return;
+    projection.restoredQuestionClientIds = projection.restoredQuestionClientIds.filter((key: string): boolean => key !== id);
+    this.notify();
+  }
+
+  async dismissRestored(device: string, sessionId: string, batch: string): Promise<boolean> {
+    const generation = this.usageLimitScopeGeneration;
+    if (!batch || this.getProjection(sessionId, device).restoredQuestionBatch !== batch) return false;
+    const result = await this.invoke(device, 'agent-island:completion-action', [sessionId, 'dismiss-restored-questions', batch]);
+    if (!result || generation !== this.usageLimitScopeGeneration) return false;
+    const projection = this.getProjection(sessionId, device);
+    if (projection.restoredQuestionBatch === batch) {
+      for (const id of projection.restoredQuestionClientIds ?? []) this.finishRestored(device, sessionId, id);
+    }
+    return true;
+  }
+
+  async answerRestored(device: string, session: RemoteSession, id: string, replyId: string, display: string,
+    text: string, running: boolean): Promise<string> {
+    const sessionId = session.id;
+    const key = inputQueueScopeKey(device, sessionId) + ':' + id;
+    const generation = this.usageLimitScopeGeneration;
+    const active = (): boolean => generation === this.usageLimitScopeGeneration
+      && this.getProjection(sessionId, device).restoredQuestionClientIds?.includes(id) === true;
+    if (!active() || this.restoredSubmitting.has(key)) return 'stale';
+    this.restoredSubmitting.add(key);
+    let sending = false;
+    try {
+      const epoch = this.captureAuthorityEpoch(sessionId);
+      const result = await this.invoke(device, 'maker:input:get-projection', this.inputProjectionQueryArgs(device, sessionId));
+      if (!active()) return 'stale';
+      const fresh = parseInputProjection(result, sessionId);
+      if (fresh.sessionId !== sessionId || !this.applyProjectionIfCurrent(sessionId, fresh, epoch, device)) return 'verify';
+      if (!fresh.restoredQuestionClientIds?.includes(id) || !Array.isArray(recordOrEmpty(result)['restoredQuestionClientIds'])) {
+        this.finishRestored(device, sessionId, id);
+        this.notify();
+        return 'stale';
+      }
+      const document = new SerializedComposerDocument();
+      document.text = display;
+      const item = this.buildQueuedMessage(session, document, [], [], replyId, false);
+      item.raw['text'] = text;
+      const check = (): void => {
+        if (!active()) throw new DlError('CANCELLED', 'Question no longer active', false);
+      };
+      const options: Record<string, Object> = { 'restoredQuestion': true };
+      sending = true;
+      let steered = false;
+      if (running && !fresh.queuePaused) {
+        options['touchUserSend'] = true;
+        const reply = await this.invoke(device, 'maker:input:steer', [sessionId, item.raw, options], check);
+        if (typeof reply !== 'boolean') throw new Error('UNCONFIRMED');
+        steered = reply;
+      }
+      if (!steered) {
+        if (!active()) return 'stale';
+        const enqueue: Record<string, Object> = { 'restoredQuestion': true, 'sendAtMs': Date.now() };
+        const expected = this.captureAuthorityEpoch(sessionId);
+        const value = await this.invoke(device, 'maker:input:enqueue', [sessionId, item.raw, enqueue], check);
+        if (generation !== this.usageLimitScopeGeneration) return 'stale';
+        const projection = parseInputProjection(value, sessionId);
+        const applied = this.applyProjectionIfCurrent(sessionId, projection, expected, device);
+        if (applied && fresh.queuePaused && projection.queuePaused && !isExecutionPaused(projection)) {
+          const resume = new InputQueueResumeOptions();
+          resume.resumeExecution = false;
+          const before = this.captureAuthorityEpoch(sessionId);
+          const resumed = await this.invoke(device, 'maker:input:resume', [sessionId, resume]).catch(() => undefined);
+          if (resumed && generation === this.usageLimitScopeGeneration) this.applyProjectionResultIfCurrent(sessionId, resumed, before, '', device);
+        }
+      }
+      if (generation === this.usageLimitScopeGeneration) {
+        this.finishRestored(device, sessionId, id);
+        this.notify();
+      }
+      return 'sent';
+    } catch (error) {
+      if (!active()) return 'stale';
+      if (!sending) return 'verify';
+      if (isRestoredQuestionAlreadyAnswered(error)) {
+        this.finishRestored(device, sessionId, id);
+        return 'stale';
+      }
+      if (/^(?:\[IPC_ERROR\] )?\[(PRECONDITION_FAILED|PERMISSION_DENIED|ACCESS_REVOKED|INVALID_PARAMS|BAD_REQUEST|NOT_FOUND|CHANNEL_NOT_ALLOWED|VERSION_MISMATCH|PAYLOAD_TOO_LARGE|RATE_LIMITED|AUTH_EXPIRED|REMOTE_DISABLED)\]/.test(safeErrorMessage(error))) return 'refused';
+      return isSafeUnsentDlError(error) ? 'refused' : 'unconfirmed';
+    } finally {
+      if (generation === this.usageLimitScopeGeneration) this.restoredSubmitting.delete(key);
+    }
   }
 
   async enqueueText(
