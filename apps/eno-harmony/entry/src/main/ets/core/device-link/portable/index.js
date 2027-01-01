@@ -13731,7 +13731,11 @@ async function connect(configText, host) {
           deviceId,
           recipient.certificate.transportKey,
           bytes.length,
-          async (offset, length) => bytes.subarray(offset, offset + length),
+          async (offset, length) => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            check2();
+            return bytes.subarray(offset, offset + length);
+          },
           { assertCurrent: check2, onProgress }
         );
         check2();

@@ -193,7 +193,11 @@ export async function connect(configText, host) {
         const recipient=directory.find(item=>item.certificate.deviceId===deviceId);
         if(!recipient)throw new Error('AGENT_NET_MEDIA_PEER_UNAVAILABLE');
         const result=await uploadNativeMedia(client,engine,deviceId,recipient.certificate.transportKey,bytes.length,
-          async(offset,length)=>bytes.subarray(offset,offset+length),{assertCurrent:check,onProgress});
+          async(offset,length)=>{
+            await new Promise(resolve=>setTimeout(resolve,0));
+            check();
+            return bytes.subarray(offset,offset+length);
+          },{assertCurrent:check,onProgress});
         check();
         if (result.sha256 !== sha256) throw new Error('INVALID_MEDIA_HASH');
         return buildAgentNetMediaKey({slot:config.relayId,networkId:config.certificate.networkId,id:result.id,headerSha256:result.headerSha256,contentType});

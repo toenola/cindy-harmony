@@ -85,7 +85,11 @@ export class SharedTaskMedia implements SharedTaskMediaPorts {
       if (target.transport === 'agent-net') {
         const backend = guest.agentNetMedia; if (!backend) throw new SharedTaskFault('unsupported');
         const uploaded = recordOrEmpty(JSON.parse(await backend.upload(data.byteLength, type,
-          async (offset: number, length: number): Promise<string> => { this.guest(target, scope); return base64Url(new Uint8Array(data, offset, length)); })) as Object);
+          async (offset: number, length: number): Promise<string> => {
+            await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+            this.guest(target, scope);
+            return base64Url(new Uint8Array(data, offset, length));
+          })) as Object);
         this.guest(target, scope); key = readStr(uploaded, 'key');
         if (readStr(uploaded, 'sha256') !== sha || readNum(uploaded, 'size', -1) !== data.byteLength) throw new SharedTaskFault('SHARED_TASK_ATTACHMENT_CHANGED');
       } else {

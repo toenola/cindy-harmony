@@ -279,14 +279,20 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
           const responseHeaders: Record<string, string> = {};
           const original = result.header as Record<string, Object>;
           Object.keys(original).forEach((key: string) => { responseHeaders[key] = String(original[key]); });
-          const bytes = result.result instanceof ArrayBuffer
-            ? result.result : new util.TextEncoder().encodeInto(String(result.result)).buffer as ArrayBuffer;
+          let bytes: ArrayBuffer;
+          if (result.result instanceof ArrayBuffer) {
+            bytes = result.result;
+          } else {
+            const text = new util.TextEncoder().encodeInto(String(result.result));
+            bytes = text.buffer.slice(text.byteOffset, text.byteOffset + text.byteLength) as ArrayBuffer;
+          }
           resolve({ status: result.responseCode, headers: responseHeaders, body: bytes });
         } catch (_error) { reject(new Error('AGENT_NET_ROUTE_CHANGED')); }
       });
     });
   }
   async mediaBase64(bytes: Uint8Array): Promise<string> {
+    if (bytes.length === 0) return '';
     const text = await new util.Base64Helper().encodeToString(bytes);
     return text.slice(0, Math.ceil(bytes.length * 4 / 3));
   }
