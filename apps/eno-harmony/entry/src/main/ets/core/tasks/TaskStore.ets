@@ -888,6 +888,7 @@ export class TaskStore {
   async loadSession(deviceId: string, sessionId: string, expectedSource: string = '', onMissing?: () => void): Promise<RemoteSession | undefined> {
     const client = this.client;
     if (!client || sessionId.length === 0) return undefined;
+    const permissionAtStart = expectedSource === 'bot' ? this.botSessionDetails.get(deviceId)?.get(sessionId)?.permissionMode : undefined;
     const owner = this.accountOwner();
     const stateGeneration = this.stateGeneration;
     const revision = this.sessionLoadRevisions.get(deviceId) ?? 0;
@@ -917,6 +918,10 @@ export class TaskStore {
       if (expectedSource && session.source !== expectedSource) return undefined;
       session.title = this.pendingTitles.get(deviceId)?.get(sessionId) ?? session.title;
       if (session.source === 'bot') {
+        const current = this.botSessionDetails.get(deviceId)?.get(sessionId);
+        if (permissionAtStart !== undefined && current && current.permissionMode !== permissionAtStart) {
+          session.permissionMode = current.permissionMode;
+        }
         this.rememberBotSession(deviceId, session);
       } else {
         this.upsertSession(deviceId, session);

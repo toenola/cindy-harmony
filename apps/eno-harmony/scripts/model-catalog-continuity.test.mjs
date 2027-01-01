@@ -215,21 +215,28 @@ test('pushed share invalidations coalesce and refresh only the foreground sessio
   assert.equal(reads, 1)
 })
 
-for(const mode of ['roster','cached','leave','offline','failed'])test('companion controls use verified session metadata: '+mode,async()=>{
+for(const mode of ['roster','cached','leave','offline','failed','race','reconnect','provider','permission'])test('companion controls use verified session metadata: '+mode,async()=>{
  const {app,page:p,display}=setup()
  const full={id:'s',source:'bot',agentKind:'claude-code',model:'m',permissionMode:'bypassPermissions'}
- let row=mode==='cached'?full:{id:'s',source:'bot',agentKind:'',permissionMode:''}
+ let revision=0,link='link'
+ const cached=['cached','reconnect','provider','permission'].includes(mode)
+ let row=cached?{...full,permissionMode:'ask',model:'old',providerId:mode==='provider'?'old':''}:{id:'s',source:'bot',agentKind:'',permissionMode:''}
  let linked=mode!=='offline'
  const pending=Promise.withResolvers(),reads=[],kinds=[]
- Object.assign(app,{client:{connectionIdentity:()=>'link'},isSharedTaskPeer:()=>false,hasDeviceLink:()=>linked,
+ Object.assign(app,{client:{connectionIdentity:()=>link},isSharedTaskPeer:()=>false,hasDeviceLink:()=>linked,
   inputQueue:{activateSession(){},refreshThenPumpConnection(){}},goals:{refresh(){}},interactions:{activateSession(){},refreshPending(){}},
-  tasks:{completedSessionLoad:()=>0,async loadSession(...args){reads.push(args);await pending.promise;if(mode==='failed')return;return row=full}}})
+  tasks:{completedSessionLoad:()=>revision,async loadSession(...args){
+   reads.push(args)
+   await pending.promise
+   if(mode==='failed'||(mode==='race'&&reads.length===1)){revision++;return}
+   return row={...full,providerId:'',model:mode==='permission'?'old':'m'}
+  }}})
  Object.assign(p,{session:()=>row,sessionId:'s',paneActive:true,paneAccountEpoch:1,pageLifecycleGeneration:1,
   beginInitialLoad(){},loadTurnChanges(){},syncSessionTitle(){},isCurrentPageLifecycle:g=>p.pageLifecycleGeneration===g,
   agentKindForCapability:s=>s.agentKind,invokeContextRpc:async(_,args)=>{kinds.push(args[0]);return args[0]?{...display,supportsSessionAgentSwitch:true}:undefined}})
  p.startSessionSyncOnce()
  if(mode==='offline'){assert.deepEqual(reads,[]);linked=true}
- if(mode!=='cached'){
+ if(!cached){
   assert.deepEqual(kinds,[])
   assert.equal(p.effectivePermissionMode(),'')
   void p.loadMissingSession()
@@ -237,10 +244,16 @@ for(const mode of ['roster','cached','leave','offline','failed'])test('companion
  }
  pending.resolve()
  await new Promise(setImmediate)
+ p.retryMissingSession()
+ await new Promise(setImmediate)
+ revision++
+ p.retryMissingSession()
+ if(mode==='reconnect')link='new'
  await p.loadMissingSession()
- assert.equal(reads.length,mode==='cached'?0:1)
+ assert.equal(reads.length,['failed','race','reconnect'].includes(mode)?2:1)
  if(mode==='leave'||mode==='failed')return assert.deepEqual(kinds,[])
- assert.deepEqual(kinds,['claude-code'])
+ assert.deepEqual(kinds,mode==='provider'?['claude-code','claude-code']:['claude-code'])
+ assert.equal(row.model,mode==='permission'?'old':'m')
  assert.deepEqual([p.composerToolbarReady,p.effectivePermissionMode(),p.permissionOptions,p.modelOptions,p.sessionAgentSwitchSupported],
   [true,'bypassPermissions',['ask'],['m'],true])
 })

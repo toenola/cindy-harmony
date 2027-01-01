@@ -626,3 +626,24 @@ test('drawer keeps verified companion details and leaves the single metadata rea
  assert.equal(!!opened[0].permissionMode,false)
  assert.deepEqual(reads,[])
 })
+
+test('a late companion detail cannot undo the permission confirmed while the read was pending',async()=>{
+ const tasks=page('core/tasks/TaskStore',['loadSession','rememberBotSession','findSessionById','applyHomePatch','applySessionPatch'],{
+  DlInvokeOptions:class{},DlChannels:{SESSIONS_GET:'get'},unwrapInvokeResult:x=>x,parseSession:x=>x,
+  ...rosterScope,hilog:{debug(){}}})
+ const old={id:'s',source:'bot',permissionMode:'ask',model:'old'}
+ const pending=Promise.withResolvers()
+ Object.assign(tasks,{client:{invoke:()=>pending.promise},accountOwner:()=>1,devices:new Map(),sessionLoadRevisions:new Map(),
+  titleReadRevisions:new Map(),pendingTitles:new Map(),sessionsByDevice:new Map(),botSessionDetails:new Map(),
+  getSessions:()=>[],mergeSession:(before,patch)=>({...before,...patch}),notify(){}})
+ tasks.rememberBotSession('d',old)
+ const read=tasks.loadSession('d','s','bot')
+ const p=page('pages/TaskPage',['applyPermissionMode'],{AppServices:{instance:{tasks}}})
+ Object.assign(p,{deviceId:'d',session:()=>tasks.findSessionById('s','d'),isCurrentPageLifecycle:()=>true,
+  invokeContextRpc:async()=>{},closeContextSheet(){}})
+ await p.applyPermissionMode({id:'bypassPermissions'})
+ pending.resolve({...old,model:'new'})
+ await read
+ assert.equal(tasks.findSessionById('s','d').permissionMode,'bypassPermissions')
+ assert.equal(tasks.findSessionById('s','d').model,'new')
+})

@@ -2750,9 +2750,8 @@ export struct TaskPageContent {
     this.loadTurnChanges();
     void AppServices.instance.interactions.refreshPending(this.deviceId, this.sessionId);
     void AppServices.instance.goals.refresh(this.deviceId, this.sessionId);
-    if (!row || (row.source === 'bot' && (!row.agentKind || !row.permissionMode)
-      && !AppServices.instance.isSharedTaskPeer(this.deviceId))) void this.loadMissingSession();
-    else void this.loadComposerCapabilities();
+    if (row) void this.loadComposerCapabilities();
+    if (!row || row.source === 'bot') void this.loadMissingSession();
     if (this.paneResumePending) this.resumeResidentSession();
     else this.beginInitialLoad();
   }
@@ -2761,15 +2760,16 @@ export struct TaskPageContent {
     if (this.metadataRetryAfter < 0 || !this.paneActive || !this.sessionSyncStarted ||
       AppServices.instance.tasks.completedSessionLoad(this.deviceId) <= this.metadataRetryAfter) return;
     this.metadataRetryAfter = -1;
-    if (this.session()) void this.loadComposerCapabilities();
-    else void this.loadMissingSession(true);
+    const row = this.session();
+    if (!row || row.source === 'bot') void this.loadMissingSession(true);
+    else void this.loadComposerCapabilities();
   }
 
   private async loadMissingSession(retry: boolean = false): Promise<void> {
     const app = AppServices.instance;
     if (!this.paneActive || !this.sessionSyncStarted) return;
     const seed = this.session();
-    if (seed && (seed.source !== 'bot' || (seed.agentKind && seed.permissionMode))) return;
+    if (seed && seed.source !== 'bot') return;
     if (app.isSharedTaskPeer(this.deviceId)) {
       if (seed) return;
       void this.loadComposerCapabilities();
@@ -2777,24 +2777,23 @@ export struct TaskPageContent {
     }
     if (!app.hasDeviceLink(this.deviceId)) return;
     const lifecycle = this.pageLifecycleGeneration;
-    const scope = JSON.stringify([lifecycle, this.deviceId, this.sessionId, seed ? 'bot' : app.client.connectionIdentity(this.deviceId)]);
+    const scope = JSON.stringify([lifecycle, this.deviceId, this.sessionId, app.client.connectionIdentity(this.deviceId)]);
     if (this.metadataReadScope === scope) return;
     this.metadataReadScope = scope;
     this.metadataRetryAfter = -1;
     const revision = app.tasks.completedSessionLoad(this.deviceId);
     const row = await app.tasks.loadSession(this.deviceId, this.sessionId, seed ? 'bot' : '');
     if (!this.isCurrentPageLifecycle(lifecycle) || scope !== this.metadataReadScope) return;
-    if (seed && !row) return;
-    void this.loadComposerCapabilities();
+    if (!seed || (row && (seed.agentKind !== row.agentKind || seed.providerId !== row.providerId
+      || (!seed.permissionMode && row.permissionMode)))) void this.loadComposerCapabilities();
     if (row) {
+      if (seed && (seed.model !== row.model || seed.permissionMode !== row.permissionMode)) this.modelNamesRevision++;
       this.syncSessionTitle();
       this.syncComposerContextState();
-    } else {
+    } else if (!retry) {
       this.metadataReadScope = '';
-      if (!retry) {
-        this.metadataRetryAfter = revision;
-        this.retryMissingSession();
-      }
+      this.metadataRetryAfter = revision;
+      this.retryMissingSession();
     }
   }
 
@@ -4594,6 +4593,9 @@ export struct TaskPageContent {
     try {
       await this.invokeContextRpc('maker:set-permission-mode', [session.id, option.id]);
       if (!this.isCurrentPageLifecycle(lifecycleGeneration)) return;
+      if (session.source === 'bot' && this.session()?.permissionMode === session.permissionMode) {
+        AppServices.instance.tasks.applyHomePatch(this.deviceId, session.id, { 'permissionMode': option.id });
+      }
       this.permissionModeBeforePlan = option.id;
       this.closeContextSheet();
     } catch (e) {
