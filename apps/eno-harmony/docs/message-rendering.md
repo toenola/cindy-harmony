@@ -155,3 +155,9 @@ Rewind 和 Fork 属于改变任务上下文的动作，必须有确认、防重�
 富组件回答解析 `RichAnswer.ets` 对齐共享 `richAnswer.ts`，经 `MessageRender.ets.richParts` 投影，`RichAnswerView.ets` 原生呈现；本机控件值由 `RichInteractionMemory.ets` 管理，有意差异见 D-011。
 工具过程媒体和生图交付重试走 `ToolProcessMedia.ets`；历史摘要 / 详情走 `HistoryViewAdapter.ets`，读请求去重与独立重试走 `SnapshotReadPool.ets` / `RemoteReadRetries.ets`，连接代次来自 DlClient。
 修改这些路径同时检查历史和实时输入，不能只验证重新打开任务后的结果。
+
+## 待办
+
+主消息列表顶部固定保留一行，只有本地窗口还藏着消息或服务端还有更早的消息时才显示加载入口。分叉对话已读到创建时间以前时停止继续向服务端翻页，本地尚未显示的部分仍可展开。
+
+后续单独核对 `RenderItemDataSource.replace()` 的增删通知。未走历史前插分支时，在列表头部或中间插入、删除行，会按下标把后续行报成替换，并把数量差报在末尾。列表可能因此无法保持可见内容。验证时应区分稳定行标识与内容变化，并覆盖流式更新和行内展开状态。本次返回跳位的日志没有出现这些增删通知。

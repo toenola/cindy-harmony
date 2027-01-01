@@ -2339,7 +2339,6 @@ export struct TaskPageContent {
     this.listTouchActive = false;
     this.listTouchPulledDown = false;
     this.listTouchPushedUp = false;
-    this.hasOlderMessages = false;
     this.historyReviewIntent = false;
     this.initialHistoryAutofillRemaining = INITIAL_HISTORY_AUTOFILL_PAGES;
     this.historyLastAttemptCursor = '';
@@ -3127,11 +3126,12 @@ export struct TaskPageContent {
     if (session !== undefined && session.messageCount > 0) {
       AppServices.instance.messages.setMessageCount(this.sessionId, session.messageCount, this.deviceId);
     }
-    this.hasOlderMessages = AppServices.instance.messages.hasMore(this.sessionId, this.deviceId);
-    if (session !== undefined && (session.source === 'side-chat' || session.sideChatPromoted)) {
+    let more = AppServices.instance.messages.hasMore(this.sessionId, this.deviceId);
+    if (more && session !== undefined && (session.source === 'side-chat' || session.sideChatPromoted)) {
       const rows = AppServices.instance.messages.getMessages(this.sessionId, this.deviceId);
-      if (rows.some((row: RemoteMessage): boolean => Date.parse(row.createdAt) < Date.parse(session.createdAt))) this.hasOlderMessages = false;
+      if (rows.some((row: RemoteMessage): boolean => Date.parse(row.createdAt) < Date.parse(session.createdAt))) more = false;
     }
+    this.hasOlderMessages = this.readingPosition.hidden > 0 || more;
   }
 
   /** sessions:patched 回流计划模式后，保持 Sheet 与桌面端真相一致。 */
@@ -6362,7 +6362,6 @@ export struct TaskPageContent {
     this.listTouchActive = false;
     this.listTouchPulledDown = false;
     this.listTouchPushedUp = false;
-    this.hasOlderMessages = false;
     this.historyReviewIntent = false;
     this.initialHistoryAutofillRemaining = INITIAL_HISTORY_AUTOFILL_PAGES;
     this.historyLastAttemptCursor = '';
@@ -6411,7 +6410,6 @@ export struct TaskPageContent {
     if (this.questionReadingSection !== null && !this.questionReadingIsCurrent(this.questionReadingSection)) {
       this.closeQuestionReading();
     }
-    this.syncMessageCount();
     const previousItems = this.items;
     const previousTailToken = this.renderTailToken(this.items);
     const projection = AppServices.instance.inputQueue.getProjection(
@@ -6422,7 +6420,7 @@ export struct TaskPageContent {
     if (this.readingPosition.target) this.readingPosition.unrestricted = true;
     this.syncInitialHistoryState();
     const visible = this.readingPosition.visible(source, HISTORY_PAGE_LIMIT, this.sessionOpenResolved && !this.loadFailed);
-    if (this.readingPosition.hidden > 0) this.hasOlderMessages = true;
+    this.syncMessageCount();
     let messages = appendAutoResumePendingMessage(visible, projection.autoResumePending);
     const deliveredClientIds = new Set<string>();
     for (let i = 0; i < source.length; i++) {
@@ -6621,7 +6619,7 @@ export struct TaskPageContent {
 
   /** List 顶部的“加载更早消息”也是一个 ListItem，所有渲染项索引都要补这个偏移。 */
   private renderListIndex(renderIndex: number): number {
-    return renderIndex + (this.hasOlderMessages ? 1 : 0);
+    return renderIndex + 1;
   }
 
   private renderItemContainsClientId(item: RenderItem, clientId: string): boolean {
@@ -6763,7 +6761,7 @@ export struct TaskPageContent {
   /** 固定的尾部 sentinel 索引；必须覆盖消息后的状态卡、尾部卡和排队气泡。 */
   private bottomSentinelListIndex(): number {
     return messageListBottomIndex(
-      this.hasOlderMessages,
+      true,
       this.items.length,
       this.hasQueueStateBanner(),
       this.tailPresentation() !== null,
@@ -7805,7 +7803,7 @@ export struct TaskPageContent {
       this.readingPosition.anchor = '';
       return;
     }
-    const index = firstVisibleMessageRenderIndex(this.hasOlderMessages, this.visibleStartIndex, this.items.length);
+    const index = firstVisibleMessageRenderIndex(true, this.visibleStartIndex, this.items.length);
     const anchor = this.renderAnchorKey(this.items[index], this.items);
     if (!anchor) return;
     this.readingPosition.anchor = anchor;
@@ -7983,8 +7981,7 @@ export struct TaskPageContent {
     if (this.loadingOlder) {
       return;
     }
-    const hadOlderMessages = this.hasOlderMessages;
-    if (!hadOlderMessages) {
+    if (!this.hasOlderMessages) {
       return;
     }
     const msgs = AppServices.instance.messages.getMessages(this.sessionId, this.deviceId);
@@ -8019,7 +8016,7 @@ export struct TaskPageContent {
       // 网络等待期间用户仍可能滚动；必须在响应落地、刷新投影前采集此刻的阅读点，
       // 不能用发请求时的旧位置把用户拉回去。
       const previousVisibleRenderIndex = firstVisibleMessageRenderIndex(
-        hadOlderMessages,
+        true,
         this.visibleStartIndex,
         this.items.length,
       );
@@ -8040,8 +8037,7 @@ export struct TaskPageContent {
       this.itemsRefreshGeneration += 1;
       this.itemsRefreshScheduled = false;
       this.refreshItems();
-      const historyHeaderChanged = hadOlderMessages !== this.hasOlderMessages;
-      if (added > 0 || historyHeaderChanged) {
+      if (added > 0) {
         const stillFollowingLatest = keepFollowingLatest
           && !this.historyReviewIntent && this.followingLatest && !this.listTouchActive;
         if (stillFollowingLatest) {
@@ -10976,7 +10972,7 @@ export struct TaskPageContent {
         firstVisibleMessageRenderIndex(this.questionReadingHasOlder, this.questionReadingVisibleStart, this.questionReadingItems.length), false);
     }
     return currentQuestionClientId(this.visibleQuestionEntries(), this.items,
-      firstVisibleMessageRenderIndex(this.hasOlderMessages, this.visibleStartIndex, this.items.length),
+      firstVisibleMessageRenderIndex(true, this.visibleStartIndex, this.items.length),
       this.followingLatest);
   }
 
@@ -12421,7 +12417,7 @@ export struct TaskPageContent {
 
   private messageListTopGap(item: RenderItem): number {
     const index = this.items.findIndex((row: RenderItem): boolean => row.key === item.key);
-    if (index <= 0) return this.hasOlderMessages ? 16 : 0;
+    if (index <= 0) return 16;
     const previous = this.items[index - 1];
     return item.type === 'message' && (item as RenderMessageItem).kind === 'assistant'
       && previous.type === 'work_group' && !(previous as RenderWorkGroupItem).isStreaming
@@ -12593,8 +12589,8 @@ export struct TaskPageContent {
       .alignItems(HorizontalAlign.Center)
     } else {
       List({ scroller: this.listScroller, initialIndex: this.openingListIndex() }) {
-        if (this.hasOlderMessages) {
-          ListItem() {
+        ListItem() {
+          if (this.hasOlderMessages) {
             Row({ space: 6 }) {
               if (this.loadingOlder) {
                 LoadingProgress()
@@ -12619,11 +12615,11 @@ export struct TaskPageContent {
               }
             }
             .width('100%')
-            .height(32)
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
           }
         }
+        .height(32)
         LazyForEach(this.messageDataSource, (item: RenderItem) => {
           ListItem() {
             this.renderItem(item)
@@ -12647,15 +12643,15 @@ export struct TaskPageContent {
           ListItem() {
             this.queueStateBanner()
           }
-          .margin({ top: this.hasOlderMessages || this.items.length > 0 ? 16 : 0 })
+          .margin({ top: 16 })
         }
         if (this.tailPresentation() !== null) {
           ListItem() {
             this.sessionTailBanner()
           }
-          .margin({ top: this.hasOlderMessages || this.items.length > 0 || this.hasQueueStateBanner() ? 16 : 0 })
+          .margin({ top: 16 })
         }
-        ForEach(this.queueBubbles, (item: PendingQueueBubble, index: number) => {
+        ForEach(this.queueBubbles, (item: PendingQueueBubble) => {
           ListItem() {
             // ListItem 不是 Flex 容器，气泡自身的 alignSelf(End) 在这里不会稳定生效。
             // 待发送队列本质上仍是用户消息，显式用全宽行把它推到消息区右侧。
@@ -12666,8 +12662,7 @@ export struct TaskPageContent {
             .justifyContent(FlexAlign.End)
           }
           .width('100%')
-          .margin({ top: index > 0 || this.hasOlderMessages || this.items.length > 0
-            || this.hasQueueStateBanner() || this.tailPresentation() !== null ? 16 : 0 })
+          .margin({ top: 16 })
         }, (item: PendingQueueBubble) => pendingQueueBubbleRenderKey(item)
           + JSON.stringify(item.images.map((ref: RemoteImageRef): string => ref.url))
           + JSON.stringify(item.files.map((file: RemoteSerializedAttachment): string =>

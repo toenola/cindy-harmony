@@ -928,3 +928,71 @@ test('folded width anchor replaces estimated height with measured height once',(
  p.pendingReadingCorrection?.()
  assert.deepEqual(moves,[350,210])
 })
+
+function historyHeaderPage(){
+ const extractMethod=name=>source.match(new RegExp('^  private '+name+'\\([\\s\\S]*?^  }','m'))[0]
+ const pageMethods=['syncMessageCount','refreshItems','renderListIndex','bottomSentinelListIndex','messageListTopGap','currentReadingListIndex']
+   .map(extractMethod).join('\n')
+ const data=readFileSync(new URL('TaskMessageList.ets',dir),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'')
+ const bottom=scrollState.match(/export function messageListBottomIndex[\s\S]*?^}/m)[0].replace('export ','')
+ const rows=Array.from({length:90},(_,i)=>({id:String(i),clientId:'c'+i,role:'user',createdAt:'2025-01-01'}))
+ const session={source:'task',createdAt:'2025-01-02'}
+ const messages={more:false,hasMore:()=>messages.more,getMessages:()=>rows,getMessagesWithStreaming:()=>rows,
+   isSessionStreaming:()=>false,getTaskUpdates:()=>[],isMakerTurnRunning:()=>false}
+ const app={messages,inputQueue:{getProjection:()=>({pendingQueue:[]}),setDeliveredClientIds(){},mergeSettlingMessages:(_d,_s,m)=>m},
+   companionReplyTargetPreference:{enabled:false},isSharedTaskPeer:()=>false}
+ const deps={AppServices:{instance:app},HISTORY_PAGE_LIMIT:54,taskReadingTail,sideChatVisibleMessages:(_s,r)=>r,
+   appendAutoResumePendingMessage:r=>r,buildRenderItems:r=>r.map(message=>({key:message.id,type:'message',message})),withoutActiveErrorRow:r=>r}
+ const {Content,RenderItemDataSource}=Function(...Object.keys(deps),stripTypeScriptTypes(data+'\n'+bottom+'\nclass Content{'+pageMethods+'}')+
+   ';return {Content,RenderItemDataSource}')(...Object.values(deps))
+ const p=Object.assign(new Content(),{paneActive:true,questionReadingSection:null,sessionOpenResolved:true,items:[],
+   readingPosition:new RecentTaskReadingPositions().open('a','d','s',1,'lead'),session:()=>session,queueBubbles:[],
+   messageDataSource:new RenderItemDataSource(),taskTurns:{project:r=>r},subagentDetailKey:'',renderItemNodeKey:item=>item.key,
+   renderTailToken:()=>'',isTeammateConversation:()=>false,hasQueueStateBanner:()=>false,tailPresentation:()=>null})
+ for(const name of ['syncArchiveSelection','syncInitialHistoryState','syncAskFollowUpIndex','syncSafetyRetry','syncGenerationStatus',
+   'syncWorkClock','reconcileCollapsedTodoCards','updateReadingHeight','reconcileMessageEdit','reconcileShareSelection',
+   'backfillIncompleteTaskPlan','reconcileSearchSelection','ensureVisibleImages','positionMessagesAfterRefresh','syncTaskRead'])p[name]=()=>{}
+ return {p,session,messages}
+}
+
+test('an idle task keeps its history header through refresh, directory notification and return',()=>{
+ const {p}=historyHeaderPage()
+ const layout=()=>[p.hasOlderMessages,p.renderListIndex(0),p.bottomSentinelListIndex(),p.messageDataSource.totalCount()]
+ p.refreshItems()
+ assert.equal(p.readingPosition.hidden,36)
+ assert.deepEqual(layout(),[true,1,55,54])
+ for(const active of [false,true]){
+   p.paneActive=active
+   p.syncMessageCount()
+   assert.deepEqual(layout(),[true,1,55,54])
+   p.paneActive=true
+   p.refreshItems()
+   assert.deepEqual(layout(),[true,1,55,54])
+ }
+})
+
+test('exhausting earlier history and crossing the side chat boundary keep the same list slot',()=>{
+ const {p,session,messages}=historyHeaderPage()
+ p.refreshItems()
+ messages.more=true
+ session.source='side-chat'
+ p.syncMessageCount()
+ assert.equal(p.hasOlderMessages,true)
+ p.readingPosition.revealEarlier(54)
+ p.refreshItems()
+ assert.equal(p.hasOlderMessages,false)
+ assert.deepEqual([p.renderListIndex(0),p.bottomSentinelListIndex(),p.messageListTopGap(p.items[0])],[1,91,16])
+ session.source='task'
+ p.syncMessageCount()
+ assert.equal(p.hasOlderMessages,true)
+ messages.more=false
+ p.syncMessageCount()
+ assert.equal(p.hasOlderMessages,false)
+ assert.equal(p.bottomSentinelListIndex(),91)
+ assert.equal(p.currentReadingListIndex(12),13)
+ p.questionReadingSection={}
+ p.questionReadingHasOlder=false
+ assert.equal(p.currentReadingListIndex(12),12)
+ p.questionReadingHasOlder=true
+ assert.equal(p.currentReadingListIndex(12),13)
+})
