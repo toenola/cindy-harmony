@@ -2788,7 +2788,6 @@ export struct TaskPageContent {
     if (!seed || (row && (seed.agentKind !== row.agentKind || seed.providerId !== row.providerId
       || (!seed.permissionMode && row.permissionMode)))) void this.loadComposerCapabilities();
     if (row) {
-      if (seed && (seed.model !== row.model || seed.permissionMode !== row.permissionMode)) this.modelNamesRevision++;
       this.syncSessionTitle();
       this.syncComposerContextState();
     } else if (!retry) {
@@ -3142,6 +3141,13 @@ export struct TaskPageContent {
   /** sessions:patched 回流计划模式后，保持 Sheet 与桌面端真相一致。 */
   private syncComposerContextState(): void {
     const session = this.session();
+    const key = session ? JSON.stringify([session.permissionMode, session.agentKind, session.providerId,
+      session.agentDeviceId, session.remoteHostId, session.model, session.effort, session.runtimeEffective,
+      session.runtimePending?.profile, session.orcaRole, session.status]) : '';
+    if (key !== this.composerSessionKey) {
+      this.composerSessionKey = key;
+      this.modelNamesRevision++;
+    }
     this.recommendationRevision = session?.lastTurnEndedAt ?? 0;
     this.recommendationAgentKind = session !== undefined ? this.agentKindForCapability(session) : "";
     if (session === undefined) {
@@ -4281,12 +4287,13 @@ export struct TaskPageContent {
 
   private modelNameCatalogFailed: boolean = false;
   private modelNameCatalogReady: boolean = false;
+  private composerSessionKey: string = '';
   @State private modelNamesRevision: number = 0;
 
   private currentModelLabel(): string {
     const option = this.currentModelOption();
     const session = this.session();
-    if (session === undefined || this.modelNamesRevision < 0) return '';
+    if (this.modelNamesRevision < 0 || session === undefined) return '';
     const device = this.currentAgentDeviceId();
     const remote = this.remoteAgentCatalogList.find((catalog: RemoteAgentCatalog): boolean => catalog.deviceId === device);
     const pending = device ? remoteCatalogNamePending(remote)

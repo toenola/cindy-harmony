@@ -21,7 +21,7 @@ const { isTransientRemoteError } = await import('data:text/javascript,' + encode
 const models = read('core/tasks/TaskModels');
 const store = read('core/tasks/TaskStore');
 const unwrapAt = store.indexOf('export function unwrapInvokeResult(');
-const methods = ['currentModelOption', 'currentModelLabel', 'pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordMemberModelNames', 'refreshRemoteAgentCatalogs',
+const methods = ['syncComposerContextState', 'effectivePermissionMode', 'agentKindForCapability', 'composerEngineKind', 'effectiveEffort', 'currentModelOption', 'currentModelLabel', 'pendingModelLabel', 'syncRemoteAgentCatalogs', 'recordMemberModelNames', 'refreshRemoteAgentCatalogs',
   'receivedCatalogEntryKey', 'nextAgentDeviceId', 'currentAgentDeviceId', 'loadPendingAgentSwitchIntent', 'loadProviderModelOptions',
   'clearProviderDisplay', 'selectComposerModel', 'optionAgentDeviceId', 'effectiveModelId', 'effectiveProviderId', 'shownShareCatalog',
   'retryShownShare', 'selectPickerSource'];
@@ -336,3 +336,45 @@ test('only existing remote Claude and user-added Pi sources warn about unverifie
     assert.equal(row.piContextUnverified,agent==='pi'?source==='user':agent==='claude-code'&&host==='other',[agent,source,host].join('/'))
   }
 })
+
+test('restored composer refreshes its symbol and model on late task metadata without focusing the input', () => {
+  const { view, session } = phone();
+  const symbol = Function('$r', stripTypeScriptTypes(ets('components/ConversationComposer')
+    .match(/function composerPermissionSymbol[\s\S]*?\n}/)[0]) + ';return composerPermissionSymbol;')(key => key);
+  const model = 'claude-opus-5-6';
+  Object.assign(session, { model, permissionMode: '', providerId: 'old', agentDeviceId: '' });
+  view.visibleModelOptions = function () { return this.providerModelOptions; };
+  const observed = new Set([...page.matchAll(/@State (?:private )?(\w+):/g)].map(match => match[1]));
+  const deps = new Map();
+  const editor = new Proxy(view, { get(target, key, receiver) {
+    const value = Reflect.get(target, key, receiver);
+    if (observed.has(key)) deps.set(key, value);
+    return value;
+  } });
+  const render = () => [symbol(editor.effectivePermissionMode()), editor.pill(), editor.composerEngineKind(),
+    editor.effectiveEffort(session), editor.planModeEnabled];
+  view.syncComposerContextState();
+  let visible = render();
+  const refresh = () => {
+    view.syncComposerContextState();
+    if (![...deps].some(([k, value]) => view[k] !== value)) return false;
+    visible = render();
+    return true;
+  };
+  assert.deepEqual(visible.slice(0, 2), ['sys.symbol.checkmark_shield', model]);
+  view.providerModelOptions = [{ id: model, label: 'Opus 5.6', agentDeviceId: '', providerId: 'anthropic' }];
+  assert.equal(refresh(), true);
+  Object.assign(session, { permissionMode: 'ask', providerId: 'anthropic' });
+  refresh();
+  assert.deepEqual(visible.slice(0, 2), ['sys.symbol.hand_raised_fingers_spread', 'Opus 5.6']);
+  session.messageCount++;
+  assert.equal(refresh(), false);
+  session.permissionMode = 'bypassPermissions';
+  refresh();
+  assert.equal(visible[0], 'sys.symbol.lock_open');
+  session.orcaRole = 'lead';
+  assert.equal(refresh(), true);
+  Object.assign(session, { agentKind: 'codex', effort: 'high', planModeEnabled: true });
+  refresh();
+  assert.deepEqual(visible.slice(2), ['codex', 'high', true]);
+});
