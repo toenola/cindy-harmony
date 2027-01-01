@@ -21,6 +21,7 @@ export struct UiWindowPaneSheet {
   @Prop hasFooter: boolean = false;
   @Prop focusedInputId: string = '';
   @Prop independentContent: boolean = false;
+  @BuilderParam headerLeading: () => void = this.empty;
   @BuilderParam content: () => void = this.empty;
   @BuilderParam nestedContent: (scroll: PaneSheetScrollConnection) => void = this.emptyNested;
   @BuilderParam footer: () => void = this.empty;
@@ -34,7 +35,7 @@ export struct UiWindowPaneSheet {
 
   build() {
     Column() {
-      UiPaneSheet({ heading: this.heading, initiallyExpanded: this.initiallyExpanded, ownHeader: this.ownHeader, hasFooter: this.hasFooter,
+      UiPaneSheet({ heading: this.heading, headerLeading: (): void => this.headerLeading(), initiallyExpanded: this.initiallyExpanded, ownHeader: this.ownHeader, hasFooter: this.hasFooter,
         scrollBody: this.scrollBody, independentContent: this.independentContent, useWindowKeyboardInset: true,
         alignToKeyboardTop: true, windowScrim: true, focusedInputId: this.focusedInputId,
         content: (): void => { this.content(); }, footer: (): void => { this.footer(); },

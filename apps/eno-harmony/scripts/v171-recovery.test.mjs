@@ -403,3 +403,15 @@ test('guest host backoff slows automatic reconnects, opens manually and resets o
   await connect(manual)
   assert.equal(manual.reconnectWaitMs(),15000)
 })
+test('a replacement binding loads edits made inside the storage debounce',async()=>{
+ const {ComposerDraftSync}=build(['messages/ComposerDraftSync'],'ComposerDraftSync',{SecureStore:class{async get(){return ''}async set(){}}})
+ const sync=new ComposerDraftSync()
+ const ports={paused:()=>false,composing:()=>false,text:()=>'',applyText(){}}
+ const first=sync.bind('owner','pc','task',()=>true,ports)
+ await first.loaded
+ first.committedText('last letters')
+ const second=sync.bind('owner','pc','task',()=>true,ports)
+ await second.loaded
+ assert.equal(second.state.text,'last letters')
+ first.close();second.close()
+})

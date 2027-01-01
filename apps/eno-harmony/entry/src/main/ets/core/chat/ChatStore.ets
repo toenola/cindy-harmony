@@ -585,14 +585,14 @@ export class ChatStore {
     await this.enqueueChat(room, exact, g, onEnqueued);
   }
 
-  async sharePlugin(room: string, body: ChatSendBody): Promise<void> {
+  async sharePlugin(room: string, body: ChatSendBody, onEnqueued: () => void): Promise<void> {
     if (!this.me || this.pending.length >= 100) throw new Error('CHAT_NOT_READY');
     const g = this.generation;
     const snapshot = await this.api.snapshot(room);
     if (!this.current(g) || snapshot.room.kind !== 'group') throw new Error('CHAT_TARGET_CHANGED');
     this.assertSend(snapshot);
     if (this.pending.some((p: ChatPending): boolean => p.body.operationId === body.operationId)) throw new Error('CHAT_OPERATION_EXISTS');
-    await chatSendActivity.track(this.enqueueChat(room, body, g, null));
+    await chatSendActivity.track(this.enqueueChat(room, body, g, onEnqueued));
   }
 
   private async enqueueChat(room: string, exact: ChatSendBody, g: number, onEnqueued: (() => void) | null): Promise<void> {

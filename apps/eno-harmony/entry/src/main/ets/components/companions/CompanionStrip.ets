@@ -124,7 +124,7 @@ export struct CompanionStrip {
         Stack({ alignContent: Alignment.BottomEnd }) {
           TeammateAvatar({ teammate: $$.row, online: this.online($$.row), diameter: COMPANION_AVATAR_SIZE })
           .opacity(this.offlineDeviceIds.includes($$.row.deviceId) ? 0.55 : 1)
-          CompanionUnreadBadge({ unread: $$.row.unreadCount() })
+          CompanionUnreadBadge({ frosted: true, unread: $$.row.unreadCount() })
         }
         if (this.alerts.includes(key) || this.completedKeys.includes(key)) {
           Circle().width(10).height(10).fill(this.alerts.includes(key) ? $r('app.color.project_icon_yellow') : $r('app.color.success'))
@@ -161,7 +161,7 @@ export struct CompanionStrip {
       Stack({ alignContent: Alignment.BottomEnd }) {
         BotGroupDuoAvatar({ group: $$.row, diameter: COMPANION_AVATAR_SIZE, identities: this.identities,
           online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
-        HomeGroupBadge({ group: $$.row })
+        HomeGroupBadge({ frosted: true, group: $$.row })
       }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
       this.nameLabel($$.row.title, this.groupPinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0, 1)
     }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })

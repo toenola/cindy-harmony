@@ -16,7 +16,12 @@ export class HomeOpening {
   private timer: number = -1;
   constructor(change: (key: string) => void) { this.change = change; }
 
+  private covered: boolean = false;
+
+  cover(): void { this.covered = true; }
+
   clear(): void {
+    this.covered = false;
     this.serial++;
     if (this.timer !== -1) clearTimeout(this.timer);
     this.timer = -1;
@@ -45,7 +50,7 @@ export class HomeOpening {
         this.clear();
         throw error as Error;
       }
-      context.postFrameCallback(new OpeningFrame((): void => { if (serial === this.serial) this.clear(); }));
+      context.postFrameCallback(new OpeningFrame((): void => { if (!this.covered && serial === this.serial) this.clear(); }));
     }));
   }
 }

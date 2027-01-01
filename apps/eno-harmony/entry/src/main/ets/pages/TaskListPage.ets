@@ -741,7 +741,13 @@ struct TaskListPage {
     }, TASK_LIST_RECONCILE_INTERVAL_MS);
   }
 
+  private routeDetails: Map<string, OrcaTaskDetail> = new Map();
   @State private routeVisit: number = 0;
+
+  onPageHide(): void {
+    this.opening.cover();
+    this.routeDetails.forEach((detail: OrcaTaskDetail): void => detail.coverRouteDrafts());
+  }
 
   onPageShow(): void {
     this.updateKeyboardAvoidance();
@@ -877,12 +883,21 @@ struct TaskListPage {
   }
 
   private selectionOwner: string = '';
+  private legacyDeviceId: string = '';
 
   private reconcileDeviceSelection(directory?: Set<string>): void {
     const app = AppServices.instance;
     const owner = RelayRoute.instance.cacheScope(app.auth.cacheAccountId);
     const changed = this.selectionOwner !== owner;
     this.selectionOwner = owner;
+    if (changed || this.selectedDeviceId) this.legacyDeviceId = '';
+    if (this.legacyDeviceId && directory) {
+      if (directory.has(this.legacyDeviceId) && !app.tasks.removedDevices.has(this.legacyDeviceId)) {
+        this.selectedDeviceId = this.legacyDeviceId;
+      }
+      this.legacyDeviceId = '';
+      this.persistPreferences();
+    }
     if (!this.selectedDeviceId || (!changed && !app.tasks.removedDevices.has(this.selectedDeviceId)
       && (!directory || directory.has(this.selectedDeviceId)))) return;
     this.selectedDeviceId = '';
@@ -898,6 +913,8 @@ struct TaskListPage {
     if (!this.selectedDeviceId && prefs.selectionOwner === this.selectionOwner) {
       this.selectedDeviceId = prefs.selectedDeviceId;
       this.selectedDeviceNameHint = prefs.selectedDeviceName;
+    } else if (!this.selectedDeviceId && !prefs.selectionOwner) {
+      this.legacyDeviceId = prefs.selectedDeviceId;
     }
     this.sortMode = prefs.sortMode as TaskListSortMode;
     this.searchQuery = prefs.searchQuery;
@@ -919,8 +936,8 @@ struct TaskListPage {
   private persistPreferences(): void {
     if (!this.preferencesHydrated) return;
     const prefs = new TaskListPreferences();
-    prefs.selectionOwner = this.selectionOwner;
-    prefs.selectedDeviceId = this.selectedDeviceId;
+    prefs.selectionOwner = this.legacyDeviceId ? '' : this.selectionOwner;
+    prefs.selectedDeviceId = this.legacyDeviceId || this.selectedDeviceId;
     prefs.selectedDeviceName = this.selectedDeviceLabel();
     prefs.sortMode = this.sortMode;
     prefs.searchQuery = this.searchQuery.slice(0, 256);
@@ -2224,6 +2241,7 @@ struct TaskListPage {
     this.modeSelectionKey = '';
     this.routeSelectionKey = '';
     this.animateMenu(() => {
+      this.legacyDeviceId = '';
       this.selectedDeviceId = deviceId;
 
       this.reconcileTaskSearchProjectKeys();
@@ -4032,6 +4050,10 @@ struct TaskListPage {
         // 定位目标与版本号从父级 @State 读取：同 key 复用实例时，替换 pane 对象不会重新执行这里。
         OrcaTaskDetail({
           routeVisit: this.routeVisit,
+          registerSplitDetail: (detail: OrcaTaskDetail | undefined): void => {
+            if (detail) this.routeDetails.set(pane.key, detail);
+            else this.routeDetails.delete(pane.key);
+          },
           registerBack: (handler: (() => boolean) | undefined): void => {
             if (handler) this.residentBackHandlers.set(pane.key, handler);
             else {

@@ -127,12 +127,25 @@ export class ComposerAttachmentDraftStore {
     return decode(value, this.codec);
   }
 
-  async save(owner: string, device: string, session: string, draft: ComposerAttachmentDraft): Promise<void> {
+  async save(owner: string, device: string, session: string, draft: ComposerAttachmentDraft, append: boolean = false): Promise<void> {
     if (!owner || !device || !session) return;
     const key = this.key(owner, device, session);
-    const value = encode(draft, this.codec);
+    const encoded = encode(draft, this.codec);
     const previous = this.pending.get(key) ?? Promise.resolve();
     const next = previous.catch((): void => {}).then(async (): Promise<void> => {
+      let value = encoded;
+      if (append) {
+        const current = decode(await this.store.get(key, ''), this.codec);
+        const additions = decode(encoded, this.codec);
+        for (const image of additions.images) {
+          if (!current.images.some((item: RemoteImageRef): boolean => item.url === image.url)) current.images.push(image);
+        }
+        for (const file of additions.files) {
+          if (!current.files.some((item: RemoteSerializedAttachment): boolean => item.path === file.path)) current.files.push(file);
+        }
+        current.interrupted = Math.max(0, current.interrupted - additions.images.length - additions.files.length);
+        value = encode(current, this.codec);
+      }
       if (this.lastWritten.get(key) === value) return;
       if (value) await this.store.set(key, value); else await this.store.remove(key);
       this.lastWritten.set(key, value);

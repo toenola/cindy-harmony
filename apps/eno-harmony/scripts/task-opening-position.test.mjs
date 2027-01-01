@@ -795,3 +795,45 @@ test('new work inserted above a running task card keeps the queued message clear
   })
   assert.deepEqual(follows,[1,1,0])
 })
+
+for(const mode of ['short','long','stream','new','anchored','history']) test('route return preserves measured position through layout and storage: '+mode,()=>{
+ const helpers=scrollState.slice(scrollState.indexOf('export function replyQuestionIndex')).replaceAll('export ','')
+ const Pane=Function('residentPaneAllowsPositioning','canFollowLatest','ScrollAlign','LengthMetrics','setTimeout','FOLLOW_LATEST_RETRY_DELAYS','firstVisibleMessageRenderIndex','taskReadingTailAdvanced',
+  stripTypeScriptTypes(helpers+'class Pane {'+methods+'}')+';return Pane')(
+  (active,pending)=>active&&!pending,()=>true,{START:'start',END:'end'},{vp:n=>n},fn=>fn(),[0],(_,start)=>start,
+  Function(stripTypeScriptTypes(positions)+';return taskReadingTailAdvanced')())
+ const middle=['anchored','history'].includes(mode)
+ const moves=[]
+ const reply=(key,clientId)=>({type:'message',kind:'assistant',key,message:{id:key,clientId}})
+ const p=Object.assign(new Pane(),{readingPosition:new RecentTaskReadingPositions().open('u','d','s',1,'lead'),sendTail:new SendTailFollow(),
+  paneActive:true,readMessageListMounted:true,items:[reply('live','live')],pageLifecycleGeneration:1,initialScrolled:true,
+  visibleEndIndex:middle?0:1,visibleStartIndex:0,followingLatest:mode!=='history',anchoredReplyKey:['anchored','long'].includes(mode)?'live':'',
+  followScrollGeneration:1,initialScrollGeneration:1,messageAreaHeight:400,latestAnchorableReply:()=>0,
+  renderAnchorKey:r=>r.key,renderItemIndexContainingAnchor:key=>p.items.findIndex(x=>x.key===key),
+  renderListIndex:i=>i,bottomSentinelListIndex:()=>1,listScroller:{getItemRect:i=>i?{height:0,y:0}:{height:mode==='short'?90:1200,y:-20},
+   scrollBy:(_,dy)=>moves.push(dy),scrollToIndex:(index,_,align)=>moves.push(align)}})
+ p.readingTail=tailOf(p.items.map(r=>r.message))
+ p.saveReadingPosition()
+ assert.equal(p.readingPosition.atBottom,!middle)
+ if(mode==='long'){
+  p.visibleEndIndex=0
+  p.paneActive=false
+  p.saveReadingPosition()
+  assert.equal(p.readingPosition.atBottom,true)
+ }
+ p.paneActive=true
+ p.initialScrolled=false
+ p.sessionOpenResolved=true
+ p.restoreReadingPending=!!p.readingPosition.anchor
+ if(mode==='new')p.items=[reply('new','new')]
+ p.readingTail=tailOf(p.items.map(r=>r.message))
+ p.positionOpeningMessages()
+ if(mode==='stream'){
+  const previous=p.items
+  p.items=[reply('stored','live')]
+  p.readingTail=tailOf(p.items.map(r=>r.message))
+  p.positionMessagesAfterRefresh(true,previous)
+ }
+ if(middle){assert.equal(p.readingPosition.anchor,'live');assert.deepEqual(moves,[])}
+ else assert.equal(moves.at(-1),mode==='new'?'start':'end')
+})

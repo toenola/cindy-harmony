@@ -1873,6 +1873,7 @@ export struct TaskPageContent {
     this.fileQueue.cancelPicking();
     this.editMaintenance('');
     this.suspendQueueEdit();
+    this.coverRouteDraft();
     this.collapseComposerSurface();
     // 恢复时 refreshItems 会按流式状态重新启动计时。
     this.stopWorkClock();
@@ -2001,6 +2002,7 @@ export struct TaskPageContent {
   }
 
   private startComposerVoice(): void {
+    this.afterVoiceInsert = undefined;
     if (this.voiceRun.active()) return;
     const app = AppServices.instance;
     const scope = this.presentationScope();
@@ -5813,7 +5815,9 @@ export struct TaskPageContent {
     this.borrowedQueueEditIds.clear();
     this.queueEditWriteAttempted = false;
     this.editingQueueClientId = '';
-    this.setComposerDocument(this.stashedComposerDocument, false);
+    const latest = accountEpoch === AppServices.instance.auth.sessionEpoch
+      ? AppServices.instance.composerDrafts.latest(sessionId, deviceId) : undefined;
+    this.setComposerDocument(latest === undefined ? this.stashedComposerDocument : latest ?? emptyComposerDocument(), false);
     this.stashedComposerDocument = emptyComposerDocument();
     this.syncedDraft?.resume();
     this.composerInputRevision += 1;
@@ -6362,7 +6366,6 @@ export struct TaskPageContent {
       !this.shareSelectionActive && !AppServices.instance.isSharedTaskPeer(this.deviceId), this.readingPosition.target, this.initialLoadResolved);
     const nextTailToken = this.renderTailToken(nextItems);
     const tailChanged = previousTailToken.length > 0 && previousTailToken !== nextTailToken;
-    if (!streaming) this.previewKeys.clear();
     this.sessionStreaming = streaming;
     this.syncSafetyRetry();
     this.syncGenerationStatus();
@@ -6676,6 +6679,8 @@ export struct TaskPageContent {
     const key = this.items[replyIndex].key;
     if (this.anchoredReplyKey === key) return true;
     this.anchoredReplyKey = '';
+    const clientId = (this.items[replyIndex] as RenderMessageItem).message?.clientId;
+    if (clientId && this.explicitReplyBottomKey === clientId) this.explicitReplyBottomKey = key;
     if (this.explicitReplyBottomKey === key || this.messageAreaHeight <= 0) return false;
     this.explicitReplyBottomKey = '';
     const listIndex = this.renderListIndex(replyIndex);
@@ -7655,6 +7660,10 @@ export struct TaskPageContent {
   private saveReadingPosition(): void {
     if (this.questionReadingSection !== null) return;
     if (!this.items.length || !this.initialScrolled || this.restoreReadingPending || this.cachedReadingAnchor) return;
+    if (this.followingLatest && this.anchoredReplyKey && this.visibleEndIndex >= this.bottomSentinelListIndex()) {
+      this.explicitReplyBottomKey = this.anchoredReplyKey;
+      this.anchoredReplyKey = '';
+    }
     this.readingPosition.replyKey = this.followingLatest ? this.anchoredReplyKey : '';
     this.readingPosition.tail = this.readingTail;
     this.readingPosition.atBottom = this.nearReadingEnd() || (this.followingLatest && !this.anchoredReplyKey);
@@ -9049,6 +9058,22 @@ export struct TaskPageContent {
       RelayRoute.instance.cacheScope(app.auth.cacheAccountId)]) : '';
   }
 
+  private coveredReady?: Set<string>;
+  private coveredAdded: Set<string> = new Set();
+
+  private readyDraftAddresses(): Set<string> {
+    const ready = new Set<string>();
+    for (const image of this.imageQueue.readyImages()) ready.add(image.url);
+    for (const file of this.fileQueue.readyFiles()) ready.add(file.path);
+    return ready;
+  }
+
+  coverRouteDraft(): void {
+    if (!this.attachmentDraftHydrated || this.coveredReady !== undefined) return;
+    this.coveredReady = this.readyDraftAddresses();
+    this.coveredAdded.clear();
+  }
+
   private persistComposerAttachments(): void {
     const app = AppServices.instance;
     if (this.sideChatClosed || !this.attachmentDraftHydrated || this.paneAccountEpoch !== app.auth.sessionEpoch
@@ -9059,7 +9084,18 @@ export struct TaskPageContent {
     draft.images = this.imageQueue.readyImages();
     draft.files = this.fileQueue.readyFiles();
     draft.interrupted = this.imageQueue.images.length + this.fileQueue.files.length - draft.images.length - draft.files.length;
-    void app.composerAttachmentDrafts.save(this.attachmentDraftOwner, this.deviceId, this.sessionId, draft).catch((): void => {
+    const covered = this.coveredReady;
+    if (covered) {
+      const added = (url: string): boolean => {
+        if (covered.has(url) || this.coveredAdded.has(url) || url.startsWith('cindy-peer-attach://')) return false;
+        this.coveredAdded.add(url);
+        return true;
+      };
+      draft.images = draft.images.filter((image: RemoteImageRef): boolean => added(image.url));
+      draft.files = draft.files.filter((file: RemoteSerializedAttachment): boolean => added(file.path));
+      if (!draft.images.length && !draft.files.length) return;
+    }
+    void app.composerAttachmentDrafts.save(this.attachmentDraftOwner, this.deviceId, this.sessionId, draft, !!covered).catch((): void => {
       if (this.detailMounted && this.paneActive && this.paneAccountEpoch === app.auth.sessionEpoch) {
         this.error = this.v12String('composer_attachment_draft_write_failed');
       }
@@ -9122,7 +9158,10 @@ export struct TaskPageContent {
   async reloadRouteDraft(): Promise<void> {
     const app = AppServices.instance;
     if (!this.detailMounted || !this.paneActive || !this.incomingDraftRestored) return;
-    if (this.syncedDraft && app.composerDraftSync.owns(this.syncedDraft)) return;
+    if (this.syncedDraft && app.composerDraftSync.owns(this.syncedDraft)) {
+      this.coveredReady = undefined;
+      return;
+    }
     this.closeDraftSync();
     const lifecycle = this.pageLifecycleGeneration;
     const generation = ++this.composerDraftGeneration;
@@ -9132,27 +9171,32 @@ export struct TaskPageContent {
       owner === this.currentAttachmentDraftOwner();
     try {
       if (!this.canReloadRouteDraft()) return;
+      const ready = this.coveredReady ?? this.readyDraftAddresses();
       const document = await app.composerDrafts.read(this.sessionId, this.deviceId);
       if (!current() || !this.canReloadRouteDraft() || revision !== this.composerInputRevision) return;
       this.setComposerDocument(document ?? emptyComposerDocument(), false);
-      const images = this.imageQueue.images;
-      const files = this.fileQueue.files;
       const tray = await app.composerAttachmentDrafts.read(owner, this.deviceId, this.sessionId);
-      if (!current() || !this.canReloadRouteDraft() || images !== this.imageQueue.images || files !== this.fileQueue.files) return;
+      if (!current() || !this.canReloadRouteDraft()) return;
+      const images = this.imageQueue.images.filter((image: ComposerImage): boolean => image.status === 'ready' &&
+        image.ref !== null && ready.has(image.ref.url) && !image.ref.url.startsWith('cindy-peer-attach://') &&
+        !tray.images.some((ref: RemoteImageRef): boolean => ref.url === image.ref?.url));
+      const files = this.fileQueue.files.filter((file: ComposerFile): boolean => file.status === 'ready' &&
+        file.ref !== null && ready.has(file.ref.path) && !file.ref.path.startsWith('cindy-peer-attach://') &&
+        !tray.files.some((ref: RemoteSerializedAttachment): boolean => ref.path === file.ref?.path));
       this.attachmentDraftHydrated = false;
-      this.imageQueue.swapTray(images.filter((image: ComposerImage): boolean => image.status !== 'ready' ||
-        image.ref?.url.startsWith('cindy-peer-attach://') === true ||
-        tray.images.some((ref: RemoteImageRef): boolean => ref.url === image.ref?.url)));
-      this.fileQueue.swapTray(files.filter((file: ComposerFile): boolean => file.status !== 'ready' ||
-        file.ref?.path.startsWith('cindy-peer-attach://') === true ||
-        tray.files.some((ref: RemoteSerializedAttachment): boolean => ref.path === file.ref?.path)));
+      if (images.length) this.imageQueue.removeSent(images.map((image: ComposerImage): string => image.localId));
+      if (files.length) this.fileQueue.removeSent(files.map((file: ComposerFile): string => file.localId));
       this.imageQueue.restoreReady(tray.images);
       this.fileQueue.restoreReady(tray.files);
       this.attachmentDraftHydrated = true;
+      if (this.coveredReady && this.coveredAdded.size) {
+        this.coveredReady = undefined;
+        this.persistComposerAttachments();
+      }
     } catch (_) {
       if (current()) this.error = this.v12String('incoming_share_failed');
     } finally {
-      if (current()) this.updateDraftSync();
+      if (current()) { this.coveredReady = undefined; this.updateDraftSync(); }
     }
   }
 
@@ -20658,6 +20702,8 @@ struct TaskPage {
   @State private folderBottomInset: number = 0;
   private windowStatusListening: boolean = false;
   /** 独立详情页的键盘高度；展开横屏转入 TaskListPage 后由右侧详情栏继续接管。 */
+  @State private windowHeight: number = 0;
+  @State private viewportEnd: number = 0;
   @State keyboardHeight: number = 0;
   private splitNavigationPending: boolean = false;
   private splitNavigationAttempt: number = 0;
@@ -20753,6 +20799,7 @@ struct TaskPage {
     try {
       const metrics = readTaskWindowMetrics(this.keyboardWindow, (value: number): number =>
         this.getUIContext().px2vp(value));
+      this.windowHeight = metrics.windowHeight;
       this.safeWindowWidth = metrics.safeWidth;
       this.safeWindowHeight = metrics.safeHeight;
       this.folderBottomInset = metrics.bottomInset;
@@ -20772,10 +20819,15 @@ struct TaskPage {
     return effectiveTaskSafeWindow(this.viewportWidth, this.safeWindowWidth, this.safeWindowHeight);
   }
 
+  private routeKeyboardInset(): number {
+    return Math.max(0, this.keyboardHeight - Math.max(0, this.windowHeight - this.viewportEnd));
+  }
+
   private handleAreaChange(_oldArea: Area, newArea: Area): void {
     const width = typeof newArea.width === 'number' ? newArea.width : 0;
     const height = typeof newArea.height === 'number' ? newArea.height : 0;
     if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) return;
+    this.viewportEnd = (typeof newArea.globalPosition.y === 'number' ? newArea.globalPosition.y : 0) + height;
     this.viewportWidth = width;
     this.refreshSafeWindowMetrics();
     this.openSplitLayoutIfNeeded();
@@ -20850,12 +20902,18 @@ struct TaskPage {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column()
+        .width('100%').height('100%')
+        .backgroundColor($r('app.color.task_detail_surface'))
+        .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT],
+          [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
+        .hitTestBehavior(HitTestMode.None)
       OrcaTaskDetail({
         paneMessageRevision: this.readingVisit, paneDeviceId: this.routeDevice, paneSessionId: this.routeSession, paneMessageClientId: this.routeMessage,
         paneActive: this.voicePageVisible,
         folderBottomInset: this.folderBottomInset,
-        paneKeyboardInset: this.keyboardHeight, allowSideBySide: this.auxSideBySide(),
+        paneComposerBottomInset: 0, paneKeyboardInset: this.routeKeyboardInset(), allowSideBySide: this.auxSideBySide(),
         onBack: (): void => {
           this.cancelSplitNavigation(this.splitNavigationAttempt);
           router.back();
@@ -21165,6 +21223,14 @@ export struct OrcaTaskDetail {
     this.selected = [];
     this.loadState = '';
     if (this.mounted && !this.updateRole()) void this.refreshWorkers();
+  }
+
+  coverRouteDrafts(): void {
+    if (!this.paneActive) return;
+    this.leadContent?.coverRouteDraft();
+    this.partnerContent?.coverRouteDraft();
+    this.workerContent?.coverRouteDraft();
+    this.sideContent?.coverRouteDraft();
   }
 
   private routeShown(): void {
@@ -21750,7 +21816,7 @@ export struct OrcaTaskDetail {
   @Builder
   sessionChoices() {
     Menu() {
-      if (this.aux.content === 'topics' && this.currentTopic()) {
+      if (this.aux.content === 'topics' && this.currentTopic()?.title !== undefined) {
         MenuItem({ content: this.label('g2_rename_topic') })
           .onClick(() => { this.sessionsMenuOpen = false; this.renamingTopic = this.currentTopic(); })
         MenuItem({ content: this.label(this.currentTopic()?.pinnedAt ? 'task_detail_unpin' : 'task_detail_pin') })

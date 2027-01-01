@@ -101,6 +101,11 @@ export class ComposerDraftStore {
     return `legacy\u0000${sessionId}`;
   }
 
+  latest(sessionId: string, deviceId: string): ComposerDocument | null | undefined {
+    const scope = composerDraftScopeKey(sessionId, deviceId);
+    return this.cleared.has(scope) ? null : this.memory.get(scope);
+  }
+
   async read(sessionId: string, deviceId: string = ''): Promise<ComposerDocument | null> {
     const scope = composerDraftScopeKey(sessionId, deviceId);
     if (sessionId.length === 0 || this.cleared.has(scope)) return null;

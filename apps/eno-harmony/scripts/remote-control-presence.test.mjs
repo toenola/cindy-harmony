@@ -998,7 +998,7 @@ test('losing the lock acknowledgement still permits compensating unlock',async()
 
 test('leaving a task suspends queue text and attachments while preserving the lease and original draft',async t=>{
   const inputQueue=new InputQueueStore()
-  const app={inputQueue,auth:{sessionEpoch:1}}
+  const app={inputQueue,auth:{sessionEpoch:1},composerDrafts:{latest:()=>undefined}}
   const pagePath='pages/TaskPage'
   const page=read(pagePath)
   const onChange=page.slice(page.indexOf('    this.unsubs.push(AppServices.instance.inputQueue.onChanged'),page.indexOf('    }));',page.indexOf('    this.unsubs.push(AppServices.instance.inputQueue.onChanged'))+8)
@@ -1047,6 +1047,11 @@ test('leaving a task suspends queue text and attachments while preserving the le
   assert.deepEqual(unlocks,[['pc','task','item',false]])
   assert.equal(gone.editingQueueClientId,'')
   assert.equal(gone.composerDocument,'original')
+  const editing=Object.assign(make(),{editingQueueClientId:'another',stashedComposerDocument:'already sent',stashedQueueEditImages:[],stashedQueueEditFiles:[],queueEditLockReady:Promise.resolve()})
+  app.composerDrafts={latest:()=>null}
+  editing.cancelQueueEdit()
+  await editing.queueEditUnlock
+  assert.deepEqual(editing.composerDocument,{})
   inputQueue.clearAll()
   const switched=make()
   switched.resumeQueueEdit()
@@ -1634,4 +1639,12 @@ test('offline edit and deletion keep the live session subscribed and allow the s
   }
   assert.deepEqual(messages.getMessages(sessionId,device).map(row=>row.id),['first','third'])
   assert.deepEqual(rows(),[])
+})
+test('presence restores the selectable directory after a device rejoins',()=>{
+ const {tasks,presence}=setup()
+ tasks.confirmedDirectory=new Set(['a'])
+ tasks.removedDevices.add('b')
+ presence('b',true,true)
+ assert.equal(tasks.confirmedDirectory.has('b'),true)
+ assert.equal(tasks.removedDevices.has('b'),false)
 })

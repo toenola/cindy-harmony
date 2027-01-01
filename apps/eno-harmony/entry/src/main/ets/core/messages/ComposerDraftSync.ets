@@ -115,6 +115,10 @@ function unsupportedDraftError(error: Object): boolean {
     || message.includes('No handler registered');
 }
 
+function draftStorageKey(owner: string, device: string, session: string): string {
+  return 'composer.synced.v1.' + encodeURIComponent(JSON.stringify([owner, device, session]));
+}
+
 export class ComposerDraftSync {
   private store: SecureStore = new SecureStore();
   private bindings: Set<DraftSyncBinding> = new Set();
@@ -128,8 +132,9 @@ export class ComposerDraftSync {
 
   bind(owner: string, device: string, session: string, current: () => boolean,
     ports: DraftComposerPorts): DraftSyncBinding {
+    const key = draftStorageKey(owner, device, session);
+    this.leases.get(key)?.flushStorage();
     const binding = new DraftSyncBinding(this, owner, device, session, current, ports);
-    const key = binding.storageKey;
     this.leases.set(key, binding);
     this.bindings.add(binding);
     return binding;
@@ -266,7 +271,7 @@ export class DraftSyncBinding {
     this.current = current;
     this.ports = ports;
     this.peerKey = JSON.stringify([owner, device]);
-    this.cacheKey = 'composer.synced.v1.' + encodeURIComponent(JSON.stringify([owner, device, session]));
+    this.cacheKey = draftStorageKey(owner, device, session);
     this.loaded = this.load();
   }
 

@@ -94,7 +94,7 @@ export function homeMatches(entry: TaskListEntry, filters: string[], now: number
     (bot && s.companionRole === 'group'))) return false;
   if (filters.includes('hide:created') && s.createdBySession && status !== 'waiting' && status !== 'error') return false;
   if (filters.includes('partner:none')) {
-    if (!shared && (partner || s.taskTeammateId || s.companionId || s.createdBySession?.botId || s.groupSourced)) return false;
+    if (!shared && (groupAssistant || partner || s.taskTeammateId || s.companionId || s.createdBySession?.botId || s.groupSourced)) return false;
   } else if (filters.some((v: string) => v.startsWith('partner:')) && !filters.includes('partner:' + partner)) return false;
   if (filters.some((v: string) => v.startsWith('project:')) && !filters.includes('project:' + homeProject(entry))) return false;
   const page = s.source === 'plugin-page';

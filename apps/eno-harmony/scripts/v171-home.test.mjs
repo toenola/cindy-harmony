@@ -333,3 +333,115 @@ test('a guest selection from a stacked management page reveals home through ever
  assert.equal(p.sharedManagementOpen,false)
  assert.match(read('components/HomeModulePanel'),/this.onGuestOpened\?\.\(access.target.peer, access.target.sessionId\)/)
 })
+for(const state of ['sent','unknown','never'])test('plugin share keeps its id across disk failure '+state,async()=>{
+ const pending=[],attempts=[]
+ let sequence=0,closed=false
+ const store={pending,sharePlugin:async(room,body,queued)=>{
+   attempts.push(body.operationId)
+   if(attempts.length>1)return
+   if(state!=='never'){queued?.();if(state==='unknown')pending.push({body})}
+   throw Error('disk')
+ },retry:async id=>{attempts.push(id);pending.pop()}}
+ const s=page('components/chat/ChatPluginSheet',['share','backToGroups'],{AppServices:{instance:{cloudChat:{store},auth:{sessionEpoch:4}}},util:{generateRandomUUID:()=>String(++sequence)},buildBotGroupPluginCard:group.buildBotGroupPluginCard,harmonyV12String:()=> 'plugin',getContext:()=>({})})
+ Object.assign(s,{epoch:4,room:{id:'group'},target:{name:'plugin',pluginId:pid,scope:'public'},close(){closed=true}})
+ await s.share()
+ assert.equal(s.operation,'1')
+ s.backToGroups()
+ assert.equal(s.room.id,'group')
+ if(!closed)await s.share()
+ assert.equal(closed,true)
+ assert.deepEqual(attempts,state==='sent'?['1']:['1','1'])
+})
+test('plugin picker back clears the topic and restores group selection',()=>{
+ const p=page('components/chat/ChatPluginSheet',['backToGroups'])
+ Object.assign(p,{room:{id:'g'},selected:{id:'t'},roots:[1],cursor:'more',request:3})
+ p.backToGroups()
+ assert.equal(p.room,undefined)
+ assert.equal(p.selected,undefined)
+ assert.equal(p.cursor,'')
+})
+for(const legacy of [true,false])test('33 topics retain unread rows with metadata support '+!legacy,async()=>{
+ const {TeammateRoster}=build(read('core/tasks/TeammateRoster'),'TeammateRoster',rosterScope)
+ const r=new TeammateRoster({},async()=>{})
+ const calls=[]
+ r.call=async(d,ch,[ids])=>{
+  if(ch.endsWith('bots:get'))return {dmThreadsSupported:true,canonicalSessionId:'s',sessions:Array.from({length:33},(_,i)=>({id:String(i),role:'thread',status:'active',threadRoot:{rootSessionId:'s',rootClientId:'r'},unreadCount:2}))}
+  calls.push(ids.length)
+  if(legacy||ids.length>32)throw Error('unsupported')
+  return ids.map(id=>({id,source:'bot',status:'active',title:'title'}))
+ }
+ const result=await r.topicIndex('d','bot','s')
+ assert.equal(result.length,33)
+ assert.deepEqual(calls,legacy?[32]:[32,1])
+ assert.ok(result.every(t=>t.unreadCount===2&&t.title===(legacy?undefined:'title')))
+ assert.match(methods('pages/TaskPage',['sessionChoices']),/currentTopic\(\)\?\.title !== undefined/)
+})
+test('group assistants are excluded from partner none',()=>{
+ const {homeMatches}=build(read('pages/HomeTaskProjection'),'homeMatches')
+ assert.equal(homeMatches({session:{}},['partner:none'],0,'','time',false,true),false)
+})
+test('full page retains pending row while in-place selection clears it',()=>{
+ const {HomeOpening}=build(read('pages/HomeOpening'),'HomeOpening',{FrameCallback:class{},setTimeout:()=>1,clearTimeout(){},TouchType:{Down:0}})
+ const frames=[],ctx={postFrameCallback:f=>frames.push(f)}
+ let key=''
+ const opening=new HomeOpening(k=>key=k)
+ opening.open(ctx,'id',()=>{})
+ frames.shift().onFrame()
+ opening.cover?.()
+ frames.shift().onFrame()
+ assert.equal(key,'id')
+ opening.clear()
+ assert.equal(key,'')
+})
+test('drawer numbers use tint, avatar numbers use glass, digits stay inside the badge',()=>{
+ const src=read('components/companions/HomeGroupBadge')
+ assert.match(src,/DRAWER_GLASS_LEVEL/)
+ assert.match(src,/maxFontScale\(1\)/)
+ assert.match(read('components/companions/CompanionStrip'),/frosted: true/)
+})
+test('tool refresh keeps preview keys until leaving',()=>{
+ assert.doesNotMatch(read('pages/TaskPage'),/if \(!streaming\) this.previewKeys.clear/)
+})
+test('previous release device selection waits for the current directory',()=>{
+ const app={auth:{cacheAccountId:'me'},tasks:{removedDevices:new Set()}}
+ const p=page('pages/TaskListPage',['reconcileDeviceSelection'],{RelayRoute:{instance:{cacheScope:v=>v}},AppServices:{instance:app}})
+ Object.assign(p,{selectionOwner:'me',selectedDeviceId:'',legacyDeviceId:'old',persistPreferences(){}})
+ p.reconcileDeviceSelection()
+ assert.equal(p.selectedDeviceId,'')
+ p.reconcileDeviceSelection(new Set(['old']))
+ assert.equal(p.selectedDeviceId,'old')
+ p.legacyDeviceId='other'; p.selectedDeviceId=''
+ p.reconcileDeviceSelection(new Set(['old']))
+ assert.equal(p.selectedDeviceId,'')
+ assert.equal(p.legacyDeviceId,'')
+})
+for(const unknown of [true,false])test('plugin send through the outbox rejects its final disk write, unknown '+unknown,async()=>{
+ const store=page('core/chat/ChatStore',['sharePlugin','enqueueChat','deliver','retry','retryPending','persist'],{
+  chatSendActivity:{track:p=>p},ChatHttpError:class extends Error{},chatError:e=>e.message})
+ let saved=0,closed=false
+ const ids=[]
+ Object.assign(store,{owner:'a',me:{},enqueuing:new Set(),pending:[],sends:new Set(),lastSent:new Map(),writeTail:Promise.resolve(),
+  api:{snapshot:async()=>({room:{kind:'group'}}),send:async(_,b)=>{ids.push(b.operationId);if(unknown&&ids.length===1)throw Error('network');return {id:'ok'}}},
+  storage:{async write(){if(++saved===2)throw Error('disk')}},notify(){},current:()=>true,assertSend(){},bucket:()=>''})
+ const s=page('components/chat/ChatPluginSheet',['share'],{AppServices:{instance:{cloudChat:{store},auth:{sessionEpoch:4}}},util:{generateRandomUUID:()=>crypto.randomUUID()},buildBotGroupPluginCard:group.buildBotGroupPluginCard,harmonyV12String:()=> 'plugin',getContext:()=>({})})
+ Object.assign(s,{epoch:4,room:{id:'group'},target:{name:'plugin',pluginId:pid,scope:'public'},close(){closed=true}})
+ await s.share()
+ assert.equal(closed,!unknown)
+ if(unknown){assert.equal(store.pending[0].state,'unknown');await s.share()}
+ assert.equal(closed,true)
+ assert.deepEqual(ids,unknown?[s.operation,s.operation]:[s.operation])
+})
+
+test('standalone task fills the gesture strip and only avoids keyboard overlap within its viewport',()=>{
+ const task=page('pages/TaskPage',['routeKeyboardInset','handleAreaChange'])
+ Object.assign(task,{refreshSafeWindowMetrics(){},openSplitLayoutIfNeeded(){},windowHeight:890,keyboardHeight:310})
+ for(const [height,expected] of [[820,280],[850,310],[500,0]]){
+  task.handleAreaChange({}, {width:940,height,globalPosition:{y:40}})
+  assert.equal(task.routeKeyboardInset(),expected)
+ }
+ task.keyboardHeight=0
+ assert.equal(task.routeKeyboardInset(),0)
+ const route=read('pages/TaskPage').split('struct TaskPage {')[1].split('struct PanelBody')[0]
+ assert.match(route,/task_detail_surface[\s\S]*expandSafeArea[\s\S]*SafeAreaEdge.BOTTOM[\s\S]*OrcaTaskDetail\(\{/)
+ assert.match(route,/paneComposerBottomInset: 0, paneKeyboardInset: this.routeKeyboardInset\(\)/)
+})

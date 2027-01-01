@@ -5,7 +5,7 @@ import { ChatPlugins } from '../../core/chat/ChatPlugins';
 import { ChatBlock, ChatMessage, ChatPending, ChatRoom, ChatSendBody, ChatThreadRow, chatMessageText } from '../../core/chat/ChatModels';
 import { buildBotGroupPluginCard, chatTopicTitle, SharePlugin } from '../../core/chat/groupCards';
 import { UiListGroup, UiListRow } from '../common/UiList';
-import { UiActionButton } from '../common/UiActions';
+import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { UiWindowPaneSheet } from '../common/UiWindowPaneSheet';
 import { UI_SPACE_PAGE, UI_SPACE_GROUP, UI_TOUCH_TARGET_MIN } from '../UiKit';
 
@@ -25,6 +25,7 @@ export struct ChatPluginSheet {
   @State private roots: ChatMessage[] = [];
   @State private selected?: ChatMessage = undefined;
   @State private operation: string = '';
+  private enqueued: boolean = false;
   private epoch: number = AppServices.instance.auth.sessionEpoch;
   private plugins: ChatPlugins = new ChatPlugins(AppServices.instance.auth);
   private request: number = 0;
@@ -69,24 +70,49 @@ export struct ChatPluginSheet {
     } finally { if (ticket === this.request) this.busy = false; }
   }
 
+  private backToGroups(): void {
+    if (this.operation) return;
+    this.request++;
+    this.room = undefined;
+    this.selected = undefined;
+    this.roots = [];
+    this.cursor = '';
+    this.busy = false;
+    this.failed = false;
+  }
+
+  @Builder
+  private groupBack() {
+    if (this.room) {
+      UiIconButton({ label: harmonyV12String(getContext(this), 'vh_back'), glyph: $r('sys.symbol.chevron_left'),
+        actionEnabled: !this.operation, onAction: (): void => this.backToGroups() })
+    }
+  }
+
   private async share(): Promise<void> {
     const app = AppServices.instance;
     const store = app.cloudChat.store;
     if (this.busy || !store || !this.target || !this.room || this.epoch !== app.auth.sessionEpoch) return;
     this.busy = true;
     this.failed = false;
+    const pending = (): boolean => store.pending.some((p: ChatPending): boolean => p.body.operationId === this.operation);
     try {
-      if (this.operation) await store.retry(this.operation);
-      else {
-        const body: ChatSendBody = { operationId: util.generateRandomUUID(), mentions: [], threadRootId: this.selected?.id,
+      if (!this.operation) this.operation = util.generateRandomUUID();
+      if (pending()) {
+        this.enqueued = true;
+        await store.retry(this.operation);
+      } else if (!this.enqueued) {
+        const body: ChatSendBody = { operationId: this.operation, mentions: [], threadRootId: this.selected?.id,
           content: [buildBotGroupPluginCard(this.target.pluginId, this.target.scope, this.target.name,
           harmonyV12String(getContext(this), this.target.scope === 'organization' ? 'v171_organizationPlugins' : 'v171_pluginTitle')) as ChatBlock] };
-        await store.sharePlugin(this.room.id, body);
-        this.operation = body.operationId;
+        await store.sharePlugin(this.room.id, body, (): void => { this.enqueued = true; });
       }
-      if (store.pending.some((p: ChatPending): boolean => p.body.operationId === this.operation)) this.failed = true;
+      if (pending()) this.failed = true;
       else this.close();
-    } catch (_) { this.failed = true; }
+    } catch (_) {
+      if (this.enqueued && !pending()) this.close();
+      else this.failed = true;
+    }
     finally { this.busy = false; }
   }
 
@@ -150,7 +176,7 @@ export struct ChatPluginSheet {
   }
 
   build() {
-    UiWindowPaneSheet({ heading: $r('app.string.v171_sendPlugin'), onRequestClose: this.close,
+    UiWindowPaneSheet({ heading: $r('app.string.v171_sendPlugin'), onRequestClose: this.close, headerLeading: (): void => this.groupBack(),
       content: (): void => this.rows(), hasFooter: !!this.room, footer: (): void => this.actions() })
   }
 }

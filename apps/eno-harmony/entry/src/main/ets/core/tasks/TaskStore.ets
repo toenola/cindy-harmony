@@ -489,6 +489,8 @@ export class TaskStore {
     if (!snap.selfName) snap.selfName = previous?.selfName ?? '';
     this.applyRemoteControlDecision(snap, decision, previous);
     this.devices.set(snap.deviceId, snap);
+    this.confirmedDirectory?.add(snap.deviceId);
+    this.removedDevices.delete(snap.deviceId);
     this.connectionDeviceEvidence.add(snap.deviceId);
     if (!snap.online || !snap.remoteControlEnabled) this.setOrcaWorkerActivityHost(snap.deviceId, false);
     if (!snap.online) {

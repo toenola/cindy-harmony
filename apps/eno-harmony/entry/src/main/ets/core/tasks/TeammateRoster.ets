@@ -260,10 +260,19 @@ export class TeammateRoster {
     const topics = await this.readTopics(device, bot, canonical, revision);
     if (!topics?.length) return topics;
     const ids = topics.map((t: CompanionTopic): string => t.sessionId).sort();
-    const data = await this.call(device, 'local-db:sessions:get-many', [ids], revision);
+    const data: Object[] = [];
+    try {
+      for (let start = 0; start < ids.length; start += 32) {
+        const batch = await this.call(device, 'local-db:sessions:get-many', [ids.slice(start, start + 32)], revision);
+        for (const value of batch as Object[]) data.push(value);
+      }
+    } catch (error) {
+      if (this.revision !== revision) throw error as Error;
+      return topics;
+    }
     const byId = new Map<string, CompanionTopic>();
     topics.forEach((t: CompanionTopic): void => { byId.set(t.sessionId, t); });
-    for (const value of data as Object[]) {
+    for (const value of data) {
       const row = recordOrEmpty(value);
       const topic = byId.get(readStr(row, 'id'));
       if (!topic || row['source'] !== 'bot' || row['status'] !== 'active') continue;
