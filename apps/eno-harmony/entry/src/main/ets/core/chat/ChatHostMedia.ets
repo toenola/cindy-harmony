@@ -5,7 +5,7 @@ export interface ChatHostAttachment {
   reference: string; state: string; annotated: boolean;
 }
 export type ChatHostMediaResolver = (deviceId: string, reference: string, thumbnail: boolean) => Promise<string>;
-export type ChatHostMediaOpen = (deviceId: string, reference: string, name: string, mime: string) => void;
+export type ChatHostMediaOpen = (deviceId: string, reference: string, name: string, mime: string, save?: boolean) => void;
 
 export function chatHostAttachments(value: Object | undefined): ChatHostAttachment[] {
   if (!Array.isArray(value)) return [];

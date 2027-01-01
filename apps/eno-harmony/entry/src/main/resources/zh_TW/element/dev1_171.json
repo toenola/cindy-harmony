@@ -495,6 +495,46 @@
     {
       "name": "v171_removePlugin",
       "value": "移除插件"
+    },
+    {
+      "name": "v171_saveToPhone",
+      "value": "儲存到手機"
+    },
+    {
+      "name": "v171_downloadWaiting",
+      "value": "等待下載"
+    },
+    {
+      "name": "v171_downloadPaused",
+      "value": "已暫停，連上電腦後繼續"
+    },
+    {
+      "name": "v171_downloadReady",
+      "value": "已下載"
+    },
+    {
+      "name": "v171_cancelDownload",
+      "value": "取消下載"
+    },
+    {
+      "name": "v171_readFailed",
+      "value": "讀取失敗"
+    },
+    {
+      "name": "v171_verifyingPercent",
+      "value": "準備中 · 已驗證 {{percent}}%"
+    },
+    {
+      "name": "v171_stalledCancelable",
+      "value": "進度尚未更新，可等候或點 × 取消"
+    },
+    {
+      "name": "v171_shareMarkdown",
+      "value": "分享文字"
+    },
+    {
+      "name": "v171_shareMarkdownFailed",
+      "value": "無法生成或開啟分享文字，請重試。"
     }
   ]
 }

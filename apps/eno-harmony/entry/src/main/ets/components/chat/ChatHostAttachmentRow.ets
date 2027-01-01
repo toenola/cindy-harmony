@@ -97,6 +97,10 @@ export struct ChatHostAttachmentRow {
           this.onOpen(this.deviceId, this.attachment.reference, this.name(), mime);
         })
         .onVisibleAreaChange([0, 0.1, 1], (_visible: boolean, ratio: number): void => this.visibilityChanged(ratio))
+      if (!this.attachment.state && this.attachment.reference) {
+        UiActionButton({ label: $r('app.string.v171_saveToPhone'), compact: true, actionEnabled: this.foreground,
+          onAction: (): void => this.onOpen(this.deviceId, this.attachment.reference, this.name(), this.attachment.mimeType, true) })
+      }
       if (this.failed && this.attachment.category === 'image' && !this.attachment.state && this.attachment.reference) {
         UiActionButton({ label: chatStrings(this.locale).retry, compact: true, actionEnabled: this.foreground && !this.loading,
           onAction: (): void => { this.failed = false; this.load(true); } })

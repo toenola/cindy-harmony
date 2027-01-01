@@ -123,3 +123,32 @@ for(const kind of ['images','files'])for(const timing of ['progress','before','d
  if(timing!=='progress')assert.deepEqual(store[kind],[next.ref])
  assert.deepEqual((kind==='images'?p.imageQueue:p.fileQueue)[kind],[next])
 })
+
+for(const action of ['delete','finishEdit'])test('attachment draft reconciles image and file after '+action,async()=>{
+ const writes=[]
+ const q=(kind,field)=>({[kind]:[],readyImages(){return this.images.map(i=>i.ref)},readyFiles(){return this.files.map(i=>i.ref)},
+  cancelPicking(){},removeSent(ids){this[kind]=this[kind].filter(i=>!ids.includes(i.localId))},swapTray(rows){this[kind]=rows},
+  restoreReady(rows){for(const ref of rows)if(!this[kind].some(i=>i.ref[field]===ref[field]))this[kind].push({ref})}})
+ const imageQueue=q('images','url'),fileQueue=q('files','path')
+ const a={status:'ready',localId:'a',ref:{url:'image',path:'file'}}
+ const app={auth:{sessionEpoch:3},inputQueue:{setEditLock:async()=>{}},composerDrafts:{read:async()=>null,latest:()=>null},
+  composerAttachmentDrafts:{read:async()=>{
+   if(action==='delete'){imageQueue.removeSent(['a']);fileQueue.removeSent(['a']);return {images:[a.ref],files:[a.ref]}}
+   return {images:[],files:[]}
+  },save:async(o,d,s,tray)=>writes.push(tray)}}
+ const p=page(task,['reloadRouteDraft','readyDraftAddresses','canReloadRouteDraft','persistComposerAttachments','cancelQueueEdit'],{
+  AppServices:{instance:app},emptyComposerDocument:()=>({}),ComposerAttachmentDraft:class{}})
+ Object.assign(p,{deviceId:'d',sessionId:'s',imageQueue,fileQueue,paneAccountEpoch:3,detailMounted:true,paneActive:true,incomingDraftRestored:true,
+   incomingDelivery:null,composerDraftGeneration:1,attachmentDraftHydrated:true,editingMessageClientId:'',editingQueueClientId:'',
+   closeDraftSync(){},updateDraftSync(){},setComposerDocument(){},isCurrentPageLifecycle:()=>true,isCreationBlockingRemoteOps:()=>false,currentAttachmentDraftOwner:()=>undefined})
+ if(action==='delete'){imageQueue.images=[a];fileQueue.files=[a];await p.reloadRouteDraft()}
+ else{
+  Object.assign(p,{consumeIncomingShare(){},editingQueueClientId:'q',stashedQueueEditImages:[a],stashedQueueEditFiles:[a],borrowedQueueEditIds:new Set(),
+    queueEditLockReady:Promise.resolve(),queueEditWrite:Promise.resolve()})
+  p.cancelQueueEdit()
+  await p.queueEditUnlock
+ }
+ assert.deepEqual(imageQueue.images,[])
+ assert.deepEqual(fileQueue.files,[])
+ if(action==='delete')assert.deepEqual(writes.map(w=>[w.images,w.files]),[[[],[]]])
+})

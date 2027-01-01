@@ -105,6 +105,7 @@ import { SecureStore } from './storage/SecureStore';
 import { OnboardingStore } from './onboarding/OnboardingStore';
 import { ModelRoutingPort, ModelRoutingStore } from './model-routing/ModelRoutingStore';
 import { CloudChatRuntime } from './CloudChatRuntime';
+import { WorkdirSystemDownload } from './files/WorkdirSystemDownload';
 import { ChatHistoryFiles } from './chat/ChatHistoryFiles';
 import { createHarmonyUsageCardStore } from './usage-card/HarmonyUsageCards';
 import { scheduleUsageRefresh, refreshUsageCards } from './usage-card/UsageRefresh';
@@ -562,11 +563,13 @@ export class AppServices {
       await this.restoreTaskListSnapshot();
       if (epoch === this.auth.sessionEpoch && this.auth.isLoggedIn && !this.auth.endingSession) this.client.start();
     });
+    let downloadOwner = '';
     let departingOwner = '';
     let departingDrafts = this.localDrafts;
     let departingAccountId = '';
     this.auth.beforeSessionEnd = async (): Promise<void> => {
       departingOwner = this.usageCardOwner;
+      if (this.sharedContext) downloadOwner = RelayRoute.instance.cacheScope(departingOwner);
       departingAccountId = this.auth.cacheAccountId;
       departingDrafts = this.composerDrafts;
       await Promise.all([departingDrafts.flushAll().catch((): void => {}),
@@ -584,6 +587,10 @@ export class AppServices {
         this.draftAccount = '';
       }
       let cleanupFailed = false;
+      if (this.sharedContext && downloadOwner) {
+        try { new WorkdirSystemDownload(this.sharedContext).removeOwner(downloadOwner); }
+        catch (_) { cleanupFailed = true; }
+      }
       if (switching && departingOwner) await departingDrafts.claimExisting().catch((): void => {});
       if (!switching) {
         const failed = (): void => { cleanupFailed = true; };

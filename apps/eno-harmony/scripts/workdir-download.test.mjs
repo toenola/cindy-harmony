@@ -17,11 +17,16 @@ function fixture(code) {
   const {WorkdirSystemDownload,DownloadReceipt}=load({agent},fs,{},100*1024*1024)
   const row=Object.assign(new DownloadReceipt(),{id:'receipt',size:4,task:'7',object:'immutable'})
   const service=new WorkdirSystemDownload({cacheDir:'/private-fixture'})
-  return {row,run:()=>service.follow(row,()=>true,()=>{}),opened:()=>opened}
+  return {row,run:check=>service.follow(row,()=>true,()=>{},check),opened:()=>opened}
 }
 test('find original task and finish a resumed 206',async()=>{const f=fixture(206);assert(await f.run());assert.equal(f.opened(),1);assert(f.row.ready)})
 for(const code of [200,403,404,416])test('discard partial on HTTP '+code,async()=>{const f=fixture(code);await assert.rejects(f.run(),/DOWNLOAD_RESTART/);assert(!f.row.ready)})
 test('different object cannot resume the old task',async()=>{const f=fixture(206);f.row.object='different';await assert.rejects(f.run(),/DOWNLOAD_RESTART/)})
 test('a completed file is available again after cancelled or failed export without downloading',async()=>{
   const f=fixture(206);f.row.ready=true;assert(await f.run());assert.equal(f.opened(),0)
+})
+test('system resume refuses a changed host file before continuing the old object',async()=>{
+ const f=fixture(206)
+ await assert.rejects(f.run(async()=>false),/DOWNLOAD_CHANGED/)
+ assert.equal(f.row.ready,false)
 })

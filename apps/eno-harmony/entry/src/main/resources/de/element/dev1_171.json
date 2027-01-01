@@ -495,6 +495,46 @@
     {
       "name": "v171_removePlugin",
       "value": "Plugin entfernen"
+    },
+    {
+      "name": "v171_saveToPhone",
+      "value": "Auf Telefon speichern"
+    },
+    {
+      "name": "v171_downloadWaiting",
+      "value": "Wartet"
+    },
+    {
+      "name": "v171_downloadPaused",
+      "value": "Pausiert, bis dein Computer wieder verbunden ist"
+    },
+    {
+      "name": "v171_downloadReady",
+      "value": "Heruntergeladen"
+    },
+    {
+      "name": "v171_cancelDownload",
+      "value": "Download abbrechen"
+    },
+    {
+      "name": "v171_readFailed",
+      "value": "Lesen fehlgeschlagen"
+    },
+    {
+      "name": "v171_verifyingPercent",
+      "value": "Vorbereitung · {{percent}} % geprüft"
+    },
+    {
+      "name": "v171_stalledCancelable",
+      "value": "Noch kein Fortschritt. Warten oder mit × abbrechen."
+    },
+    {
+      "name": "v171_shareMarkdown",
+      "value": "Text teilen"
+    },
+    {
+      "name": "v171_shareMarkdownFailed",
+      "value": "Die Markdown-Datei zum Teilen konnte nicht erstellt oder geöffnet werden. Versuch es erneut."
     }
   ]
 }

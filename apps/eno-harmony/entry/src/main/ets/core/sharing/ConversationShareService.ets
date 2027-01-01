@@ -16,6 +16,7 @@
  * ShareResourceLifecycle 的账本保证幂等，不泄漏 PixelMap 与临时文件。
  */
 
+import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { fileUri } from '@kit.CoreFileKit';
@@ -179,6 +180,29 @@ export class ConversationShareService {
     return out;
   }
 
+  async shareText(context: common.UIAbilityContext, text: string, onFinished: () => void): Promise<void> {
+    const generation = this.begin();
+    const file = new ShareImageFile();
+    file.path = context.cacheDir + '/conversation-' + Date.now() + '.md';
+    this.flow.resources().noteFile(file.path);
+    try {
+      const bytes = new util.TextEncoder().encodeInto(text);
+      const fd = fileIo.openSync(file.path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        if (await fileIo.write(fd.fd, bytes.buffer) !== bytes.byteLength) throw new Error('SHARE_WRITE_FAILED');
+      } finally {
+        fileIo.closeSync(fd);
+      }
+      if (!this.settlePreview(generation)) return;
+      file.uri = fileUri.getUriFromPath(file.path);
+      await this.share(context, generation, [file], onFinished);
+    } catch (_) {
+      if (!this.isCurrent(generation)) return;
+      this.release();
+      throw new Error('SHARE_MARKDOWN_FAILED');
+    }
+  }
+
   /** 拉起系统分享面板；面板关闭或分享完成后统一释放。 */
   async share(
     context: common.UIAbilityContext,
@@ -190,7 +214,8 @@ export class ConversationShareService {
     const records: systemShare.SharedRecord[] = [];
     for (let i = 0; i < files.length; i++) {
       records.push({
-        utd: uniformTypeDescriptor.UniformDataType.PNG,
+        utd: files[i].path.endsWith('.md') ? uniformTypeDescriptor.getUniformDataTypeByFilenameExtension('.md')
+          : uniformTypeDescriptor.UniformDataType.PNG,
         uri: files[i].uri,
       });
     }

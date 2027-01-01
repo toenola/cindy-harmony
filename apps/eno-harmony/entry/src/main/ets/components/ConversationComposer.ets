@@ -436,7 +436,12 @@ export struct ConversationComposer {
   }
 
   private fileStatusLabel(file: ComposerFile): ResourceStr {
-    if (file.status === 'uploading') return this.uploadLabel(file.uploadPercent);
+    if (file.status === 'uploading') {
+      if (file.stalled) return $r('app.string.v171_stalledCancelable');
+      if (file.hashPercent >= 0) return harmonyV12String(this.getUIContext().getHostContext(),
+        'v171_verifyingPercent').replace('{{percent}}', String(file.hashPercent));
+      return this.uploadLabel(file.uploadPercent);
+    }
     if (file.status === 'failed') {
       if (file.errorText === COMPOSER_FILE_TOO_LARGE) return $r('app.string.composer_attachment_too_large');
       if (file.errorText === COMPOSER_FILE_EMPTY) return $r('app.string.composer_attachment_empty');
@@ -471,7 +476,7 @@ export struct ConversationComposer {
             .fontColor(file.status === 'failed' ? $r('app.color.danger') : $r('app.color.text_tertiary'))
             .maxLines(1)
         }
-        .width(112)
+        .width(file.status === 'uploading' ? (file.stalled ? 320 : 190) * getSystemFontSizeScale() : 112)
         .alignItems(HorizontalAlign.Start)
       }
       .accessibilityText(file.name)
@@ -1265,7 +1270,7 @@ export struct ConversationComposer {
                     ForEach(this.files, (file: ComposerFile) => {
                       ListItem() { this.composerFileItem(file) }
                     }, (file: ComposerFile) => composerAttachmentRenderKey(
-                      file.localId, file.status, file.uploadRevision) + ':' + file.uploadPercent)
+                      file.localId, file.status, file.uploadRevision) + ':' + file.uploadPercent + ':' + file.hashPercent + ':' + file.stalled)
                   }
                   .onTouch((event: TouchEvent) => DrawerGesture.reserve(event))
                   .listDirection(Axis.Horizontal)

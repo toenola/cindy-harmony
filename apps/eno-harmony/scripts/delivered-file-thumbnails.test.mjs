@@ -1,3 +1,4 @@
+import {attachmentPreviewKind} from '../entry/src/main/ets/core/chat/groupCards.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -57,7 +58,7 @@ const expandMethods = between('  private toggleWorkGroup(', '  private loadDefer
   + between('  private revealFocusedMessage(', '  private focusMessageTarget(')
   + source.match(/  private toggleExpanded\([\s\S]*?\n  }\n/)[0] + source.match(/  private isIn\([\s\S]*?\n  }\n/)[0]
 const allMethods = subagentMethods + expandMethods + methods + imageUrlsMethod + deliveredMethods + normalizeMethod
-const create = Function('AppServices', 'hilog', 'normalizeImageUrlScheme', 'parseAttachmentOssRef', 'isImageMimeType',
+const create = Function('AppServices', 'hilog', 'normalizeImageUrlScheme', 'parseAttachmentOssRef', 'isImageMimeType', 'attachmentPreviewKind',
   stripTypeScriptTypes(errorClass + '\n' + media + '\n' + helperStubs + '\nclass Page { subscribe() {\n' + subscription + '\n}\n' + allMethods +
     '\n}\n') + 'return { Page, DlError }')
 
@@ -87,7 +88,7 @@ function makePage(isShared = false) {
       return request.promise
     } },
   }
-  const { Page, DlError } = create({ instance: app }, { info() {}, debug() {} }, url => url, () => null, () => true)
+  const { Page, DlError } = create({ instance: app }, { info() {}, debug() {} }, url => url, () => null, () => true, attachmentPreviewKind)
   const page = Object.assign(new Page(), {
     deviceId: 'host', imageStates: new Map(), imageSources: new Map(), imageResolutions: new Map(),
     interruptedImages: new Map(), syncCloudStall() {}, items: [], questionReadingSection: null,

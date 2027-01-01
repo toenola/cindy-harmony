@@ -105,7 +105,7 @@ export struct ChatWorkspace {
   @BuilderParam listLeading: () => void = this.noLeading;
   onCompanion: ((actor: ChatActor) => void) | null = null;
   onSettings: (store: ChatStore) => void = (_store: ChatStore): void => {};
-  onMedia: (room: string, mediaId: string) => void = (_room: string, _media: string): void => {};
+  onMedia: (room: string, mediaId: string, save?: boolean) => void = (_room: string, _media: string): void => {};
   @State private version: number = 0;
   @State private inputFocused: boolean = false;
   private restoreInputFocus: boolean = false;
@@ -1020,7 +1020,7 @@ export struct ChatWorkspace {
           toggleLock: (message: ChatMessage): void => this.toggleLock(message),
           onTopic: (message: ChatMessage): void => this.openTopic(message.threadRootId || message.id),
           onMention: (message: ChatMessage): void => { this.mentionRevision++; this.draftRevision++; if (!this.mentions.includes(message.authorId)) this.mentions = this.mentions.concat([message.authorId]); this.draft += `@${this.memberName(message.authorId, message.author.name)} `; },
-          onMedia: (id: string): void => { const room = this.store?.page?.snapshot.room.id; if (room) this.onMedia(room, id); },
+          onMedia: (id: string, save?: boolean): void => { const room = this.store?.page?.snapshot.room.id; if (room) this.onMedia(room, id, save); },
           onDetails: (id: string, emoji: string): void => { this.initialEmoji = emoji; this.detailsId = id; },
           onReact: (message: ChatMessage, reaction: ChatReaction): void => this.toggleReaction(message.id, reaction),
         }).layoutWeight(1)

@@ -189,7 +189,7 @@ export struct ChatTimeline {
   onRename: (message: ChatMessage) => void = (): void => {};
   onTopic: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
   onMention: (message: ChatMessage) => void = (_m: ChatMessage): void => {};
-  onMedia: (id: string) => void = (_id: string): void => {};
+  onMedia: (id: string, save?: boolean) => void = (_id: string): void => {};
   onDetails: (id: string, emoji: string) => void = (): void => {};
   onReact: (message: ChatMessage, reaction: ChatReaction) => void = (_m: ChatMessage, _r: ChatReaction): void => {};
   private replies(root: string): ChatMessage[] {
@@ -480,7 +480,7 @@ export struct ChatTimeline {
                       if (this.imageBlocks(message).length) { this.imageStrip(message) }
                       ForEach(message.content.filter((block: ChatBlock): boolean => block.type === 'media' && !!block.mediaId && !this.isImage(block)), (block: ChatBlock) => {
                         ChatHostAttachmentRow({ attachment: this.fileAttachment(block), foreground: this.foreground, locale: this.locale,
-                          onOpen: (_device: string, reference: string): void => this.onMedia(reference) })
+                          onOpen: (_device: string, reference: string, _name: string, _mime: string, save?: boolean): void => this.onMedia(reference, save) })
                       }, (block: ChatBlock): string => block.mediaId ?? '')
                     }
                   }.alignItems(this.isOwn(message) ? HorizontalAlign.End : HorizontalAlign.Start)

@@ -34,3 +34,20 @@ export function workdirDownloadPercent(received: number, total: number): number 
   if (!Number.isFinite(received) || !Number.isFinite(total) || total <= 0) return 0;
   return Math.min(100, Math.max(0, Math.floor(received / total * 100)));
 }
+
+export class FileDownloadSlot {
+  private static waiting: Array<() => void> = [];
+  private static active: boolean = false;
+
+  static async take(): Promise<() => void> {
+    if (FileDownloadSlot.active) {
+      await new Promise<void>((resolve: () => void): void => { FileDownloadSlot.waiting.push(resolve); });
+    }
+    FileDownloadSlot.active = true;
+    return (): void => {
+      const next = FileDownloadSlot.waiting.shift();
+      if (next) next();
+      else FileDownloadSlot.active = false;
+    };
+  }
+}

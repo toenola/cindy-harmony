@@ -9,7 +9,7 @@ import {
   RemoteSerializedAttachment,
 } from './AttachmentModels';
 import { deleteUpload, uploadDocument, isUploadRevisionCurrent } from './AttachmentUpload';
-import { ComposerFile } from './ComposerAttachmentItems';
+import { ComposerFile, UploadActivity } from './ComposerAttachmentItems';
 import { DRAFT_FILE_LIMIT } from '../messages/ComposerDraftSync';
 import { parseAttachmentOssRef } from './AttachmentOssRef';
 import { attachmentCategoryForName } from './AttachmentFileTypes';
@@ -229,18 +229,32 @@ export class ComposerFileQueue {
     const revision = file.uploadRevision;
     this.emit();
     const device = this.targetDevice();
+    file.stalled = false;
+    file.hashPercent = -1;
     file.uploadPercent = 0;
     const epoch = AppServices.instance.auth.sessionEpoch;
     const route = RelayRoute.instance.generation;
     const current = (): boolean => epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation
       && this.isCurrentUpload(file, revision) && (file.creationOwned || device === this.targetDevice());
+    const notify = (): void => { file.onTransferredProgress?.(); this.emit(); };
+    const activity = new UploadActivity((stalled: boolean): void => {
+      if (current()) { file.stalled = stalled; notify(); }
+    });
+    activity.progress();
+    const verified = (percent: number): void => {
+      if (!current()) return;
+      activity.progress();
+      if (file.hashPercent === percent) return;
+      file.hashPercent = percent;
+      notify();
+    };
     const progress = (percent: number): void => {
-      if (current()) { file.uploadPercent = percent; file.onTransferredProgress?.(); this.emit(); }
+      if (current() && file.uploadPercent !== percent) { activity.progress(); file.uploadPercent = percent; notify(); }
     };
     file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
       if (!current()) throw new Error('stale file upload');
       if (token === null || token.length === 0) throw new Error('未登录');
-      return uploadDocument(file.uri, file.name, token, device, file.localId, current, progress, this.allowDirect, file.mimeType);
+      return uploadDocument(file.uri, file.name, token, device, file.localId, current, progress, this.allowDirect, file.mimeType, verified);
     }).then((attachment: RemoteSerializedAttachment) => {
       if (!current()) {
         if (epoch === AppServices.instance.auth.sessionEpoch && route === RelayRoute.instance.generation) this.recycleAttachment(attachment);
@@ -256,7 +270,7 @@ export class ComposerFileQueue {
       file.status = 'failed';
       file.errorText = e.message;
       this.emit();
-    });
+    }).finally((): void => activity.finish());
   }
 
   remove(localId: string): void {

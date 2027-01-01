@@ -495,6 +495,46 @@
     {
       "name": "v171_removePlugin",
       "value": "Remover plugin"
+    },
+    {
+      "name": "v171_saveToPhone",
+      "value": "Guardar no telemóvel"
+    },
+    {
+      "name": "v171_downloadWaiting",
+      "value": "A aguardar"
+    },
+    {
+      "name": "v171_downloadPaused",
+      "value": "Em pausa até o seu computador voltar a ligar-se"
+    },
+    {
+      "name": "v171_downloadReady",
+      "value": "Descarregado"
+    },
+    {
+      "name": "v171_cancelDownload",
+      "value": "Cancelar descarregamento"
+    },
+    {
+      "name": "v171_readFailed",
+      "value": "Falha na leitura"
+    },
+    {
+      "name": "v171_verifyingPercent",
+      "value": "A preparar · {{percent}}% verificado"
+    },
+    {
+      "name": "v171_stalledCancelable",
+      "value": "Sem progresso visível. Aguarde ou toque em × para cancelar."
+    },
+    {
+      "name": "v171_shareMarkdown",
+      "value": "Partilhar texto"
+    },
+    {
+      "name": "v171_shareMarkdownFailed",
+      "value": "Não foi possível criar ou abrir o ficheiro Markdown. Tente novamente."
     }
   ]
 }

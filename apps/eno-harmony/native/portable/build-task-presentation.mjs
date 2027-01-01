@@ -9,7 +9,7 @@ const alias = Object.fromEntries(Object.entries(shared).filter(([key]) => key.st
 const outfile = 'entry/src/main/ets/core/messages/portable/taskPresentation.js';
 const result = await build({
   absWorkingDir: root, bundle: true, platform: 'neutral', target: 'es2020', format: 'esm', minify: true, legalComments: 'none',
-  alias: { ...alias, '@/session': '../mobile/src/session', 'pako': './.cache/view/node_modules/pako/dist/pako.esm.mjs',
+  alias: { ...alias, marked: './.cache/chat-preview/node_modules/marked/lib/marked.esm.js', '@/session': '../mobile/src/session', 'pako': './.cache/view/node_modules/pako/dist/pako.esm.mjs',
     '@cindy/device-link/orca-remote-worker': '../../packages/device-link/src/orcaRemoteWorker.ts' },
   plugins: [{name: 'mobile-presentation', setup(ctx) {
     ctx.onLoad({filter: /audienceDraft\.ts$/}, ({path}) => ({

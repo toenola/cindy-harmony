@@ -3,7 +3,7 @@ import { util } from '@kit.ArkTS';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { decodeInlineFile } from './InlineFile';
-import { WorkdirDownloadState } from './WorkdirDownloadState';
+import { FileDownloadSlot, WorkdirDownloadState } from './WorkdirDownloadState';
 import { TransferCache, WORKDIR_DOWNLOAD_CACHE_PREFIX } from './TransferCache';
 
 export const WORKDIR_DOWNLOAD_MAX_BYTES = 100 * 1024 * 1024;
@@ -176,5 +176,20 @@ export class WorkdirDownload {
       await fileIo.close(destination);
     }
     return true;
+  }
+}
+
+export async function saveResolvedFile(context: common.UIAbilityContext, url: string, name: string,
+  current: () => boolean): Promise<boolean> {
+  const download = new WorkdirDownload(context);
+  try {
+    const release = await FileDownloadSlot.take();
+    try {
+      if (url.startsWith('file://')) await download.receiveLocal(url, current);
+      else await download.receive(url, current, (): void => {});
+    } finally { release(); }
+    return await download.save(context, name, current);
+  } finally {
+    download.state.finish();
   }
 }

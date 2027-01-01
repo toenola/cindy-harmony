@@ -1,6 +1,6 @@
 import { stackPageTransition } from '../components/common/StackPageTransition';
 import { ChatTopicRenameSheet } from '../components/chat/ChatTopicRenameSheet';
-import { foldImageUrls } from '../core/messages/portable/taskPresentation';
+import { foldImageUrls, shareMarkdown, ShareMarkdownRow } from '../core/messages/portable/taskPresentation';
 import { effortDescription, convergeFastMode } from '../core/messages/portable/taskPresentation';
 import { PluginSpeedPicker } from '../components/PluginSpeedPicker';
 import { QuestionReadingSection } from '../core/messages/HistoryViewAdapter';
@@ -233,6 +233,7 @@ import { isTextFileReference, splitFileReferenceLocation } from '../core/files/F
 import { exceedsAgentNetFileLimit } from '../core/files/InlineFile';
 import { RemoteFileService, generatedFileTarget, shareDeliveredFiles, shareFailureKind } from '../core/files/RemoteFileService';
 import { DeliveredFilesCard } from '../components/task/DeliveredFilesCard';
+import { saveResolvedFile } from '../core/files/WorkdirDownload';
 import { DeliveredFile } from '../core/messages/DeliveredFiles';
 import { attachmentCategoryForName, composerFileMimeType } from '../core/attachments/AttachmentFileTypes';
 import { presignGet } from '../core/attachments/AttachmentUpload';
@@ -2972,7 +2973,8 @@ export struct TaskPageContent {
       this.listScroller.scrollToIndex(row, false, ScrollAlign.START);
       return;
     }
-    const offset = position.offsetAt(width, rect.height);
+    const offset = this.items[target].type === 'silent_turns' && !position.anchor.startsWith('silent:')
+      ? 0 : position.offsetAt(width, rect.height);
     this.listScroller.scrollBy(0, rect.y - offset);
     position.offset = offset;
     position.width = width;
@@ -5821,6 +5823,7 @@ export struct TaskPageContent {
     this.stashedComposerDocument = emptyComposerDocument();
     this.syncedDraft?.resume();
     this.composerInputRevision += 1;
+    if (this.attachmentDraftHydrated) void this.reloadRouteDraft(true);
     const lease = this.queueLease;
     const lock = this.queueEditLockReady;
     const write = this.queueEditWrite;
@@ -6923,6 +6926,29 @@ export struct TaskPageContent {
     this.shareSelection.setSelection([]);
   }
 
+  private async shareSelectedText(): Promise<void> {
+    if (!this.shareSelectionCanShare()) return;
+    const life = this.pageLifecycleGeneration;
+    this.shareSelectionBusy = true;
+    const finished = (failed: boolean): void => {
+      if (!this.isCurrentPageLifecycle(life)) return;
+      this.shareSelectionBusy = false;
+      if (failed) uiToast(this.getUIContext(), $r('app.string.v171_shareMarkdownFailed'));
+      else this.exitShareSelection();
+    };
+    try {
+      const rows = this.selectedShareableMessages().map((item: RenderMessageItem): ShareMarkdownRow => ({
+        kind: item.kind, body: item.body, names: item.images.map((image: RemoteImageRef): string => image.originalName)
+          .concat(item.files.map((file: RemoteSerializedAttachment): string => file.name))
+      }));
+      if (!rows.length) throw new Error('NO_SELECTED_MESSAGES');
+      const text = shareMarkdown(rows, this.v12String('v165_reaction_you'), this.v12String('sys_assistant'),
+        this.v12String('v165_group_untitled_attachment'));
+      await this.shareService.shareText(this.getUIContext().getHostContext() as common.UIAbilityContext, text,
+        (): void => finished(this.shareService.canRetry()));
+    } catch (_) { finished(true); }
+  }
+
   private shareSelectionCanShare(): boolean {
     // 流式尾部尚未稳定时不生成快照，避免选择范围对应的前后内容不一致。
     return this.shareSelectionCount > 0
@@ -7369,10 +7395,13 @@ export struct TaskPageContent {
   shareSelectionBar() {
     Column() {
       Divider().color($r('app.color.border'))
-      Row({ space: 12 }) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, justifyContent: FlexAlign.End }) {
         Text(this.readingItemsStreaming()
           ? $r('app.string.v12_wait_generation') : $r('app.string.v12_visible_messages_only'))
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+          .width(this.messageAreaWidth / getSystemFontSizeScale() < 520 ? '100%' : '36%').flexGrow(1)
+        UiActionButton({ label: $r('app.string.v171_shareMarkdown'), compact: true,
+          actionEnabled: this.shareSelectionCanShare(), onAction: (): void => { void this.shareSelectedText(); } }).margin({ right: UI_SPACE_INLINE })
         UiActionButton({ label: $r('app.string.v12_share'), kind: UiActionKind.Primary,
           actionEnabled: this.shareSelectionCanShare(),
           onAction: () => void this.shareConversationAsImage() })
@@ -7717,7 +7746,8 @@ export struct TaskPageContent {
             this.pendingReadingRestore = restore;
             return;
           }
-          const offset = position.offsetAt(this.messageAreaWidth, rect.height);
+          const offset = this.items[target].type === 'silent_turns' && !anchor.startsWith('silent:')
+            ? 0 : position.offsetAt(this.messageAreaWidth, rect.height);
           if (rect.height > 0) {
             if (rect.y !== offset) this.listScroller.scrollBy(0, rect.y - offset);
           } else {
@@ -8307,8 +8337,10 @@ export struct TaskPageContent {
       if (item.key === key) return true;
       if (item.type === 'message' && key.length > 0 && (item as RenderMessageItem).message?.clientId === key) return true;
     }
-    if (item.type === 'silent_turns' && anchor.startsWith('silent:')) {
-      return (item as SilentTurnItem).turnIds.includes(anchor.slice(7));
+    if (item.type === 'silent_turns') {
+      const fold = item as SilentTurnItem;
+      if (anchor.startsWith('silent:')) return fold.turnIds.includes(anchor.slice(7));
+      return !fold.open && fold.children.some((child: RenderItem): boolean => this.renderItemContainsAnchor(child, anchor));
     }
     if (anchor.startsWith('todo:') && item.type === 'todo') {
       const payload = anchor.slice(5);
@@ -9159,14 +9191,14 @@ export struct TaskPageContent {
       !this.isCreationBlockingRemoteOps() && !this.sending && this.paneAccountEpoch === AppServices.instance.auth.sessionEpoch;
   }
 
-  async reloadRouteDraft(): Promise<void> {
+  async reloadRouteDraft(attachmentsOnly: boolean = false): Promise<void> {
     const app = AppServices.instance;
     if (!this.detailMounted || !this.paneActive || !this.incomingDraftRestored) return;
-    if (this.syncedDraft && app.composerDraftSync.owns(this.syncedDraft)) {
+    if (!attachmentsOnly && this.syncedDraft && app.composerDraftSync.owns(this.syncedDraft)) {
       this.coveredReady = undefined;
       return;
     }
-    this.closeDraftSync();
+    if (!attachmentsOnly) this.closeDraftSync();
     const lifecycle = this.pageLifecycleGeneration;
     const generation = ++this.composerDraftGeneration;
     const revision = this.composerInputRevision;
@@ -9175,12 +9207,21 @@ export struct TaskPageContent {
       owner === this.currentAttachmentDraftOwner();
     try {
       if (!this.canReloadRouteDraft()) return;
-      const ready = this.coveredReady ?? this.readyDraftAddresses();
-      const document = await app.composerDrafts.read(this.sessionId, this.deviceId);
-      if (!current() || !this.canReloadRouteDraft() || revision !== this.composerInputRevision) return;
-      this.setComposerDocument(document ?? emptyComposerDocument(), false);
+      const beforeRead = this.readyDraftAddresses();
+      const ready = this.coveredReady ?? beforeRead;
+      if (!attachmentsOnly) {
+        const document = await app.composerDrafts.read(this.sessionId, this.deviceId);
+        if (!current() || !this.canReloadRouteDraft() || revision !== this.composerInputRevision) return;
+        this.setComposerDocument(document ?? emptyComposerDocument(), false);
+      }
       const tray = await app.composerAttachmentDrafts.read(owner, this.deviceId, this.sessionId);
       if (!current() || !this.canReloadRouteDraft()) return;
+      const remaining = this.readyDraftAddresses();
+      const removed = Array.from(beforeRead).filter((address: string): boolean => !remaining.has(address));
+      if (removed.length) {
+        tray.images = tray.images.filter((ref: RemoteImageRef): boolean => !removed.includes(ref.url));
+        tray.files = tray.files.filter((ref: RemoteSerializedAttachment): boolean => !removed.includes(ref.path));
+      }
       const images = this.imageQueue.images.filter((image: ComposerImage): boolean => image.status === 'ready' &&
         image.ref !== null && ready.has(image.ref.url) && !image.ref.url.startsWith('cindy-peer-attach://') &&
         !tray.images.some((ref: RemoteImageRef): boolean => ref.url === image.ref?.url));
@@ -9193,14 +9234,14 @@ export struct TaskPageContent {
       this.imageQueue.restoreReady(tray.images);
       this.fileQueue.restoreReady(tray.files);
       this.attachmentDraftHydrated = true;
-      if (this.coveredReady && this.coveredAdded.size) {
+      if (removed.length || (this.coveredReady && this.coveredAdded.size)) {
         this.coveredReady = undefined;
         this.persistComposerAttachments();
       }
     } catch (_) {
       if (current()) this.error = this.v12String('incoming_share_failed');
     } finally {
-      if (current()) { this.coveredReady = undefined; this.updateDraftSync(); }
+      if (current()) { this.coveredReady = undefined; if (!attachmentsOnly) this.updateDraftSync(); }
     }
   }
 
@@ -9762,6 +9803,8 @@ export struct TaskPageContent {
               this.showProjectActions(workdirParent(relative));
             } })
           }
+          UiActionButton({ label: $r('app.string.v171_saveToPhone'), actionEnabled: !this.fileShareBusy,
+            onAction: (): void => { void this.sharePreviewFile(true); } })
           if (this.fileShareError) {
             Text(this.fileShareError).fontSize(uiFontSize(13)).fontColor($r('app.color.danger')).width('100%')
           }
@@ -14444,8 +14487,12 @@ export struct TaskPageContent {
         DeliveredFilesCard({ files: item.files,
           thumbnailStates: this.deliveredFileThumbnailStates(item.files),
           onOpen: (file: DeliveredFile): void => this.openDeliveredFile(file),
-          onShare: (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void): Promise<void> =>
-            this.shareDeliveredFileSelection(files, current, progress),
+          offline: this.remoteControlsUnavailable,
+          onSave: (file: DeliveredFile, current: () => boolean): Promise<boolean> =>
+            this.shareDeliveredFileSelection([file], current, (): void => {}, true),
+          onShare: async (files: DeliveredFile[], current: () => boolean, progress: (index: number) => void): Promise<void> => {
+            await this.shareDeliveredFileSelection(files, current, progress);
+          },
           onExpand: (files: DeliveredFile[]): void => this.ensureDeliveredFileThumbnails(files),
           onThumbnailError: (file: DeliveredFile): void => this.handleDeliveredFileThumbnailError(file) })
       }
@@ -16083,18 +16130,23 @@ export struct TaskPageContent {
   }
 
   private async shareDeliveredFileSelection(
-    files: DeliveredFile[], visible: () => boolean, progress: (index: number) => void,
-  ): Promise<void> {
+    files: DeliveredFile[], visible: () => boolean, progress: (index: number) => void, save: boolean = false,
+  ): Promise<boolean> {
     const lifecycle = this.pageLifecycleGeneration;
     const account = AppServices.instance.auth.cacheAccountId;
     const device = this.deviceId;
     const session = this.sessionId;
     const current = (): boolean => visible() && this.isCurrentPageLifecycle(lifecycle)
       && this.deviceId === device && this.sessionId === session && AppServices.instance.auth.cacheAccountId === account;
-    await shareDeliveredFiles(getContext(this) as common.UIAbilityContext, files,
-      (file: DeliveredFile): Promise<string> => this.resolveDownloadableUrl(
-        AppServices.instance.isSharedTaskPeer(device) ? file.url : this.normalizeMarkdownImageUrl(file.path), '', true, true),
-      current, progress);
+    const resolve = (file: DeliveredFile): Promise<string> => this.resolveDownloadableUrl(
+      AppServices.instance.isSharedTaskPeer(device) ? file.url : this.normalizeMarkdownImageUrl(file.path), '', true, true);
+    const context = getContext(this) as common.UIAbilityContext;
+    if (save) {
+      const url = await resolve(files[0]);
+      return current() && await saveResolvedFile(context, url, files[0].name, current);
+    }
+    await shareDeliveredFiles(context, files, resolve, current, progress);
+    return true;
   }
 
   private async openMessageFile(file: RemoteSerializedAttachment): Promise<void> {
@@ -16271,7 +16323,7 @@ export struct TaskPageContent {
     this.filePreviewImageUrl = 'data:image/svg+xml;base64,' + new util.Base64Helper().encodeToStringSync(bytes);
   }
 
-  private async sharePreviewFile(): Promise<void> {
+  private async sharePreviewFile(save: boolean = false): Promise<void> {
     if (this.fileShareBusy) return;
     const lifecycleGeneration = this.pageLifecycleGeneration;
     const previewGeneration = this.filePreviewGeneration;
@@ -16291,7 +16343,8 @@ export struct TaskPageContent {
         || !this.isCurrentPageLifecycle(lifecycleGeneration)) return;
       if (url.length === 0) throw new Error('文件暂时无法下载');
       const context = getContext(this) as common.UIAbilityContext;
-      if (this.filePreviewIsPdf()) await this.remoteFileService.openPdfUrl(context, url, title);
+      if (save) await saveResolvedFile(context, url, title, current);
+      else if (this.filePreviewIsPdf()) await this.remoteFileService.openPdfUrl(context, url, title);
       else await this.remoteFileService.shareUrl(context, url, title, current);
     } catch (e) {
       if (current()) {
@@ -19577,7 +19630,9 @@ export struct TaskPageContent {
   private ensureDeliveredFileThumbnails(files: DeliveredFile[]): void {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      if (attachmentCategoryForName(file.name || file.title) !== 'image' &&
+        !(file.url.startsWith('xdt-file://') && !/[?&]remoteHostId=/.test(file.url) &&
+          attachmentPreviewKind(file.name) === 'video')) continue;
       const ref = this.deliveredFileImageRef(file);
       this.ensureImageSource(ref.url, ref);
     }
@@ -19594,7 +19649,9 @@ export struct TaskPageContent {
     const result: Map<string, RemoteMediaViewState> = new Map();
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      if (attachmentCategoryForName(file.name || file.title) !== 'image') continue;
+      if (attachmentCategoryForName(file.name || file.title) !== 'image' &&
+        !(file.url.startsWith('xdt-file://') && !/[?&]remoteHostId=/.test(file.url) &&
+          attachmentPreviewKind(file.name) === 'video')) continue;
       const ref = this.deliveredFileImageRef(file);
       const state = new RemoteMediaViewState();
       state.status = this.imageStatus(ref.url);

@@ -1,3 +1,5 @@
+import { isPortableHttpMediaUrl } from '@/session/conversationSharePortableUrl';
+import { formatConversationShareMarkdown } from '@/session/conversationShareMarkdown';
 export { projectionContainsInput } from '../../../../packages/device-link/src/inputDelivery';
 export { createChatReconnectBackoff } from '../../../../packages/maker-shared/src/chatReconnect';
 import type { PresentationLocalizer } from '../../../../packages/maker-shared/src/presentationLocalization';
@@ -349,4 +351,24 @@ import { audienceOverLimit, draftOf } from '../../../../packages/plugin-protocol
 
 export function publicationLimit(scope, facts, audience) {
   return audienceOverLimit(draftOf(scope), {sizeBytes:facts?.sizeBytes,current:audience?.current,...audience?.write});
+}
+
+export interface ShareMarkdownRow {
+  kind: string;
+  body: string;
+  names: string[];
+}
+
+export function shareMarkdown(rows: ShareMarkdownRow[], userLabel: string, assistantLabel: string, attachments: string): string {
+  return formatConversationShareMarkdown(rows.map(row => ({
+    kind: row.kind === 'assistant' ? 'assistant' : 'user',
+    clientId: '',
+    body: row.body
+      .replace(/\bhttps?:\/\/[^\s)\]>"'`]+/gi, url => isPortableHttpMediaUrl(url) &&
+        !/^https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])(?:[:/?#]|$)/i.test(url) ? url : '…')
+      .replace(/\b(?:cindy|xdt|file|content|internal|sandbox)(?:-[\w-]+)?:\/+[^\s)\]>"'`]+/gi, '…')
+      .replace(/([`"'])(?:[a-z]:[\\/]|~?\/(?!\/)|\\\\)[^\n`"']+\1/gi, '$1…$1')
+      .replace(/(^|[\s(`"'<>\[=])(?:[a-z]:[\\/]|~?\/(?!\/)|\\\\)[^\s)`"'<>\]]+/gim, '$1…'),
+    attachments: row.names.map(name => ({ kind: 'file', name })),
+  })), { userLabel, assistantLabel, formatAttachments: names => attachments + ': ' + names.join(', ') });
 }

@@ -10,7 +10,7 @@ import { FloatingGlass } from './UiSurfaceModifiers';
 import { PREVIEW_CAPSULE_GLASS_LEVEL } from './UiSurfaceTokens';
 import { MarkdownBlockList } from './MarkdownBlockList';
 import { PaneSheetScrollConnection, paneSheetList, paneSheetScroll } from './PaneSheetScroll';
-import { UiIconButton } from './UiActions';
+import { UiActionButton, UiIconButton } from './UiActions';
 import { uiToast } from './UiOverlay';
 
 const SEARCH_DEBOUNCE_MS: number = 200;
@@ -63,6 +63,7 @@ export struct PagedTextDocument {
   private searchTimer: number = -1;
   private text: string = '';
   @State private index: number = 0;
+  @State private lookupFailed: boolean = false;
   @State private loading: boolean = true;
   @State private rendered: boolean = false;
   @State private blocks: MdBlock[] = [];
@@ -91,6 +92,8 @@ export struct PagedTextDocument {
   }
 
   private async open(): Promise<void> {
+    this.lookupFailed = false;
+    this.loading = true;
     if (this.initialLine > 0) {
       try {
         const line = await locateTextPageLine(this.pages, this.initialLine, (): boolean => this.live);
@@ -103,6 +106,9 @@ export struct PagedTextDocument {
         }
       } catch (_error) {
         if (!this.live) return;
+        this.lookupFailed = true;
+        this.loading = false;
+        return;
       }
     }
     await this.show(0);
@@ -330,7 +336,12 @@ export struct PagedTextDocument {
       this.documentToolbar()
       if (this.finding) this.findBar()
       Stack() {
-        if (this.rendered) {
+        if (this.lookupFailed) {
+          Column({ space: UI_SPACE_INLINE }) {
+            Text($r('app.string.v171_readFailed')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_secondary'))
+            UiActionButton({ label: $r('app.string.v160_action_retry'), onAction: (): void => { void this.open(); } })
+          }
+        } else if (this.rendered) {
           Scroll(this.document) {
             MarkdownBlockList({ blocks: this.blocks, onLayout: (): void => { this.sheetScroll?.measure(); },
               onSelect: (): void => this.swipe?.cancel() }).padding({ bottom: this.endInset() })
@@ -345,13 +356,13 @@ export struct PagedTextDocument {
         if (this.loading) {
           LoadingProgress().width(UI_SPACE_PAGE).height(UI_SPACE_PAGE).color($r('app.color.accent'))
         }
-        if (this.floatingInset > 0) {
+        if (!this.lookupFailed && this.floatingInset > 0) {
           Row() { this.pager() }.height(UI_TOUCH_TARGET_MIN)
             .attributeModifier(new FloatingGlass(undefined, PREVIEW_CAPSULE_GLASS_LEVEL))
             .margin({ bottom: this.floatingInset }).layoutGravity(LocalizedAlignment.BOTTOM)
         }
       }.width('100%').layoutWeight(1)
-      if (this.floatingInset === 0) {
+      if (!this.lookupFailed && this.floatingInset === 0) {
         Row() { this.pager() }.width('100%').justifyContent(FlexAlign.Center)
       }
     }.width('100%').height('100%')

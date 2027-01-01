@@ -75,3 +75,10 @@ export interface ImageGroup { urls: string[]; columns: number; }
 export function pluginImageGroups(blocks: Object[], excluded: string[]): ImageGroup[];
 export interface PublicationLimit { kind: string; count?: number; max?: number; }
 export function publicationLimit(scope: Object, facts?: Object, audience?: Object): PublicationLimit | null;
+
+export interface ShareMarkdownRow {
+  kind: string;
+  body: string;
+  names: string[];
+}
+export declare function shareMarkdown(rows: ShareMarkdownRow[], userLabel: string, assistantLabel: string, attachments: string): string;

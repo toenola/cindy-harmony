@@ -867,3 +867,21 @@ for(const retain of [true,false]) for(const advanced of [true,false]){
   assert.equal(p.renderItemContainsAnchor(row('db3',''),'item:'),false)
  })
 }
+
+for(const open of [false,true])test('silent group restores the '+(open?'expanded child offset':'collapsed header at top'),()=>{
+ const child={type:'message',key:'stored',message:{clientId:'live'}}
+ const fold={type:'silent_turns',key:'fold',children:[child],turnIds:['one'],open}
+ const cache=new RecentTaskReadingPositions()
+ Object.assign(cache.open('account','device','task',1,'lead'),{anchor:'item:live',offset:-650,width:360,rowHeight:1400})
+ const {p,moves}=page(cache,open?[fold,child]:[fold])
+ Object.defineProperty(p,'readingTail',{value:tailOf([{id:'stored',clientId:'live'}])})
+ delete p.renderItemIndexContainingAnchor
+ delete p.renderAnchorKey
+ Object.assign(p,{sessionOpenResolved:true,messageAreaWidth:360})
+ p.listScroller.getItemRect=i=>({y:30,height:i?1400:44})
+ p.listScroller.scrollBy=(_,dy)=>moves.push(dy)
+ p.positionOpeningMessages()
+ assert.deepEqual(moves,[open?680:30])
+ fold.open=!open
+ assert.equal(p.renderItemContainsAnchor(fold,'item:live'),open)
+})

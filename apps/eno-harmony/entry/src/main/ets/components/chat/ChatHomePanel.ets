@@ -99,7 +99,7 @@ export struct ChatHomePanel {
   canControlDevice:(deviceId:string)=>boolean=(_device:string):boolean=>false;
   onLocalCompanion:(entry:TeammateRosterEntry)=>void=(_entry:TeammateRosterEntry):void=>{};
   onOwnedTask:(target:ChatOwnedTaskTarget)=>void=(_target:ChatOwnedTaskTarget):void=>{};
-  onMedia:(room:string,id:string)=>void=(_room:string,_id:string):void=>{};
+  onMedia:(room:string,id:string,save?:boolean)=>void=(_room:string,_id:string):void=>{};
   resolveHostMedia:ChatHostMediaResolver=async(_device:string,_reference:string,_thumbnail:boolean):Promise<string>=>'';
   onHostMedia:ChatHostMediaOpen=(_device:string,_reference:string,_name:string,_mime:string):void=>{};
   onClose:()=>void=():void=>{};
@@ -432,9 +432,9 @@ export struct ChatHomePanel {
     if(!this.alive||!this.foreground||g!==this.generation||source!==this.hostSource||host!==this.host||!host.isActive()||!accountCurrent()||device!==this.activeHostDevice||!this.canControlDevice(device))throw new Error('OWNER_CHANGED');
     return url;
   }
-  private openHostMedia(device:string,reference:string,name:string,mime:string):void{
+  private openHostMedia(device:string,reference:string,name:string,mime:string,save?:boolean):void{
     if(!this.alive||!this.foreground||!this.current()||!this.host?.isActive()||device!==this.activeHostDevice||!this.canControlDevice(device))return;
-    this.onHostMedia(device,reference,name,mime);
+    this.onHostMedia(device,reference,name,mime,save);
   }
   private hostRows(): ResourceItem[] {
     const rows = this.pinRevision >= 0 && this.version >= 0 ? this.directory?.items.slice() ?? [] : [];
@@ -596,7 +596,7 @@ export struct ChatHomePanel {
       }else if(this.mode==='host'){
         ChatResourceWorkspace({ drafts: AppServices.instance.cloudChat.drafts, passiveRestore: this.passiveGroupRestore, onRestoredInteraction: this.onRestoredInteraction, keyboardInset: this.conversationKeyboardInset, bottomInset: this.conversationBottomInset,store:this.host,localCompanions:this.localCompanions,onTask:this.onOwnedTask,locale:this.locale,foreground:this.foreground,covered:this.settingsOpen,
           resolveHostMedia:(device:string,reference:string,thumbnail:boolean):Promise<string>=>this.hostThumbnail(device,reference,thumbnail),
-          onHostMedia:(device:string,reference:string,name:string,mime:string):void=>this.openHostMedia(device,reference,name,mime),
+          onHostMedia:(device:string,reference:string,name:string,mime:string,save?:boolean):void=>this.openHostMedia(device,reference,name,mime,save),
           registerPaneBack: (handler: (() => boolean) | undefined): void => { this.hostPaneBack = handler; },
           onBack:():void=>{if(!this.reviewingCreate)this.groupHeaderBack();else this.showHostList();},onSettings:():void=>this.openHostSettings()}).layoutWeight(1)
       }else if(this.mode==='cloud'){

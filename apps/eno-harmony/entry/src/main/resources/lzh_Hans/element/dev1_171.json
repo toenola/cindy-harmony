@@ -495,6 +495,46 @@
     {
       "name": "v171_removePlugin",
       "value": "移除法器"
+    },
+    {
+      "name": "v171_saveToPhone",
+      "value": "保存到手机"
+    },
+    {
+      "name": "v171_downloadWaiting",
+      "value": "候取"
+    },
+    {
+      "name": "v171_downloadPaused",
+      "value": "暂止，连机则续"
+    },
+    {
+      "name": "v171_downloadReady",
+      "value": "已取下"
+    },
+    {
+      "name": "v171_cancelDownload",
+      "value": "罢取"
+    },
+    {
+      "name": "v171_readFailed",
+      "value": "读取未成"
+    },
+    {
+      "name": "v171_verifyingPercent",
+      "value": "备中 · 已验 {{percent}}%"
+    },
+    {
+      "name": "v171_stalledCancelable",
+      "value": "进度未变，可稍候或点 × 撤之"
+    },
+    {
+      "name": "v171_shareMarkdown",
+      "value": "分享文"
+    },
+    {
+      "name": "v171_shareMarkdownFailed",
+      "value": "分享之文未能生成或打开，请再试。"
     }
   ]
 }

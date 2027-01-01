@@ -2,7 +2,7 @@ import { PaneSheetScrollConnection, paneSheetScroll } from './common/PaneSheetSc
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { FileMediaPlayer } from './common/FileMediaPlayer';
 import { exceedsAgentNetFileLimit } from '../core/files/InlineFile';
-import { WorkdirDownload } from '../core/files/WorkdirDownload';
+import { saveResolvedFile } from '../core/files/WorkdirDownload';
 import { attachmentPreviewKind } from '../core/chat/groupCards';
 import { AutomationsPanel } from './AutomationsPanel';
 import { UiListGroup, UiListRow } from './common/UiList';
@@ -182,14 +182,10 @@ export struct HomeModulePanel {
   }
   private async exportAttachment(url: string, name: string, current: () => boolean): Promise<void> {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    const download = new WorkdirDownload(context);
-    try {
-      await download.receive(url, current, (): void => {});
-      await download.save(context, name, current);
-    } finally { download.state.finish(); }
+    await saveResolvedFile(context, url, name, current);
   }
 
-  private async preview(room: string, id: string): Promise<void> {
+  private async preview(room: string, id: string, save: boolean = false): Promise<void> {
     const generation = this.generation;
     try {
       const owner = this.mediaScope();
@@ -197,7 +193,7 @@ export struct HomeModulePanel {
       const media = await AppServices.instance.cloudChat.api?.media(room, id);
       if (!current() || media === undefined) return;
       const kind = attachmentPreviewKind(media.name, media.type);
-      if (kind === 'file') {
+      if (save || kind === 'file') {
         await this.exportAttachment(media.url, media.name, current);
         return;
       }
@@ -208,14 +204,14 @@ export struct HomeModulePanel {
     const auth = AppServices.instance.auth;
     return auth.isLoggedIn ? JSON.stringify([auth.cacheAccountId, auth.sessionEpoch]) : '';
   }
-  private async previewHost(device: string, reference: string, name: string, mime: string): Promise<void> {
+  private async previewHost(device: string, reference: string, name: string, mime: string, save: boolean = false): Promise<void> {
     const generation = this.generation, owner = this.mediaScope(), resolver = this.hostMedia;
     if (!owner || !resolver) return;
     const current = (): boolean => this.alive && generation === this.generation && owner === this.mediaScope();
     try {
       const source = await resolver.resolve(device, reference, false); if (!current()) return;
       const kind = attachmentPreviewKind(name, mime);
-      if (kind === 'file') await this.exportAttachment(source, name, current);
+      if (save || kind === 'file') await this.exportAttachment(source, name, current);
       else await this.openResolvedMedia(kind, source, mime, owner);
     } catch (error) {
       if (current()) this.error = error instanceof Error && exceedsAgentNetFileLimit(error.message)
@@ -364,10 +360,10 @@ export struct HomeModulePanel {
         deviceName: (device: string): string => AppServices.instance.tasks.getDeviceName(device),
         canControlDevice: (device: string): boolean => AppServices.instance.tasks.deviceList.some((row): boolean => row.deviceId === device && row.remoteControlEnabled),
         onOwnedTask: (target: ChatOwnedTaskTarget): void => this.onOpenTask(target.deviceId, target.sessionId, target.clientId),
-        onMedia: (room: string, media: string): void => { void this.preview(room, media); }, onClose: this.onClose,
+        onMedia: (room: string, media: string, save?: boolean): void => { void this.preview(room, media, save); }, onClose: this.onClose,
         resolveHostMedia: (device: string, reference: string, thumbnail: boolean): Promise<string> =>
           this.hostMedia?.resolve(device, reference, thumbnail) ?? Promise.reject(new Error('OWNER_CHANGED')),
-        onHostMedia: (device: string, reference: string, name: string, mime: string): void => { void this.previewHost(device, reference, name, mime); },
+        onHostMedia: (device: string, reference: string, name: string, mime: string, save?: boolean): void => { void this.previewHost(device, reference, name, mime, save); },
         onSelectDevice: this.onChooseComputer,
         onCloudVisibility: (visible: boolean, list: boolean): void => {
           const runtime = AppServices.instance.cloudChat;

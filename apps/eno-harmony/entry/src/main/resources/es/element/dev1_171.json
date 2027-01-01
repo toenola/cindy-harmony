@@ -495,6 +495,46 @@
     {
       "name": "v171_removePlugin",
       "value": "Quitar complemento"
+    },
+    {
+      "name": "v171_saveToPhone",
+      "value": "Guardar en el teléfono"
+    },
+    {
+      "name": "v171_downloadWaiting",
+      "value": "En espera"
+    },
+    {
+      "name": "v171_downloadPaused",
+      "value": "En pausa hasta que tu computadora se vuelva a conectar"
+    },
+    {
+      "name": "v171_downloadReady",
+      "value": "Descargado"
+    },
+    {
+      "name": "v171_cancelDownload",
+      "value": "Cancelar descarga"
+    },
+    {
+      "name": "v171_readFailed",
+      "value": "Error de lectura"
+    },
+    {
+      "name": "v171_verifyingPercent",
+      "value": "Preparando · {{percent}} % verificado"
+    },
+    {
+      "name": "v171_stalledCancelable",
+      "value": "Sin avances por ahora. Espera o toca × para cancelar."
+    },
+    {
+      "name": "v171_shareMarkdown",
+      "value": "Compartir texto"
+    },
+    {
+      "name": "v171_shareMarkdownFailed",
+      "value": "No se pudo crear ni abrir el archivo Markdown. Inténtalo de nuevo."
     }
   ]
 }

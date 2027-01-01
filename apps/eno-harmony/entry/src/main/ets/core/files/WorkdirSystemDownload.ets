@@ -50,6 +50,11 @@ export class WorkdirSystemDownload {
     return rows.sort((a, b) => b.created - a.created);
   }
   create(row: DownloadReceipt): void { row.id = util.generateRandomUUID(); this.write(row); }
+  removeOwner(owner: string): void {
+    for (const row of this.records()) {
+      if (row.owner === owner) this.remove(row);
+    }
+  }
   remove(row: DownloadReceipt): void {
     if (row.task) request.agent.remove(row.task).catch((): void => {});
     for (const file of [this.meta(row), this.file(row)]) {
@@ -66,7 +71,8 @@ export class WorkdirSystemDownload {
     this.write(row);
     await task.start();
   }
-  async follow(row: DownloadReceipt, current: () => boolean, progress: (bytes: number, total: number) => void): Promise<boolean> {
+  async follow(row: DownloadReceipt, current: () => boolean, progress: (bytes: number, total: number) => void,
+    sameVersion?: () => Promise<boolean>): Promise<boolean> {
     if (!row.ready) {
       const task = await request.agent.getTask(this.context, row.task);
       const extras = task.config.extras as Record<string, string>;
@@ -89,8 +95,15 @@ export class WorkdirSystemDownload {
         if (p.processed > WORKDIR_DOWNLOAD_MAX_BYTES || p.sizes[0] > WORKDIR_DOWNLOAD_MAX_BYTES) throw new Error('DOWNLOAD_LIMIT');
         progress(p.processed, row.size);
         if (p.state === request.agent.State.COMPLETED) break;
-        if (p.state === request.agent.State.PAUSED && !resumed) { resumed = true; await task.resume(); }
-        else if (p.state === request.agent.State.FAILED || p.state === request.agent.State.REMOVED ||
+        if (p.state === request.agent.State.PAUSED && !resumed) {
+          if (sameVersion && !await sameVersion()) throw new Error('DOWNLOAD_CHANGED');
+          if (!current()) return false;
+          resumed = true;
+          await task.resume();
+        } else if (p.state !== request.agent.State.PAUSED) {
+          resumed = false;
+        }
+        if (p.state === request.agent.State.FAILED || p.state === request.agent.State.REMOVED ||
           p.state === request.agent.State.STOPPED) throw new Error('DOWNLOAD_RESTART');
         await new Promise<void>((done: () => void): void => { setTimeout(done, 500); });
       }

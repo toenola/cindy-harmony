@@ -11,7 +11,7 @@ const clean = text => text.replace(/^import .*;$/gm, '').replaceAll('export ', '
 const loadService = new Function(
   'fileIo', 'fileUri', 'util', 'HarmonyHttp', 'systemShare', 'uniformTypeDescriptor',
   'zlib', 'hilog', 'WORKDIR_DOWNLOAD_MAX_BYTES',
-  stripTypeScriptTypes(clean(fileProjection) + '\n' + clean(inlineFile) + '\n' + clean(source), { mode: 'transform' }) +
+  stripTypeScriptTypes(clean(readFileSync(new URL('../entry/src/main/ets/core/files/WorkdirDownloadState.ets', import.meta.url), 'utf8')) + '\n' + clean(fileProjection) + '\n' + clean(inlineFile) + '\n' + clean(source), { mode: 'transform' }) +
   '\nreturn { RemoteFileService, generatedFileTarget, shareFailureKind, shareDeliveredFiles }'
 )
 

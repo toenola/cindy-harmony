@@ -18,7 +18,7 @@ const fn = (source, name) => {
 const models = ets('core/tasks/TaskModels');
 const code = [fn(models, 'recordOrEmpty'), fn(models, 'readStr'), ets('core/files/WorkdirFiles'), ets('core/files/TransferCache'),
   ets('core/files/WorkdirDownloadState'), ets('core/files/InlineFile'), ets('core/files/WorkdirDownload'), ets('core/files/WorkdirSystemDownload'),
-  'class Browser {' + ['search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'downloadFile', 'restoreDownload', 'setForeground', 'downloadNotice', 'transferring', 'readPreview'].map(method).join('\n') + '}',
+  'class Browser {' + ['search', 'readIndex', 'applyIndex', 'sizedEntry', 'stopDownload', 'nextDownload', 'waitingForDownload', 'cancelDownloadPath', 'transferFile', 'downloadFile', 'restoreDownload', 'setForeground', 'downloadNotice', 'transferring', 'readPreview'].map(method).join('\n') + '}',
 ].join('\n');
 
 const MB = 1024 * 1024;
@@ -70,7 +70,7 @@ function phone({ disk = { size: 4, mtimeMs: 7.5 }, sent = Buffer.from('data'), s
     + '\nreturn { Browser, WorkdirEntry, WorkdirSystemDownload, DownloadReceipt };')(...Object.values(globals));
   let answer = () => ({ relPath: 'docs/report.zip', type: 'file', ...disk });
   const page = Object.assign(new api.Browser(), {
-    active: true, foreground: true, owner: 'me', device: 'pc', workdir: '/work', download: undefined, downloadPhase: '', heldNotice: '',
+    active: true, foreground: true, waitingDownloads: [], downloadPath: '', owner: 'me', device: 'pc', workdir: '/work', download: undefined, downloadPhase: '', heldNotice: '',
     sizeRead: 0, previewSeq: 0, searching: true, searchSeq: 0, contents: false, query: 'report',
     current: () => true, getUIContext: () => ({ getHostContext: () => undefined }), releaseTextPages() {},
     systemDownload: new api.WorkdirSystemDownload({ cacheDir: '/cache' }),
@@ -210,7 +210,7 @@ test('two pages following the same download ask where to save once', async () =>
   t.system.state = 1;
   void t.page.downloadFile(row);
   await settle();
-  const other = Object.assign(new t.Browser(), t.page, { download: undefined, receipt: undefined, downloadPhase: '' });
+  const other = Object.assign(new t.Browser(), t.page, { download: undefined, receipt: undefined, downloadPhase: '', downloadPath: '', waitingDownloads: [] });
   other.restoreDownload();
   await settle();
   assert.equal(other.downloadPhase, 'downloading');
@@ -327,3 +327,87 @@ test('leaving while a system download fails to start is explained', async () => 
   await settle();
   assert.deepEqual([t.toasts, t.picks, t.deleted], [['workdir_download_interrupted'], [], ['object']]);
 });
+
+test('two exports selected together reach the picker in order without duplicate transfers', async()=>{
+ const t=phone(), row=await t.hit(), gate=Promise.withResolvers()
+ t.system.starting=gate.promise
+ const first=t.page.downloadFile(row)
+ const other=new t.WorkdirEntry('second.zip','second.zip',false,4,8)
+ await t.page.downloadFile(other)
+ await t.page.downloadFile(other)
+ await settle()
+ assert.equal(t.exports.length,1)
+ gate.resolve()
+ await first
+ await settle()
+ assert.deepEqual(t.picks,['report.zip','second.zip'])
+})
+test('resume checks the host version before reusing partial bytes',async()=>{
+ const t=phone(),row=await t.hit()
+ t.system.state=1
+ const run=t.page.downloadFile(row)
+ await settle()
+ t.leave()
+ await run
+ t.answerWith(()=>({type:'file',size:4,mtimeMs:9}))
+ t.system.state=64
+ t.enter()
+ await settle()
+ assert.deepEqual(t.exports,[[row.path,7.5],[row.path,9]])
+ assert.equal(t.tasks.size,0)
+})
+test('account exit removes only this owners partial and completed files',()=>{
+ const t=phone()
+ for(const owner of ['me','other']){
+  const r=Object.assign(new t.DownloadReceipt(),{owner})
+  t.page.systemDownload.create(r)
+  t.stored.set(t.page.systemDownload.file(r),Buffer.from('part'))
+ }
+ t.page.systemDownload.removeOwner('me')
+ assert.deepEqual(t.page.systemDownload.records().map(r=>r.owner),['other'])
+ assert.equal([...t.stored.keys()].filter(path=>path.endsWith('.part')).length,1)
+})
+test('queued cancellation leaves the current transfer intact',async()=>{
+ const t=phone(),row=await t.hit()
+ t.system.state=1
+ const run=t.page.downloadFile(row)
+ await settle()
+ await t.page.downloadFile(new t.WorkdirEntry('b','b',false,4,8))
+ t.system.state=64
+ assert.equal(t.page.waitingDownloads.length,1)
+ t.page.cancelDownloadPath('b')
+ t.system.state=64
+ await run
+ assert.deepEqual(t.picks,['report.zip'])
+})
+test('separate folder panels share one transfer slot and release it before saving',async()=>{
+ const t=phone(), gate=Promise.withResolvers(), choice=Promise.withResolvers()
+ t.system.starting=gate.promise
+ t.pick(choice.promise)
+ const other=Object.assign(new t.Browser(),t.page,{waitingDownloads:[],downloadPath:''})
+ const first=t.page.downloadFile(new t.WorkdirEntry('a','a',false,4,8))
+ const second=other.downloadFile(new t.WorkdirEntry('b','b',false,4,8))
+ await settle()
+ const count=t.exports.length
+ gate.resolve()
+ await settle()
+ const completed=t.exports.length
+ choice.resolve([])
+ await Promise.all([first,second])
+ assert.equal(count,1)
+ assert.equal(completed,2)
+})
+test('a disconnected preparation resumes on connectivity and never replays a cancelled request',async()=>{
+ const t=phone(), row=await t.hit(), gate=Promise.withResolvers()
+ t.answerWith(()=>gate.promise)
+ const run=t.page.downloadFile(row)
+ t.page.downloadsPaused=true
+ t.page.stopDownload(true)
+ gate.resolve({type:'file',size:4,mtimeMs:7.5})
+ await run
+ assert.equal(t.exports.length,0)
+ t.page.downloadsPaused=false
+ t.page.restoreDownload()
+ await settle()
+ assert.deepEqual(t.picks,['report.zip'])
+})

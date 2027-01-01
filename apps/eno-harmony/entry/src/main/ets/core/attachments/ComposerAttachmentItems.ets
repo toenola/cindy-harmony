@@ -17,7 +17,35 @@ export class ComposerImage {
   onTransferredProgress?: () => void;
 }
 
+export class UploadActivity {
+  private timer: number = -1;
+  private stalled: boolean = false;
+  private notify: (stalled: boolean) => void;
+
+  constructor(notify: (stalled: boolean) => void) {
+    this.notify = notify;
+  }
+
+  progress(): void {
+    this.finish();
+    if (this.stalled) {
+      this.stalled = false;
+      this.notify(false);
+    }
+    this.timer = setTimeout((): void => {
+      this.stalled = true;
+      this.notify(true);
+    }, 30000);
+  }
+
+  finish(): void {
+    clearTimeout(this.timer);
+  }
+}
+
 export class ComposerFile {
+  hashPercent: number = -1;
+  stalled: boolean = false;
   creationOwned: boolean = false;
   uploadedHere: boolean = false;
   draftId: string = '';

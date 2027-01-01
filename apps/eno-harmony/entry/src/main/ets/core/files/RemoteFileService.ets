@@ -9,6 +9,7 @@ import { zlib } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HarmonyHttp } from '../../network/HarmonyHttp';
 import { decodeInlineFile, exceedsAgentNetFileLimit } from './InlineFile';
+import { FileDownloadSlot } from './WorkdirDownloadState';
 import { WORKDIR_DOWNLOAD_MAX_BYTES } from './WorkdirDownload';
 import { DeliveredFile, distinctShareNames, FILE_SHARE_BATCH_LIMIT } from '../messages/DeliveredFiles';
 
@@ -85,9 +86,14 @@ export async function shareDeliveredFiles(
     for (let index = 0; index < files.length; index++) {
       check();
       onProgress(index);
-      const url = await resolve(files[index]);
-      check();
-      const bytes = await shareBytes(url);
+      const release = await FileDownloadSlot.take();
+      let bytes: ArrayBuffer;
+      try {
+        check();
+        const url = await resolve(files[index]);
+        check();
+        bytes = await shareBytes(url);
+      } finally { release(); }
       check();
       if (bytes.byteLength === 0) throw new Error('FILE_TRUNCATED');
       const path = staging + '/' + names[index];

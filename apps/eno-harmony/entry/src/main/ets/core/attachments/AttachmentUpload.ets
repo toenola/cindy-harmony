@@ -46,10 +46,17 @@ export function isUploadRevisionCurrent(
 }
 
 /** SHA-256（小写 hex）。 */
-export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
+export async function sha256Hex(bytes: ArrayBuffer, verified?: (percent: number) => void,
+  current: () => boolean = (): boolean => true): Promise<string> {
   try {
     const md = cryptoFramework.createMd('SHA256');
-    await md.update({ data: new Uint8Array(bytes) });
+    const chunk = 256 * 1024;
+    for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
+      if (!current()) throw new Error('UPLOAD_CANCELLED');
+      const count = Math.min(chunk, bytes.byteLength - offset);
+      await md.update({ data: new Uint8Array(bytes, offset, count) });
+      verified?.(Math.floor((offset + count) * 100 / bytes.byteLength));
+    }
     const out = await md.digest();
     let hex = '';
     for (let i = 0; i < out.data.length; i++) {
@@ -405,6 +412,7 @@ export async function uploadDocument(
   progress: (percent: number) => void = (): void => {},
   allowDirect: boolean = false,
   mimeHint: string = '',
+  verified?: (percent: number) => void,
 ): Promise<RemoteSerializedAttachment> {
   const category = attachmentCategoryForName(name);
   const mimeType = composerFileMimeType(name, mimeHint);
@@ -422,7 +430,9 @@ export async function uploadDocument(
   }
   const generation = RelayRoute.instance.generation;
   const bytes = await readFileBytes(uri, composerFileSizeError);
-  const sha = await sha256Hex(bytes);
+  const sha = await sha256Hex(bytes, verified, current);
+  if (!current()) throw new Error('UPLOAD_CANCELLED');
+  verified?.(-1);
   RelayRoute.instance.assertGeneration(generation);
   if (RelayRoute.instance.agentNet) {
     const attachment = new RemoteSerializedAttachment();

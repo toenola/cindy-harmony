@@ -78,13 +78,13 @@ test('one history file that cannot be deleted stops neither the other files nor 
   const app = source('core/AppServices')
   const start = app.indexOf('    this.auth.setLogoutCleanup(')
   const wire = Function('scheduleUsageRefresh', 'RelayRoute', 'getVoiceHistoryStore', 'return ' + stripTypeScriptTypes(
-    "(function () { const departingOwner = 'account', departingAccountId = 'a', departingDrafts = this.composerDrafts;" + app.slice(start, app.indexOf('\n    });', start) + 8) + '})'))
+    "(function () { const downloadOwner = 'scope', departingOwner = 'account', departingAccountId = 'a', departingDrafts = this.composerDrafts;" + app.slice(start, app.indexOf('\n    });', start) + 8) + '})'))
   for (const switching of [false, true]) {
     const calls = []
     const service = name => new Proxy({}, { get: (_target, key) => (...args) => {
       calls.push([name + '.' + String(key), ...args]); return Promise.resolve() } })
     let cleanup
-    const own = { auth: { sessionEpoch: 1, setLogoutCleanup(run) { cleanup = run } }, chatHistoryFiles: files,
+    const own = { sharedContext: null, auth: { sessionEpoch: 1, setLogoutCleanup(run) { cleanup = run } }, chatHistoryFiles: files,
       clearCreationAssets() {}, resetSessionSubscriptions() {} }
     const services = new Proxy(own, { get: (target, key) => key in target ? target[key] : service(String(key)), set: () => true })
     wire(async () => {}, { instance: service('relay') }, () => service('voiceHistory')).call(services)
@@ -148,7 +148,7 @@ test('draft write and cleanup failures cannot skip remaining logout steps',async
     if(['composerDrafts.flushAll','composerDraftSync.flushOwner','composerDrafts.clearOwner'].includes(step))throw Error('storage')
   }})
   let cleanup
-  const own={auth:{cacheAccountId:'a',sessionEpoch:1,setLogoutCleanup(run){cleanup=run}},usageCardOwner:'account',
+  const own={sharedContext:null,auth:{cacheAccountId:'a',sessionEpoch:1,setLogoutCleanup(run){cleanup=run}},usageCardOwner:'account',
     taskCompletionPush:{bridge:service('bridge')},clearCreationAssets(){},resetSessionSubscriptions(){}}
   wire(async()=>{},{instance:service('relay')},()=>service('voiceHistory')).call(new Proxy(own,{get:(t,k)=>k in t?t[k]:service(String(k)),set:()=>true}))
   await own.auth.beforeSessionEnd()
