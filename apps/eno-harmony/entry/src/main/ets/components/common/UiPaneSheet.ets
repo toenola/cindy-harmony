@@ -35,6 +35,7 @@ export struct UiPaneSheet {
   @Prop ownHeader: boolean = false;
   @Prop showHeaderClose: boolean = true;
   @Prop hasFooter: boolean = false;
+  @Prop fitContent: boolean = false;
   @Prop scrollBody: boolean = true;
   @Prop @Watch('syncKeyboardGap') keyboardInset: number = 0;
   @Prop alignToKeyboardTop: boolean = false;
@@ -194,10 +195,11 @@ export struct UiPaneSheet {
   }
 
   private restExtent(): number {
-    return paneSheetRestExtent(this.paneExtent, this.effectiveKeyboardInset(), this.measuredExtent(), this.expanded);
+    return paneSheetRestExtent(this.paneExtent, this.effectiveKeyboardInset(), this.measuredExtent(), this.expanded, this.fitContent && this.contentExtent > 0);
   }
 
   private maximumDragExtent(): number {
+    if (this.fitContent) return this.restExtent();
     return paneSheetDragLimit(this.paneExtent, this.effectiveKeyboardInset(), this.measuredExtent(), this.restExtent(), this.independentContent || this.independentPreview);
   }
 

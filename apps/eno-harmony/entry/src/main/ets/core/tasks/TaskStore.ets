@@ -885,7 +885,7 @@ export class TaskStore {
   }
 
   /** 读取通过搜索或伙伴名册定位的会话。 */
-  async loadSession(deviceId: string, sessionId: string, expectedSource: string = ''): Promise<RemoteSession | undefined> {
+  async loadSession(deviceId: string, sessionId: string, expectedSource: string = '', onMissing?: () => void): Promise<RemoteSession | undefined> {
     const client = this.client;
     if (!client || sessionId.length === 0) return undefined;
     const owner = this.accountOwner();
@@ -911,6 +911,7 @@ export class TaskStore {
       if (session.id !== sessionId) return undefined;
       if (session.status === 'deleted') {
         this.removeSession(deviceId, sessionId);
+        onMissing?.();
         return undefined;
       }
       if (expectedSource && session.source !== expectedSource) return undefined;
@@ -923,7 +924,10 @@ export class TaskStore {
       return session;
     } catch (_error) {
       if ((_error as Error).message.startsWith('[NOT_FOUND]') && owner === this.accountOwner() && stateGeneration === this.stateGeneration
-        && revision === (this.sessionLoadRevisions.get(deviceId) ?? 0)) this.removeSession(deviceId, sessionId);
+        && revision === (this.sessionLoadRevisions.get(deviceId) ?? 0)) {
+        this.removeSession(deviceId, sessionId);
+        onMissing?.();
+      }
       if (expectedSource === 'bot') hilog.debug(0, 'CindyCompanionPerf', 'open_metadata_discard invoke_failed');
       // 搜索结果仍可用摘要打开；详情页的消息 Store 会继续按 sessionId 拉历史。
       return undefined;

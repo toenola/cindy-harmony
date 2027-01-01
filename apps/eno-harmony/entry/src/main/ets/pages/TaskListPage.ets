@@ -355,6 +355,7 @@ struct TaskListPage {
    */
   @State selectedMessageRevision: number = 0;
   /** 新任务只在当前页面保留本地草稿；宽屏放在右栏，窄屏覆盖整页。 */
+  private restoreTaskWhenReady?: () => Promise<void>;
   private restoreOnOnline?: () => Promise<void>;
   private restoreHostedGroupWhenOnline?: () => void;
   private helloTouched: boolean = false;
@@ -641,6 +642,7 @@ struct TaskListPage {
     void this.observeKeyboardHeight();
 
     this.unsubs.push(AppServices.instance.onModulePush((device: string, channel: string, value: Object | undefined): void => {
+      if (channel === 'link-opened') void this.restoreTaskWhenReady?.();
       if (channel === 'local-db:task-tags:changed') {
         const next = acceptTags(device, value);
         if (this.actionTarget.deviceId === device) this.shortcuts = next.tags;
@@ -656,6 +658,7 @@ struct TaskListPage {
     this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
       this.scheduleErrorExpiry();
       this.refreshProjection();
+      void this.restoreTaskWhenReady?.();
     }));
     this.unsubs.push(AppServices.instance.teammateRoster.onChanged((device: string): void => {
       this.scheduleTeammateRead(device);
@@ -696,6 +699,7 @@ struct TaskListPage {
       }
       if (status === 'online') {
         void this.restoreOnOnline?.();
+        void this.restoreTaskWhenReady?.();
         if (this.selectedDeviceId.length > 0) void this.refreshProjectOrderForScope();
         this.refreshTeammates();
       } else {
@@ -795,6 +799,7 @@ struct TaskListPage {
     if (this.inboxWakeTimer >= 0) clearTimeout(this.inboxWakeTimer);
     this.pageLifecycleGeneration += 1;
     this.pageActive = false;
+    this.restoreTaskWhenReady = undefined;
     this.restoreHostedGroupWhenOnline = undefined;
     this.scheduleErrorExpiry();
     this.taskMenuKey = '';
@@ -1124,8 +1129,12 @@ struct TaskListPage {
         this.showRestoredGroup(device, groupId);
         return;
       }
+      const cached = last ? app.tasks.findSessionById(last[1], last[0]) : undefined;
+      const cachedPartner = last && !cached && (this.teammateSessionKeys.has(last[0] + ':' + last[1])
+        || app.teammateDisplay()?.read().some((row: TeammateRosterEntry): boolean =>
+          row.deviceId === last[0] && row.session.id === last[1]));
       if (last && app.tasks.deviceList.some((row: PresenceSnapshot): boolean => row.deviceId === last[0] && row.remoteControlEnabled)
-        && app.tasks.findSessionById(last[1], last[0])?.status === 'active') {
+        && (cached?.status === 'active' || cachedPartner)) {
         this.setSelectedTask(last[0], last[1], '', undefined, true);
       }
     } finally {
@@ -1142,18 +1151,64 @@ struct TaskListPage {
       const directoryRevision = app.tasks.directoryRevision;
       await this.refreshTaskList(false);
       if (!last || !current() || visit !== this.selectedMessageRevision || this.newSessionDraftOpen || this.moduleRequest || this.chatDetailRequest) return;
-      const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
-      let session = device?.remoteControlEnabled ? app.tasks.findSessionById(last[1], last[0]) : undefined;
-      if (!session && device?.remoteControlEnabled && device.online) {
-        session = await app.tasks.loadSession(last[0], last[1]);
-        if (!current() || visit !== this.selectedMessageRevision) return;
-      }
-      if ((!device && directoryRevision !== app.tasks.directoryRevision) || session?.status === 'archived' || session?.status === 'deleted') {
+      let reading = false;
+      let attempted = '';
+      let revision = -1;
+      let retried = false;
+      const valid = (): boolean => current() && owner === app.auth.cacheAccountId && !this.helloTouched
+        && visit === this.selectedMessageRevision && !this.newSessionDraftOpen && !this.moduleRequest && !this.chatDetailRequest;
+      const forget = (): void => {
+        this.restoreTaskWhenReady = undefined;
         app.taskListPreferences.rememberView(owner, '', '');
         if (this.passiveRestore) this.setSelectedTask('', '', '');
-      } else if (restoreOnFirstLoad && session?.status === 'active' && !this.helloTouched && this.helloVisible()) {
-        this.setSelectedTask(last[0], last[1], '', undefined, true);
-      }
+      };
+      const restore = async (): Promise<void> => {
+        if (reading) return;
+        if (!valid()) {
+          this.restoreTaskWhenReady = undefined;
+          return;
+        }
+        const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
+        if (!device && directoryRevision !== app.tasks.directoryRevision) {
+          forget();
+          return;
+        }
+        if (!device?.remoteControlEnabled) return;
+        let session = app.tasks.findSessionById(last[1], last[0]);
+        const companion = this.teammateSessionKeys.has(last[0] + ':' + last[1]);
+        if (!session && !companion) {
+          if (!device.online || app.client.getStatus() !== 'online' || !app.hasDeviceLink(last[0])) {
+            attempted = '';
+            return;
+          }
+          const scope = app.client.connectionIdentity(last[0]);
+          if (scope === attempted && (retried || app.tasks.completedSessionLoad(last[0]) <= revision)) return;
+          retried = scope === attempted;
+          attempted = scope;
+          revision = app.tasks.completedSessionLoad(last[0]);
+          reading = true;
+          let missing = false;
+          try {
+            session = await app.tasks.loadSession(last[0], last[1], '', (): void => { missing = true; });
+          } finally {
+            reading = false;
+          }
+          if (!valid()) return;
+          if (missing) {
+            forget();
+            return;
+          }
+          if (!session) {
+            if (scope !== app.client.connectionIdentity(last[0]) || app.tasks.completedSessionLoad(last[0]) > revision) await restore();
+            return;
+          }
+        }
+        this.restoreTaskWhenReady = undefined;
+        if (session?.status === 'archived' || session?.status === 'deleted') forget();
+        else if (restoreOnFirstLoad && this.helloVisible()) this.setSelectedTask(last[0], last[1], '', undefined, true);
+      };
+      this.restoreTaskWhenReady = restore;
+      await restore();
     };
     if (app.client.getStatus() === 'online') await reconcile();
     else if (last) this.restoreOnOnline = reconcile;
@@ -1548,6 +1603,7 @@ struct TaskListPage {
     this.residentAccountEpoch = epoch;
     this.draftHost.clear();
     this.restoreOnOnline = undefined;
+    this.restoreTaskWhenReady = undefined;
     this.restoreHostedGroupWhenOnline = undefined;
     this.helloTouched = false;
     this.startupPending = true;
@@ -3843,6 +3899,7 @@ struct TaskListPage {
       keys.some((id: string, index: number): boolean => id !== this.visibleTeammateKeys[index])) this.visibleTeammateKeys = keys;
     this.visibleTeammateByKey = byKey;
     this.visibleTeammates = rows;
+    void this.restoreTaskWhenReady?.();
     this.followerRows = homeFollowers(rows);
     this.updatePartnerTasks();
     hilog.debug(0, 'CindyCompanionPerf', 'projection count=%{public}d rows=%{public}d ms=%{public}d',

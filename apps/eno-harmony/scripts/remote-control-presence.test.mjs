@@ -388,7 +388,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
         reads++
         if (projectionGate) await projectionGate
         if (deliveryStatus) {
-          const deliveryReceipts = deliveryStatus==='omitted' ? [] : (options.args[1]?.deliveryClientIds ?? []).map(clientId => ({ clientId, state: deliveryStatus }))
+          const deliveryReceipts = deliveryStatus==='omitted' ? [] : (options.args[1]?.deliveryClientIds ?? []).map(clientId => ({ clientId, state: typeof deliveryStatus === 'function' ? deliveryStatus(clientId) : deliveryStatus }))
           return { payload: { ok: true, result: { sessionId: 'a-session', pendingQueue, inputDeliveryVersion: 1, deliveryReceipts } } }
         }
       } else if (options.channel === 'local-db:messages:around-client-id') {
@@ -1605,8 +1605,9 @@ test('opening the selected workspace task and returning leaves its pane subscrib
   assert.deepEqual(calls,['subscribe'])
   await close('pane')
 })
-test('offline edit and deletion keep the live session subscribed and allow the second queue projection to settle',async t=>{
-  const run=await reviewedQueue('not-received')
+for(const timeout of [false,true])test('timeout='+timeout+' offline edit and deletion keep the live session subscribed and allow the second queue projection to settle',async t=>{
+  let accepted=false
+  const run=await reviewedQueue(id=>accepted && id==='first'?'accepted':'not-received')
   const {messages,calls,disconnect}=paneStores()
   const device='a',sessionId='a-session'
   const rows=()=>run.queue.getBubbles(sessionId,device)
@@ -1615,29 +1616,44 @@ test('offline edit and deletion keep the live session subscribed and allow the s
   await messages.openSession(device,sessionId,'pane')
   run.queue.activateSession(device,sessionId,'pane')
   t.after(async()=>{run.queue.clearAll();await messages.closeSession(sessionId,device,'pane')})
+  const first=timeout?'second':'first',removed=timeout?'third':'second'
+  if(timeout){
+    const pending=Promise.withResolvers()
+    run.holdNextSend(pending.promise)
+    const sending=run.queue.enqueueText(device,run.session,'first',[],'first')
+    await new Promise(setImmediate)
+    assert.deepEqual(run.writes,['first'])
+    pending.reject(new DlError('INVOKE_TIMEOUT','invoke timeout',true))
+    await sending.catch(()=>{})
+    run.holdNextSend(undefined)
+    assert.equal(rows()[0]?.phase,'failed')
+  }
   disconnect()
   messages.invalidateOwnerLiveTailTrust()
   run.offline()
-  for(const id of ['first','second','third'])await run.queue.enqueueText(device,run.session,id,[],id)
+  for(const id of (timeout?['second','third']:['first','second','third']))await run.queue.enqueueText(device,run.session,id,[],id)
   const lease=new QueueEditLease('lease')
-  await run.queue.setEditLock(device,sessionId,'first',true,lease)
-  await run.queue.updateDocument(device,sessionId,'first',Object.assign(new SerializedComposerDocument(),{text:'edited'}),[],[])
-  await run.queue.setEditLock(device,sessionId,'first',false,lease)
-  await run.queue.confirmPendingDeletion(run.queue.describePendingDeletion(device,sessionId,'second'),()=>true)
+  await run.queue.setEditLock(device,sessionId,first,true,lease)
+  await run.queue.updateDocument(device,sessionId,first,Object.assign(new SerializedComposerDocument(),{text:'edited'}),[],[])
+  await run.queue.setEditLock(device,sessionId,first,false,lease)
+  await run.queue.confirmPendingDeletion(run.queue.describePendingDeletion(device,sessionId,removed),()=>true)
+  accepted=timeout
   messages.resubscribeAll(true)
   await run.recover()
-  assert.deepEqual(run.sentText,['edited','third'])
+  assert.equal(messages.subscriptionAckedSessions.has(sessionId),true)
+  assert.deepEqual(run.sentText,timeout?['edited']:['edited','third'])
   assert.deepEqual(calls,['subscribe','subscribe'])
   assert.deepEqual(healed,[[device,sessionId]])
   const confirmed=new Set()
-  for(const id of run.sent){
-    const pendingQueue=id==='first'?[queuedRow({clientId:'third',text:'third'})]:[]
+  const received=timeout?['first',...run.sent]:run.sent
+  for(const id of received){
+    const pendingQueue=id==='first'?[queuedRow({clientId:timeout?'second':'third',text:timeout?'edited':'third'})]:[]
     run.queue.handleProjectionPush({sessionId,pendingQueue},device)
     confirmed.add(id)
     run.queue.setDeliveredClientIds(sessionId,confirmed,device)
     messages.handleSessionPush(device,'local-db:messages:created',{sessionId,message:{id,sessionId,role:'assistant',content:{text:id},createdAt:1000+confirmed.size}})
   }
-  assert.deepEqual(messages.getMessages(sessionId,device).map(row=>row.id),['first','third'])
+  assert.deepEqual(messages.getMessages(sessionId,device).map(row=>row.id),received)
   assert.deepEqual(rows(),[])
 })
 test('presence restores the selectable directory after a device rejoins',()=>{
@@ -1647,4 +1663,24 @@ test('presence restores the selectable directory after a device rejoins',()=>{
  presence('b',true,true)
  assert.equal(tasks.confirmedDirectory.has('b'),true)
  assert.equal(tasks.removedDevices.has('b'),false)
+})
+
+test('a delayed subscription failure from the half-open link cannot clear a newer acknowledgment or owner',async()=>{
+  const {messages,open,close,push,calls,disconnect}=paneStores()
+  const old=Promise.withResolvers()
+  const subscribe=messages.client.subscribe
+  messages.client.subscribe=()=>old.promise
+  await open('pane')
+  disconnect()
+  messages.invalidateOwnerLiveTailTrust()
+  messages.client.subscribe=subscribe
+  await messages.resubscribeAndHeal('pc','task')
+  old.reject(new DlError('INVOKE_TIMEOUT','invoke timeout',true))
+  await new Promise(setImmediate)
+  assert.equal(messages.subscriptionAckedSessions.has('task'),true)
+  assert.deepEqual([...messages.sessionOwners.get('task')],['pane'])
+  push()
+  assert.deepEqual(messages.getMessages('task','pc').map(row=>row.id),['next'])
+  assert.deepEqual(calls,['subscribe'])
+  await close('pane')
 })

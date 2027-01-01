@@ -506,3 +506,23 @@ test('list revision invalidates the first detail and a completed list permits on
  tasks.notify()
  assert.deepEqual([reads,controls,row?.title],[2,2,'new'])
 })
+
+test('question sheet fits content up to the usable maximum and reveals focused other input after resize',()=>{
+ const {paneSheetRestExtent:height}=build(read('components/common/PaneSheetExtent'),'paneSheetRestExtent')
+ assert.equal(height(900,0,310,false,true),310)
+ assert.equal(height(900,0,710,false,true),710)
+ assert.equal(height(900,0,1050,false,true),828)
+ assert.equal(height(450,450,710,false,true),450)
+ assert.equal(height(900,0,310,false),450)
+ const source=read('pages/TaskPage')
+ assert.match(source,/fitContent: true,[^}]*minimizedAskId/)
+ assert.match(source,/ask_other_placeholder[\s\S]{0,300}onFocus\([\s\S]{0,150}revealAskOther/)
+ assert.match(source,/height\(this.askUserBodyHeight\(item\)\)[\s\S]{0,130}onAreaChange\([^\n]*revealAskOther/)
+})
+
+test('plugin sharing is a header action for public and organization details only',()=>{
+ const panel=read('components/plugin-market/PluginMarketPanel')
+ const header=panel.slice(panel.indexOf('SettingsHeader({'),panel.indexOf('Stack({ alignContent: Alignment.Top })',panel.indexOf('SettingsHeader({')))
+ assert.match(header,/organization[\s\S]*public[\s\S]*UiIconButton[\s\S]*v12_share[\s\S]*bindContentCover/)
+ assert.equal(panel.split('this.shareOpen = true').length,2)
+})

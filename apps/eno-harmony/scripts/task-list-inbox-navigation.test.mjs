@@ -233,9 +233,9 @@ function homeStartup() {
   const {Store, serialize, parse} = Function('SecureStore','setTimeout', stripTypeScriptTypes(prefCode) +
     ';return {Store:TaskListPreferenceStore, serialize:serializeTaskListPreferences, parse:parseTaskListPreferences}')(class {},()=>-1)
   const prefs = new Store()
-  const app = {taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
+  const app = {teammateDisplay:()=>undefined,hasDeviceLink:()=>true,taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
     client:{getStatus:()=> 'online',hasScopedPeer:()=>false,connectionIdentity:()=>1},appInForeground:true,
-    tasks:{get deviceList(){return page.devices},directoryRevision:0,
+    tasks:{get deviceList(){return page.devices},directoryRevision:0,completedSessionLoad:()=>0,
       confirmedComputerOnline:id=>page.devices.some(row=>row.deviceId===id&&row.online&&row.remoteControlEnabled&&row.live),findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
       unreadHeld:()=>false,getLiveActivity:()=>({phase:'completed',attention:true})},messages:{historySyncedForRead:()=>true}}
   const extract = (src, name) => {
@@ -897,4 +897,54 @@ test('the collapsed in-progress summary names only project tasks and prefers the
   assert.equal(summary(chat, row('project', '/code/beta'), row('project', '/worktrees/x', '/code/beta')), 'beta')
   assert.equal(summary(row('project', '/code/alpha'), row('project', '/code/beta', '', { source: 'scheduler' })), 'Launch · beta')
   assert.equal(summary(...['a', 'b', 'c', 'd'].map(name => row('project', '/code/' + name))), 'a · b · c…')
+})
+
+test('cold start restores a cached companion without waiting for the computer',async()=>{
+  const {page,prefs}=homeStartup()
+  prefs.rememberView('user','B','bot')
+  page.devices[0].online=false
+  page.teammateSessionKeys.add('B:bot')
+  await page.restoreLastView()
+  assert.equal(page.selectedTaskKey(),'B:bot')
+})
+
+test('a late computer restores missing companion metadata once unless the user left Hello',async()=>{
+  for(const left of [false,true]){
+    const {page,prefs,app}=homeStartup()
+    prefs.rememberView('user','B','bot')
+    page.devices[0].online=false
+    let reads=0
+    app.tasks.loadSession=async()=>{reads++;return {status:'active',id:'bot'}}
+    await page.restoreLastView()
+    assert.equal(reads,0)
+    page.helloTouched=left
+    page.devices[0].online=true
+    await Promise.all([page.restoreTaskWhenReady?.(),page.restoreTaskWhenReady?.()])
+    assert.equal(reads,left?0:1)
+    assert.equal(page.selectedTaskKey(),left?'':'B:bot')
+  }
+})
+
+test('cold start uses the account roster snapshot even before the drawer has rendered',async()=>{
+  const {page,prefs,app}=homeStartup()
+  prefs.rememberView('user','B','bot')
+  app.teammateDisplay=()=>({read:()=>[{deviceId:'B',session:{id:'bot'}}]})
+  app.client.getStatus=()=> 'connecting'
+  await page.restoreLastView()
+  assert.equal(page.selectedTaskKey(),'B:bot')
+})
+
+test('a connected relay waits for the device link and a confirmed missing session ends restoration',async()=>{
+  const {page,prefs,app}=homeStartup()
+  prefs.rememberView('user','B','bot')
+  let linked=false,reads=0
+  app.hasDeviceLink=()=>linked
+  app.tasks.loadSession=async(d,id,source,missing)=>{reads++;missing()}
+  await page.restoreLastView()
+  assert.equal(reads,0)
+  linked=true
+  await page.restoreTaskWhenReady()
+  assert.equal(reads,1)
+  assert.equal(page.restoreTaskWhenReady,undefined)
+  assert.equal(prefs.read().lastViewed.has('user'),false)
 })

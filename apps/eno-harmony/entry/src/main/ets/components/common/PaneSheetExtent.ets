@@ -12,9 +12,10 @@ export function paneSheetMaximumExtent(paneExtent: number, keyboardInset: number
 }
 
 export function paneSheetRestExtent(paneExtent: number, keyboardInset: number, contentExtent: number,
-  expanded: boolean): number {
+  expanded: boolean, fitContent: boolean = false): number {
   const half = paneSheetHalfExtent(paneExtent, keyboardInset);
   const maximum = paneSheetMaximumExtent(paneExtent, keyboardInset);
+  if (fitContent && contentExtent > 0) return Math.min(maximum, contentExtent);
   if (expanded) return maximum;
   return Math.min(maximum, keyboardInset > 0 ? Math.max(half, contentExtent) : half);
 }

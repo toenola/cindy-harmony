@@ -635,6 +635,9 @@ export struct PluginMarketPanel {
         if (!this.target) {
           UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: this.copy('acct_devices_management_liveStatus_refreshShort'),
             loading: this.working(), onAction: () => this.refresh() })
+        } else if (this.detail && (this.detail.item.scope === 'organization' || this.detail.item.scope === 'public')) {
+          UiIconButton({ glyph: $r('sys.symbol.share'), label: this.copy('v12_share'), onAction: (): void => { this.shareOpen = true; } })
+            .bindContentCover($$this.shareOpen, this.shareSheet(), uiWindowPaneSheetOptions((): void => { this.shareOpen = false; }))
         }
       }
       Stack({ alignContent: Alignment.Top }) {
@@ -659,10 +662,6 @@ export struct PluginMarketPanel {
           Scroll() {
             Column({ space: UI_SPACE_GROUP }) {
               this.errorText()
-              if (this.detail && (this.detail.item.scope === 'organization' || this.detail.item.scope === 'public')) {
-                UiActionButton({ label: $r('app.string.v12_share'), onAction: (): void => { this.shareOpen = true; } })
-                  .bindContentCover($$this.shareOpen, this.shareSheet(), uiWindowPaneSheetOptions((): void => { this.shareOpen = false; }))
-              }
               PluginDetailView({ reconnect: this.reconnect,
                 onConnect: (): void => { if (this.detail?.settingsId) void this.run(this.marketDevice, 'settings', this.detail.settingsId); },
                 item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',

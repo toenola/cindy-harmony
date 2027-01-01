@@ -11546,7 +11546,7 @@ export struct TaskPageContent {
     if (this.pendingInteractions[this.activeInteractionIndex()]?.kind === 'ask_user_question'
       && this.activeInteractionRequestId !== this.minimizedAskId) {
       UiPaneSheet({ ownHeader: true, scrollBody: false,
-        keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.minimizedAskId = this.activeInteractionRequestId; },
+        fitContent: true, keyboardInset: this.paneKeyboardInset, onRequestClose: () => { this.minimizedAskId = this.activeInteractionRequestId; },
         nestedContent: (scroll: PaneSheetScrollConnection): void => { this.askDrawerContent(scroll); } })
     } else if (this.usageDetailsOpen) {
       UiPaneSheet({ heading: this.taskDetailSection ? this.taskCopy(this.taskDetailSection) : (this.costMessage ? this.taskCopy('v160_task_cost') : this.taskCopy('v160_task_context')),
@@ -15711,6 +15711,12 @@ export struct TaskPageContent {
 
   private readonly askSheetScroller: Scroller = new Scroller();
 
+  private askOtherFocused: boolean = false;
+
+  private revealAskOther(): void {
+    if (this.askOtherFocused) this.askSheetScroller.scrollEdge(Edge.Bottom);
+  }
+
   private askUserBodyHeight(item: PendingInteraction): number {
     return Math.max(0, this.askUserPanelHeight() - this.askCardChrome(item));
   }
@@ -15925,6 +15931,8 @@ export struct TaskPageContent {
                   Row() {
                     TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askEditorText(item),
                     controller: this.askVoiceController })
+                    .onFocus(() => { this.askOtherFocused = true; this.revealAskOther(); })
+                    .onBlur(() => { this.askOtherFocused = false; })
                     .onChange((value: string) => this.editAskText(item, value))
                     .onTextSelectionChange((start: number, end: number): void => {
                       this.askVoiceSelectionKey = `${item.requestId}:${this.askCurrentIndex(item)}`;
@@ -15963,6 +15971,7 @@ export struct TaskPageContent {
             scroll.measure();
           })
       }.width('100%').height(this.askUserBodyHeight(item)).flexShrink(0)
+        .onAreaChange((old: Area, area: Area) => { if (old.height !== area.height) this.revealAskOther(); })
         .align(Alignment.TopStart).scrollBar(BarState.Auto)
         .attributeModifier(paneSheetScroll(scroll, this.askSheetScroller))
       if (this.askQuestionCount(item) === 0) {
