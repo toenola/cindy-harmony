@@ -1,3 +1,5 @@
+import { DRAFT_FILE_LIMIT } from '../messages/ComposerDraftSync';
+import { RelayRoute } from '../device-link/RelayRoute';
 import { BackgroundUpload } from './BackgroundUpload';
 import { CreationAttachmentFiles } from './CreationAttachmentFiles';
 import { ComposerImage, ComposerFile } from './ComposerAttachmentItems';
@@ -190,8 +192,12 @@ export class NewSessionAttachments {
         checkpoint();
       }
     };
+    const largeTransfer = this.files.some((file: ComposerFile): boolean =>
+      (file.status === 'local' || file.status === 'failed') && file.size > DRAFT_FILE_LIMIT) && RelayRoute.instance.agentNet;
+    if (largeTransfer) await Promise.allSettled(active);
     const pending = active.map((task: Promise<void>): Promise<void> => task.then(checkpoint));
-    for (let i = 0, count = Math.min(3, jobs.length); i < count; i++) pending.push(worker());
+    const limit = largeTransfer ? 1 : 3;
+    for (let i = 0, count = Math.min(limit, jobs.length); i < count; i++) pending.push(worker());
     const results = await Promise.allSettled(pending);
     if (current() && results.some((result) => result.status === 'rejected')) throw new Error(this.failureText);
     this.original = undefined;

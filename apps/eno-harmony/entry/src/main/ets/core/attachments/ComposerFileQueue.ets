@@ -240,7 +240,6 @@ export class ComposerFileQueue {
     const activity = new UploadActivity((stalled: boolean): void => {
       if (current()) { file.stalled = stalled; notify(); }
     });
-    activity.progress();
     const verified = (percent: number): void => {
       if (!current()) return;
       activity.progress();
@@ -251,7 +250,14 @@ export class ComposerFileQueue {
     const progress = (percent: number): void => {
       if (current() && file.uploadPercent !== percent) { activity.progress(); file.uploadPercent = percent; notify(); }
     };
-    file.uploadTask = AppServices.instance.auth.getAccessToken().then((token: string | null) => {
+    const previous = RelayRoute.instance.agentNet && file.size > DRAFT_FILE_LIMIT
+      ? this.files.filter((other: ComposerFile): boolean => other !== file && other.status === 'uploading'
+        && other.size > DRAFT_FILE_LIMIT).map((other: ComposerFile): Promise<void> => other.uploadTask) : [];
+    file.uploadTask = Promise.allSettled(previous).then((): Promise<string | null> => {
+      if (!current()) throw new Error('stale file upload');
+      activity.progress();
+      return AppServices.instance.auth.getAccessToken();
+    }).then((token: string | null) => {
       if (!current()) throw new Error('stale file upload');
       if (token === null || token.length === 0) throw new Error('未登录');
       return uploadDocument(file.uri, file.name, token, device, file.localId, current, progress, this.allowDirect, file.mimeType, verified);

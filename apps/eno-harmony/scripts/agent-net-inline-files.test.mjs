@@ -12,17 +12,19 @@ const between = (text, from, to) => {
   return text.slice(start, text.indexOf(to, start));
 };
 
-const relay = app('../../packages/device-link/src/selfHostedRelayAuth.ts');
-const encoder = relay.match(/^const (?:ALPHABET|BASE64|B64)[\s\S]*?;$/gm).join('\n')
-  + between(relay, 'function encodeBase64Url(', '\n}') + '\n}';
 const hostDownload = between(app('native/portable/host.ts'), 'async download(key) {', '\n      async deleteMedia').trim().replace(/,$/, '');
 
+const mediaBase64 = between(ets('core/device-link/AgentNetSocket.ets'), 'async mediaBase64(', '  attachmentRoute(');
+const mediaHost = Function('util', stripTypeScriptTypes('const host = {' + mediaBase64 + '};') + 'return host;')({
+  Base64Helper: class { async encodeToString(bytes) { return Buffer.from(bytes).toString('base64'); } },
+});
+
 function hostFile(bytes, contentType, size = bytes.byteLength) {
-  const { download } = Function('guard', 'parseAgentNetMediaKey', 'config', 'openNativeMediaReader', 'client', 'engine',
-    stripTypeScriptTypes(encoder) + '\nconst toBase64Url = encodeBase64Url;\nreturn {' + hostDownload + '};')(
+  const { download } = Function('guard', 'parseAgentNetMediaKey', 'config', 'openNativeMediaReader', 'client', 'engine', 'host',
+    'return {' + hostDownload + '};')(
     () => {}, () => ({ slot: 'relay', networkId: 'network', contentType }),
     { relayId: 'relay', certificate: { networkId: 'network' } },
-    async () => ({ size, close: async () => {}, read: async (_start, _end, write) => write(bytes, 0) }), {}, {});
+    async () => ({ size, close: async () => {}, read: async (_start, _end, write) => write(bytes, 0) }), {}, {}, mediaHost);
   return download('key');
 }
 

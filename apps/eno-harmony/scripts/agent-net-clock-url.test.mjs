@@ -63,7 +63,7 @@ test('Harmony URL installation preserves origins and a native 401 retries once o
       async binaryRequest(address) {
         probes++;
         assert.equal(address, relay + '/api/agent-net/info');
-        return JSON.stringify({ status: 200, headers: { date: new Date(relayTime).toUTCString() }, body: '' });
+        return { status: 200, headers: { date: new Date(relayTime).toUTCString() }, body: new ArrayBuffer(0) };
       },
     }), /AGENT_NET_UPGRADE_401/);
     assert.deepEqual(timestamps, [localTime, relayTime]);

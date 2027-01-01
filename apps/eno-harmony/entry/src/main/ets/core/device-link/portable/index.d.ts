@@ -16,6 +16,11 @@ export interface WireSocket {
   close(): void;
 }
 import { NativeLan } from './discovery';
+export interface BinaryResponse {
+  status: number;
+  headers: Record<string, string>;
+  body: ArrayBuffer;
+}
 export interface PortableHost {
   createLan?: () => NativeLan;
   parseUrl(value: string): string;
@@ -23,8 +28,9 @@ export interface PortableHost {
   attachmentRoute(path: string, code: string): void;
   command(input: string): string;
   destroy(): void;
-  sha256(base64: string): string;
-  binaryRequest(url: string, method: string, headers: string, body: string, binary: boolean): Promise<string>;
+  sha256(bytes: Uint8Array): string;
+  mediaBase64(bytes: Uint8Array): Promise<string>;
+  binaryRequest(url: string, method: string, headers: string, body: string | Uint8Array): Promise<BinaryResponse>;
   request(url: string, method: string, headers: string, body: string): Promise<string>;
   localAddresses(): Promise<string>;
   resolveRelayAddresses(address: string): Promise<string[]>;
@@ -51,7 +57,7 @@ export interface Connection {
   networkChanged(routeChanged: boolean): void;
   close(): void;
   directory(): Promise<string>;
-  upload(deviceId: string, encoded: string, contentType: string, sha: string, current: () => void,
+  upload(deviceId: string, bytes: Uint8Array, contentType: string, sha: string, current: () => void,
     progress: (loaded: number, total: number) => void): Promise<string>;
   download(key: string): Promise<string>;
   deleteMedia(key: string): Promise<void>;

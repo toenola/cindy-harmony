@@ -5,7 +5,7 @@ import { webSocket, http, connection } from '@kit.NetworkKit';
 import { util, url } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { connect, Connection, PeerSnapshot, PortableHost, WireCallbacks, WireSocket } from './portable/index';
+import { connect, BinaryResponse, Connection, PeerSnapshot, PortableHost, WireCallbacks, WireSocket } from './portable/index';
 import { WsAdapter, WsCallbacks, WsMessage } from '../../network/WsAdapter';
 import { HarmonyHttp, HttpMethod } from '../../network/HarmonyHttp';
 import { AgentNetEngine, AgentNetEngineOptions } from './AgentNetEngine';
@@ -249,20 +249,19 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     };
     return JSON.stringify(properties);
   }
-  sha256(encoded: string): string {
+  sha256(bytes: Uint8Array): string {
     this.check();
     const md = cryptoFramework.createMd('SHA256');
-    // Signed GET requests hash an empty body; Harmony's decodeSync rejects an empty string.
-    if (encoded) md.updateSync({ data: this.decode(encoded) });
+    if (bytes.length) md.updateSync({ data: bytes });
     return base64Url(md.digestSync().data);
   }
-  binaryRequest(address: string, method: string, headers: string, body: string, binary: boolean): Promise<string> {
+  binaryRequest(address: string, method: string, headers: string, body: string | Uint8Array): Promise<BinaryResponse> {
     this.check();
     if (!address.startsWith(this.config.baseUrl + '/api/agent-net/')
       || !['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
       return Promise.reject(new Error('AGENT_NET_ORIGIN_MISMATCH'));
     }
-    return new Promise<string>((resolve, reject) => {
+    return new Promise<BinaryResponse>((resolve, reject) => {
       const request = http.createHttp();
       const options: http.HttpRequestOptions = {
         method: method as http.RequestMethod,
@@ -271,7 +270,7 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
         maxRedirects: 0, connectTimeout: 15000, readTimeout: 60000,
         maxLimit: 32 * 1024 * 1024,
       };
-      if (body) options.extraData = binary ? this.decode(body).buffer as ArrayBuffer : body;
+      if (body) options.extraData = typeof body === 'string' ? body : body.buffer as ArrayBuffer;
       request.request(address, options, (error: BusinessError, result: http.HttpResponse) => {
         request.destroy();
         try {
@@ -281,18 +280,15 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
           const original = result.header as Record<string, Object>;
           Object.keys(original).forEach((key: string) => { responseHeaders[key] = String(original[key]); });
           const bytes = result.result instanceof ArrayBuffer
-            ? new Uint8Array(result.result) : new util.TextEncoder().encodeInto(String(result.result));
-          const reply: Record<string, Object> = {
-            'status': result.responseCode, 'headers': responseHeaders, 'body': base64Url(bytes),
-          };
-          resolve(JSON.stringify(reply));
+            ? result.result : new util.TextEncoder().encodeInto(String(result.result)).buffer as ArrayBuffer;
+          resolve({ status: result.responseCode, headers: responseHeaders, body: bytes });
         } catch (_error) { reject(new Error('AGENT_NET_ROUTE_CHANGED')); }
       });
     });
   }
-  private decode(value: string): Uint8Array {
-    return new util.Base64Helper().decodeSync(value.replace(/-/g, '+').replace(/_/g, '/')
-      + '='.repeat((4 - value.length % 4) % 4));
+  async mediaBase64(bytes: Uint8Array): Promise<string> {
+    const text = await new util.Base64Helper().encodeToString(bytes);
+    return text.slice(0, Math.ceil(bytes.length * 4 / 3));
   }
   attachmentRoute(path: string, code: string): void {
     hilog.info(0, 'CindyDl', 'attachment route=%{public}s code=%{public}s', path, code);
@@ -311,7 +307,7 @@ export class AgentNetSocket implements WsAdapter, PortableHost {
     current: () => void, progress: (loaded: number, total: number) => void): Promise<string> {
     this.check();
     if (!this.connection) throw new Error('AGENT_NET_NOT_CONNECTED');
-    return this.connection.upload(deviceId, base64Url(new Uint8Array(bytes)), mimeType, sha, current, progress);
+    return this.connection.upload(deviceId, new Uint8Array(bytes), mimeType, sha, current, progress);
   }
   async download(key: string): Promise<string> {
     this.check();

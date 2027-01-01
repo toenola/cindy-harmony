@@ -13573,16 +13573,9 @@ async function connect(configText, host) {
   const fetch2 = async (url, init = {}) => {
     guard();
     if (init.signal?.aborted) throw new Error("AGENT_NET_CANCELLED");
-    const binary = init.body instanceof Uint8Array;
-    const result = JSON.parse(await host.binaryRequest(
-      url,
-      init.method || "GET",
-      JSON.stringify(init.headers || {}),
-      binary ? toBase64Url(init.body) : init.body || "",
-      binary
-    ));
+    const result = await host.binaryRequest(url, init.method || "GET", JSON.stringify(init.headers || {}), init.body || "");
     guard();
-    const bytes = fromBase64Url(result.body);
+    const bytes = result.body;
     return {
       ok: result.status >= 200 && result.status < 300,
       status: result.status,
@@ -13590,8 +13583,8 @@ async function connect(configText, host) {
         const key2 = Object.keys(result.headers || {}).find((k) => k.toLowerCase() === name.toLowerCase());
         return key2 ? result.headers[key2] : null;
       } },
-      json: async () => JSON.parse(new TextDecoder().decode(bytes)),
-      arrayBuffer: async () => bytes.buffer
+      json: async () => JSON.parse(new TextDecoder().decode(new Uint8Array(bytes))),
+      arrayBuffer: async () => bytes
     };
   };
   const client = new PortableAgentNetClient(config.baseUrl, {
@@ -13600,7 +13593,7 @@ async function connect(configText, host) {
     random: async () => command({ op: "random" })
   }, config.certificate, config.rootPublicKey, {
     assertCurrent: guard,
-    sha256: (bytes) => host.sha256(toBase64Url(bytes)),
+    sha256: (bytes) => host.sha256(bytes),
     verifyCertificate,
     createWebSocket,
     fetch: fetch2,
@@ -13721,13 +13714,12 @@ async function connect(configText, host) {
         if (routeChanged) socket.replaceRelayConnection();
         else socket.networkChanged({ resetWebRtcBackoff: false });
       },
-      async upload(deviceId, encoded, contentType, sha256, current, onProgress) {
+      async upload(deviceId, bytes, contentType, sha256, current, onProgress) {
         const check2 = () => {
           guard();
           current();
         };
         check2();
-        const bytes = fromBase64Url(encoded);
         if (bytes.length > 30 * 1024 * 1024) throw new Error("ATTACHMENT_TOO_LARGE");
         const directory = await client.directory();
         check2();
@@ -13739,7 +13731,7 @@ async function connect(configText, host) {
           deviceId,
           recipient.certificate.transportKey,
           bytes.length,
-          async (offset, length) => bytes.slice(offset, offset + length),
+          async (offset, length) => bytes.subarray(offset, offset + length),
           { assertCurrent: check2, onProgress }
         );
         check2();
@@ -13759,7 +13751,9 @@ async function connect(configText, host) {
             output.set(bytes, offset);
           });
           guard();
-          return "data:" + ref.contentType + ";base64," + toBase64Url(output).replace(/-/g, "+").replace(/_/g, "/");
+          const encoded = await host.mediaBase64(output);
+          guard();
+          return "data:" + ref.contentType + ";base64," + encoded;
         } finally {
           await reader.close();
         }

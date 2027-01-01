@@ -89,15 +89,13 @@ export async function connect(configText, host) {
   const fetch = async (url, init={}) => {
     guard();
     if (init.signal?.aborted) throw new Error('AGENT_NET_CANCELLED');
-    const binary=init.body instanceof Uint8Array;
-    const result=JSON.parse(await host.binaryRequest(url,init.method||'GET',JSON.stringify(init.headers||{}),
-      binary?toBase64Url(init.body):(init.body||''),binary));
+    const result=await host.binaryRequest(url,init.method||'GET',JSON.stringify(init.headers||{}),init.body||'');
     guard();
-    const bytes=fromBase64Url(result.body);
+    const bytes=result.body;
     return {ok:result.status>=200&&result.status<300,status:result.status,
       headers:{get(name){const key=Object.keys(result.headers||{}).find(k=>k.toLowerCase()===name.toLowerCase());return key?result.headers[key]:null}},
-      json:async()=>JSON.parse(new TextDecoder().decode(bytes)),
-      arrayBuffer:async()=>bytes.buffer};
+      json:async()=>JSON.parse(new TextDecoder().decode(new Uint8Array(bytes))),
+      arrayBuffer:async()=>bytes};
 
   };
   const client = new PortableAgentNetClient(config.baseUrl, {
@@ -106,7 +104,7 @@ export async function connect(configText, host) {
     random:async()=>command({op:'random'})
   }, config.certificate, config.rootPublicKey, {
     assertCurrent:guard,
-    sha256:bytes=>host.sha256(toBase64Url(bytes)),
+    sha256:bytes=>host.sha256(bytes),
     verifyCertificate, createWebSocket, fetch,
     ownerPinnedHttp:true,
     relayUdpEnabled:()=>true
@@ -187,16 +185,15 @@ export async function connect(configText, host) {
       // Mobile's notifyMobileAgentNetNetworkChanged (agentNetRuntime.ts): a route change (lost and back, Wi-Fi <-> cellular) also
       // replaces the relay connection; both gather this phone's candidates again.
       networkChanged(routeChanged) {guard();if(routeChanged)socket.replaceRelayConnection();else socket.networkChanged({ resetWebRtcBackoff: false });},
-      async upload(deviceId,encoded,contentType,sha256,current,onProgress) {
+      async upload(deviceId,bytes,contentType,sha256,current,onProgress) {
         const check = () => { guard(); current(); };
         check();
-        const bytes=fromBase64Url(encoded);
         if(bytes.length>30*1024*1024)throw new Error('ATTACHMENT_TOO_LARGE');
         const directory=await client.directory();check();
         const recipient=directory.find(item=>item.certificate.deviceId===deviceId);
         if(!recipient)throw new Error('AGENT_NET_MEDIA_PEER_UNAVAILABLE');
         const result=await uploadNativeMedia(client,engine,deviceId,recipient.certificate.transportKey,bytes.length,
-          async(offset,length)=>bytes.slice(offset,offset+length),{assertCurrent:check,onProgress});
+          async(offset,length)=>bytes.subarray(offset,offset+length),{assertCurrent:check,onProgress});
         check();
         if (result.sha256 !== sha256) throw new Error('INVALID_MEDIA_HASH');
         return buildAgentNetMediaKey({slot:config.relayId,networkId:config.certificate.networkId,id:result.id,headerSha256:result.headerSha256,contentType});
@@ -211,7 +208,9 @@ export async function connect(configText, host) {
           if(reader.size>30*1024*1024)throw new Error('ATTACHMENT_TOO_LARGE');
           const output=new Uint8Array(reader.size);
           await reader.read(0,reader.size-1,async(bytes,offset)=>{output.set(bytes,offset);});
-          guard();return 'data:'+ref.contentType+';base64,'+toBase64Url(output).replace(/-/g,'+').replace(/_/g,'/');
+          guard();
+          const encoded=await host.mediaBase64(output);
+          guard();return 'data:'+ref.contentType+';base64,'+encoded;
         }finally{await reader.close();}
       },
       async deleteMedia(key) {

@@ -43,9 +43,10 @@ function host(deviceId,seed=randomBytes(32).toString('base64url')) {
     command(text){h.check();const input=Buffer.from(text),out=nativeCommand(handle,input,input.length);assert(out);
       try{return koffi.decode(out,'char',-1);}finally{nativeFree(out)}},
     destroy(){if(handle){handles.delete(handle);nativeDestroy(handle);handle=null;}},
-    sha256(encoded){return createHash('sha256').update(Buffer.from(encoded,'base64url')).digest('base64url')},
+    async mediaBase64(bytes){return Buffer.from(bytes).toString('base64').replace(/=+$/, '')},
+    sha256(bytes){return createHash('sha256').update(bytes).digest('base64url')},
     async request(url,method,headers,body){const r=await fetch(url,{method,headers:JSON.parse(headers),body:body||undefined,redirect:'error'});return JSON.stringify({status:r.status,body:await r.text()})},
-    async binaryRequest(url,method,headers,body,binary){const r=await fetch(url,{method,headers:JSON.parse(headers),body:body?(binary?Buffer.from(body,'base64url'):body):undefined,redirect:'error'});return JSON.stringify({status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer()).toString('base64url')})},
+    async binaryRequest(url,method,headers,body){const r=await fetch(url,{method,headers:JSON.parse(headers),body:body||undefined,redirect:'error'});return {status:r.status,headers:Object.fromEntries(r.headers),body:await r.arrayBuffer()}},
     socket(url,headers,cb){const ws=new WebSocket(url,{headers:JSON.parse(headers)});ws.on('open',()=>cb.open());ws.on('message',(bytes,binary)=>cb.message(binary?bytes.toString('base64url'):bytes.toString(),binary));ws.on('error',()=>cb.error());ws.on('close',code=>cb.close(code));return {send(text,binary){ws.send(binary?Buffer.from(text,'base64url'):text)},close(){ws.close()}}},
     message(text){h.onMessage?.(JSON.parse(text));},
     error(){},
@@ -102,7 +103,7 @@ try {
     return (await response('invoke-result',{v:1,kind:'invoke',id:randomUUID()+'-'+phase,dst:'desktop',payload})).payload;
   },'agent-net');
   const plain=Buffer.from('encrypted attachment '.repeat(60000));
-  const key=await controller.upload('desktop',plain.toString('base64url'),'image/png',
+  const key=await controller.upload('desktop',plain,'image/png',
     createHash('sha256').update(plain).digest('hex'),()=>assert.ok(connections.includes(controller)));
   const opened=await controller.download(key);
   assert.deepEqual(Buffer.from(opened.split(',')[1],'base64'),plain);
