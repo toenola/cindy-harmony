@@ -132,6 +132,7 @@ test('trusting a shared provider still requires explicit confirmation',()=>{
 })
 
 for(const [cmd,risk,toolName="exec"] of [
+  ["'/runtime-44/zsh' -lc 'rm \\\n -rf /tmp/x'",true],
   ["'/runtime-44/zsh' -lc 'echo '\\''hi'\\''; rm -rf /tmp/x'",true],
   ["'/runtime-44/zsh' -lc 'ls\nsudo rm -rf /x'",true],
   ["ls\nsudo rm -rf /x",true,'Bash'],

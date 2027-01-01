@@ -53,7 +53,7 @@ export function sharedPermissionRiskSummary(request:Record<string,unknown>):stri
     if (!command) continue;
     for (const source of [command, shellScript(command.replace(/(?:\r?\n# (?:cwd|environment):[^\n]*)+$/, ''))]) {
       if (!source) continue;
-      for (const line of source.split(/\r?\n/)) {
+      for (const line of source.replace(/\\\r?\n/g, '').split(/\r?\n/)) {
         const risk = permissionRiskSummary({ ...request, input: { command: line } });
         if (risk) return risk;
         const expanded = line.replace(/(\s)-([A-Za-z]{2,})(?=\s|$)/g, (_, space, flags) => space + '-' + flags.split('').join(' -'));

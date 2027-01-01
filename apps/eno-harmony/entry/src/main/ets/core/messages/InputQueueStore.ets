@@ -2453,7 +2453,12 @@ export class InputQueueStore {
     if (isSafeUnsentDlError(error) || (error instanceof DlError && error.code === 'CANCELLED' && !error.inFlight
       && !this.outbox(deviceId).topicBinding(deviceId, sessionId, item.clientId))) {
       this.parkInterruptedSend(deviceId, sessionId, item, delivery);
-      return;
+      if (this.connectionWaitingBySession.get(sessionId)?.some((row: QueuedInputItem): boolean => row.clientId === item.clientId)) {
+        if (!this.pausedDevices.has(deviceId) && this.client?.getStatus(deviceId) === 'online') {
+          void this.refreshThenPumpConnection(deviceId, sessionId);
+        }
+        return;
+      }
     }
     if (this.noteUnconfirmedEnqueue(deviceId, sessionId, item.clientId, delivery, error)
       || (error instanceof DlError && error.inFlight && delivery !== undefined && !delivery.durableSendAttempt

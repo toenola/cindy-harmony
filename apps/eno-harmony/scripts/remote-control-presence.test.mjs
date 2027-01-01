@@ -377,6 +377,7 @@ async function reviewedQueue(deliveryStatus, files = new Map()) {
     getStatus: () => 'online',
     connectionIdentity: () => 'owner-link',
     async invoke(_peer, options) {
+      if (options.channel === 'maker:input:stop') return {payload:{ok:true,result:{sessionId:'a-session',pendingQueue}}}
       if (connecting && options.channel === 'maker:input:enqueue') {
         connecting.started.resolve()
         await connecting.done.promise
@@ -1316,4 +1317,25 @@ for(const mode of ['receipt','legacy','retry','delete'])test('offline before lin
   await run.recover()
   assert.deepEqual(run.sent,mode==='receipt'?['local']:[])
   assert.equal(deliveryBubble(run)?.phase,mode==='receipt'?'queued':mode==='delete'?undefined:'failed')
+})
+
+for(const version of ['unknown',undefined])for(const action of ['stop','flash'])test('online recovery after link '+action+' '+(version?'receipt':'legacy'),async t=>{
+  const run=await reviewedQueue(version)
+  t.after(()=>run.queue.clearAll())
+  const gate={started:Promise.withResolvers(),done:Promise.withResolvers()}
+  run.waitLink(gate)
+  const first=run.queue.enqueueText('a',run.session,'draft',[],'local')
+  await gate.started.promise
+  if(action==='stop')await run.queue.stop('a','a-session')
+  else {run.offline();await run.recover()}
+  gate.done.resolve()
+  await first
+  run.waitLink(undefined)
+  await run.queue.enqueueText('a',run.session,'another',[],'second')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(run.writes,version?['local','second']:['second'])
+  assert.deepEqual(run.sent,run.writes)
+  assert.equal(deliveryBubble(run,'second')?.phase,'queued')
+  assert.equal(deliveryBubble(run)?.phase,version?'queued':'failed')
+  if(!version)assert.equal(deliveryBubble(run)?.deliveryUnconfirmed,true)
 })
