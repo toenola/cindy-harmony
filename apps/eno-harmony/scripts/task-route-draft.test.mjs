@@ -12,8 +12,8 @@ for(const text of ['', 'unsent'])test('return restores only the latest local dra
   let binding,posted=[]
   const app={auth:{sessionEpoch:3},composerDraftOwner:'me',isSharedTaskPeer:()=>false,composerDraftConnection:()=>true,
     composerDraftSync:{owns:b=>binding===b,bind:()=>binding={owner:'me',close(){},updateConnection(){},committedText:v=>posted.push(v)}},
-    composerDrafts:{read:async()=>text?{text}:null,save(){}},composerAttachmentDrafts:{read:async()=>({images:text?['new']:[],files:[]})}}
-  const tray=()=>({items:['old'],hasDeferredFiles:()=>false,hasUploading(){return this.items.includes('uploading')},swapTray(v){this.items=v},restoreReady(v){this.items.push(...v)}})
+    composerDrafts:{read:async()=>text?{text}:null,save(){}},composerAttachmentDrafts:{read:async()=>({images:text?[{url:'new'}]:[],files:[]})}}
+  const tray=()=>({get images(){return this.items},get files(){return this.items},items:[{status:'ready',ref:{url:'old',path:'old'}}],swapTray(v){this.items=v},restoreReady(v){for(const ref of v)if(!this.items.some(x=>x.ref?.url===ref.url))this.items.push({status:"ready",ref})}})
   const p=page(task,['reloadRouteDraft','canReloadRouteDraft','closeDraftSync','updateDraftSync','setComposerDocument'],{
     AppServices:{instance:app},emptyComposerDocument:()=>({text:''}),composerDocumentProjectedText:d=>d.text,validDraftKey:()=>true,DraftComposerPorts:class{}})
   Object.assign(p,{sessionId:'s',deviceId:'pc',paneAccountEpoch:3,detailMounted:true,paneActive:true,incomingDraftRestored:true,
@@ -23,7 +23,7 @@ for(const text of ['', 'unsent'])test('return restores only the latest local dra
     input:'old',syncedDraft:{close(){}}})
   await p.reloadRouteDraft()
   assert.equal(p.input,text)
-  assert.deepEqual(p.imageQueue.items,text?['new']:[])
+  assert.deepEqual(p.imageQueue.items.map(x=>x.ref.url),text?['new']:[])
   assert.deepEqual(p.fileQueue.items,[])
   p.setComposerDocument({text:'next'})
   assert.deepEqual(posted,['next'])
@@ -64,4 +64,26 @@ test('opening the workspace waits for the active dictation insert',()=>{
  assert.deepEqual(steps,['stop'])
  p.afterVoiceInsert()
  assert.deepEqual(steps,['stop','open'])
+})
+for(const mode of ['switch','sent','mixed','ready'])test('route attachment reconciliation '+mode,async()=>{
+ const queue=name=>Function('BackgroundUpload','parseAttachmentOssRef',stripTypeScriptTypes(
+   read('core/attachments/'+name).replace(/^import [\s\S]*?;$/gm,'').replace(/^export \{.*$/gm,'').replace(/^export /gm,''),{mode:'transform'})+';return new '+name+'()')({},()=>null)
+ const imageQueue=queue('ComposerImageQueue'),fileQueue=queue('ComposerFileQueue')
+ const row=(status,address)=>({status,ref:address?{url:address,path:address,sha256:'',id:''}:null})
+ const cloud=row('ready','https://example.org/a'),remote=row('ready','cindy-peer-attach://direct')
+ const keep=mode==='ready'?[remote,row('failed')]:[remote,row('failed'),row('local')]
+ const pending=mode==='ready'?[]:[row('uploading')]
+ imageQueue.images=mode==='mixed'?[cloud]:[...keep,cloud]
+ fileQueue.files=mode==='mixed'?pending:[...keep,cloud,...pending]
+ const refs=['switch','ready'].includes(mode)?[cloud.ref]:[]
+ const app={auth:{sessionEpoch:3},composerDrafts:{read:async()=>null},composerAttachmentDrafts:{read:async()=>({images:refs,files:refs})}}
+ const p=page(task,['reloadRouteDraft','canReloadRouteDraft'],{AppServices:{instance:app},emptyComposerDocument:()=>({})})
+ Object.assign(p,{imageQueue,fileQueue,paneAccountEpoch:3,detailMounted:true,paneActive:true,incomingDraftRestored:true,
+   incomingDelivery:null,composerDraftGeneration:1,closeDraftSync(){},updateDraftSync(){},setComposerDocument(){},
+   isCurrentPageLifecycle:()=>true,isCreationBlockingRemoteOps:()=>false,currentAttachmentDraftOwner:()=>undefined})
+ await p.reloadRouteDraft()
+ const expected=mode==='mixed'?[]:mode==='sent'?keep:[...keep,cloud]
+ assert.deepEqual(imageQueue.images,expected)
+ assert.deepEqual(fileQueue.files,[...expected,...pending])
+ expected.forEach((original,i)=>assert.equal(imageQueue.images[i],original))
 })

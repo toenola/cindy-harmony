@@ -9120,12 +9120,15 @@ export struct TaskPageContent {
       this.setComposerDocument(document ?? emptyComposerDocument(), false);
       const images = this.imageQueue.images;
       const files = this.fileQueue.files;
-      if (this.imageQueue.hasUploading() || this.fileQueue.hasUploading() || this.fileQueue.hasDeferredFiles()) return;
       const tray = await app.composerAttachmentDrafts.read(owner, this.deviceId, this.sessionId);
       if (!current() || !this.canReloadRouteDraft() || images !== this.imageQueue.images || files !== this.fileQueue.files) return;
       this.attachmentDraftHydrated = false;
-      this.imageQueue.swapTray([]);
-      this.fileQueue.swapTray([]);
+      this.imageQueue.swapTray(images.filter((image: ComposerImage): boolean => image.status !== 'ready' ||
+        image.ref?.url.startsWith('cindy-peer-attach://') === true ||
+        tray.images.some((ref: RemoteImageRef): boolean => ref.url === image.ref?.url)));
+      this.fileQueue.swapTray(files.filter((file: ComposerFile): boolean => file.status !== 'ready' ||
+        file.ref?.path.startsWith('cindy-peer-attach://') === true ||
+        tray.files.some((ref: RemoteSerializedAttachment): boolean => ref.path === file.ref?.path)));
       this.imageQueue.restoreReady(tray.images);
       this.fileQueue.restoreReady(tray.files);
       this.attachmentDraftHydrated = true;
