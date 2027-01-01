@@ -526,3 +526,39 @@ test('plugin sharing is a header action for public and organization details only
  assert.match(header,/organization[\s\S]*public[\s\S]*UiIconButton[\s\S]*v12_share[\s\S]*bindContentCover/)
  assert.equal(panel.split('this.shareOpen = true').length,2)
 })
+
+test('question changes drop other-answer focus and restore the top without keyboard scrolling',()=>{
+ const edges=[]
+ const task=page('pages/TaskPage',['selectPendingInteraction','revealAskOther','resetAskScroll'],{Edge:{Top:'top',Bottom:'bottom'}})
+ Object.assign(task,{askOtherFocused:true,activeInteractionRequestId:'before',paneKeyboardInset:0,
+   askSheetHeight:350,askSheetScroller:{scrollEdge:edge=>edges.push(edge)},syncCallQuestion(){},clearArmedPermission(){}})
+ task.revealAskOther()
+ assert.deepEqual(edges,[])
+ task.paneKeyboardInset=300
+ task.revealAskOther()
+ task.selectPendingInteraction('after')
+ task.revealAskOther()
+ assert.deepEqual(edges,['bottom','top'])
+ assert.equal(task.askOtherFocused,false)
+})
+
+test('draft changes during a render are applied once after the synchronous store notification',async()=>{
+ const item={kind:'ask_user_question',requestId:'q',sessionId:'s'}
+ let draft={currentIndex:0},reads=0
+ let notify
+ const interactions={onChanged(fn){notify=fn},saveAskDraft(id,next){draft=next;notify()},getPending:()=>[item],readAskDraft(){reads++;return draft}}
+ const task=page('pages/TaskPage',['saveAskDraft','scheduleInteractionSync','syncPendingInteractions','resetAskScroll'],{AppServices:{instance:{interactions}},sortPendingInteractions:v=>v,Edge:{Top:'top'}})
+ const edges=[]
+ Object.assign(task,{detailMounted:true,askDraftSnapshots:new Map([['q',draft]]),pendingInteractions:[item],activeInteractionRequestId:'q',voiceAskId:'',armedPermissionRequestId:'',askOtherFocused:true,askSheetHeight:350,askSheetScroller:{scrollEdge:v=>edges.push(v)},syncCallQuestion(){}})
+ const src=read('pages/TaskPage')
+ const start=src.indexOf('this.unsubs.push(AppServices.instance.interactions.onChanged(')
+ task.unsubs=[]
+ Function('AppServices',stripTypeScriptTypes(src.slice(start,src.indexOf('));',start)+3))).call(task,{instance:{interactions}})
+ task.saveAskDraft(item,{currentIndex:1})
+ notify()
+ assert.equal(task.askDraftSnapshots.get('q').currentIndex,0)
+ await Promise.resolve()
+ assert.equal(task.askDraftSnapshots.get('q').currentIndex,1)
+ assert.equal(reads,1)
+ assert.deepEqual(edges,['top'])
+})

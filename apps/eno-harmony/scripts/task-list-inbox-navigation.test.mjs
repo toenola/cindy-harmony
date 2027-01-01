@@ -248,7 +248,7 @@ function homeStartup() {
     'openProjectSettings','cancelDeferredHostedGroupRestore'].map(name=>extract(source,name))
   const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','router','HomeModuleRequest','uiAnimateState',stripTypeScriptTypes('class Home {' +
     methods.join('\n')+extract(read('pages/TaskPage'),'syncTaskRead')+'}')+';return Home')({instance:app},()=>1,()=>false,{pushUrl:route=>{app.route=route}},class HomeModuleRequest {},(_context,apply)=>apply())
-  const page = Object.assign(new Home(), {chatDetailVisit:0,chatDetailRequest:null,draftHost:{},pageActive:true,startupPending:true,selectedSessionDeviceId:'',selectedSessionId:'',
+  const page = Object.assign(new Home(), {chatDetailVisit:0,chatDetailRequest:null,draftHost:{},pageActive:true,startupPending:true,taskRestoreRevision:0,selectedSessionDeviceId:'',selectedSessionId:'',
     devices:[{deviceId:'B',remoteControlEnabled:true,online:true}],moduleRequest:null,teammateSessionKeys:new Set(),
     entries:['first','last'].map(id=>({key:'B:'+id,session:{id,status:'active'}})),refreshTaskList:async()=>true,
     updateKeyboardAvoidance(){},rememberSelectedTask(){},setDrawer(){},getUIContext(){}})
@@ -947,4 +947,45 @@ test('a connected relay waits for the device link and a confirmed missing sessio
   assert.equal(reads,1)
   assert.equal(page.restoreTaskWhenReady,undefined)
   assert.equal(prefs.read().lastViewed.has('user'),false)
+})
+
+test('a relay switch resets directory revision without deleting the pending last visit',async()=>{
+  const {page,prefs,app}=homeStartup()
+  prefs.rememberView('user','B','bot')
+  app.tasks.directoryRevision=8
+  page.devices[0].online=false
+  await page.restoreLastView()
+  page.devices=[]
+  app.tasks.directoryRevision=0
+  await page.restoreTaskWhenReady()
+  assert.deepEqual(prefs.read().lastViewed.get('user'),['B','bot'])
+})
+
+test('opening settings or usage cancels task restoration waiting on either transport',async()=>{
+  for(const connecting of [false,true])for(const open of ['openSettings','openUsage']){
+    const {page,prefs,app}=homeStartup()
+    prefs.rememberView('user','B','bot')
+    page.devices[0].online=false
+    if(connecting)app.client.getStatus=()=> 'connecting'
+    await page.restoreLastView()
+    page[open]()
+    page.moduleRequest=null
+    assert.equal(page.restoreTaskWhenReady,undefined)
+    assert.equal(page.restoreOnOnline,undefined)
+  }
+})
+
+test('closing settings before an in-flight metadata read resolves does not switch the underlying page',async()=>{
+  const {page,prefs,app}=homeStartup()
+  prefs.rememberView('user','B','bot')
+  const metadata=Promise.withResolvers()
+  app.tasks.loadSession=()=>metadata.promise
+  const opening=page.restoreLastView()
+  await new Promise(setImmediate)
+  page.openSettings()
+  page.moduleRequest=null
+  metadata.resolve({status:'active',id:'bot'})
+  await opening
+  assert.equal(page.selectedTaskKey(),'')
+  assert.equal(page.helloVisible(),true)
 })

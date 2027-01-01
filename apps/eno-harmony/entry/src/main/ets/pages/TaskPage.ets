@@ -2415,23 +2415,22 @@ export struct TaskPageContent {
 
     // 输入队列由应用级 Store 持有；页面仅镜像展示并触发操作。
     this.unsubs.push(AppServices.instance.inputQueue.onChanged(() => {
-      const previous = this.queueBubbles;
-      this.refreshQueueState();
-      this.cancelMissingQueueEdit();
-      if (this.reconcilingDeliveredClientIds) return;
-      if (previous.length > this.queueBubbles.length) this.refreshItems();
-      else this.scheduleItemsRefresh();
+      const reconciling = this.reconcilingDeliveredClientIds;
+      void Promise.resolve().then((): void => {
+        if (!this.detailMounted) return;
+        const previous = this.queueBubbles;
+        this.refreshQueueState();
+        this.cancelMissingQueueEdit();
+        if (reconciling) return;
+        if (previous.length > this.queueBubbles.length) this.refreshItems();
+        else this.scheduleItemsRefresh();
+      });
     }));
     this.refreshQueueState();
 
     // 交互确认：先镜像已有本地状态；远端快照由 session sync guard 统一放行。
     this.unsubs.push(AppServices.instance.interactions.onChanged(() => {
-      this.syncPendingInteractions();
-      if (this.armedPermissionRequestId.length > 0
-        && !this.pendingInteractions.some((item: PendingInteraction) =>
-          item.requestId === this.armedPermissionRequestId)) {
-        this.clearArmedPermission();
-      }
+      this.scheduleInteractionSync();
     }));
     this.syncPendingInteractions();
 
@@ -2625,7 +2624,26 @@ export struct TaskPageContent {
     }
   }
 
+  private interactionSyncPending: boolean = false;
+
+  private scheduleInteractionSync(): void {
+    if (this.interactionSyncPending) return;
+    this.interactionSyncPending = true;
+    void Promise.resolve().then((): void => {
+      this.interactionSyncPending = false;
+      if (!this.detailMounted) return;
+      this.syncPendingInteractions();
+      if (this.armedPermissionRequestId.length > 0
+        && !this.pendingInteractions.some((item: PendingInteraction) =>
+          item.requestId === this.armedPermissionRequestId)) {
+        this.clearArmedPermission();
+      }
+    });
+  }
+
   private syncPendingInteractions(): void {
+    const previousId = this.activeInteractionRequestId;
+    const previousIndex = this.askDraftSnapshots.get(previousId)?.currentIndex ?? 0;
     const sorted = sortPendingInteractions(
       AppServices.instance.interactions.getPending(this.sessionId, this.deviceId));
     this.pendingInteractions = sorted;
@@ -2655,6 +2673,8 @@ export struct TaskPageContent {
     if (!activeExists) {
       this.activeInteractionRequestId = sorted.length > 0 ? sorted[0].requestId : '';
     }
+    if (previousId !== this.activeInteractionRequestId ||
+      previousIndex !== (askDraftSnapshots.get(previousId)?.currentIndex ?? 0)) this.resetAskScroll();
     this.syncCallQuestion();
   }
 
@@ -2668,6 +2688,7 @@ export struct TaskPageContent {
   private selectPendingInteraction(requestId: string): void {
     if (requestId === this.activeInteractionRequestId) return;
     if (this.voiceAskId) this.cancelPageVoice();
+    this.resetAskScroll();
     this.activeInteractionRequestId = requestId;
     this.syncCallQuestion();
     this.clearArmedPermission();
@@ -15713,8 +15734,13 @@ export struct TaskPageContent {
 
   private askOtherFocused: boolean = false;
 
+  private resetAskScroll(): void {
+    this.askOtherFocused = false;
+    if (this.askSheetHeight > 0) this.askSheetScroller.scrollEdge(Edge.Top);
+  }
+
   private revealAskOther(): void {
-    if (this.askOtherFocused) this.askSheetScroller.scrollEdge(Edge.Bottom);
+    if (this.askOtherFocused && this.paneKeyboardInset > 0) this.askSheetScroller.scrollEdge(Edge.Bottom);
   }
 
   private askUserBodyHeight(item: PendingInteraction): number {
@@ -15873,6 +15899,7 @@ export struct TaskPageContent {
         GlassCard() { this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()], scroll) }
       }
     }.width('100%').height('100%').padding(this.askSheetInset)
+      .onDisAppear(() => { this.askOtherFocused = false; this.askSheetHeight = 0; })
       .onAreaChange((_old: Area, area: Area) => {
         this.askSheetHeight = Number(area.height);
         const item = this.pendingInteractions[this.activeInteractionIndex()];
@@ -20176,9 +20203,6 @@ export struct TaskPageContent {
     next.publicName = field === 'publicName' ? value : draft.publicName;
     next.identityKind = field === 'identityKind' ? value : draft.identityKind;
     AppServices.instance.interactions.saveIssueDraft(item.requestId, next, this.deviceId, item.sessionId);
-    const snapshots = new Map(this.issueDraftSnapshots);
-    snapshots.set(item.requestId, next);
-    this.issueDraftSnapshots = snapshots;
   }
 
   private issuePlatformIdentity(item: PendingInteraction): boolean {
@@ -20330,12 +20354,6 @@ export struct TaskPageContent {
 
   private saveAskDraft(item: PendingInteraction, draft: AskUserDraft): void {
     AppServices.instance.interactions.saveAskDraft(item.requestId, draft, this.deviceId, item.sessionId);
-    // Store notify 会同步所有 TaskPage；这里再显式换 Map 引用，保证本次点击当帧可见。
-    const snapshot = AppServices.instance.interactions.readAskDraft(item.requestId, this.deviceId, item.sessionId);
-    const next = new Map(this.askDraftSnapshots);
-    if (snapshot === null) next.delete(item.requestId);
-    else next.set(item.requestId, snapshot);
-    this.askDraftSnapshots = next;
   }
 
   private askCurrentIndex(item: PendingInteraction): number {

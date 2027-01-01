@@ -376,6 +376,7 @@ export struct UiPaneSheet {
     }
     .width('100%')
     .height(this.panelExtent())
+    .opacity(this.fitContent && this.contentExtent <= 0 ? 0 : 1)
     .attributeModifier(new SheetBase(this.glassColorMode))
     .translate({ y: this.panelOffset() })
     .customProperty(UI_GLASS_SCOPE, true)

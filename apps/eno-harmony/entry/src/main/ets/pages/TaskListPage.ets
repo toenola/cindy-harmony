@@ -355,6 +355,7 @@ struct TaskListPage {
    */
   @State selectedMessageRevision: number = 0;
   /** 新任务只在当前页面保留本地草稿；宽屏放在右栏，窄屏覆盖整页。 */
+  private taskRestoreRevision: number = 0;
   private restoreTaskWhenReady?: () => Promise<void>;
   private restoreOnOnline?: () => Promise<void>;
   private restoreHostedGroupWhenOnline?: () => void;
@@ -1144,6 +1145,7 @@ struct TaskListPage {
       }
     }
     const restoreOnFirstLoad = this.helloVisible();
+    const restoreRevision = this.taskRestoreRevision;
     const visit = this.selectedMessageRevision;
     const reconcile = async (): Promise<void> => {
       this.restoreOnOnline = undefined;
@@ -1155,7 +1157,7 @@ struct TaskListPage {
       let attempted = '';
       let revision = -1;
       let retried = false;
-      const valid = (): boolean => current() && owner === app.auth.cacheAccountId && !this.helloTouched
+      const valid = (): boolean => current() && restoreRevision === this.taskRestoreRevision && owner === app.auth.cacheAccountId && !this.helloTouched
         && visit === this.selectedMessageRevision && !this.newSessionDraftOpen && !this.moduleRequest && !this.chatDetailRequest;
       const forget = (): void => {
         this.restoreTaskWhenReady = undefined;
@@ -1169,7 +1171,7 @@ struct TaskListPage {
           return;
         }
         const device = app.tasks.deviceList.find((row: PresenceSnapshot): boolean => row.deviceId === last[0]);
-        if (!device && directoryRevision !== app.tasks.directoryRevision) {
+        if (!device && app.tasks.directoryRevision > directoryRevision) {
           forget();
           return;
         }
@@ -1832,6 +1834,9 @@ struct TaskListPage {
   }
 
   private cancelDeferredHostedGroupRestore(): void {
+    this.taskRestoreRevision += 1;
+    this.restoreTaskWhenReady = undefined;
+    this.restoreOnOnline = undefined;
     this.restoreHostedGroupWhenOnline = undefined;
   }
 

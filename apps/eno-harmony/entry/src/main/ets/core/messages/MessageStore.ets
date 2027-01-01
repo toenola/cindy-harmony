@@ -102,6 +102,7 @@ const TAG = 'CindyMsg';
 export const HISTORY_PAGE_LIMIT = 80;
 /** 对齐 Mobile：连续正文增量按两帧左右合并，避免每个 token 都重建整棵消息树。 */
 export const TEXT_DELTA_BATCH_INTERVAL_MS = 32;
+const ACCEPTED_INPUT_SILENCE_MS = 10000;
 /** 进程内保留更多已上翻历史；超限时按最近访问淘汰整个非活动会话。 */
 const MAX_MEMORY_CACHED_MESSAGE_ROWS = 1600;
 const PROJECTED_HISTORY_GAP_MAX_PAGES = 4;
@@ -585,6 +586,9 @@ export class MessageStore {
   private historyCoverageBySession: Map<string, MessageWindowCoverage> = new Map();
   private foreground: boolean = true;
   private subscriptionAckedSessions: Set<string> = new Set();
+  private interruptedSubscriptions: Set<string> = new Set();
+  private inputSilenceTimers: Map<string, number> = new Map();
+  refreshInputProjection?: (deviceId: string, sessionId: string) => void;
   /** 最近消息持久快照；只保存稳定消息行，不保存临时 running / streaming 投影。 */
   private readonly sessionMessageCache: SessionMessageCacheStore;
   /** 已知会话所属设备，供内存消息变更写回按设备隔离的持久缓存。 */
@@ -1052,6 +1056,8 @@ export class MessageStore {
   }
 
   private nextSessionLease(sessionId: string): number {
+    this.cancelInputSilence(sessionId);
+    this.interruptedSubscriptions.delete(sessionId);
     this.latestHistorySyncedLeases.delete(sessionId);
     this.historyRetries.cancel(sessionId);
     this.historyRetries.cancel(sessionId + ':subscription');
@@ -1965,6 +1971,7 @@ export class MessageStore {
     const client = this.client;
     if (!client) return;
     if (!foreground) {
+      this.clearInputSilence();
       this.recoveryGeneration += 1;
       this.historyRetries.clear();
       this.subscriptionAckedSessions.clear();
@@ -2008,10 +2015,49 @@ export class MessageStore {
     });
   }
 
-  recoverPeerReads(peer: string): void {
+  private cancelInputSilence(sessionId: string): void {
+    const timer = this.inputSilenceTimers.get(sessionId);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.inputSilenceTimers.delete(sessionId);
+  }
+
+  private clearInputSilence(): void {
+    this.inputSilenceTimers.forEach((timer: number): void => clearTimeout(timer));
+    this.inputSilenceTimers.clear();
+  }
+
+  noteSessionPush(deviceId: string, sessionId: string): void {
+    if (this.subscribed.get(sessionId) === deviceId) this.cancelInputSilence(sessionId);
+  }
+
+  inputAccepted(deviceId: string, sessionId: string): void {
+    if (!this.foreground || !this.isSessionOpen(sessionId, deviceId) || this.inputSilenceTimers.has(sessionId)) return;
+    const timer = setTimeout((): void => {
+      this.inputSilenceTimers.delete(sessionId);
+      if (!this.foreground || !this.isSessionOpen(sessionId, deviceId) || this.client?.getStatus(deviceId) !== 'online') return;
+      void this.resubscribeAndHeal(deviceId, sessionId);
+      this.refreshInputProjection?.(deviceId, sessionId);
+    }, ACCEPTED_INPUT_SILENCE_MS);
+    this.inputSilenceTimers.set(sessionId, timer);
+  }
+
+  interruptPeerSubscriptions(peer: string): void {
+    this.invalidatePeerLiveTailTrust(peer);
+    this.subscribed.forEach((device: string, session: string): void => {
+      if (device === peer) this.interruptedSubscriptions.add(session);
+    });
+  }
+
+  recoverPeerReads(peer: string, linkOpened: boolean = false): void {
     if (!this.foreground) return;
     this.subscribed.forEach((device: string, session: string): void => {
       if (device !== peer) return;
+      if (linkOpened && this.interruptedSubscriptions.delete(session)) {
+        void this.resubscribeAndHeal(peer, session);
+        this.refreshInputProjection?.(peer, session);
+        return;
+      }
       const subscription = this.historyRetries.takeExhausted(session + ':subscription');
       const history = this.historyRetries.takeExhausted(session);
       if (subscription) {
@@ -2066,6 +2112,7 @@ export class MessageStore {
 
   /** socket 断线会同时撤销实时尾部背书与订阅 ACK。 */
   invalidateLiveTailTrust(): void {
+    this.clearInputSilence();
     this.historyRetries.clear();
     this.recoveryGeneration += 1;
     this.subscriptionOperations.clear();
@@ -3563,6 +3610,7 @@ export class MessageStore {
         // authority fence：设备身份不符的实时帧一律丢弃，不更新窗口、缓存归属或订阅状态。
         // 快速 A → B → A 切换时，B 的迟到 push 不得写进 A 的窗口。
         if (!this.acceptDeviceScopedSessionEvent(sessionId, deviceId)) return;
+        this.noteSessionPush(deviceId, sessionId);
       }
     }
     switch (channel) {

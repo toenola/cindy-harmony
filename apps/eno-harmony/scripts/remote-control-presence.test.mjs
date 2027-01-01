@@ -1032,6 +1032,7 @@ test('leaving a task suspends queue text and attachments while preserving the le
   push([item])
   inputQueue.dropProjection('task')
   const gone=make()
+  gone.detailMounted=true
   gone.watch()
   gone.resumeQueueEdit()
   await gone.queueEditUnlock
@@ -1043,6 +1044,7 @@ test('leaving a task suspends queue text and attachments while preserving the le
   assert.equal(inputQueue.hasHostQueue('task','other'),false)
   push([])
   push([])
+  await Promise.resolve()
   await gone.queueEditUnlock
   assert.deepEqual(unlocks,[['pc','task','item',false]])
   assert.equal(gone.editingQueueClientId,'')
@@ -1683,4 +1685,92 @@ test('a delayed subscription failure from the half-open link cannot clear a newe
   assert.deepEqual(messages.getMessages('task','pc').map(row=>row.id),['next'])
   assert.deepEqual(calls,['subscribe'])
   await close('pane')
+})
+
+test('a peer close invalidates the old acknowledgment and reopening restores the active topic once',async()=>{
+ const {messages,open,close,calls,push,disconnect}=paneStores()
+ let reads=0
+ messages.healSessionHistory=async()=>{reads++}
+ await open('pane')
+ disconnect()
+ push()
+ assert.equal(messages.getMessages('task','pc').length,0)
+ const closed=extract(appPath,"      if (reason === 'revoked') {",'      this.modulePushListeners.forEach')
+ const {onClose}=build('function onClose(deviceId,reason){'+closed+'}',{},'onClose')
+ onClose.call({messages,sessionSubscribedDevices:new Set(['pc'])},'pc','user')
+ assert.equal(messages.subscriptionAckedSessions.has('task'),false)
+ messages.recoverPeerReads('pc',true)
+ await new Promise(setImmediate)
+ messages.recoverPeerReads('pc',true)
+ push()
+ assert.deepEqual(calls,['subscribe','subscribe'])
+ assert.equal(reads,1)
+ assert.equal(messages.getMessages('task','pc').length,1)
+ await close('pane')
+})
+
+test('a silently dropped subscription heals once after acceptance, unless a push or departure intervenes',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ for(const action of ['silent','push','leave','background']){
+   const {messages,open,close,calls,push,disconnect}=paneStores()
+   let reads=0,queue=0
+   messages.healSessionHistory=async()=>{reads++}
+   messages.refreshInputProjection=()=>{queue++}
+   await open('pane')
+   if(action==='silent')disconnect()
+   const inputQueue=new InputQueueStore()
+   const bind=extract(appPath,'this.inputQueue.onInputAccepted(', '    this.interactions.setLinkOpener')
+   Function(stripTypeScriptTypes(bind)).call({messages,inputQueue,unarchiveAfterSend(){},newSessionCreations:{noteInputAccepted(){}}})
+   inputQueue.acceptedListeners[0]('pc','task','a')
+   inputQueue.acceptedListeners[0]('pc','task','b')
+   if(action==='push')push()
+   if(action==='leave')await close('pane')
+   if(action==='background')messages.setForeground(false)
+   t.mock.timers.tick(60000)
+   await new Promise(setImmediate)
+   t.mock.timers.tick(60000)
+   await new Promise(setImmediate)
+   const expected=action==='silent'?1:0
+   assert.deepEqual([calls.filter(c=>c==='subscribe').length,reads,queue],[1+expected,expected,expected])
+   if(action==='silent'){push();assert.equal(messages.getMessages('task','pc').length,1)}
+   if(action!=='leave')await close('pane')
+ }
+})
+
+test('reopening one device restores its list once and leaves other subscriptions untouched',()=>{
+ const {DeviceSubscriptions}=build('class DeviceSubscriptions {'+methods(appPath,['restoreDeviceSubscription','ensureSessionSubscription','sessionSubscriptionStillNeeded','syncSessionSubscriptions'])+'}',{},'DeviceSubscriptions')
+ const calls=[]
+ const subscriptions=Object.assign(new DeviceSubscriptions(),{
+   taskAccountTransition:{active:false},client:{getStatus:()=> 'online'},tasks:{deviceList:['a','b'].map(deviceId=>({deviceId,online:true,remoteControlEnabled:true}))},
+   sessionSubscribedDevices:new Set(['b']),sessionSubscriptionOperations:new Map(),sessionSubscriptionGeneration:1,sessionSubscriptionRetryTimers:new Map(),
+   subscribeSessions:device=>calls.push(device)
+ })
+ subscriptions.restoreDeviceSubscription('a')
+ subscriptions.restoreDeviceSubscription('a')
+ subscriptions.syncSessionSubscriptions()
+ assert.deepEqual(calls,['a'])
+ assert.deepEqual([...subscriptions.sessionSubscribedDevices],['b'])
+})
+
+test('only pushes for the accepted session on the right computer stop silence recovery',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const {messages,open,close,calls}=paneStores()
+ await open('pane')
+ const bound=extract(appPath,'    const pushedSession =','    switch (channel)')
+ const incoming=Function('deviceId','payload','readStr','recordOrEmpty',stripTypeScriptTypes(bound))
+ const push=(pc,id)=>incoming.call({messages},pc,{sessionId:id},(value,key)=>value[key],v=>v)
+ messages.inputAccepted('pc','task')
+ push('other','task')
+ push('pc','other')
+ t.mock.timers.tick(9999)
+ assert.deepEqual(calls,['subscribe'])
+ t.mock.timers.tick(1)
+ await new Promise(setImmediate)
+ assert.deepEqual(calls,['subscribe','subscribe'])
+ messages.inputAccepted('pc','task')
+ push('pc','task')
+ t.mock.timers.tick(60000)
+ await new Promise(setImmediate)
+ assert.deepEqual(calls,['subscribe','subscribe'])
+ await close('pane')
 })

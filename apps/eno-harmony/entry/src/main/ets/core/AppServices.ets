@@ -692,7 +692,11 @@ export class AppServices {
       (device, topic) => this.teammateRoster.verifyTopic(device, topic));
     this.inputQueue.setTaskMoveBlocked((deviceId: string, sessionId: string): boolean =>
       this.tasks.findSessionById(sessionId, deviceId)?.taskMove !== undefined);
+    this.messages.refreshInputProjection = (deviceId: string, sessionId: string): void => {
+      void this.inputQueue.refresh(deviceId, sessionId);
+    };
     this.inputQueue.onInputAccepted((deviceId: string, sessionId: string, clientId: string): void => {
+      this.messages.inputAccepted(deviceId, sessionId);
       this.unarchiveAfterSend(deviceId, sessionId);
       this.newSessionCreations.noteInputAccepted(deviceId, sessionId, clientId);
     });
@@ -1137,9 +1141,9 @@ export class AppServices {
       adapter.replayRead(group, input)).catch((): void => {});
   }
 
-  private recoverPeerReads(deviceId: string): void {
+  private recoverPeerReads(deviceId: string, linkOpened: boolean = false): void {
     if (!this.appInForeground) return;
-    this.messages.recoverPeerReads(deviceId);
+    this.messages.recoverPeerReads(deviceId, linkOpened);
     this.interactions.recoverPeerReads(deviceId);
   }
 
@@ -1170,7 +1174,8 @@ export class AppServices {
         || this.client.getStatus() !== 'online'
         || !this.auth.isLoggedIn) return;
       this.linkedDevices.add(deviceId);
-      this.recoverPeerReads(deviceId);
+      this.recoverPeerReads(deviceId, true);
+      if (this.appInForeground) this.restoreDeviceSubscription(deviceId);
       this.teammateDisplay()?.linkOpened(deviceId);
       this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-opened', undefined));
       this.tasks.setOrcaWorkerActivityHost(deviceId, this.client.hasPeerCapability(deviceId, ORCA_WORKER_ACTIVITY_CAPABILITY));
@@ -1916,16 +1921,22 @@ export class AppServices {
 
     for (let i = 0; i < devices.length; i++) {
       const deviceId = devices[i].deviceId;
-      if (!desiredDeviceIds.has(deviceId)
-        || this.sessionSubscribedDevices.has(deviceId)
-        || this.sessionSubscriptionOperations.has(deviceId)
-        || this.sessionSubscriptionRetryTimers.has(deviceId)) {
-        continue;
-      }
-      const generation = this.sessionSubscriptionGeneration;
-      this.sessionSubscriptionOperations.set(deviceId, generation);
-      void this.subscribeSessions(deviceId, generation);
+      if (desiredDeviceIds.has(deviceId)) this.ensureSessionSubscription(deviceId);
     }
+  }
+
+  private restoreDeviceSubscription(deviceId: string): void {
+    if (!this.taskAccountTransition.active && this.sessionSubscriptionStillNeeded(deviceId, this.sessionSubscriptionGeneration)) {
+      this.ensureSessionSubscription(deviceId);
+    }
+  }
+
+  private ensureSessionSubscription(deviceId: string): void {
+    if (this.sessionSubscribedDevices.has(deviceId) || this.sessionSubscriptionOperations.has(deviceId)
+      || this.sessionSubscriptionRetryTimers.has(deviceId)) return;
+    const generation = this.sessionSubscriptionGeneration;
+    this.sessionSubscriptionOperations.set(deviceId, generation);
+    void this.subscribeSessions(deviceId, generation);
   }
 
   // ─── 内部 ───────────────────────────────────────────────────────────────────
@@ -2043,6 +2054,10 @@ export class AppServices {
         this.invalidateUsageDevice(deviceId);
         hilog.warn(DOMAIN, TAG, 'access revoked by device %{public}s', deviceId.slice(0, 8));
         this.inputQueue.invalidateDevice(deviceId);
+      } else {
+        this.sessionSubscribedDevices.delete(deviceId);
+        this.messages.interruptPeerSubscriptions(deviceId);
+        if (reason === 'transport-timeout' && this.appInForeground) this.restoreDeviceSubscription(deviceId);
       }
       this.modulePushListeners.forEach((listener): void => listener(deviceId, 'link-closed', reason));
     };
@@ -2431,6 +2446,8 @@ export class AppServices {
       || channel === 'maker:model-catalog:changed') {
       this.modulePushListeners.forEach((listener): void => listener(deviceId, channel, payload));
     }
+    const pushedSession = readStr(recordOrEmpty(payload), 'sessionId');
+    if (pushedSession) this.messages.noteSessionPush(deviceId, pushedSession);
     switch (channel) {
       case DRAFT_CHANGED:
         if (this.composerDraftConnection(deviceId)) this.composerDraftSync.receive(deviceId, payload);
@@ -2494,7 +2511,10 @@ export class AppServices {
       }
       case MAKER_EVENT_BATCH_CHANNEL: {
         const events = expandMakerEventBatchPayload(payload);
-        for (let i = 0; i < events.length; i++) this.dispatchMakerEventPayload(events[i], deviceId);
+        for (let i = 0; i < events.length; i++) {
+          this.messages.noteSessionPush(deviceId, readStr(recordOrEmpty(events[i]), 'sessionId'));
+          this.dispatchMakerEventPayload(events[i], deviceId);
+        }
         break;
       }
       case 'maker:status-changed':
