@@ -459,10 +459,12 @@ test('returning to the resident home runs a launcher quick action once', async (
   };
   const quick = read('core/shortcuts/QuickAction.ets').replace(/^export /gm, '');
   const source = quick + '\nclass Home {' + methods('pages/TaskListPage.ets', ['onPageShow', 'tryOpenPendingDeepLink', 'openQuick']) +
+    '}\nclass Services {' + methods('core/AppServices.ets', ['acceptQuickAction', 'dropPendingTargets']) +
     '}\nclass Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant', 'acceptUsageCardWant']) + '}';
-  const { Home, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', '$r',
-    stripTypeScriptTypes(source) + ';return { Home, Ability }')({ instance: services }, router, () => false, key => key);
-  const home = Object.assign(new Home(), { opening:{clear(){}},
+  const { Home, Ability, Services } = Function('AppServices', 'router', 'isIncomingShareWant', '$r',
+    stripTypeScriptTypes(source) + ';return { Home, Ability, Services }')({ instance: services }, router, () => false, key => key);
+  Object.setPrototypeOf(services, Services.prototype);
+  const home = Object.assign(new Home(), { opening:{clear(){}}, beginTarget() {}, draftHost: {},
     pageActive: true, routeVisit: 0, updateKeyboardAvoidance() {}, selectedDeviceId: '', tryOpenUsageCard() {}, scheduleErrorExpiry() {}, adoptSplitRouteSelection() {}, configureInbox() {},
     openNewSession: device => launched.push(device),
   });
@@ -500,9 +502,9 @@ function setupWantRoutes(initial) {
   const src = ['core/navigation/SessionDeepLink.ets', 'core/chat/ChatInviteLink.ets',
     'core/notifications/TaskCompletionPushModels.ets', 'core/shortcuts/QuickAction.ets'].map(read).join('\n') +
     '\n' + invitation + '\nclass Services {' + methods(appPath, ['onDeepLink', 'hasPendingRelayLink',
-      'acceptDeepLinkUri', 'acceptModuleInvitation', 'receiveIncomingShare']) + '}\n' +
+      'acceptDeepLinkUri', 'acceptModuleInvitation', 'receiveIncomingShare', 'acceptQuickAction', 'dropPendingTargets', 'announceTarget']) + '}\n' +
     'class Settings {' + methods('pages/SettingsPage.ets', ['aboutToAppear', 'openOfficialFeedback']) + '}\n' +
-    'class Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant',
+    'class Ability {' + methods('entryability/EntryAbility.ets', ['onNewWant', 'openHomeForWant', 'homeOnScreen',
       'acceptDeepLinkWant', 'acceptUsageCardWant']) + '}';
   const app = {};
   const { Services, Settings, Ability } = Function('AppServices', 'router', 'isIncomingShareWant', 'parseRelayJoinLink',
@@ -513,7 +515,7 @@ function setupWantRoutes(initial) {
   const changes = { onChanged: () => () => {} };
   const received = [];
   const services = app.instance = Object.assign(new Services(), {
-    deepLinkListeners: [], pendingRelayLink: '', usageCardOwner: 'owner',
+    deepLinkListeners: [], pendingRelayLink: '', usageCardOwner: 'owner', taskAccountTransition: { active: false },
     auth: { ...changes, isLoggedIn: true, ensureDeviceId: async () => 'phone' },
     tasks: changes, voiceDictionary: changes, onStatus: changes.onChanged, loadDevices() {},
     taskCompletionPushPreference: {}, taskCompletionPush: { ...changes, refreshNotificationStatus() {} },

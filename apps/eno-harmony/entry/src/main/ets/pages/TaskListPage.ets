@@ -51,7 +51,10 @@ import { i18n } from '@kit.LocalizationKit';
 import { builtinEngineMark } from '../components/BuiltinEngineMark';
 import { CompanionThreadList } from '../components/companions/CompanionThreadList';
 import { CompanionThread } from '../core/tasks/CompanionThreads';
+import { CompanionTopic } from '../core/tasks/CompanionTopic';
 import { CompanionTopicReader } from '../core/tasks/CompanionTopicReader';
+import { invokeErrorCode } from '../core/device-link/InvokeError';
+import { SessionDeepLinkIntent } from '../core/navigation/SessionDeepLink';
 import { EarlierTasksFooter } from '../components/task/EarlierTasksFooter';
 import { EarlierTasksState } from '../core/tasks/EarlierTaskPages';
 import { CompanionStrip, readCompanionCompact, writeCompanionCompact } from '../components/companions/CompanionStrip';
@@ -94,6 +97,7 @@ import { deviceDisplayName } from '../core/tasks/DeviceDisplayName';
 
 import {
   display,
+  FrameCallback,
   KeyboardAvoidMode,
   router,
   SymbolGlyphModifier,
@@ -282,6 +286,19 @@ interface ProjectExpansionBinding {
   stateKey: string;
 }
 
+class PaneRestFrame extends FrameCallback {
+  private run: () => void;
+
+  constructor(run: () => void) {
+    super();
+    this.run = run;
+  }
+
+  onFrame(_time: number): void {
+    this.run();
+  }
+}
+
 @Entry
 @Component
 struct TaskListPage {
@@ -373,6 +390,11 @@ struct TaskListPage {
   @State private startupPending: boolean = true;
   @State private passiveRestore: boolean = false;
   @State newSessionDraftOpen: boolean = false;
+  @State private newSessionDraftVisit: number = 0;
+  @State private restingPane: string = '';
+  private targetVisit: number = 0;
+  private openAfterRest: (() => void) | undefined = undefined;
+  private giftOpening: boolean = false;
   private draftHost: DraftComposerHost = new DraftComposerHost();
   @State newSessionDraftDeviceId: string = '';
   @State scopeMenuOpen: boolean = false;
@@ -627,6 +649,9 @@ struct TaskListPage {
   private modeSelectionKey: string = '';
   private searchSelectionKey: string = '';
   private routeSelectionKey: string = '';
+  private linkSelectionKey: string = '';
+  private linkedTeammate?: SessionDeepLinkIntent;
+  private linkedTeammateDevice: string = '';
   @State private routePresentation: TaskSplitDetailPresentation | undefined = undefined;
   private residentSessionStatuses: Map<string, string> = new Map();
   aboutToAppear(): void {
@@ -726,6 +751,7 @@ struct TaskListPage {
         void this.restoreTaskWhenReady?.();
         if (this.selectedDeviceId.length > 0) void this.refreshProjectOrderForScope();
         this.refreshTeammates();
+        this.tryOpenPendingDeepLink();
       } else {
         // 连接代次变化时，旧主机快照不能继续作为当前正本；页面暂时使用本机投影。
         this.projectOrderScopeGeneration += 1;
@@ -1301,6 +1327,11 @@ struct TaskListPage {
     if (this.newSessionDraftOpen || this.moduleRequest || this.chatDetailRequest) return;
     const selected = this.entryForKey(this.selectedTaskKey());
     if (selected && (selected.session.status === 'active' || selected.key === this.searchSelectionKey)) {
+      this.linkSelectionKey = '';
+      this.rememberSelectedTask();
+      return;
+    }
+    if (this.linkSelectionKey === this.selectedTaskKey()) {
       this.rememberSelectedTask();
       return;
     }
@@ -1703,6 +1734,7 @@ struct TaskListPage {
     if (AppServices.instance.taskAccountTransition.active) return;
     this.modeSelectionKey = '';
     this.routeSelectionKey = '';
+    this.linkSelectionKey = '';
     this.routePresentation = undefined;
     this.moduleRequest = null;
     this.chatDetailRequest = null; this.selectedGroupKey = '';
@@ -1738,6 +1770,7 @@ struct TaskListPage {
   private tryOpenUsageCard(): void {
     const target = AppServices.instance.consumeUsageCardTarget();
     if (target === null) return;
+    this.beginTarget();
     this.openUsage(target.formId);
   }
 
@@ -1753,9 +1786,11 @@ struct TaskListPage {
   private async openQuick(request: QuickRequest): Promise<void> {
     const app = AppServices.instance;
     const epoch = app.auth.sessionEpoch;
+    this.beginTarget();
+    const visit = this.targetVisit;
     const key = 'quick-card-' + JSON.stringify([app.usageCardOwner, request.formId]);
     const json = request.formId ? await app.privateClientStorage.get(key, '') : '';
-    if (!this.pageActive || epoch !== app.auth.sessionEpoch || !app.auth.isLoggedIn) return;
+    if (!this.pageActive || visit !== this.targetVisit || epoch !== app.auth.sessionEpoch || !app.auth.isLoggedIn) return;
     let options = new QuickSettings();
     if (json) {
       try {
@@ -1777,13 +1812,17 @@ struct TaskListPage {
       await this.refreshTaskList(false);
     }
     if (action === 'desktop' && !this.devices.length) await app.loadDevices();
-    if (!this.pageActive || epoch !== app.auth.sessionEpoch) return;
+    if (!this.pageActive || visit !== this.targetVisit || epoch !== app.auth.sessionEpoch) return;
     const computer = app.tasks.deviceList.find((row: PresenceSnapshot) => this.deviceCanOpen(row) &&
       (!options.device || row.deviceId === options.device));
     if (action === 'new' || action === 'voice') {
       QuickActions.setVoiceDraft(action === 'voice');
       const device = options.device || computer?.deviceId || '';
       if (this.selectedDeviceId.length > 0 && device.length > 0) this.selectedDeviceId = device;
+      if (this.newSessionDraftOpen) {
+        this.draftHost.park?.();
+        this.newSessionDraftVisit += 1;
+      }
       this.openNewSession(device);
     } else if (action === 'desktop') {
       const device = options.device || computer?.deviceId;
@@ -1808,23 +1847,78 @@ struct TaskListPage {
           best = entry; score = rank;
         }
       }
-      if (best) this.openSession(best);
+      if (best) {
+        const target = this.questionTarget(best);
+        this.openTargetTask(target.deviceId, target.session.id, '');
+      }
     }
   }
 
   @Builder
   quickSheet() {
-    QuickActionOptions({ settings: this.quickSettings, storageKey: this.quickKey, calling: this.quickCall,
-      devices: this.devices.filter((row: PresenceSnapshot) => row.remoteControlEnabled),
-      buddies: this.visibleTeammates.filter((row: TeammateRosterEntry) => this.teammateAvatarOnline(row)),
-      onDone: (row?: TeammateRosterEntry): void => {
-        this.quickOpen = false;
-        if (!row || !this.visibleTeammateByKey.has(this.teammateKey(row))) return;
-        this.openTeammate(row);
-        const target = new VoiceTarget();
-        target.deviceId = row.deviceId; target.botId = row.id; target.sessionId = row.session.id; target.title = row.name;
-        void AppServices.instance.voiceCall.start(target, this.getUIContext().getHostContext() as common.UIAbilityContext);
-      } })
+    ForEach([this.quickKey + this.quickCall], () => {
+      QuickActionOptions({ settings: this.quickSettings, storageKey: this.quickKey, calling: this.quickCall,
+        devices: this.devices.filter((row: PresenceSnapshot) => row.remoteControlEnabled),
+        buddies: this.visibleTeammates.filter((row: TeammateRosterEntry) => this.teammateAvatarOnline(row)),
+        onDone: (row?: TeammateRosterEntry): void => {
+          this.quickOpen = false;
+          if (!row || !this.visibleTeammateByKey.has(this.teammateKey(row))) return;
+          this.openTeammate(row);
+          const target = new VoiceTarget();
+          target.deviceId = row.deviceId; target.botId = row.id; target.sessionId = row.session.id; target.title = row.name;
+          void AppServices.instance.voiceCall.start(target, this.getUIContext().getHostContext() as common.UIAbilityContext);
+        } })
+    }, (sheet: string) => sheet)
+  }
+
+  private beginTarget(): void {
+    const visit = ++this.targetVisit;
+    this.quickOpen = false;
+    this.cloudHistoryOpen = false;
+    this.prSheetOpen = false;
+    this.timeSheetOpen = false;
+    this.homeOptionsOpen = false;
+    this.projectFolderOpen = false;
+    this.taskSearchFilterOpen = false;
+    this.scopeMenuOpen = false;
+    this.sortMenuOpen = false;
+    this.taskMenuKey = '';
+    this.projectFolderMenuKey = '';
+    this.cancelBulkSelection();
+    this.setDrawer(false);
+    this.draftHost.park?.();
+    this.newSessionDraftVisit += 1;
+    this.openAfterRest = undefined;
+    this.restingPane = this.residentPanes.find((pane: ResidentTaskPane): boolean => this.paneSelected(pane))?.key ?? '';
+    if (!this.restingPane) return;
+    const context = this.getUIContext();
+    context.postFrameCallback(new PaneRestFrame((): void => {
+      context.postFrameCallback(new PaneRestFrame((): void => {
+        if (visit !== this.targetVisit) return;
+        this.restingPane = '';
+        this.openAfterRest?.();
+      }));
+    }));
+  }
+
+  private openTargetTask(deviceId: string, sessionId: string, messageClientId: string, linked: boolean = false): void {
+    if (this.restingPane === residentTaskPaneKey(this.residentAccountEpoch, deviceId, sessionId)) {
+      this.openAfterRest = (): void => this.showTargetTask(deviceId, sessionId, messageClientId, linked);
+    } else this.showTargetTask(deviceId, sessionId, messageClientId, linked);
+  }
+
+  private showTargetTask(deviceId: string, sessionId: string, messageClientId: string, linked: boolean): void {
+    this.newSessionDraftOpen = false;
+    this.setSelectedTask(deviceId, sessionId, messageClientId);
+    if (linked) this.linkSelectionKey = this.selectedTaskKey();
+    if (this.expandedAuxByPane.has(residentTaskPaneKey(this.residentAccountEpoch, deviceId, sessionId))) {
+      const presentation = new TaskSplitDetailPresentation();
+      presentation.accountEpoch = this.residentAccountEpoch;
+      presentation.deviceId = deviceId;
+      presentation.sessionId = sessionId;
+      this.routePresentation = presentation;
+    }
+    this.showSelectedTask();
   }
 
   private tryOpenPendingDeepLink(): void {
@@ -1839,26 +1933,29 @@ struct TaskListPage {
       return;
     }
     if (AppServices.instance.hasGiftUri()) {
+      if (this.giftOpening) return;
+      this.beginTarget();
       this.cancelDeferredHostedGroupRestore();
-      void router.pushUrl({ url: 'pages/GiftCardPage' });
+      this.giftOpening = true;
+      void router.pushUrl({ url: 'pages/GiftCardPage' }).finally((): void => { this.giftOpening = false; });
       return;
     }
     const shared = AppServices.instance.consumeSharedTaskOpen();
     if (shared !== null) {
-      this.moduleRequest = null; this.newSessionDraftOpen = false;
-      this.setSelectedTask(shared.peer, shared.sessionId, '');
-      this.showSelectedTask();
+      this.beginTarget();
+      this.openTargetTask(shared.peer, shared.sessionId, '');
       return;
     }
     const invitation = AppServices.instance.consumeModuleInvitation();
     if (invitation !== null) {
+      this.beginTarget();
       const request = new HomeModuleRequest(); request.kind = invitation.kind; request.invitation = invitation.invitation;
       request.deviceId = invitation.group?.deviceId ?? this.moduleDevice();
       request.groupId = invitation.group?.groupId ?? '';
       if (request.kind === 'chat') {
         this.openDrawerChats(request);
         if (request.groupId) this.selectGroupDetail(request.deviceId, request.groupId);
-      } else { this.newSessionDraftOpen = false; this.setDrawer(false); this.openHomeModule(request); }
+      } else { this.newSessionDraftOpen = false; this.openHomeModule(request); }
       return;
     }
     this.tryOpenUsageCard();
@@ -1870,26 +1967,68 @@ struct TaskListPage {
     if (AppServices.instance.taskAccountTransition.active) return;
     const intent = AppServices.instance.peekPendingDeepLink();
     if (intent === null) return;
-    const devices = AppServices.instance.tasks.deviceList;
-    let deviceId = '';
-    let targetSession: RemoteSession | null = null;
-    for (let i = 0; i < devices.length && deviceId.length === 0; i++) {
-      if (intent.deviceId && devices[i].deviceId !== intent.deviceId) continue;
-      const sessions = AppServices.instance.tasks.getSessions(devices[i].deviceId);
-      for (let sessionIndex = 0; sessionIndex < sessions.length; sessionIndex++) {
-        if (sessions[sessionIndex].id !== intent.sessionId) continue;
-        deviceId = devices[i].deviceId;
-        targetSession = sessions[sessionIndex];
-        break;
-      }
-    }
-    if (deviceId.length === 0 || targetSession === null) return;
+    const deviceId = this.linkedDevice(intent);
+    if (!deviceId) return;
     AppServices.instance.consumePendingDeepLink();
     if (this.selectedDeviceId.length > 0) this.selectedDeviceId = deviceId;
-    this.newSessionDraftOpen = false;
-    this.setSelectedTask(deviceId, intent.sessionId, intent.messageClientId);
-    this.showSelectedTask();
+    this.beginTarget();
+    const teammate = this.visibleTeammates.find((row: TeammateRosterEntry): boolean =>
+      row.deviceId === deviceId && row.id === intent.botId && row.session.id === intent.sessionId);
+    if (teammate) AppServices.instance.tasks.seedTeammateSession(deviceId, teammate.session);
+    if (intent.threadRootClientId) this.bindLinkedTopic(deviceId, intent);
+    this.openTargetTask(deviceId, intent.sessionId, intent.messageClientId, true);
+    if (intent.botId && !intent.threadRootClientId) {
+      this.linkedTeammate = intent;
+      this.linkedTeammateDevice = deviceId;
+      this.scheduleTeammateRead(deviceId);
+    }
     this.persistPreferences();
+  }
+
+  private linkedDevice(intent: SessionDeepLinkIntent): string {
+    const tasks = AppServices.instance.tasks;
+    const device = tasks.deviceList.find((row: PresenceSnapshot): boolean => intent.deviceId
+      ? row.deviceId === intent.deviceId : tasks.findSessionById(intent.sessionId, row.deviceId) !== undefined);
+    if (device || !intent.deviceId) return device?.deviceId ?? '';
+    if (intent.directoryRevision < 0) {
+      intent.directoryRevision = tasks.directoryRevision;
+      if (this.connectionStatus === 'online') void this.refreshTaskList(false);
+    } else if (tasks.directoryRevision > intent.directoryRevision) {
+      AppServices.instance.consumePendingDeepLink();
+      uiToast(this.getUIContext(), $r('app.string.v160_device_missing'));
+    }
+    return '';
+  }
+
+  private bindLinkedTopic(deviceId: string, intent: SessionDeepLinkIntent): void {
+    const roster = AppServices.instance.teammateRoster;
+    const topic: CompanionTopic = { botId: intent.botId, sessionId: intent.sessionId,
+      rootSessionId: intent.threadRootSessionId, rootClientId: intent.threadRootClientId };
+    roster.enterTopic(deviceId, topic);
+    void roster.verifyTopic(deviceId, topic).catch((error: Error): void => {
+      if (['PRECONDITION_FAILED', 'NOT_FOUND'].includes(invokeErrorCode(error))
+        && roster.topic(deviceId, topic.sessionId) === topic) roster.leaveTopic(deviceId, topic.sessionId);
+    });
+  }
+
+  private followLinkedTeammate(deviceId: string): void {
+    const link = this.linkedTeammate;
+    if (!link || this.linkedTeammateDevice !== deviceId) return;
+    this.linkedTeammate = undefined;
+    const row = this.visibleTeammates.find((item: TeammateRosterEntry): boolean =>
+      item.deviceId === deviceId && item.id === link.botId);
+    if (!row || this.selectedTaskKey() !== deviceId + ':' + link.sessionId
+      || this.newSessionDraftOpen || this.moduleRequest || this.chatDetailRequest) return;
+    if (row.session.id !== link.sessionId) {
+      this.openTeammate(row);
+      return;
+    }
+    const services = AppServices.instance;
+    services.teammateRoster.expectVisible(row);
+    if (services.messages.historySyncedForRead(deviceId, row.session.id)) {
+      services.teammateRoster.noteVisible(deviceId, row.session.id);
+    }
+    this.acknowledgeDone(row);
   }
 
   private cancelDeferredHostedGroupRestore(): void {
@@ -1900,7 +2039,9 @@ struct TaskListPage {
   }
 
   private openHomeModule(request: HomeModuleRequest): void {
+    AppServices.instance.consumePendingDeepLink();
     this.cancelDeferredHostedGroupRestore();
+    request.presentationId = ++this.chatDetailVisit;
     this.moduleRequest = request;
   }
 
@@ -1920,12 +2061,17 @@ struct TaskListPage {
       this.toggleBulkEntry(entry);
       return;
     }
-    const target = this.orcaQuestions().workerTargets.get(entry.key);
-    this.selectSession((target ? this.entries.find((row: TaskListEntry): boolean => row.key === target) : undefined) ?? entry);
+    this.selectSession(this.questionTarget(entry));
     this.showSelectedTask();
   }
 
+  private questionTarget(entry: TaskListEntry): TaskListEntry {
+    const target = this.orcaQuestions().workerTargets.get(entry.key);
+    return (target ? this.entries.find((row: TaskListEntry): boolean => row.key === target) : undefined) ?? entry;
+  }
+
   private showSelectedTask(): void {
+    AppServices.instance.consumePendingDeepLink();
     this.setDrawer(false);
     this.updateKeyboardAvoidance();
   }
@@ -2079,6 +2225,7 @@ struct TaskListPage {
   }
 
   private openNewSession(deviceId: string = this.selectedDeviceId): void {
+    AppServices.instance.consumePendingDeepLink();
     this.cancelDeferredHostedGroupRestore();
     this.setDrawer(false);
     this.moduleRequest = null;
@@ -3434,9 +3581,11 @@ struct TaskListPage {
         Stack() {
           Column() { this.detailPane() }.width('100%').height('100%')
 
-          if (this.moduleRequest !== null) {
-            HomeModulePanel({ request: this.moduleRequest, conversationKeyboardInset: this.detailKeyboardInset(),
-              conversationBottomInset: this.detailComposerBottomInset(), registerBack: (handler: (() => boolean) | undefined): void => { this.moduleBack = handler; }, localCompanions: this.scopedTeammates(),
+          ForEach(this.moduleRequest ? [this.moduleRequest] : [], (request: HomeModuleRequest) => {
+            HomeModulePanel({ request: request, conversationKeyboardInset: this.detailKeyboardInset(),
+              conversationBottomInset: this.detailComposerBottomInset(), registerBack: (handler: (() => boolean) | undefined): void => {
+                if (handler || !this.moduleRequest || this.moduleRequest.presentationId === request.presentationId) this.moduleBack = handler;
+              }, localCompanions: this.scopedTeammates(),
               onClose: this.closeHomeModule,
               onLocalCompanion: (entry: TeammateRosterEntry): void => this.openTeammate(entry),
               onChooseComputer: (): void => this.openDeviceScopeMenu(),
@@ -3464,12 +3613,16 @@ struct TaskListPage {
             }).width('100%').height('100%')
               .position({ x: 0, y: 0 })
               .zIndex(1)
-          }
+          }, (request: HomeModuleRequest) => String(request.presentationId))
 
           if (this.newSessionDraftOpen) {
-            this.draftContent(this.newSessionDraftDeviceId)
+            ForEach([this.newSessionDraftVisit], () => {
+              this.draftContent(this.newSessionDraftDeviceId)
+            }, (visit: number) => String(visit))
           } else if (this.helloVisible() || (!this.selectedTaskKey() && this.moduleRequest?.create)) {
-            this.draftContent('')
+            ForEach([this.newSessionDraftVisit], () => {
+              this.draftContent('')
+            }, (visit: number) => String(visit))
           } else if (this.startupPending && !this.selectedTaskKey() && !this.moduleRequest) {
             LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
           }
@@ -3887,6 +4040,7 @@ struct TaskListPage {
   }
 
   private openDrawerChats(request: HomeModuleRequest): void {
+    AppServices.instance.consumePendingDeepLink();
     this.cancelDeferredHostedGroupRestore();
     const current = this.chatDetailRequest;
     if (current && (request.createToken > 0 || (request.invitation && !request.groupId && !request.cloudRoomId))) {
@@ -3974,6 +4128,7 @@ struct TaskListPage {
         || displayGeneration !== services.teammateDisplay()?.revision || !this.teammateDeviceOnline(device)) return;
       this.mergeTeammateRoster(device, rows);
       this.openPendingTeammate(device);
+      this.followLinkedTeammate(device);
     } catch (_error) {
       // Keep verified rows when a request is interrupted. Old hosts may lack the collection.
     } finally {
@@ -4335,7 +4490,7 @@ struct TaskListPage {
           paneMessageRevision: this.paneSelected(pane) ? this.selectedMessageRevision : 0,
           archiveSelected: this.paneSelected(pane),
           archiveUndoInList: this.listPaneShown(),
-          paneActive: this.paneSelected(pane),
+          paneActive: this.paneSelected(pane) && this.restingPane !== pane.key,
           paneComposerBottomInset: this.detailComposerBottomInset(),
           paneKeyboardInset: this.detailKeyboardInset(),
           folderBottomInset: this.horizontalFoldRegionUsable() && !this.foldUsesLowerRegion() ? 0 : this.windowMetrics.bottomInset,

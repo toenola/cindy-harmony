@@ -2,6 +2,10 @@ export class SessionDeepLinkIntent {
   sessionId: string = '';
   deviceId: string = '';
   messageClientId: string = '';
+  botId: string = '';
+  threadRootSessionId: string = '';
+  threadRootClientId: string = '';
+  directoryRevision: number = -1;
 }
 
 export function parseSessionDeepLink(uri: string): SessionDeepLinkIntent | null {
@@ -12,6 +16,7 @@ export function parseSessionDeepLink(uri: string): SessionDeepLinkIntent | null 
   if (intent.sessionId.length === 0) return null;
   const query = match[2] ?? '';
   const pairs = query.length > 0 ? query.split('&') : [];
+  const resource: Map<string, string> = new Map();
   for (let i = 0; i < pairs.length; i++) {
     const equal = pairs[i].indexOf('=');
     const rawKey = equal >= 0 ? pairs[i].slice(0, equal) : pairs[i];
@@ -19,6 +24,16 @@ export function parseSessionDeepLink(uri: string): SessionDeepLinkIntent | null 
     const value = safeDecode(equal >= 0 ? pairs[i].slice(equal + 1) : '');
     if (key === 'message') intent.messageClientId = value;
     if (key === 'deviceId') intent.deviceId = value;
+    if (key.startsWith('resource')) resource.set(key, value);
+  }
+  if (resource.get('resourceCollectionId') === 'teammates' && resource.get('resourceKind') === 'bot') {
+    intent.botId = resource.get('resourceId') ?? '';
+  }
+  const rootSessionId = resource.get('resourceThreadRootSessionId') ?? '';
+  const rootClientId = resource.get('resourceThreadRootClientId') ?? '';
+  if (intent.botId && rootSessionId && rootClientId) {
+    intent.threadRootSessionId = rootSessionId;
+    intent.threadRootClientId = rootClientId;
   }
   return intent;
 }

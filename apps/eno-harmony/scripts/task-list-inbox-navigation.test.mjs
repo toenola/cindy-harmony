@@ -129,7 +129,7 @@ test('refreshing the recent page keeps the selected older search hit and its mes
     const recent = Array.from({length:200}, (_,i)=>({id:i ? 'row'+i : 'recent',status:'active',updatedAt:'2026'}))
     tasks.client = {connectionIdentity:()=>1,invoke:async()=>({payload:{ok:true,result:recent}})}
     tasks.refreshActiveSessions = async () => {}
-    const app = {tasks,auth:{},taskListPreferences:{rememberView(){}},taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
+    const app = {tasks,auth:{},consumePendingDeepLink(){},taskListPreferences:{rememberView(){}},taskAccountTransition:{active:false},client:{hasScopedPeer:()=>false}}
     const Home = Function('AppServices','nextTaskReadingVisit','partnerWorkspaceContains','taskSearchResultInScope',
       stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,()=>false, (deviceId, _session, origins) => origins.some(origin => origin.deviceId === deviceId))
     const page = Object.assign(new Home(), {devices:[],moduleRequest:null,teammateSessionKeys:new Set(),
@@ -151,7 +151,7 @@ test('refreshing the recent page keeps the selected older search hit and its mes
 })
 
 test('opening a search result or a task link from the new task page shows that task', () => {
-  const methods = ['openTaskSearchResult','tryOpenPendingDeepLink','setSelectedTask','selectedTaskKey','paneSelected'].map(name => {
+  const methods = ['openTaskSearchResult','tryOpenPendingDeepLink','linkedDevice','openTargetTask','showTargetTask','setSelectedTask','selectedTaskKey','paneSelected'].map(name => {
     const start = source.indexOf('  private ' + name + '(')
     assert.notEqual(start, -1, name)
     return source.slice(start, source.indexOf('\n  }', start) + 4)
@@ -164,23 +164,27 @@ test('opening a search result or a task link from the new task page shows that t
       providerShareLinks:{takePresentation:()=>false},hasGiftUri:()=>false,consumeSharedTaskOpen:()=>null,
       consumeModuleInvitation:()=>null,hasPendingRelayLink:()=>false,
       peekPendingDeepLink:()=>link,consumePendingDeepLink:()=>{ link = null }}
-    const Home = Function('AppServices','nextTaskReadingVisit','taskSearchResultInScope',
+    const Home = Function('AppServices','nextTaskReadingVisit','taskSearchResultInScope','residentTaskPaneKey',
       stripTypeScriptTypes('class Home {' + methods + '}') + ';return Home')({instance:app},()=>1,
-      (deviceId, _session, origins) => origins.some(origin => origin.deviceId === deviceId))
+      (deviceId, _session, origins) => origins.some(origin => origin.deviceId === deviceId),(...key)=>JSON.stringify(key))
     const page = Object.assign(new Home(), {pageActive:true,devices:[],selectedDeviceId:'',moduleRequest:null,chatDetailRequest:null,
       selectedSessionDeviceId:'',selectedSessionId:'',newSessionDraftOpen:true,taskSearchOrigins:()=>[{deviceId:'pc'}],
-      tryOpenUsageCard(){},rememberSelectedTask(){},persistPreferences(){},showSelectedTask(){}})
+      tryOpenUsageCard(){},rememberSelectedTask(){},persistPreferences(){},showSelectedTask(){},
+      beginTarget(){},restingPane:'',residentAccountEpoch:1,expandedAuxByPane:new Map(),visibleTeammates:[]})
     return { page, search: deviceId => page.openTaskSearchResult({deviceId,session:sessions[0],contentMessageClientId:'hit'}),
-      follow: sessionId => { link = {deviceId:'pc',sessionId,messageClientId:'hit'}; page.tryOpenPendingDeepLink() } }
+      follow: (sessionId, deviceId = sessionId === 'elsewhere' ? 'laptop' : 'pc') => { link = {deviceId,sessionId,messageClientId:'hit'}; page.tryOpenPendingDeepLink() } }
   }
   const state = page => [page.newSessionDraftOpen, page.selectedTaskKey(), page.paneSelected({deviceId:'pc',sessionId:'task'})]
-  for (const [act, valid, invalid] of [['search','pc','other'],['follow','task','missing']]) {
+  for (const [act, valid, invalid] of [['search','pc','other'],['follow','task','elsewhere']]) {
     const view = open()
     view[act](invalid)
     assert.deepEqual(state(view.page), [true, '', false], act)
     view[act](valid)
     assert.deepEqual(state(view.page), [false, 'pc:task', true], act)
   }
+  const unlisted = open()
+  unlisted.follow('older')
+  assert.deepEqual(state(unlisted.page), [false, 'pc:older', false])
 })
 
 test('inbox completion accepts desktop echoes and stops for newer turns at remote boundaries', async () => {
@@ -234,7 +238,7 @@ function homeStartup() {
   const {Store, serialize, parse} = Function('SecureStore','setTimeout', stripTypeScriptTypes(prefCode) +
     ';return {Store:TaskListPreferenceStore, serialize:serializeTaskListPreferences, parse:parseTaskListPreferences}')(class {},()=>-1)
   const prefs = new Store()
-  const app = {teammateDisplay:()=>undefined,hasDeviceLink:()=>true,taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
+  const app = {consumePendingDeepLink(){},teammateDisplay:()=>undefined,hasDeviceLink:()=>true,taskListSnapshotReady:Promise.resolve(),auth:{cacheAccountId:'user',sessionEpoch:3},taskAccountTransition:{active:false},taskListPreferences:prefs,
     client:{getStatus:()=> 'online',hasScopedPeer:()=>false,connectionIdentity:()=>1},appInForeground:true,
     tasks:{get deviceList(){return page.devices},directoryRevision:0,completedSessionLoad:()=>0,
       confirmedComputerOnline:id=>page.devices.some(row=>row.deviceId===id&&row.online&&row.remoteControlEnabled&&row.live),findSessionById:(id,device)=>page.entries.find(row=>row.key===device+':'+id)?.session,loadSession:async()=>undefined,
@@ -1012,13 +1016,17 @@ test('abnormal launch clears only this account’s task, companion and group his
     assert.deepEqual(prefs.read().lastViewed.get('other'),['C','untouched'])
     assert.deepEqual(prefs.read().lastGroupViewed.get('other'),['C','untouchedRoom'])
     const code=read('pages/TaskListPage')
-    const start=code.indexOf('  private tryOpenPendingDeepLink(')
-    const Home=Function('AppServices',stripTypeScriptTypes('class Home {'+code.slice(start,code.indexOf('\n  }',start)+4)+'}')+';return Home')({instance:app})
+    const open=['tryOpenPendingDeepLink','linkedDevice','openTargetTask','showTargetTask'].map(name=>{
+      const start=code.indexOf('  private '+name+'(')
+      return code.slice(start,code.indexOf('\n  }',start)+4)
+    }).join('\n')
+    const Home=Function('AppServices','residentTaskPaneKey',stripTypeScriptTypes('class Home {'+open+'}')+';return Home')({instance:app},(...key)=>JSON.stringify(key))
     Object.assign(app,{skipLastViewRestore:true,providerShareLinks:{takePresentation:()=>false},hasGiftUri:()=>false,
       consumeSharedTaskOpen:()=>null,consumeModuleInvitation:()=>null,hasPendingRelayLink:()=>false,
       peekPendingDeepLink:()=>({deviceId:'B',sessionId:'first',messageClientId:'target'}),consumePendingDeepLink(){}})
     app.tasks.getSessions=()=>page.entries.map(row=>row.session)
-    Object.assign(page,{tryOpenUsageCard(){},showSelectedTask(){},persistPreferences(){},selectedDeviceId:''})
+    Object.assign(page,{tryOpenUsageCard(){},showSelectedTask(){},persistPreferences(){},selectedDeviceId:'',beginTarget(){},restingPane:'',residentAccountEpoch:1,
+      expandedAuxByPane:new Map(),visibleTeammates:[],linkedDevice:Home.prototype.linkedDevice,openTargetTask:Home.prototype.openTargetTask,showTargetTask:Home.prototype.showTargetTask})
     Home.prototype.tryOpenPendingDeepLink.call(page)
     assert.equal(page.selectedTaskKey(),'B:first')
   }

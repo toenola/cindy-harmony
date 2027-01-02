@@ -309,7 +309,7 @@ test('drawer group detail keeps the list hidden during loading and closes back t
     `\nreturn new ${name}()`;
   const drawerMethods = ['openDrawerGroup', 'openDrawerChats', 'cancelDeferredHostedGroupRestore'].map(name => body(page, name));
   drawerMethods.push(page.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0]);
-  const drawer = Function('HomeModuleRequest', view('Drawer', drawerMethods))(class HomeModuleRequest {});
+  const drawer = Function('AppServices', 'HomeModuleRequest', view('Drawer', drawerMethods))({ instance: { consumePendingDeepLink() {} } }, class HomeModuleRequest {});
   const panelMethods = ['openGroupDetail', 'directGroup', 'pendingHostGroup', 'groupBack', 'syncCloudVisibility',
     'closeGroup', 'retryGroup', 'hostOpenFailed']
     .map(name => body(chat, name));
@@ -397,9 +397,9 @@ test('canceling group creation or an invitation returns to the existing drawer w
   const body = (text, name) => text.match(new RegExp('  private ' + name + '\\([\\s\\S]*?\\n  }'))[0];
   const panel = source('components/chat/ChatHomePanel');
   const home = source('pages/TaskListPage');
-  const drawer = Function('HomeModuleRequest', stripTypeScriptTypes('class Home {' +
+  const drawer = Function('AppServices', 'HomeModuleRequest', stripTypeScriptTypes('class Home {' +
     ['openGroupCreate', 'openGroupInvitation', 'openDrawerChats', 'cancelDeferredHostedGroupRestore'].map(name => body(home, name)).join('\n') +
-    home.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0] + '}') + ';return new Home()')(class {});
+    home.match(/  private readonly closeChatDetail:[\s\S]*?\n  };/)[0] + '}') + ';return new Home()')({ instance: { consumePendingDeepLink() {} } }, class {});
   Object.assign(drawer, { drawerOpen: true, groupCreateToken: 0, chatDetailVisit: 0, moduleDevice: () => 'pc',
     setDrawer(open) { this.drawerOpen = open; }, listPaneShown() { return this.drawerOpen; },
     updateKeyboardAvoidance() {}, selectGroupDetail() {} });
@@ -468,11 +468,12 @@ test('canceling creation or an invitation restores the originating group only un
   const cloud = { id: 'cloud', title: 'Cloud Group', deviceId: '' };
   const hosted = { id: 'hosted', title: 'Computer Group', deviceId: 'pc' };
   const app = readFileSync(new URL('../entry/src/main/ets/core/AppServices.ets', import.meta.url), 'utf8');
-  const notificationMethods = ['queueGroupPush', 'consumeModuleInvitation']
-    .map(name => app.match(new RegExp('  ' + name + '\\([\\s\\S]*?\\n  }'))[0]).join('\n');
-  const makeService = Function('AppModuleInvitation', 'Date',
+  const notificationMethods = ['queueGroupPush', 'dropPendingTargets', 'consumeModuleInvitation']
+    .map(name => app.match(new RegExp('  (?:private )?' + name + '\\([\\s\\S]*?\\n  }'))[0]).join('\n');
+  const makeService = Function('AppModuleInvitation', 'Date', 'QuickActions',
     stripTypeScriptTypes('class Service {' + notificationMethods + '}') + '\nreturn new Service();');
-  const service = Object.assign(makeService(class {}, { now: () => 1 }), {
+  const service = Object.assign(makeService(class {}, { now: () => 1 }, { take() {} }), {
+    consumePendingDeepLink() {},
     auth: { cacheAccountId: 'owner', sessionEpoch: 1 }, taskAccountTransition: { active: false }, usageCardOwner: 'owner',
     client: { getStatus: () => 'online' }, tasks: { deviceList: [{ deviceId: 'pc' }] },
     providerShareLinks: { takePresentation: () => false }, hasGiftUri: () => false, consumeSharedTaskOpen: () => null,
@@ -487,7 +488,7 @@ test('canceling creation or an invitation restores the originating group only un
   };
   const view = Object.assign(make({ instance: service }, class {}, { take: () => undefined }), {
     pageActive: true, residentAccountEpoch: 1, drawerOpen: true, chatDetailVisit: 0, groupCreateToken: 0, groupOnlineDevices: ['pc'],
-    selectedGroupKey: '', moduleDevice: () => 'pc', canOpenDrawerGroupHost: () => true, updateKeyboardAvoidance() {},
+    selectedGroupKey: '', moduleDevice: () => 'pc', canOpenDrawerGroupHost: () => true, updateKeyboardAvoidance() {}, beginTarget() {},
     listPaneShown() { return this.drawerOpen; }, setDrawer(open) { this.drawerOpen = open; },
   });
 

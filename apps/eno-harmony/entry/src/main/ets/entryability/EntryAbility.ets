@@ -1,4 +1,3 @@
-import { QuickActions } from '../core/shortcuts/QuickAction';
 import { BackgroundUpload } from '../core/attachments/BackgroundUpload';
 import { BackgroundSendWindow } from '../core/messages/BackgroundSendWindow';
 import { AppAppearance } from '../core/settings/AppAppearance';
@@ -49,7 +48,6 @@ export default class EntryAbility extends UIAbility {
       });
       return;
     }
-    // The destination home consumes a warm-start invitation. Its predecessor must not consume it before replacement.
     const card = this.acceptUsageCardWant(want);
     const services = AppServices.instance;
     if (!card && typeof want.uri === 'string' && services.acceptProviderShareUri(want.uri)) {
@@ -72,7 +70,9 @@ export default class EntryAbility extends UIAbility {
       return;
     }
     const page = router.getState().name;
-    if (this.acceptDeepLinkWant(want, true)) {
+    const onScreen = this.homeOnScreen();
+    if (this.acceptDeepLinkWant(want, !onScreen)) {
+      if (onScreen && !services.hasPendingRelayLink()) return;
       if (page !== 'TaskListPage' && services.auth.isLoggedIn && !services.hasPendingRelayLink()) {
         if (router.getState().name === page) this.openHomeForWant(false);
         return;
@@ -83,6 +83,12 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private homeOnScreen(): boolean {
+    const services = AppServices.instance;
+    return router.getState().name === 'TaskListPage' && services.auth.isLoggedIn && !services.hasPendingRelayLink()
+      && !services.taskAccountTransition.active;
+  }
+
   private openHomeForWant(refreshCurrent: boolean): void {
     if (!AppServices.instance.auth.isLoggedIn) {
       void router.replaceUrl({ url: 'pages/LoginPage' });
@@ -90,7 +96,9 @@ export default class EntryAbility extends UIAbility {
     }
     const home = 'pages/TaskListPage';
     if (router.getState().name === 'TaskListPage') {
-      if (refreshCurrent) void router.replaceUrl({ url: home });
+      if (!refreshCurrent) return;
+      if (this.homeOnScreen()) AppServices.instance.announceTarget();
+      else void router.replaceUrl({ url: home });
     } else if (router.getStateByUrl(home).length > 0) {
       router.back({ url: home });
     } else {
@@ -105,7 +113,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private acceptUsageCardWant(want: Want): boolean {
-    if (QuickActions.accept(want.parameters?.['quickAction'], want.parameters?.['quickForm'])) return true;
+    if (AppServices.instance.acceptQuickAction(want.parameters?.['quickAction'], want.parameters?.['quickForm'])) return true;
     const raw = want.parameters?.['usageCardId'] ?? want.parameters?.[formInfo.FormParam.EDIT_FORM_KEY]
       ?? want.parameters?.[formInfo.FormParam.IDENTITY_KEY] ?? want.parameters?.['formId'];
     return typeof raw === 'string' && AppServices.instance.acceptUsageCard(raw);
@@ -207,6 +215,7 @@ export default class EntryAbility extends UIAbility {
     if (pushData === null) return false;
     if (pushData.group) {
       AppServices.instance.queueGroupPush(pushData.group);
+      if (!deferChatInvitation) AppServices.instance.announceTarget();
       return true;
     }
     return AppServices.instance.acceptDeepLinkUri(taskSessionDeepLink(pushData));

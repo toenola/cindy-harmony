@@ -9,8 +9,8 @@ function method(path, name) {
   assert.notEqual(start, -1)
   return source.slice(start, source.indexOf(String.fromCharCode(10) + '  }', start) + 4)
 }
-const body = ['acceptUsageCard', 'consumeUsageCardTarget'].map(name => method('core/AppServices', name)).join(String.fromCharCode(10))
-const Service = Function('UsageCardTarget', stripTypeScriptTypes('class Service {' + body + '}') + ';return Service')(class {})
+const body = ['acceptUsageCard', 'consumeUsageCardTarget', 'private dropPendingTargets', 'acceptQuickAction'].map(name => method('core/AppServices', name)).join(String.fromCharCode(10))
+const Service = Function('UsageCardTarget', 'QuickActions', 'quickRequest', stripTypeScriptTypes('class Service {' + body + '}') + ';return Service')(class {}, { take() {} }, () => undefined)
 const Store = Function(stripTypeScriptTypes('class Store {' + method('core/usage-card/UsageCardStore', 'target') + '}') + ';return Store')()
 const route = method('entryability/EntryAbility', 'private acceptUsageCardWant')
 const open = method('pages/TaskListPage', 'private tryOpenUsageCard')
@@ -20,15 +20,15 @@ for (const warm of [false, true]) for (const key of ['usageCardId', 'ohos.extra.
       usageCards: Object.assign(new Store(), { read: () => ({ owner: 'owner', instances: [
         { formId: '123', owner: 'owner', deviceId: '' }, { formId: '456', owner: 'other', deviceId: '' }
       ] }) }) })
-    const Page = Function('AppServices', 'QuickActions', 'formInfo', stripTypeScriptTypes('class Page {' + route + String.fromCharCode(10) + open + '}') + ';return Page')(
-      { instance: service }, { accept: () => false }, { FormParam: { IDENTITY_KEY: 'ohos.extra.param.key.form_identity', EDIT_FORM_KEY: 'ohos.extra.param.key.edit_form_id' } })
+    const Page = Function('AppServices', 'formInfo', stripTypeScriptTypes('class Page {' + route + String.fromCharCode(10) + open + '}') + ';return Page')(
+      { instance: service }, { FormParam: { IDENTITY_KEY: 'ohos.extra.param.key.form_identity', EDIT_FORM_KEY: 'ohos.extra.param.key.edit_form_id' } })
     const calls = []
-    const old = Object.assign(new Page(), { openUsage() { calls.push('old') } })
+    const old = Object.assign(new Page(), { beginTarget() {}, openUsage() { calls.push('old') } })
     if (warm) service.deepLinkListeners.push(() => old.tryOpenUsageCard())
     const parameters = { [key]: '123' }
     if (key === 'usageCardId') parameters['ohos.extra.param.key.form_identity'] = 123
     assert.equal(old.acceptUsageCardWant({ parameters }), true)
-    const dest = Object.assign(new Page(), { openUsage(formId) { calls.push(formId) } })
+    const dest = Object.assign(new Page(), { beginTarget() {}, openUsage(formId) { calls.push(formId) } })
     dest.tryOpenUsageCard(); dest.tryOpenUsageCard()
     assert.deepEqual(calls, ['123'])
     assert.equal(dest.selectedDeviceId, undefined)

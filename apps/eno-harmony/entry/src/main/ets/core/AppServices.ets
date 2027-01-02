@@ -1,3 +1,4 @@
+import { QuickActions, quickRequest } from './shortcuts/QuickAction';
 import { AuthorizationWindow } from './plugin-view/AuthorizationWindow';
 import { PendingHostReads } from './chat/ChatResourceStore';
 import { ChatResourceAdapter } from './chat/ChatResourceAdapter';
@@ -773,6 +774,25 @@ export class AppServices {
     return value;
   }
 
+  announceTarget(): void {
+    this.deepLinkListeners.forEach((listener: () => void): void => listener());
+  }
+
+  private dropPendingTargets(): void {
+    QuickActions.take();
+    this.pendingDeepLink = null;
+    this.pendingModuleInvitation = null;
+    this.pendingSharedOpen = null;
+    this.pendingUsageCard = '';
+    this.giftUri = '';
+  }
+
+  acceptQuickAction(action: Object | undefined, form: Object | undefined): boolean {
+    if (!quickRequest(action, form)) return false;
+    this.dropPendingTargets();
+    return QuickActions.accept(action, form);
+  }
+
   acceptDeepLinkUri(uri: string, deferChatInvitation: boolean = false): boolean {
     if (this.acceptProviderShareUri(uri)) return true;
     if (/^cindy(?:cn|dev)?:\/\/(app\/login|qr-login|download)\/?\?/i.test(uri) && uri.includes('cindy_login=')) {
@@ -782,6 +802,7 @@ export class AppServices {
       return true;
     }
     if (/^cindy(?:cn|dev)?:\/\/gift[\/#]/i.test(uri)) {
+      this.dropPendingTargets();
       this.giftUri = uri;
       this.deepLinkListeners.forEach((listener: () => void) => listener());
       return true;
@@ -794,6 +815,7 @@ export class AppServices {
     if (this.acceptModuleInvitation(uri, deferChatInvitation)) return true;
     const intent = parseSessionDeepLink(uri);
     if (intent === null) return false;
+    this.dropPendingTargets();
     this.pendingDeepLink = intent;
     for (let i = 0; i < this.deepLinkListeners.length; i++) this.deepLinkListeners[i]();
     return true;
@@ -815,6 +837,7 @@ export class AppServices {
     const kind = chat ? 'chat' : this.sharedInvitationKind(text);
     if (!kind) return false;
     const intent = new AppModuleInvitation(); intent.kind = kind; intent.invitation = chat || text;
+    this.dropPendingTargets();
     this.pendingModuleInvitation = intent; this.moduleInvitationOwner = this.usageCardOwner;
     this.moduleInvitationExpires = Date.now() + 15 * 60000;
     if (!chat || !deferChatInvitation) this.deepLinkListeners.forEach((listener: () => void): void => listener());
@@ -832,6 +855,7 @@ export class AppServices {
     const intent = new AppModuleInvitation();
     intent.kind = group.kind;
     intent.group = group;
+    this.dropPendingTargets();
     this.pendingModuleInvitation = intent;
     this.moduleInvitationOwner = this.usageCardOwner;
     this.moduleInvitationExpires = Date.now() + 15 * 60000;
@@ -1438,6 +1462,7 @@ export class AppServices {
 
   acceptUsageCard(formId: string): boolean {
     if (!formId || formId.length > 128 || /[\u0000-\u001f]/.test(formId)) return false;
+    this.dropPendingTargets();
     this.pendingUsageCard = formId;
     return true;
   }
