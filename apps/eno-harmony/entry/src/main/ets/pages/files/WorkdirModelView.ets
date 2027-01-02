@@ -1,6 +1,6 @@
 import { UiInlineError } from '../../components/common/UiStatus';
 import { UI_FONT_SECONDARY } from '../../components/UiKit';
-import { Camera, Scene } from '@ohos.graphics.scene';
+import lazy { Camera, Scene } from '@ohos.graphics.scene';
 import { WorkdirModelLease } from '../../core/files/WorkdirModel';
 
 @Component
