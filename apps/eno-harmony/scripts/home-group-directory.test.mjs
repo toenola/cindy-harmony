@@ -140,10 +140,12 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   const visible=page.match(/  private refreshGroupMap\([\s\S]*?\n  }/)[0];
   const canOpen=page.match(/  private canOpenDrawerGroupHost\([\s\S]*?\n  }/)[0];
   const toasts=[];
-  const view=Function('AppServices','AppConfig','mergeHomeGroups','uiToast','$r',stripTypeScriptTypes('class View {'+reconcile+visible+canOpen+'}')+';return new View()')(
+  const projection=readFileSync(new URL('../entry/src/main/ets/pages/HomeTaskProjection.ets',import.meta.url),'utf8');
+  const keep=['sameInputs','keepList'].map(name=>projection.match(new RegExp('function '+name+'\\([\\s\\S]*?\\n}'))[0]).join('\n');
+  const view=Function('AppServices','AppConfig','mergeHomeGroups','uiToast','$r',stripTypeScriptTypes(keep+'\nclass View {'+reconcile+visible+canOpen+'}')+';return new View()')(
     {instance:app},{locale:'en'},runtime.mergeHomeGroups,(_context,label)=>toasts.push(label),key=>key);
   view.getUIContext=()=>null;
-  view.cloudGroups=[];
+  Object.assign(view,{cloudGroups:[],groupOnlineDevices:[],groupOfflineDevices:[]});
   const calls=[];
   const persisted=[];
   const fresh=Promise.withResolvers();

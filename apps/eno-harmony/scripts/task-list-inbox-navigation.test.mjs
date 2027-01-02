@@ -43,8 +43,9 @@ test('back dismisses a manually opened drawer, reopens from Hello, then yields t
 })
 
 test('automation and dialogue precede projects and expand independently after three entries', () => {
+  const lists = {}
   const rows = ['dialogues','automations'].flatMap(category => Array.from({length:4}, () => ({ session: {category} })))
-  const page = Object.assign(new Page(), { regularEntries: () => rows, isTeammateConversation: () => false,
+  const page = Object.assign(new Page(), { homeLists: () => lists, regularEntries: () => rows, isTeammateConversation: () => false,
     expandedProjectKeys: [], showInbox: () => false, pinnedEntries: () => [],
     taskFolderProjection: () => ({ groups: [{ entries: ['project'] }], ungrouped: [] }) })
   assert.deepEqual(page.activeListEntries(), [...rows.slice(4), ...rows.slice(0,4), 'project'])

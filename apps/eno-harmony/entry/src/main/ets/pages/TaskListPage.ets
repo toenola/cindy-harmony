@@ -136,8 +136,8 @@ import { formatCompactTokens } from '../core/messages/SystemCardPresentation';
 import { InboxAutomationFacts } from '../core/scheduler/automationPortable';
 import { AutomationReadStore } from '../core/scheduler/AutomationReadStore';
 import {
-  groupAssistantKeys, homeCost, homeCreatorDevice, pinKey, homeFollowers, homeHarness, homeMatches, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxAutoRunWakeAt, inboxSections, InboxSignals,
-  homeProjectChoices, homeTitleOnly, movePin, orderedPins, PartnerHomeRow, partnerHomeRows, partnerHomeTasks, snoozeUntil, toggleHomeOption
+  groupAssistantKeys, homeCost, homeCreatorDevice, pinKey, homeFollowers, HomeFilterFacts, homeHarness, HomeLists, homeMatches, HomeProjectionSnapshot, HomeRowSnapshot, homeProject, inboxActivity, InboxRow, inboxRows, InboxSection, inboxAutoRunWakeAt, inboxSections, InboxSignals,
+  homeProjectChoices, homeTitleOnly, keepAutomation, keepList, keepRows, keepSet, movePin, orderedPins, PartnerHomeRow, partnerHomeRows, partnerHomeTasks, snoozeUntil, toggleHomeOption
 } from './HomeTaskProjection';
 import { TaskListPreferences, scopedHomeFilters } from '../core/tasks/TaskListPreferenceStore';
 import {
@@ -458,8 +458,12 @@ struct TaskListPage {
   private orcaProjectionEntries?: TaskListEntry[];
   private orcaProjectionFilters?: string[];
   private orcaProjectionPartners?: Set<string>;
+  private orcaProjectionGroups?: Set<string>;
+  private orcaProjectionTeammates?: TeammateRosterEntry[];
   private orcaProjectionDevice: string = '';
   private orcaProjectionTime: number = 0;
+  private homeListCache: HomeLists = new HomeLists();
+  private homeSnapshot?: HomeProjectionSnapshot;
   @State private prSheetOpen: boolean = false;
   @State private timeSheetOpen: boolean = false;
   @State private actionTarget: TaskListEntry = new TaskListEntry();
@@ -675,9 +679,9 @@ struct TaskListPage {
         }
       }
     }));
-    this.unsubs.push(AppServices.instance.tasks.onChanged(() => {
+    this.unsubs.push(AppServices.instance.tasks.onChanged((snapshotChanged: boolean) => {
       this.scheduleErrorExpiry();
-      this.refreshProjection();
+      this.refreshProjection(snapshotChanged);
       void this.restoreTaskWhenReady?.();
     }));
     this.unsubs.push(AppServices.instance.teammateRoster.onChanged((device: string): void => {
@@ -1010,9 +1014,30 @@ struct TaskListPage {
     this.displayProjectKeys = [];
   }
 
-  private refreshProjection(): void {
+  private sessionSignals(deviceId: string, sessionId: string): string {
+    const app = AppServices.instance;
+    return JSON.stringify([app.tasks.getLiveActivity(sessionId, deviceId), app.tasks.isSessionStarting(sessionId, deviceId),
+      app.tasks.wasStartingBeforeOffline(sessionId, deviceId), app.messages.isSessionRunning(sessionId, deviceId),
+      app.interactions.hasKnownPending(sessionId, deviceId),
+      app.interactions.getPending(sessionId, deviceId).map((item: PendingInteraction): string => item.kind)]);
+  }
+
+  private projectionSnapshot(devices: PresenceSnapshot[], entries: TaskListEntry[]): HomeProjectionSnapshot {
+    const scope = JSON.stringify([this.displayOrderScope, this.now, this.connectionStatus, this.networkUnavailable, devices,
+      devices.map((device: PresenceSnapshot): boolean => AppServices.instance.tasks.confirmedComputerOffline(device.deviceId)),
+      this.visibleTeammates.map((row: TeammateRosterEntry): string[] =>
+        [row.deviceId, row.session.id, this.sessionSignals(row.deviceId, row.session.id)]),
+      this.taskSearchResults.map((row: TaskSearchResult): string[] =>
+        [row.deviceId, row.session.id, this.sessionSignals(row.deviceId, row.session.id)])]);
+    return new HomeProjectionSnapshot(scope, [this.taskFilters, this.inboxFilters,
+      this.hostedGroups, this.acknowledgedDone], entries.map((entry: TaskListEntry): HomeRowSnapshot =>
+      new HomeRowSnapshot(entry, this.sessionSignals(entry.deviceId, entry.session.id))));
+  }
+
+  private refreshProjection(onlyWhenChanged: boolean = false): void {
     this.syncResidentAccount();
     if (AppServices.instance.taskAccountTransition.active) {
+      this.homeSnapshot = undefined;
       this.devices = [];
       this.entries = [];
       this.updateTeammateProjection(true);
@@ -1041,9 +1066,10 @@ struct TaskListPage {
         next.push(entry);
       }
     }
-    if (this.sortMode !== 'default') {
+    const sortMode = this.sortMode;
+    if (sortMode !== 'default') {
       next.sort((a: TaskListEntry, b: TaskListEntry) => {
-        const result = compareTaskSessionsForList(a.session, b.session, this.sortMode);
+        const result = compareTaskSessionsForList(a.session, b.session, sortMode);
         if (result !== 0) return result;
         return a.key.localeCompare(b.key);
       });
@@ -1059,16 +1085,18 @@ struct TaskListPage {
       const entry = byKey.get(key);
       if (entry !== undefined) stable.push(entry);
     }
-    this.devices = devices;
+    const snapshot = this.projectionSnapshot(devices, stable);
+    const changed = !onlyWhenChanged || this.homeSnapshot === undefined || !snapshot.same(this.homeSnapshot);
+    this.homeSnapshot = snapshot;
+    if (changed) this.devices = devices;
     this.syncSlowDevices();
     this.syncEarlierTasks();
-    this.entries = stable;
+    if (changed) this.entries = stable;
     this.syncPinOwner();
     this.configureInbox();
-    this.updateTeammateProjection(true);
+    this.updateTeammateProjection(changed);
     this.prefetchPluginIcons(stable, devices);
-    const groups = this.projectOrderGroups(stable);
-    this.displayProjectKeys = groups.map((group: TaskProjectGroup) => group.key);
+    if (changed) this.displayProjectKeys = this.projectOrderGroups(stable).map((group: TaskProjectGroup) => group.key);
     this.pruneResidentPanes();
     this.reconcileTaskSearchProjectKeys();
     this.collapseProjectGroupsOnce();
@@ -1098,7 +1126,7 @@ struct TaskListPage {
 
   /** 释放已删除或刚被归档的常驻任务，判定规则见 residentPaneSurvives。 */
   private pruneResidentPanes(): void {
-    this.residentPanes = this.residentPanes.filter((pane: ResidentTaskPane): boolean => {
+    const panes = this.residentPanes.filter((pane: ResidentTaskPane): boolean => {
       const sessions = AppServices.instance.tasks.getSessions(pane.deviceId);
       const session = sessions.find((item: RemoteSession): boolean => item.id === pane.sessionId);
       const previous = this.residentSessionStatuses.get(pane.key);
@@ -1108,6 +1136,7 @@ struct TaskListPage {
       else if (!survives) this.residentSessionStatuses.delete(pane.key);
       return survives;
     });
+    if (panes.length !== this.residentPanes.length) this.residentPanes = panes;
   }
 
   private async restoreLastView(): Promise<void> {
@@ -2140,7 +2169,8 @@ struct TaskListPage {
   }
 
   private projectOrderGroups(entries: TaskListEntry[]): TaskProjectGroup[] {
-    return this.projectGroupsFrom(entries.filter((entry: TaskListEntry): boolean => this.entryVisibleInList(entry, true)));
+    const workers = this.orcaQuestions().visibleWorkers;
+    return this.projectGroupsFrom(entries.filter((entry: TaskListEntry): boolean => this.entryVisibleInList(entry, true, workers)));
   }
 
   private projectOrderProjects(): TaskProjectOrderProject[] {
@@ -2361,20 +2391,37 @@ struct TaskListPage {
     return deviceDisplayName(deviceId, name, this.v12String('v134_unnamed_computer'), names);
   }
 
+  private homeLists(): HomeLists {
+    const inputs: Object[] = [this.entries, this.selectedDeviceId, this.partnerClaimedTasks, this.searchQuery, this.inboxMode,
+      this.taskFilters, this.inboxFilters, this.now, this.visibleTeammates, this.partnerIdentifiedTasks, this.groupTasks,
+      this.teammateSessionKeys, this.pinOrder, this.pinnedSort, this.sortMode, this.displayProjectKeys, this.projectBadgeRevision];
+    if (!this.homeListCache.matches(inputs)) this.homeListCache = new HomeLists(inputs);
+    return this.homeListCache;
+  }
+
   private deviceScopedEntries(): TaskListEntry[] {
-    return taskEntriesForDeviceScope(this.entries, this.selectedDeviceId).filter((entry: TaskListEntry): boolean =>
-      !this.partnerClaimedTasks.has(entry.key));
+    const lists = this.homeLists();
+    if (lists.device === undefined) {
+      const claimed = this.partnerClaimedTasks;
+      lists.device = taskEntriesForDeviceScope(this.entries, this.selectedDeviceId).filter((entry: TaskListEntry): boolean =>
+        !claimed.has(entry.key));
+    }
+    return lists.device;
   }
 
   private scopedEntries(): TaskListEntry[] {
-    return this.filterVisibleEntries(this.deviceScopedEntries());
+    const lists = this.homeLists();
+    if (lists.scoped === undefined) lists.scoped = this.filterVisibleEntries(this.deviceScopedEntries());
+    return lists.scoped;
   }
 
   private filterVisibleEntries(source: TaskListEntry[]): TaskListEntry[] {
     const out: TaskListEntry[] = [];
+    const workers = this.orcaQuestions().visibleWorkers;
+    const query = this.searchQuery.trim().toLowerCase();
     for (let i = 0; i < source.length; i++) {
       const entry = source[i];
-      if (!this.entryVisibleInList(entry) || !this.entryMatchesSearch(entry)) continue;
+      if (!this.entryVisibleInList(entry, false, workers) || !this.entryMatchesSearch(entry, query)) continue;
       out.push(entry);
     }
     return out;
@@ -2401,16 +2448,19 @@ struct TaskListPage {
         && (!projectKey || taskProjectOrderKey(deviceId, sessionProjectDirectory(session)) === projectKey));
   }
 
-  private entryVisibleInList(entry: TaskListEntry, includeArchived: boolean = false): boolean {
-    return taskVisibleInTaskList(entry.session, includeArchived,
-      this.orcaQuestions().visibleWorkers.has(entry.key));
+  private entryVisibleInList(entry: TaskListEntry, includeArchived: boolean = false,
+    workers: Set<string> = this.orcaQuestions().visibleWorkers): boolean {
+    return taskVisibleInTaskList(entry.session, includeArchived, workers.has(entry.key));
   }
 
   private orcaQuestions(): OrcaQuestionProjection {
     const filters = this.currentHomeFilters();
-    if (this.orcaProjectionEntries === this.entries && this.orcaProjectionFilters === filters
-      && this.orcaProjectionPartners === this.partnerIdentifiedTasks && this.orcaProjectionDevice === this.selectedDeviceId
-      && this.orcaProjectionTime === this.now) return this.orcaProjection;
+    const entries = this.entries, groupTasks = this.groupTasks, selectedDevice = this.selectedDeviceId, now = this.now;
+    if (this.orcaProjectionEntries === entries && this.orcaProjectionFilters === filters
+      && this.orcaProjectionPartners === this.partnerIdentifiedTasks && this.orcaProjectionGroups === groupTasks
+      && this.orcaProjectionTeammates === this.visibleTeammates
+      && this.orcaProjectionDevice === selectedDevice && this.orcaProjectionTime === now) return this.orcaProjection;
+    const inbox = this.showInbox(), facts = this.homeFilterFacts(false);
     const app = AppServices.instance;
     const rows: OrcaQuestionRow[] = [];
     const leads = new Map<string, TaskListEntry>();
@@ -2418,7 +2468,7 @@ struct TaskListPage {
     for (const device of this.devices) {
       if (!device.online) offline.add(device.deviceId);
     }
-    for (const entry of this.entries) {
+    for (const entry of entries) {
       if (entry.session.status !== 'active' || (!entry.session.orcaRole && isTaskListSession(entry.session))) continue;
       const row = new OrcaQuestionRow();
       row.key = entry.key;
@@ -2428,7 +2478,7 @@ struct TaskListPage {
       row.phase = activity?.phase ?? '';
       row.interactionKind = activity?.interactionKind ?? '';
       row.errorAttention = activity?.attention === true
-        && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now()));
+        && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(now, Date.now()));
       row.pendingKnown = app.interactions.hasKnownPending(entry.session.id, entry.deviceId);
       row.pendingKinds = app.interactions.getPending(entry.session.id, entry.deviceId)
         .map((item: PendingInteraction): string => item.kind);
@@ -2438,20 +2488,21 @@ struct TaskListPage {
     this.orcaProjection = projectOrcaQuestions(rows, (key: string): boolean => {
       const entry = leads.get(key);
       return entry !== undefined && !offline.has(entry.deviceId) && !offline.has(entry.session.canonicalDeviceId)
-        && (!this.selectedDeviceId || this.selectedDeviceId === entry.deviceId)
+        && (!selectedDevice || selectedDevice === entry.deviceId)
         && !this.partnerIdentifiedTasks.has(key) && !this.isTeammateConversation(entry)
-        && ((!this.showInbox() && !!entry.session.pinnedAt) || this.matchesHome(entry, filters, false));
+        && ((!inbox && !!entry.session.pinnedAt) || this.matchesHome(entry, filters, facts));
     });
-    this.orcaProjectionEntries = this.entries;
+    this.orcaProjectionEntries = entries;
     this.orcaProjectionFilters = filters;
     this.orcaProjectionPartners = this.partnerIdentifiedTasks;
-    this.orcaProjectionDevice = this.selectedDeviceId;
-    this.orcaProjectionTime = this.now;
+    this.orcaProjectionGroups = groupTasks;
+    this.orcaProjectionTeammates = this.visibleTeammates;
+    this.orcaProjectionDevice = selectedDevice;
+    this.orcaProjectionTime = now;
     return this.orcaProjection;
   }
 
-  private entryMatchesSearch(entry: TaskListEntry): boolean {
-    const query = this.searchQuery.trim().toLowerCase();
+  private entryMatchesSearch(entry: TaskListEntry, query: string): boolean {
     if (query.length === 0) return true;
     const session = entry.session;
     const haystack = [
@@ -3094,31 +3145,38 @@ struct TaskListPage {
   }
 
   private pinnedEntries(category: TaskListCategory): TaskListEntry[] {
-    const out: TaskListEntry[] = [];
+    const lists = this.homeLists();
     const inbox = category === 'projects' && this.inboxMode;
+    const known = inbox ? lists.inboxPinned : lists.pinned;
+    if (known !== undefined) return known;
+    const out: TaskListEntry[] = [];
+    const filters = this.inboxFilters, workers = this.orcaQuestions().visibleWorkers, facts = this.homeFilterFacts();
     const scoped = inbox ? this.deviceScopedEntries().filter((row: TaskListEntry): boolean =>
-      this.entryVisibleInList(row) && !this.isTeammateConversation(row) && this.matchesHome(row, this.inboxFilters)) : this.scopedEntries();
+      this.entryVisibleInList(row, false, workers) && !this.isTeammateConversation(row) && this.matchesHome(row, filters, facts)) : this.scopedEntries();
     for (let i = 0; i < scoped.length; i++) {
       if (scoped[i].session.pinnedAt.length > 0
         && !this.isTeammateConversation(scoped[i])) {
         out.push(scoped[i]);
       }
     }
-    return orderedPins(out, this.pinOrder, this.pinnedSort);
+    const pinned = orderedPins(out, this.pinOrder, this.pinnedSort);
+    if (inbox) lists.inboxPinned = pinned;
+    else lists.pinned = pinned;
+    return pinned;
   }
 
   private regularEntries(): TaskListEntry[] {
-    const out: TaskListEntry[] = [];
-    const scoped = this.scopedEntries();
-    for (let i = 0; i < scoped.length; i++) {
-      if (scoped[i].session.pinnedAt.length === 0
-        && this.matchesHome(scoped[i], this.taskFilters)) out.push(scoped[i]);
+    const lists = this.homeLists();
+    if (lists.regular === undefined) {
+      const filters = this.taskFilters, facts = this.homeFilterFacts();
+      lists.regular = this.scopedEntries().filter((entry: TaskListEntry): boolean =>
+        entry.session.pinnedAt.length === 0 && this.matchesHome(entry, filters, facts));
     }
-    return out;
+    return lists.regular;
   }
 
   private projectGroups(): TaskProjectGroup[] {
-    return this.projectGroupsFrom(this.regularEntries());
+    return this.taskFolderProjection('projects').groups;
   }
 
   private projectAlias(deviceId: string, workingDir: string): string {
@@ -3134,12 +3192,19 @@ struct TaskListPage {
   }
 
   private taskFolderProjection(category: TaskListCategory): TaskProjectProjection {
-    const projection = projectTaskListEntries(this.regularEntries(), category);
-    this.sortTaskFolders(projection.groups, this.displayProjectKeys);
-    return projection;
+    const lists = this.homeLists();
+    const order = JSON.stringify([category, this.displayedProjectOrderMode() === 'custom' ? this.displayedProjectOrderKeys() : null]);
+    if (lists.folders === undefined || lists.folderOrder !== order) {
+      const projection = projectTaskListEntries(this.regularEntries(), category);
+      this.sortTaskFolders(projection.groups, this.displayProjectKeys);
+      lists.folders = projection;
+      lists.folderOrder = order;
+    }
+    return lists.folders;
   }
 
   private sortTaskFolders(out: TaskProjectGroup[], displayKeys: string[]): TaskProjectGroup[] {
+    const sortMode = this.sortMode;
     if (this.displayedProjectOrderMode() === 'custom') {
       const manualOrder = reconcileTaskProjectOrder(
         this.displayedProjectOrderKeys(),
@@ -3155,9 +3220,9 @@ struct TaskListPage {
         if (bRank !== undefined) return 1;
         return a.key.localeCompare(b.key);
       });
-    } else if (this.sortMode !== 'default') {
+    } else if (sortMode !== 'default') {
       out.sort((a: TaskProjectGroup, b: TaskProjectGroup) => {
-        if (this.sortMode === 'alphabetic') {
+        if (sortMode === 'alphabetic') {
           const titleResult = compareTaskListLabels(a.title, b.title);
           if (titleResult !== 0) return titleResult;
         } else if (a.latestActivityAt !== b.latestActivityAt) {
@@ -3236,12 +3301,12 @@ struct TaskListPage {
 
   private activeListEntries(): TaskListEntry[] {
     if (this.showInbox()) {
-      const rows = this.pinnedEntries('projects');
+      const rows = this.pinnedEntries('projects').slice();
       for (const section of this.inboxGroups()) rows.push(...section.rows);
       return rows;
     }
     const out: TaskListEntry[] = [];
-    out.push(...this.pinnedEntries('projects'), ...this.flatGroup('automations').entries, ...this.dialogueEntries());
+    out.push(...this.pinnedEntries('projects'), ...this.flatGroup('automations').entries, ...this.flatGroup('dialogues').entries);
     const projection = this.taskFolderProjection('projects');
     const groups = projection.groups;
     for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
@@ -3761,8 +3826,8 @@ struct TaskListPage {
         offline.add(group.deviceId);
       }
     }
-    this.groupOnlineDevices = online;
-    this.groupOfflineDevices = Array.from(offline);
+    this.groupOnlineDevices = keepList(this.groupOnlineDevices, online);
+    this.groupOfflineDevices = keepList(this.groupOfflineDevices, Array.from(offline));
     const visibility = JSON.stringify([online, this.groupOfflineDevices]);
     if (visibility !== this.groupVisibilitySignature) {
       this.groupVisibilitySignature = visibility;
@@ -3995,17 +4060,19 @@ struct TaskListPage {
       if (this.doneKeys(owner, rows).length) done.push(owner);
       panel.push(...tasks);
     });
-    AppStorage.setOrCreate(PARTNER_PANEL_ROWS, panel);
-    this.partnerDone = done;
-    this.partnerAlerts = alerts;
-    this.partnerIdentifiedTasks = identified;
-    this.groupTasks = groupAssistantKeys(this.entries, this.hostedGroups, identified);
-    this.partnerTaskGroups = groups;
+    if (JSON.stringify(AppStorage.get<PartnerPanelRow[]>(PARTNER_PANEL_ROWS)) !== JSON.stringify(panel)) {
+      AppStorage.setOrCreate(PARTNER_PANEL_ROWS, panel);
+    }
+    this.partnerDone = keepList(this.partnerDone, done);
+    this.partnerAlerts = keepList(this.partnerAlerts, alerts);
+    this.partnerIdentifiedTasks = keepSet(this.partnerIdentifiedTasks, identified);
+    this.groupTasks = keepSet(this.groupTasks, groupAssistantKeys(this.entries, this.hostedGroups, identified));
+    this.partnerTaskGroups = keepRows(this.partnerTaskGroups, groups);
     const tasks = new Map<string, TaskListEntry[]>();
     groups.forEach((rows: TaskListEntry[], owner: string): void => {
       tasks.set(owner, partnerHomeTasks(rows, (row: TaskListEntry): InboxSignals => this.inboxSignals(row), this.now));
     });
-    this.partnerTasks = tasks;
+    this.partnerTasks = keepRows(this.partnerTasks, tasks);
     this.updatePartnerClaims();
   }
 
@@ -4016,7 +4083,7 @@ struct TaskListPage {
         rows.forEach((row: TaskListEntry): void => { claimed.add(row.key); });
       });
     }
-    this.partnerClaimedTasks = claimed;
+    this.partnerClaimedTasks = keepSet(this.partnerClaimedTasks, claimed);
   }
 
   private scopedTeammates(): TeammateRosterEntry[] { return this.visibleTeammates; }
@@ -4384,8 +4451,9 @@ struct TaskListPage {
   }
 
   private syncSlowDevices(): void {
-    this.slowDevices = this.devices.filter((peer: PresenceSnapshot): boolean => peer.online && peer.remoteControlEnabled
+    const slow = this.devices.filter((peer: PresenceSnapshot): boolean => peer.online && peer.remoteControlEnabled
       && AppServices.instance.isDeviceSlow(peer.deviceId)).map((peer: PresenceSnapshot): string => peer.deviceId);
+    if (slow.join('\n') !== this.slowDevices.join('\n')) this.slowDevices = slow;
   }
 
   private selectedConnectionNotice(): HomeConnectionNotice {
@@ -4860,10 +4928,15 @@ struct TaskListPage {
   }
 
   private flatGroup(category: TaskListCategory): TaskProjectGroup {
+    const lists = this.homeLists();
+    const known = category === 'dialogues' ? lists.dialogues : lists.automations;
+    if (known !== undefined) return known;
     const group = new TaskProjectGroup();
     group.key = 'home:' + category;
     group.entries = category === 'dialogues' ? this.dialogueEntries() :
       this.regularEntries().filter((row: TaskListEntry): boolean => taskListCategory(row.session) === 'automations');
+    if (category === 'dialogues') lists.dialogues = group;
+    else lists.automations = group;
     return group;
   }
 
@@ -5541,13 +5614,14 @@ struct TaskListPage {
     return status === 'time' && activity?.phase === 'completed' ? 'done' : status;
   }
 
-  private taskRightStatusKind(entry: TaskListEntry, includeOrca: boolean = true): TaskRightStatusKind {
+  private taskRightStatusKind(entry: TaskListEntry, now: number = this.now,
+    pendingCounts: Map<string, number> = this.orcaQuestions().pendingCounts): TaskRightStatusKind {
     const starting = AppServices.instance.tasks.isSessionStarting(entry.session.id, entry.deviceId);
     const activity = starting ? null : AppServices.instance.tasks.getLiveActivity(entry.session.id, entry.deviceId);
     return resolveTaskRightStatus(
       activity?.phase ?? '',
-      activity?.attention === true && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(this.now, Date.now())),
-      pendingSessionInterruptionKind(entry.session) === 'awaiting-answer' ? 1 : (includeOrca ? this.orcaQuestions().pendingCounts.get(entry.key) : undefined)
+      activity?.attention === true && (!activity.errorAttention || activity.errorAttention.expiresAt > Math.max(now, Date.now())),
+      pendingSessionInterruptionKind(entry.session) === 'awaiting-answer' ? 1 : pendingCounts.get(entry.key)
         ?? AppServices.instance.interactions.getPending(entry.session.id, entry.deviceId).length,
       starting || entry.running || AppServices.instance.messages.isSessionRunning(entry.session.id, entry.deviceId),
     );
@@ -5780,8 +5854,9 @@ struct TaskListPage {
       if (device.online && device.remoteControlEnabled) online.add(device.deviceId);
     });
     const targets = new Set<string>();
+    const workers = this.orcaQuestions().visibleWorkers;
     const candidates = entries.filter((entry: TaskListEntry): boolean =>
-      this.entryVisibleInList(entry) && isPluginEngineSession(entry.session.agentKind, entry.session.providerId));
+      this.entryVisibleInList(entry, false, workers) && isPluginEngineSession(entry.session.agentKind, entry.session.providerId));
     candidates.forEach((entry: TaskListEntry): void => {
       if (online.has(entry.deviceId)) targets.add(entry.deviceId);
       // Mobile looks up the task host first. A remotely installed engine may exist
@@ -5977,8 +6052,8 @@ struct TaskListPage {
         if (lead) next.add(lead);
       }
     }
-    this.follows = next;
-    this.inboxAutomation = automation;
+    this.follows = keepSet(this.follows, next);
+    this.inboxAutomation = keepAutomation(this.inboxAutomation, automation);
     this.updatePartnerTasks();
     this.scheduleInboxWake();
   }
@@ -5996,17 +6071,23 @@ struct TaskListPage {
     if (this.inboxWakeTimer >= 0) clearTimeout(this.inboxWakeTimer);
     this.inboxWakeTimer = -1;
     if (!this.showInbox() || !this.pageActive || !AppServices.instance.appInForeground) return;
-    const now = Date.now();
-    this.now = now;
-    let next = Infinity;
+    const now = Date.now(), shown = this.now;
+    let next = Infinity, due = false;
+    const workers = this.orcaQuestions().visibleWorkers;
     for (const entry of this.entries) {
-      if (!this.entryVisibleInList(entry, true)) continue;
-      const snoozed = snoozeUntil(entry.session);
-      if (snoozed > now && snoozed < next) next = snoozed;
+      if (!this.entryVisibleInList(entry, true, workers)) continue;
+      const times: number[] = [snoozeUntil(entry.session)];
       if (this.inboxAutomation.has(entry.key) || this.inboxAutomation.has(entry.session.canonicalDeviceId + ':' + entry.session.id)) {
-        const wake = inboxAutoRunWakeAt(entry.session, this.inboxSignals(entry));
-        if (wake > now && wake < next) next = wake;
+        times.push(inboxAutoRunWakeAt(entry.session, this.inboxSignals(entry)));
       }
+      for (const time of times) {
+        if (time > now) next = Math.min(next, time);
+        else if (time > shown) due = true;
+      }
+    }
+    if (due) {
+      this.now = now;
+      this.updatePartnerTasks();
     }
     if (Number.isFinite(next)) this.inboxWakeTimer = setTimeout((): void => this.scheduleInboxWake(),
       Math.min(2147483647, next - now));
@@ -6022,12 +6103,12 @@ struct TaskListPage {
     this.persistPreferences();
   }
 
-  private creator(entry: TaskListEntry): TeammateRosterEntry | undefined {
+  private creator(entry: TaskListEntry, teammates: TeammateRosterEntry[] = this.visibleTeammates): TeammateRosterEntry | undefined {
     const s = entry.session;
     const id = s.taskTeammateId || s.companionId || s.createdBySession?.botId;
     if (!id) return undefined;
     const device = homeCreatorDevice(entry);
-    return this.visibleTeammates.find((row: TeammateRosterEntry) => row.id === id && row.deviceId === device);
+    return teammates.find((row: TeammateRosterEntry) => row.id === id && row.deviceId === device);
   }
 
   private taskMark(entry: TaskListEntry): TeammateRosterEntry | undefined {
@@ -6049,17 +6130,29 @@ struct TaskListPage {
     return (this.followerRows.get(entry.key) ?? []).map((row: TeammateRosterEntry) => row.name).join(separator);
   }
 
-  private matchesHome(entry: TaskListEntry, filters: string[], includeOrca: boolean = true): boolean {
+  private homeFilterFacts(includeOrca: boolean = true): HomeFilterFacts {
+    const facts = new HomeFilterFacts();
+    facts.now = this.now;
+    facts.teammates = this.visibleTeammates.slice();
+    facts.groupTasks = this.groupTasks;
+    if (includeOrca) facts.pendingCounts = this.orcaQuestions().pendingCounts;
+    return facts;
+  }
+
+  private matchesHome(entry: TaskListEntry, filters: string[], known?: HomeFilterFacts): boolean {
     if (!filters.length) return true;
-    const partner = this.creator(entry);
+    const facts = known ?? this.homeFilterFacts();
+    const partner = this.creator(entry, facts.teammates);
     const key = partner ? homeTeammateKey(partner) : this.partnerIdentifiedTasks.has(entry.key) ? 'claimed' : '';
-    return homeMatches(entry, filters, this.now, key, this.taskRightStatusKind(entry, includeOrca),
-      AppServices.instance.isSharedTaskPeer(entry.deviceId), this.groupTasks.has(entry.key));
+    return homeMatches(entry, filters, facts.now, key, this.taskRightStatusKind(entry, facts.now, facts.pendingCounts),
+      AppServices.instance.isSharedTaskPeer(entry.deviceId), facts.groupTasks.has(entry.key));
   }
 
   private inboxGroups(): InboxSection[] {
+    const filters = this.inboxFilters, workers = this.orcaQuestions().visibleWorkers, facts = this.homeFilterFacts();
+    const query = this.searchQuery.trim().toLowerCase();
     const rows = this.deviceScopedEntries().filter((row: TaskListEntry): boolean =>
-      this.entryVisibleInList(row, true) && (!row.session.pinnedAt || row.session.status === 'archived') && !this.isTeammateConversation(row) && this.entryMatchesSearch(row) && this.matchesHome(row, this.inboxFilters));
+      this.entryVisibleInList(row, true, workers) && (!row.session.pinnedAt || row.session.status === 'archived') && !this.isTeammateConversation(row) && this.entryMatchesSearch(row, query) && this.matchesHome(row, filters, facts));
     return inboxSections(rows, this.now, (row: TaskListEntry): InboxSignals => this.inboxSignals(row));
   }
 
@@ -6124,9 +6217,10 @@ struct TaskListPage {
   private homeChoices(group: string): string[] {
     const choices = new Map<string, string>();
     const details = new Map<string, string>();
+    const inbox = this.showInbox(), workers = this.orcaQuestions().visibleWorkers;
     for (const row of this.deviceScopedEntries()) {
       const session = row.session;
-      if (this.isTeammateConversation(row) || !this.entryVisibleInList(row, this.showInbox())) continue;
+      if (this.isTeammateConversation(row) || !this.entryVisibleInList(row, inbox, workers)) continue;
       if (group === 'project') {
         const key = homeProject(row);
         choices.set(key, key === 'dialogue' ? this.v12String('v160_home_dialogue')

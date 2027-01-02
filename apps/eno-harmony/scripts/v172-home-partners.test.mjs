@@ -16,7 +16,7 @@ const component = (path, names, deps = {}) =>
 const home = build(sources(['core/tasks/ModelSpeed', 'core/tasks/TaskModels', 'core/tasks/TaskOrcaVisibility',
   'core/tasks/TaskProjectOrderStore', 'core/tasks/TeammateRoster', 'pages/TaskListPresentation', 'pages/HomeTaskProjection']),
 { ...homeActions, autoRunHoldUntil, compareTeammateDisplay: () => 0 },
-'{ parseSession, TaskListEntry, TeammateRosterEntry, homePartnerWorkspace, partnerWorkspaceContains, homeTeammateKey, partnerHomeTasks, partnerHomeRows, InboxSignals, homeTitleOnly, taskPreviewText }')
+'{ parseSession, TaskListEntry, TeammateRosterEntry, homePartnerWorkspace, partnerWorkspaceContains, homeTeammateKey, partnerHomeTasks, partnerHomeRows, InboxSignals, homeTitleOnly, taskPreviewText, HomeLists, keepList, keepRows, keepSet }')
 const { CompanionTopicReader } = build(sources(['core/tasks/ModelSpeed', 'core/tasks/TaskModels', 'core/tasks/CompanionThreads',
   'core/tasks/CompanionTopicReader']), { ...homeActions, invokeErrorCode: error => error.code ?? '' }, '{ CompanionTopicReader }')
 
@@ -50,11 +50,13 @@ test('a main chat session leaves its original place only while the partner list 
   const origin = { createdBySession: { sessionId: 'main' } }, tagged = { createdBySession: { sessionId: 'main', botId: 'eno' } }
   const entries = [task('made', origin), task('made-later', { ...origin, ...later }), task('made-archived', { ...origin, status: 'archived' }),
     task('tagged', tagged), task('tagged-later', { ...tagged, ...later }), task('plain')]
-  const page = component('pages/TaskListPage', ['updatePartnerTasks', 'updatePartnerClaims', 'deviceScopedEntries',
+  const page = component('pages/TaskListPage', ['updatePartnerTasks', 'updatePartnerClaims', 'homeLists', 'deviceScopedEntries',
     'taskSearchResultsForCategory'], { ...home, isTaskListSession: () => true, partnerPanelRows: () => [], partnerNeedsAction: () => false,
-    AppStorage: { setOrCreate() {} }, PARTNER_PANEL_ROWS: '', partnerWorkspaceContains: home.partnerWorkspaceContains, groupAssistantKeys: () => new Set(),
+    AppStorage: { get() {}, setOrCreate() {} }, PARTNER_PANEL_ROWS: '', partnerWorkspaceContains: home.partnerWorkspaceContains, groupAssistantKeys: () => new Set(),
     taskEntriesForDeviceScope: rows => rows, taskSearchResultInScope: () => true, isSearchableTaskSession: () => true })
-  Object.assign(page, { entries, visibleTeammates: [eno], now, teammateCompact: false, doneKeys: () => [], taskRightStatusKind: () => 'time',
+  Object.assign(page, { homeListCache: new home.HomeLists(), entries, visibleTeammates: [eno], now, teammateCompact: false,
+    partnerDone: [], partnerAlerts: [], partnerIdentifiedTasks: new Set(), groupTasks: new Set(), partnerTaskGroups: new Map(), partnerTasks: new Map(),
+    partnerClaimedTasks: new Set(), doneKeys: () => [], taskRightStatusKind: () => 'time',
     inboxSignals: () => new home.InboxSignals(), taskSearchOrigins: () => [], taskSearchStatusFilter: 'all', matchesHome: () => true,
     taskSearchResults: entries.map(row => ({ deviceId: row.deviceId, session: row.session })) })
   const original = () => page.deviceScopedEntries().map(row => row.session.id)

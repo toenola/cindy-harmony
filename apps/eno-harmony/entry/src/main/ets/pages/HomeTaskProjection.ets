@@ -1,7 +1,8 @@
 import { HomeGroupRow } from '../core/chat/HomeGroupRows';
 import { RemoteSession, readNum, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
-import { sortPartnerWorkspaceTasks, TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, TaskRightStatusKind,
+import { sortPartnerWorkspaceTasks, TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, TaskProjectGroup, TaskProjectProjection,
+  TaskRightStatusKind,
   taskVisibleInTaskList } from './TaskListPresentation';
 
 import { AutoRunTask, InboxAutomationFacts, autoRunHoldUntil } from '../core/scheduler/automationPortable';
@@ -10,6 +11,91 @@ import { getSessionInboxActivityAt, InboxActivityTimes, InboxOwner, InboxTaskSig
 
 const IM_SOURCES: string[] = ['feishu', 'slack', 'telegram', 'x', 'discord', 'discord-hook', 'wechat',
   'dingtalk', 'wecom', 'imessage'];
+
+function sameInputs(a: Object[], b: Object[]): boolean {
+  return a.length === b.length && a.every((value: Object, index: number): boolean => value === b[index]);
+}
+
+export function keepList(previous: string[], next: string[]): string[] {
+  return sameInputs(previous, next) ? previous : next;
+}
+
+export function keepSet(previous: Set<string>, next: Set<string>): Set<string> {
+  return previous.size === next.size && Array.from(next).every((key: string): boolean => previous.has(key)) ? previous : next;
+}
+
+export function keepRows(previous: Map<string, TaskListEntry[]>, next: Map<string, TaskListEntry[]>): Map<string, TaskListEntry[]> {
+  const same = previous.size === next.size && Array.from(next.keys()).every((key: string): boolean =>
+    previous.has(key) && sameInputs(previous.get(key) as TaskListEntry[], next.get(key) as TaskListEntry[]));
+  return same ? previous : next;
+}
+
+export function keepAutomation(previous: Map<string, InboxAutomationFacts>,
+  next: Map<string, InboxAutomationFacts>): Map<string, InboxAutomationFacts> {
+  const same = previous.size === next.size && Array.from(next.keys()).every((key: string): boolean =>
+    JSON.stringify(previous.get(key)) === JSON.stringify(next.get(key)));
+  return same ? previous : next;
+}
+
+export class HomeLists {
+  private inputs: Object[];
+  device?: TaskListEntry[];
+  scoped?: TaskListEntry[];
+  regular?: TaskListEntry[];
+  pinned?: TaskListEntry[];
+  inboxPinned?: TaskListEntry[];
+  automations?: TaskProjectGroup;
+  dialogues?: TaskProjectGroup;
+  folders?: TaskProjectProjection;
+  folderOrder: string = '';
+  constructor(inputs: Object[] = []) { this.inputs = inputs; }
+  matches(inputs: Object[]): boolean { return sameInputs(this.inputs, inputs); }
+}
+
+export class HomeFilterFacts {
+  now: number = 0;
+  teammates: TeammateRosterEntry[] = [];
+  groupTasks: Set<string> = new Set();
+  pendingCounts: Map<string, number> = new Map();
+}
+
+export class HomeRowSnapshot {
+  private entry: TaskListEntry;
+  private session: RemoteSession;
+  private preview: string;
+  private creating: boolean;
+  private signals: string;
+  private text: string = '';
+  constructor(entry: TaskListEntry, signals: string) {
+    this.entry = entry;
+    this.session = entry.session;
+    this.preview = entry.session.preview;
+    this.creating = entry.session.pendingLocalCreation;
+    this.signals = signals;
+  }
+  private content(): string {
+    if (!this.text) this.text = JSON.stringify(this.session);
+    return this.text;
+  }
+  same(other: HomeRowSnapshot): boolean {
+    return !this.creating && !other.creating && this.entry.key === other.entry.key && this.entry.deviceName === other.entry.deviceName
+      && this.entry.running === other.entry.running && this.preview === other.preview && this.signals === other.signals
+      && (this.session === other.session || this.content() === other.content());
+  }
+}
+
+export class HomeProjectionSnapshot {
+  private scope: string;
+  private inputs: Object[];
+  private rows: HomeRowSnapshot[];
+  constructor(scope: string, inputs: Object[], rows: HomeRowSnapshot[]) {
+    this.scope = scope; this.inputs = inputs; this.rows = rows;
+  }
+  same(other: HomeProjectionSnapshot): boolean {
+    return this.scope === other.scope && sameInputs(this.inputs, other.inputs) && this.rows.length === other.rows.length
+      && this.rows.every((row: HomeRowSnapshot, index: number): boolean => row.same(other.rows[index]));
+  }
+}
 
 export function homeCost(s: RemoteSession): string {
   const money = s.totalMoney;
