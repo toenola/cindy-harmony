@@ -2,19 +2,19 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { LengthMetrics, router } from '@kit.ArkUI';
 import { harmonyV12String } from '../../core/HarmonyStrings';
 import { computer, updatable, Update, UpdatePatch, UpdatePolicy } from '../../core/management/portable';
-import { UI_FONT_ACTION, UI_FONT_BODY, UI_FONT_HINT, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_ICON_SIZE_STANDARD,
-  UI_RADIUS_CONTENT, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
-  UI_TOUCH_TARGET_MIN } from '../UiKit';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
+import { UI_FONT_ACTION, UI_FONT_HINT, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_ICON_SIZE_COMPACT, UI_ICON_SIZE_STANDARD,
+  UI_RADIUS_CONTENT, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { SessionImportControl } from '../SessionImportPanel';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiFactRow } from '../common/UiFactRow';
-import { UiCard, UiListGroup, UiListRow } from '../common/UiList';
 import { uiToast } from '../common/UiOverlay';
+import { SettingsCustomRow, SettingsRow, SettingsSection } from '../settings/SettingsList';
 import { DeviceEntry, DeviceMenuButton } from './DeviceCard';
 import { DeviceGlyph } from './DeviceGlyph';
 
-const SHELLS: string[] = ['auto', 'zsh', 'bash', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'gitbash', 'wsl'];
-const HOURS: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+export type DeviceChoice = '' | 'shell' | 'start' | 'duration';
+
 const UPDATE_LABELS: Record<string, string> = { 'checking': 'v160_device_checking', 'up-to-date': 'v160_device_latest',
   'unsupported': 'v160_device_unsupported', 'unavailable': 'v160_device_unavailable', 'available': 'v160_device_available',
   'downloading': 'v160_device_downloading', 'relaunching': 'v160_device_restarting' };
@@ -28,6 +28,7 @@ export class DeviceMeterFace {
 
 @Component
 export struct DeviceDetail {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @ObjectLink entry: DeviceEntry;
   @Prop reachable: boolean = false;
   @Prop menuEnabled: boolean = true;
@@ -39,13 +40,17 @@ export struct DeviceDetail {
   @Prop update: Update = { kind: '' };
   @Prop policy: UpdatePolicy | undefined = undefined;
   @Prop saving: boolean = false;
+  @Prop shell: string = '';
+  @Prop shellLabel: string = '';
+  @Prop startLabel: string = '';
+  @Prop durationLabel: string = '';
   onRename: () => void = () => {};
   onIcon: () => void = () => {};
   onRemove: () => void = () => {};
   onUpdate: () => void = () => {};
   onCheckUpdate: () => void = () => {};
   onPolicy: (patch: UpdatePatch) => void = () => {};
-  @State private shellIndex: number = 0;
+  onChoose: (choice: DeviceChoice) => void = () => {};
 
   private copy(name: string, ...args: string[]): string {
     return harmonyV12String(this.getUIContext().getHostContext(), name, ...args);
@@ -71,29 +76,17 @@ export struct DeviceDetail {
     return notes;
   }
 
-  private durationLabel(hours: number): string {
-    return this.copy(hours === 1 ? 'link162_windowHours_one' : 'link162_windowHours_other', String(hours));
-  }
-
-  private hourLabel(hour: number): string {
-    return String(hour).padStart(2, '0') + ':00';
+  private policyNote(): string | undefined {
+    const notes: string[] = [];
+    if (this.policy?.autoRelaunchOnIdle && this.policy.timeZone) notes.push(this.copy('link162_desktopTimeZone', this.policy.timeZone));
+    if (this.saving) notes.push(this.copy('link162_savingPolicy'));
+    return notes.length ? notes.join('\n') : undefined;
   }
 
   private async copyDeviceId(): Promise<void> {
     await pasteboard.getSystemPasteboard()
       .setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.entry.row.deviceId));
     uiToast(this.getUIContext(), $r('app.string.task_detail_copied'));
-  }
-
-  @Builder
-  private divider() {
-    Divider().color($r('app.color.border')).margin({ left: UI_SPACE_PAGE })
-  }
-
-  @Builder
-  private heading(title: ResourceStr) {
-    Text(title).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary'))
-      .width('100%').padding({ left: UI_SPACE_TIGHT })
   }
 
   @Builder
@@ -114,11 +107,11 @@ export struct DeviceDetail {
       .accessibilityText($r('app.string.v167_dev_icon_change'))
       .onClick(() => this.onIcon())
       Column({ space: UI_SPACE_TIGHT }) {
-        Text(this.entry.face.name).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+        Text(this.entry.face.name).fontSize(readingFont(UI_FONT_TITLE_S, this.readingSize)).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text([this.entry.row.appVersion ? 'Cindy ' + this.entry.row.appVersion : '', this.entry.face.isSelf ? this.copy('v167_dev_self') : '']
           .filter((part: string): boolean => !!part).join(' · '))
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       DeviceMenuButton({ removable: !this.entry.face.isSelf, menuEnabled: this.menuEnabled, onRename: () => this.onRename(), onIcon: () => this.onIcon(),
         onRemove: () => this.onRemove() })
@@ -126,143 +119,115 @@ export struct DeviceDetail {
   }
 
   @Builder
-  private information() {
-    UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
-      Column() {
-        UiFactRow({ label: $r('app.string.v12_search_status'), value: this.entry.face.state })
-        if (this.connectionLabel) {
-          this.divider()
-          UiFactRow({ label: $r('app.string.v167_dev_connection'), value: this.connectionLabel })
-        }
-        if (this.entry.face.link.latency) {
-          this.divider()
-          UiFactRow({ label: $r('app.string.v167_dev_latency'), value: this.entry.face.link.latency })
-        }
-        this.divider()
-        UiFactRow({ label: $r('app.string.v167_dev_system'), value: this.systemLabel })
-        if (this.specs()) {
-          this.divider()
-          UiFactRow({ label: $r('app.string.v167_dev_specs'), value: this.specs() })
-        }
-      }.width('100%').padding({ top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
+  private fact(label: Resource, value: () => string) {
+    SettingsCustomRow() {
+      UiFactRow({ label: label, value: value() })
     }
-    if (computer(this.entry.row) && !this.entry.row.remoteControlEnabled) {
-      Row({ space: UI_SPACE_INLINE }) {
-        SymbolGlyph($r('sys.symbol.lock')).fontSize(UI_FONT_BODY).fontColor([$r('app.color.warn')])
-        Text(this.copy('acct_no_control') + ' · ' + this.copy('v167_dev_remote_off')).fontSize(UI_FONT_SECONDARY)
-          .fontColor($r('app.color.text_secondary')).layoutWeight(1)
-      }.width('100%').padding({ left: UI_SPACE_TIGHT, right: UI_SPACE_TIGHT }).alignItems(VerticalAlign.Top).accessibilityGroup(true)
+  }
+
+  @Builder
+  private information() {
+    SettingsSection() {
+      this.fact($r('app.string.v12_search_status'), (): string => this.entry.face.state)
+      if (this.connectionLabel) {
+        this.fact($r('app.string.v167_dev_connection'), (): string => this.connectionLabel)
+      }
+      if (this.entry.face.link.latency) {
+        this.fact($r('app.string.v167_dev_latency'), (): string => this.entry.face.link.latency)
+      }
+      this.fact($r('app.string.v167_dev_system'), (): string => this.systemLabel)
+      if (this.specs()) {
+        this.fact($r('app.string.v167_dev_specs'), (): string => this.specs())
+      }
+      if (computer(this.entry.row) && !this.entry.row.remoteControlEnabled) {
+        SettingsCustomRow() {
+          Row({ space: UI_SPACE_INLINE }) {
+            SymbolGlyph($r('sys.symbol.lock')).fontSize(UI_ICON_SIZE_COMPACT).fontColor([$r('app.color.warn')])
+            Text(this.copy('acct_no_control') + ' · ' + this.copy('v167_dev_remote_off'))
+              .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          }.width('100%').alignItems(VerticalAlign.Top).accessibilityGroup(true)
+        }
+      }
     }
   }
 
   @Builder
   private liveStatus() {
-    this.heading($r('app.string.v167_dev_live'))
-    UiCard({ outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        if (this.machineNote) {
-          Text(this.machineNote).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        }
-        ForEach(this.meters, (meter: DeviceMeterFace) => {
-          Column({ space: UI_SPACE_TIGHT }) {
-            Row({ space: UI_SPACE_INLINE }) {
-              Text(meter.label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-              Text(meter.value).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
-            }.width('100%')
-            Progress({ value: Math.max(0, meter.used), total: 100, type: ProgressType.Linear })
-              .width('100%').style({ strokeWidth: UI_SPACE_TIGHT })
-              .color(meter.used >= 90 ? $r('app.color.warn') : $r('app.color.accent'))
-              .accessibilityLevel('no')
-          }.width('100%').accessibilityGroup(true).accessibilityText(meter.label + ' · ' + meter.value)
-        }, (meter: DeviceMeterFace): string => JSON.stringify(meter))
-        if (this.facts) {
-          Text(this.facts).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
-        }
-      }.width('100%').alignItems(HorizontalAlign.Start)
+    SettingsSection({ heading: $r('app.string.v167_dev_live') }) {
+      SettingsCustomRow() {
+        Column({ space: UI_SPACE_GROUP }) {
+          if (this.machineNote) {
+            Text(this.machineNote).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
+          }
+          ForEach(this.meters, (meter: DeviceMeterFace) => {
+            Column({ space: UI_SPACE_TIGHT }) {
+              Row({ space: UI_SPACE_INLINE }) {
+                Text(meter.label).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
+                  .fontColor($r('app.color.text_primary')).layoutWeight(1)
+                Text(meter.value).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary'))
+              }.width('100%')
+              Progress({ value: Math.max(0, meter.used), total: 100, type: ProgressType.Linear })
+                .width('100%').style({ strokeWidth: UI_SPACE_TIGHT })
+                .color(meter.used >= 90 ? $r('app.color.warn') : $r('app.color.accent'))
+                .accessibilityLevel('no')
+            }.width('100%').accessibilityGroup(true).accessibilityText(meter.label + ' · ' + meter.value)
+          }, (meter: DeviceMeterFace): string => JSON.stringify(meter))
+          if (this.facts) {
+            Text(this.facts).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary'))
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
+      }
     }
   }
 
   @Builder
-  private updateCard() {
-    this.heading($r('app.string.v167_dev_update_section'))
-    UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
+  private updateSection() {
+    SettingsSection({ heading: $r('app.string.v167_dev_update_section'), footer: this.policyNote() }) {
       if (updatable(this.entry.row)) {
-        Column({ space: UI_SPACE_INLINE }) {
-          Text(this.updateText()).fontSize(UI_FONT_ACTION).fontColor($r('app.color.text_primary'))
-          ForEach(this.updateNotes(), (note: string) => {
-            Text(note).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-          }, (note: string): string => note)
-          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
-            if (this.update.kind === 'available') {
-              UiActionButton({ label: $r('app.string.acct_update'), kind: UiActionKind.Primary, onAction: () => this.onUpdate() })
-            }
-            UiActionButton({ label: $r('app.string.acct_deviceLink_piKernel_check'), actionEnabled: this.update.kind !== 'updating',
-              onAction: () => this.onCheckUpdate() })
-          }.width('100%')
-        }.width('100%').padding(UI_SPACE_PAGE).alignItems(HorizontalAlign.Start)
+        SettingsCustomRow() {
+          Column({ space: UI_SPACE_INLINE }) {
+            Text(this.updateText()).fontSize(readingFont(UI_FONT_ACTION, this.readingSize)).fontColor($r('app.color.text_primary'))
+            ForEach(this.updateNotes(), (note: string) => {
+              Text(note).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
+            }, (note: string): string => note)
+            Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(UI_SPACE_INLINE), cross: LengthMetrics.vp(UI_SPACE_INLINE) } }) {
+              if (this.update.kind === 'available') {
+                UiActionButton({ label: $r('app.string.acct_update'), kind: UiActionKind.Primary, onAction: () => this.onUpdate() })
+              }
+              UiActionButton({ label: $r('app.string.acct_deviceLink_piKernel_check'), actionEnabled: this.update.kind !== 'updating',
+                onAction: () => this.onCheckUpdate() })
+            }.width('100%')
+          }.width('100%').alignItems(HorizontalAlign.Start)
+        }
       }
       if (this.policy) {
-        if (updatable(this.entry.row)) { this.divider() }
-        this.policyOptions()
+        SettingsRow({ label: $r('app.string.link162_idleInstall'), switchValue: this.policy.autoRelaunchOnIdle, rowEnabled: !this.saving,
+          onSwitch: (enabled: boolean): void => this.onPolicy({ autoRelaunchOnIdle: enabled }) })
+        if (this.policy.autoRelaunchOnIdle && this.policy.timeZone) {
+          SettingsRow({ label: $r('app.string.link162_windowStart'), value: this.startLabel, chevron: true, rowEnabled: !this.saving,
+            onRowClick: (): void => this.onChoose('start') })
+          if (this.policy.autoUpdateWindow) {
+            SettingsRow({ label: $r('app.string.link162_windowDuration'), value: this.durationLabel, chevron: true,
+              rowEnabled: !this.saving, onRowClick: (): void => this.onChoose('duration') })
+          }
+        }
       }
-    }
-  }
-
-  @Builder
-  private policyOptions() {
-    UiListRow({ label: $r('app.string.link162_idleInstall'), switchValue: this.policy!.autoRelaunchOnIdle,
-      rowEnabled: !this.saving, onRowClick: () => this.onPolicy({ autoRelaunchOnIdle: !this.policy!.autoRelaunchOnIdle }) })
-    if (this.policy!.autoRelaunchOnIdle && this.policy!.timeZone) {
-      Row({ space: UI_SPACE_INLINE }) {
-        Text($r('app.string.link162_windowStart')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Select([-1].concat(HOURS).map((hour: number): SelectOption => ({
-          value: hour < 0 ? $r('app.string.link162_anyTime') : this.hourLabel(hour) })))
-          .selected((this.policy!.autoUpdateWindow?.startHour ?? -1) + 1)
-          .value(this.policy!.autoUpdateWindow ? this.hourLabel(this.policy!.autoUpdateWindow!.startHour) : $r('app.string.link162_anyTime'))
-          .enabled(!this.saving).onSelect((index: number) => this.onPolicy({ autoUpdateWindow: index === 0 ? null :
-            { startHour: index - 1, durationHours: this.policy!.autoUpdateWindow?.durationHours ?? 2 } }))
-      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_INLINE })
-      if (this.policy!.autoUpdateWindow) {
-        Row({ space: UI_SPACE_INLINE }) {
-          Text($r('app.string.link162_windowDuration')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-          Select(HOURS.map((index: number): SelectOption => ({ value: this.durationLabel(index + 1) })))
-            .selected(this.policy!.autoUpdateWindow!.durationHours - 1)
-            .value(this.durationLabel(this.policy!.autoUpdateWindow!.durationHours)).enabled(!this.saving)
-            .onSelect((index: number) => this.onPolicy({ autoUpdateWindow: { startHour: this.policy!.autoUpdateWindow!.startHour,
-              durationHours: index + 1 } }))
-        }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_INLINE })
-      }
-      Text($r('app.string.link162_desktopTimeZone', this.policy!.timeZone)).fontSize(UI_FONT_HINT)
-        .fontColor($r('app.color.text_secondary')).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_GROUP })
-    }
-    if (this.saving) {
-      Text($r('app.string.link162_savingPolicy')).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
-        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_GROUP })
     }
   }
 
   @Builder
   private actions() {
-    this.heading($r('app.string.v167_dev_actions'))
-    UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
-      UiListRow({ label: $r('app.string.acct_remoteTerminal_title'), showChevron: true, onRowClick: () => {
-        void router.pushUrl({ url: 'pages/TerminalPage', params: { deviceId: this.entry.row.deviceId, shell: SHELLS[this.shellIndex] } });
+    SettingsSection({ heading: $r('app.string.v167_dev_actions') }) {
+      SettingsRow({ label: $r('app.string.acct_remoteTerminal_title'), chevron: true, onRowClick: (): void => {
+        void router.pushUrl({ url: 'pages/TerminalPage', params: { deviceId: this.entry.row.deviceId, shell: this.shell } });
       } })
-      this.divider()
-      Row({ space: UI_SPACE_INLINE }) {
-        Text($r('app.string.v160_device_shell')).fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Select(SHELLS.map((shell: string): SelectOption => ({ value: shell === 'auto' ? $r('app.string.v160_device_auto') : shell })))
-          .selected(this.shellIndex).value(this.shellIndex ? SHELLS[this.shellIndex] : $r('app.string.v160_device_auto'))
-          .onSelect((index: number) => { if (index !== this.shellIndex) this.shellIndex = index; })
-      }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).padding({ left: UI_SPACE_PAGE, right: UI_SPACE_INLINE })
-      this.divider()
-      UiListRow({ label: $r('app.string.acct_remoteDesktop_title'), showChevron: true, onRowClick: () => {
+      SettingsRow({ label: $r('app.string.v160_device_shell'), value: this.shellLabel, chevron: true,
+        onRowClick: (): void => this.onChoose('shell') })
+      SettingsRow({ label: $r('app.string.acct_remoteDesktop_title'), chevron: true, onRowClick: (): void => {
         void router.pushUrl({ url: 'pages/DesktopPage', params: { deviceId: this.entry.row.deviceId } });
       } })
-      this.divider()
       SessionImportControl({ deviceId: this.entry.row.deviceId, online: this.entry.face.online })
-      this.divider()
-      UiListRow({ label: $r('app.string.acct_mcpApps_sessionPluginDetails'), showChevron: true, onRowClick: () => {
+      SettingsRow({ label: $r('app.string.acct_mcpApps_sessionPluginDetails'), chevron: true, onRowClick: (): void => {
         void router.pushUrl({ url: 'pages/PluginPage', params: { deviceId: this.entry.row.deviceId } });
       } })
     }
@@ -270,15 +235,20 @@ export struct DeviceDetail {
 
   build() {
     Column({ space: UI_SPACE_GROUP }) {
-      this.identity()
+      SettingsSection() {
+        SettingsCustomRow() {
+          this.identity()
+        }
+      }
       this.information()
       if (this.reachable) {
         this.liveStatus()
-        if (updatable(this.entry.row) || this.policy) { this.updateCard() }
+        if (updatable(this.entry.row) || this.policy) { this.updateSection() }
         this.actions()
       }
       Button() {
-        Text(this.copy('acct_devices_management_fields_deviceId') + '  ' + this.entry.row.deviceId).fontSize(UI_FONT_HINT)
+        Text(this.copy('acct_devices_management_fields_deviceId') + '  ' + this.entry.row.deviceId)
+          .fontSize(readingFont(UI_FONT_HINT, this.readingSize))
           .fontColor($r('app.color.text_tertiary')).textAlign(TextAlign.Center).accessibilityLevel('no')
       }
       .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent)

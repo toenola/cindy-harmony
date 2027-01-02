@@ -1,11 +1,15 @@
 import { AppAppearance } from '../../core/settings/AppAppearance';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { USER_BUBBLE_PRESETS, bubbleHueColor, userBubbleSeed } from '../../core/settings/display';
 import { bubbleColors, bubbleHexHue, validBubbleHex } from '../../core/settings/UserBubble';
 import { paneSheetNodeId } from '../common/UiPaneSheet';
 import { UiWindowPaneSheet } from '../common/UiWindowPaneSheet';
 import { UiCard } from '../common/UiList';
-import { UI_SPACE_GROUP, UI_SPACE_PAGE, UI_SPACE_INLINE } from '../UiKit';
-import { SHEET_PRIMARY_ACTION_HEIGHT, SHEET_DISABLED_OPACITY, SELECTION_OUTLINE_WIDTH } from '../common/UiSurfaceTokens';
+import { UI_FONT_ACTION, UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_RADIUS_CONTENT, UI_RADIUS_PILL, UI_SPACE_GROUP,
+  UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT } from '../UiKit';
+import { UiSheetPrimaryButton } from '../common/UiActions';
+import { SelectionMark } from '../settings/ImageChoice';
+import { SETTINGS_ROW_INSET, SETTINGS_ROW_MIN_HEIGHT } from '../common/UiSurfaceTokens';
 
 @Component
 export struct UserBubbleEditor {
@@ -40,6 +44,24 @@ export struct UserBubbleEditor {
   }
 
   @Builder
+  private presetChoice(key: string) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: UI_SPACE_TIGHT }) {
+        Text(this.label(key)).fontSize(UI_FONT_ACTION).fontWeight(FontWeight.Medium)
+          .fontColor(bubbleColors(key, this.mode)?.foreground ?? $r('app.color.text_primary'))
+          .backgroundColor(bubbleColors(key, this.mode)?.background ?? $r('app.color.bg_card'))
+          .borderRadius(UI_RADIUS_PILL)
+          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
+        SelectionMark({ chosen: this.selected === key })
+      }.accessibilityLevel('no-hide-descendants')
+    }
+    .buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTENT)
+    .padding(0).margin(UI_SPACE_TIGHT)
+    .accessibilityLevel('yes').accessibilityText(this.label(key)).accessibilitySelected(this.selected === key)
+    .onClick(() => { this.selected = key; this.hex = ''; })
+  }
+
+  @Builder
   private editor() {
     Column({ space: UI_SPACE_GROUP }) {
       UiCard() {
@@ -55,10 +77,7 @@ export struct UserBubbleEditor {
         Column({ space: UI_SPACE_INLINE }) {
           Flex({ wrap: FlexWrap.Wrap }) {
             ForEach(USER_BUBBLE_PRESETS, (key: string) => {
-              Button(this.label(key)).fontColor(bubbleColors(key, this.mode)?.foreground ?? $r('app.color.text_primary'))
-                .backgroundColor(bubbleColors(key, this.mode)?.background ?? $r('app.color.bg_card'))
-                .border({ width: this.selected === key ? SELECTION_OUTLINE_WIDTH : 0, color: $r('app.color.accent') }).margin(4)
-                .onClick(() => { this.selected = key; this.hex = ''; })
+              this.presetChoice(key)
             }, (key: string): string => key + this.selected + this.mode + this.language)
           }
           Text(this.label('custom'))
@@ -95,9 +114,8 @@ export struct UserBubbleEditor {
   private editorFooter() {
     Column({ space: UI_SPACE_GROUP }) {
       if (this.failed) { Text(this.label('saveFailed')).fontColor($r('app.color.danger')) }
-      Button(this.label(this.failed ? 'retry' : 'apply'), { type: ButtonType.Capsule })
-        .width('100%').height(SHEET_PRIMARY_ACTION_HEIGHT).backgroundColor($r('app.color.chat_cta')).fontColor($r('app.color.chat_cta_text'))
-        .enabled(this.canApply()).opacity(this.canApply() ? 1 : SHEET_DISABLED_OPACITY).onClick(() => { void this.saveColor(); })
+      UiSheetPrimaryButton({ label: this.label(this.failed ? 'retry' : 'apply'), actionEnabled: this.canApply(),
+        onAction: (): void => { void this.saveColor(); } })
     }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE }).enabled(!this.saving)
   }
 
@@ -108,7 +126,7 @@ export struct UserBubbleEditor {
   }
 
   build() {
-    UiWindowPaneSheet({ heading: $r('app.string.display_bubble_title'), hasFooter: true, onRequestClose: this.close,
+    UiWindowPaneSheet({ heading: $r('app.string.display_bubble_title'), hasFooter: true, fitContent: true, onRequestClose: this.close,
       focusedInputId: this.hexFocused ? this.hexInputId : '',
       footer: (): void => { this.editorFooter(); },
       content: (): void => { this.editor(); } })
@@ -117,19 +135,35 @@ export struct UserBubbleEditor {
 
 @Component
 export struct UserBubblePanel {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp('cindyUserBubble') preference: string = 'default';
+  @StorageProp('cindyLanguage') private language: string = '';
   showEditor: () => void = () => {};
 
-  private label(key: string): string {
-    return getContext(this).resourceManager.getStringByNameSync('display_bubble_' + key);
+  private presetName(_language: string): string {
+    return getContext(this).resourceManager.getStringByNameSync('display_bubble_' +
+      (this.preference.startsWith('#') ? 'custom' : this.preference));
   }
 
   build() {
-    Row({ space: 10 }) {
-      Text(this.label('title')).layoutWeight(1).fontColor($r('app.color.text_primary'))
-      Circle().width(24).height(24).fill(userBubbleSeed(this.preference) ?? $r('app.color.bg_card'))
-      Text(this.label(this.preference.startsWith('#') ? 'custom' : this.preference)).fontColor($r('app.color.text_secondary'))
-    }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 16, right: 16 })
-      .onClick(() => this.showEditor())
+    Row() {
+      Text($r('app.string.display_bubble_title')).layoutWeight(1).fontWeight(FontWeight.Medium)
+        .fontSize(readingFont(UI_FONT_ACTION, this.readingSize)).fontColor($r('app.color.text_primary'))
+      Circle().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
+        .fill(userBubbleSeed(this.preference) ?? $r('app.color.bg_card')).stroke($r('app.color.border')).strokeWidth(1)
+        .margin({ left: UI_SPACE_INLINE }).accessibilityLevel('no')
+      Text(this.presetName(this.language))
+        .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
+        .margin({ left: UI_SPACE_INLINE })
+      SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(readingFont(UI_FONT_ACTION, this.readingSize)).fontColor([$r('app.color.text_tertiary')])
+        .flexShrink(0).margin({ left: UI_SPACE_TIGHT }).accessibilityLevel('no')
+    }
+    .width('100%')
+    .constraintSize({ minHeight: SETTINGS_ROW_MIN_HEIGHT })
+    .padding({ left: SETTINGS_ROW_INSET, right: SETTINGS_ROW_INSET })
+    .focusable(true)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .onClick((): void => this.showEditor())
   }
 }

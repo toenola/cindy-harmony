@@ -4,17 +4,25 @@ import { readStr } from '../core/tasks/TaskModels';
 import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { VoiceState } from '../core/voice-call/VoiceCallController';
 import { VoiceChoice, VoiceModel, VoiceSettings, VoiceProtocol, voiceChoices, voiceSettings } from '../core/voice-call/voiceSettings';
-import { UiListGroup, UiListRow } from './common/UiList';
 import { UiIconButton, UiActionButton } from './common/UiActions';
-import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { uiAccessibleString } from './common/UiAccessibility';
-import { LocalControl, glassTint } from './common/UiSurfaceModifiers';
-import { SHEET_GLASS_LEVEL } from './common/UiSurfaceTokens';
-import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from './UiKit';
+import { uiToast } from './common/UiOverlay';
+import { SETTINGS_INLINE_CHOICES } from './common/UiSurfaceTokens';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../core/settings/ReadingAppearance';
+import { UI_FONT_BODY, UI_ICON_SIZE_STANDARD } from './UiKit';
+import { SettingsCustomRow, SettingsNote, SettingsRow, SettingsSection, SettingsTextRow } from './settings/SettingsList';
+import { SettingsScaffold } from './settings/SettingsScaffold';
+
+type VoicePage = 'main' | 'hosts' | 'models' | 'protocols' | 'voices';
 
 @Component
 export struct VoiceSettingsGroup {
-  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private glassColorMode: number = -1;
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
+  @Prop backHidden: boolean = false;
+  @Prop heading: string = '';
+  onClose: () => void = () => {};
+  registerBack: (handler: () => boolean) => void = (_handler: () => boolean): void => {};
+  @BuilderParam localSettings: () => void = this.emptySlot;
   @Prop @Watch('syncHosts') revision: number = 0;
   @Prop @Watch('syncVisibility') visible: boolean = false;
   hosts: () => PresenceSnapshot[] = () => [];
@@ -23,7 +31,7 @@ export struct VoiceSettingsGroup {
   @State private settings: VoiceSettings | undefined = undefined;
   @State private failure: ResourceStr = '';
   @State private saving: boolean = false;
-  @State private opened: boolean = false;
+  @State private page: VoicePage = 'main';
   @State private choices: VoiceChoice[] = [];
   @State private playing: string = '';
   @State private previewError: ResourceStr = '';
@@ -39,13 +47,17 @@ export struct VoiceSettingsGroup {
   private unsubscribe?: () => void;
   private offPush?: () => void;
 
+  @Builder
+  private emptySlot() {}
+
   aboutToAppear(): void {
+    this.registerBack((): boolean => this.closeSubpage());
     const app = AppServices.instance;
     this.offCall = app.voiceCall.subscribe((state: VoiceState): void => {
       this.calling = !['idle', 'paused', 'error'].includes(state.phase);
     });
     this.unsubscribe = app.voicePreview.subscribe((state: VoiceState): void => {
-      if (!this.opened) return;
+      if (this.page !== 'voices') return;
       this.playing = state.phase === 'reading' ? state.messageId : '';
       this.previewError = state.phase === 'error' ? state.error : '';
     });
@@ -77,6 +89,24 @@ export struct VoiceSettingsGroup {
     this.selectHost(this.computers[0]?.deviceId ?? '');
   }
 
+  private closeSubpage(): boolean {
+    if (this.page === 'main') return false;
+    if (this.page === 'voices') this.close();
+    else this.page = 'main';
+    return true;
+  }
+
+  private subpageFilled(): boolean {
+    if (this.page === 'hosts') return this.computers.length > 0;
+    if (this.page === 'models') return !!this.settings?.models.length;
+    if (this.page === 'protocols') return !!this.settings?.protocols.length;
+    return this.settings?.available === true && this.settings.selection !== undefined;
+  }
+
+  private leaveEmptySubpage(): void {
+    if (this.page !== 'main' && !this.subpageFilled()) this.closeSubpage();
+  }
+
   private selectHost(id: string): void {
     this.close();
     this.generation++;
@@ -86,6 +116,7 @@ export struct VoiceSettingsGroup {
     this.incomplete = false;
     this.failure = '';
     this.device = id;
+    this.leaveEmptySubpage();
     if (id && this.owner) void this.update({ 'op': 'get-settings' });
   }
 
@@ -112,13 +143,46 @@ export struct VoiceSettingsGroup {
         (error as Error).message === 'UNSUPPORTED_VOICE_SETTINGS' ?
           $r('app.string.v171_voice_hostUpgrade', this.computers.find((h: PresenceSnapshot): boolean =>
             h.deviceId === this.device)?.deviceName ?? '') : $r('app.string.v171_voice_loadFailed');
+      if (this.page !== 'main') uiToast(this.getUIContext(), this.failure);
     } finally {
-      if (this.current(token)) this.saving = false;
+      if (this.current(token)) {
+        this.saving = false;
+        this.leaveEmptySubpage();
+      }
     }
   }
 
   private currentVoice(): string {
     return this.settings?.selection ? readStr(this.settings.selection, 'voice') : '';
+  }
+
+  private hostName(): string {
+    const host = this.computers.find((row: PresenceSnapshot): boolean => row.deviceId === this.device);
+    return host ? host.deviceName || host.selfName : '';
+  }
+
+  private modelTitle(model: VoiceModel): ResourceStr {
+    if (model.key === 'standard') return $r('app.string.v171_voice_realtimeTierStandard');
+    return model.key === 'pro' ? $r('app.string.v171_voice_realtimeTierPro') : model.name;
+  }
+
+  private modelCount(): number {
+    return this.settings!.models.length + (this.settings!.showDefault ? 1 : 0);
+  }
+
+  private modelLabel(): ResourceStr {
+    const model = this.settings!.models.find((row: VoiceModel): boolean => row.selected);
+    if (model) return this.modelTitle(model);
+    return this.settings!.showDefault ? $r('app.string.v171_voice_followDefault') : $r('app.string.v171_voice_choose');
+  }
+
+  private protocolSelected(protocol: VoiceProtocol): boolean {
+    return this.settings?.selection?.['protocol'] === protocol.id;
+  }
+
+  private protocolLabel(): ResourceStr {
+    return this.settings!.protocols.find((row: VoiceProtocol): boolean => this.protocolSelected(row))?.title
+      ?? $r('app.string.v171_voice_choose');
   }
 
   private changeMode(mode: string): void {
@@ -144,22 +208,33 @@ export struct VoiceSettingsGroup {
     else this.savePatch({ 'realtimeSelection': null });
   }
 
+  private stopPreview(): void {
+    this.previewTicket++;
+    this.playing = '';
+    this.previewError = '';
+    void AppServices.instance.voicePreview.end();
+  }
+
   private close(): void {
     this.picker++;
-    this.previewTicket++;
-    this.opened = false;
-    this.playing = '';
+    if (this.page === 'voices') this.page = 'main';
     this.custom = '';
-    this.previewError = '';
     this.choices = [];
-    void AppServices.instance.voicePreview.end();
+    this.stopPreview();
+  }
+
+  private shownVoices(): VoiceChoice[] {
+    const voice = this.currentVoice();
+    if (!voice || this.choices.some((choice: VoiceChoice): boolean => choice.id === voice)) return this.choices;
+    const current: VoiceChoice = { id: voice, title: voice };
+    return [current].concat(this.choices);
   }
 
   private async choose(): Promise<void> {
     const model = this.settings;
     if (!model?.selection || this.saving) return;
     const token = this.generation, ticket = ++this.picker;
-    this.opened = true;
+    this.page = 'voices';
     this.choices = model.voices;
     if (model.mode !== 'speech') return;
     const request: Record<string, Object> = { 'op': 'get-voices' };
@@ -187,7 +262,7 @@ export struct VoiceSettingsGroup {
 
   private pick(id: string): void {
     const selection = this.withVoice(id);
-    this.close();
+    this.stopPreview();
     if (this.settings?.mode === 'speech') this.savePatch({ 'speechSelection': selection });
     else if (this.settings?.tier) {
       const change: Record<string, Object> = { 'voice': id };
@@ -203,7 +278,7 @@ export struct VoiceSettingsGroup {
     this.previewError = '';
     try {
       await app.openLink(device);
-      if (ticket !== this.previewTicket || !this.opened || !app.appInForeground) return;
+      if (ticket !== this.previewTicket || this.page !== 'voices' || !app.appInForeground) return;
       await app.voicePreview.preview(device, this.withVoice(id),
         uiAccessibleString(this.getUIContext(), $r('app.string.v171_voice_previewText')));
     } catch {
@@ -218,109 +293,213 @@ export struct VoiceSettingsGroup {
         $r('app.string.v171_voice_previewVoice', title)), onAction: (): void => { void this.listen(id); } })
   }
 
-  @Builder
-  private chooserBody() {
-    Column({ space: UI_SPACE_GROUP }) {
-      if (this.settings?.preview) {
-        Text(this.calling ? $r('app.string.v171_voice_previewAfterCall') : $r('app.string.v171_voice_previewCost'))
-          .fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
-      }
-      if (this.previewError) {
-        Text(this.previewError).fontColor($r('app.color.danger')).width('100%')
-      }
-      if (this.settings?.custom) {
-        UiListGroup({ heading: '', headingHidden: true }) {
-          TextInput({ text: this.custom, placeholder: $r('app.string.v171_voice_enterVoiceId') })
-            .attributeModifier(new LocalControl(glassTint(SHEET_GLASS_LEVEL, this.glassColorMode)))
-            .margin(UI_SPACE_GROUP)
-            .onChange((value: string): void => { this.custom = value; })
-          if (this.custom.trim()) {
-            Row() {
-              UiListRow({ label: $r('app.string.v171_voice_useVoiceId', this.custom.trim()),
-                onRowClick: (): void => this.pick(this.custom.trim()) }).layoutWeight(1)
-              if (this.settings?.preview && !this.calling) { this.previewButton(this.custom.trim(), this.custom.trim()) }
-            }
-          }
-        }
-      }
-      if (this.choices.length) {
-        UiListGroup({ heading: '', headingHidden: true }) {
-          ForEach(this.choices, (choice: VoiceChoice) => {
-            Row() {
-              UiListRow({ label: choice.title, detail: choice.detail,
-                checkedRow: choice.id === this.currentVoice(),
-                onRowClick: (): void => this.pick(choice.id) }).layoutWeight(1)
-              if (this.settings?.preview && !this.calling) { this.previewButton(choice.id, choice.title) }
-            }
-          }, (choice: VoiceChoice): string => choice.id)
-        }
-      }
-    }.padding(UI_SPACE_PAGE).width('100%')
+  private canPreview(): boolean {
+    return this.settings?.preview === true && !this.calling;
   }
 
   @Builder
-  private chooser() {
-    UiWindowPaneSheet({ heading: $r('app.string.v171_voice_voiceLabel'), onRequestClose: (): void => this.close(),
-      content: (): void => { this.chooserBody(); } })
+  private voiceRow(id: string, title: ResourceStr, name: string, detail: string | undefined, checked: boolean | undefined) {
+    if (this.canPreview()) {
+      SettingsRow({ label: title, detail: detail, checkedRow: checked, rowEnabled: !this.saving, onRowClick: (): void => this.pick(id),
+        accessory: (): void => this.previewButton(id, name) })
+    } else {
+      SettingsRow({ label: title, detail: detail, checkedRow: checked, rowEnabled: !this.saving,
+        onRowClick: (): void => this.pick(id) })
+    }
+  }
+
+  @Builder
+  private voiceRows() {
+    if (this.settings?.preview) {
+      SettingsNote({ message: this.calling ? $r('app.string.v171_voice_previewAfterCall') : $r('app.string.v171_voice_previewCost') })
+    }
+    if (this.previewError) {
+      SettingsNote({ message: this.previewError, tint: $r('app.color.danger') })
+    }
+    if (this.settings?.custom) {
+      SettingsSection() {
+        SettingsCustomRow() {
+          TextInput({ text: this.custom, placeholder: $r('app.string.v171_voice_enterVoiceId') })
+            .fontSize(readingFont(UI_FONT_BODY, this.readingSize))
+            .onChange((value: string): void => { this.custom = value; })
+        }
+        if (this.custom.trim()) {
+          this.voiceRow(this.custom.trim(), $r('app.string.v171_voice_useVoiceId', this.custom.trim()), this.custom.trim(),
+            undefined, undefined)
+        }
+      }
+    }
+    if (this.shownVoices().length) {
+      SettingsSection() {
+        ForEach(this.shownVoices(), (choice: VoiceChoice) => {
+          this.voiceRow(choice.id, choice.title, choice.title, choice.detail, choice.id === this.currentVoice())
+        }, (choice: VoiceChoice): string => JSON.stringify([choice, choice.id === this.currentVoice()]))
+      }
+    }
+  }
+
+  @Builder
+  private hostRows() {
+    ForEach(this.computers, (host: PresenceSnapshot) => {
+      SettingsRow({ label: host.deviceName || host.selfName, checkedRow: this.device === host.deviceId,
+        onRowClick: (): void => { if (host.deviceId !== this.device) this.selectHost(host.deviceId); } })
+    }, (host: PresenceSnapshot): string => host.deviceId)
+  }
+
+  @Builder
+  private modelRows() {
+    if (this.settings?.showDefault) {
+      SettingsRow({ label: $r('app.string.v171_voice_followDefault'), rowEnabled: !this.saving,
+        checkedRow: !this.settings.models.some((row: VoiceModel): boolean => row.selected),
+        onRowClick: (): void => this.defaultModel() })
+    }
+    ForEach(this.settings?.models ?? [], (model: VoiceModel) => {
+      SettingsRow({ label: this.modelTitle(model), detail: model.provider, checkedRow: model.selected, rowEnabled: !this.saving,
+        onRowClick: (): void => this.savePatch(model.patch) })
+    }, (model: VoiceModel): string => JSON.stringify([this.settings?.mode, model]))
+  }
+
+  @Builder
+  private protocolRows() {
+    ForEach(this.settings?.protocols ?? [], (protocol: VoiceProtocol) => {
+      SettingsRow({ label: protocol.title, checkedRow: this.protocolSelected(protocol), rowEnabled: !this.saving,
+        onRowClick: (): void => this.savePatch(protocol.patch) })
+    }, (protocol: VoiceProtocol): string => JSON.stringify(protocol))
+  }
+
+  @Builder
+  private modelSection() {
+    if (!this.settings!.models.length) {
+      SettingsSection({ heading: $r('app.string.v171_voice_modelLabel') }) {
+        SettingsTextRow({ message: $r('app.string.v171_voice_defaultNone') })
+      }
+    } else if (this.modelCount() > SETTINGS_INLINE_CHOICES) {
+      SettingsSection() {
+        SettingsRow({ label: $r('app.string.v171_voice_modelLabel'), value: this.modelLabel(), chevron: true,
+          rowEnabled: !this.saving, onRowClick: (): void => { this.page = 'models'; } })
+      }
+    } else {
+      SettingsSection({ heading: $r('app.string.v171_voice_modelLabel') }) {
+        this.modelRows()
+      }
+    }
+  }
+
+  @Builder
+  private protocolSection() {
+    if (this.settings!.protocols.length > SETTINGS_INLINE_CHOICES) {
+      SettingsSection() {
+        SettingsRow({ label: $r('app.string.v171_voice_protocolLabel'), value: this.protocolLabel(), chevron: true,
+          rowEnabled: !this.saving, onRowClick: (): void => { this.page = 'protocols'; } })
+      }
+    } else if (this.settings!.protocols.length) {
+      SettingsSection({ heading: $r('app.string.v171_voice_protocolLabel') }) {
+        this.protocolRows()
+      }
+    }
+  }
+
+  @Builder
+  private draftHint() {
+    if (this.incomplete) {
+      SettingsNote({ message: $r('app.string.v171_voice_speechDraftHint') })
+    }
+  }
+
+  @Builder
+  private failureNotice() {
+    if (this.failure) {
+      SettingsNote({ message: this.failure, tint: $r('app.color.danger') })
+      if (!this.settings) {
+        UiActionButton({ label: $r('app.string.v171_voice_retry'), fullWidth: true,
+          onAction: (): void => this.selectHost(this.device) })
+      }
+    }
+  }
+
+  @Builder
+  private updatingMark() {
+    if (this.saving) {
+      LoadingProgress().width(UI_ICON_SIZE_STANDARD).height(UI_ICON_SIZE_STANDARD)
+        .accessibilityText($r('app.string.usage_loading'))
+    }
+  }
+
+  @Builder
+  private computerSettings() {
+    SettingsSection({ heading: $r('app.string.v171_voice_modeLabel') }) {
+      SettingsRow({ label: $r('app.string.v171_voice_modeRealtime'), checkedRow: this.settings?.mode === 'realtime',
+        rowEnabled: !this.saving && this.settings?.hasRealtime === true, onRowClick: (): void => this.changeMode('realtime') })
+      SettingsRow({ label: $r('app.string.v171_voice_modeSpeech'), checkedRow: this.settings?.mode === 'speech',
+        rowEnabled: !this.saving, onRowClick: (): void => this.changeMode('speech') })
+    }
+    this.modelSection()
+    this.protocolSection()
+    this.draftHint()
+    if (this.settings?.available && this.settings.selection) {
+      SettingsSection() {
+        SettingsRow({ label: $r('app.string.v171_voice_voiceLabel'), chevron: true, rowEnabled: !this.saving,
+          value: this.currentVoice() || $r('app.string.v171_voice_choose'),
+          onRowClick: (): void => { void this.choose(); } })
+      }
+    }
+  }
+
+  @Builder
+  private mainContent() {
+    SettingsSection({ heading: $r('app.string.v171_voice_hostSection'),
+      footer: this.device ? $r('app.string.v171_voice_hostHint') : undefined }) {
+      if (!this.computers.length) {
+        SettingsTextRow({ message: $r('app.string.v171_voice_noOnlineHost') })
+      } else if (this.computers.length > SETTINGS_INLINE_CHOICES) {
+        SettingsRow({ label: $r('app.string.v171_voice_hostSection'), value: this.hostName(), chevron: true,
+          onRowClick: (): void => { this.page = 'hosts'; } })
+      } else {
+        this.hostRows()
+      }
+    }
+    this.failureNotice()
+    if (this.settings) {
+      this.computerSettings()
+    }
+    this.localSettings()
+  }
+
+  private subpageHeading(): Resource {
+    if (this.page === 'hosts') return $r('app.string.v171_voice_hostSection');
+    if (this.page === 'models') return $r('app.string.v171_voice_modelLabel');
+    return this.page === 'protocols' ? $r('app.string.v171_voice_protocolLabel') : $r('app.string.v171_voice_voiceLabel');
+  }
+
+  @Builder
+  private subpageContent() {
+    this.failureNotice()
+    this.draftHint()
+    if (this.page === 'voices') {
+      this.voiceRows()
+    } else {
+      SettingsSection() {
+        if (this.page === 'hosts') {
+          this.hostRows()
+        } else if (this.page === 'models') {
+          this.modelRows()
+        } else {
+          this.protocolRows()
+        }
+      }
+    }
   }
 
   build() {
-    Column({ space: UI_SPACE_GROUP }) {
-      UiListGroup({ outlined: true, heading: $r('app.string.v171_voice_hostSection'),
-        footer: this.device ? $r('app.string.v171_voice_hostHint') : $r('app.string.v171_voice_noOnlineHost') }) {
-        ForEach(this.computers, (host: PresenceSnapshot) => {
-          UiListRow({ label: host.deviceName || host.selfName, checkedRow: this.device === host.deviceId,
-            onRowClick: (): void => { if (host.deviceId !== this.device) this.selectHost(host.deviceId); } })
-        }, (host: PresenceSnapshot): string => host.deviceId)
+    Stack() {
+      SettingsScaffold({ heading: this.heading, backHidden: this.backHidden, goBack: (): void => this.onClose(),
+        content: (): void => this.mainContent() })
+        .visibility(this.page === 'main' ? Visibility.Visible : Visibility.Hidden)
+        .accessibilityLevel(this.page === 'main' ? 'auto' : 'no-hide-descendants')
+      if (this.page !== 'main') {
+        SettingsScaffold({ heading: this.subpageHeading(), goBack: (): void => { this.closeSubpage(); },
+          trailing: (): void => this.updatingMark(), content: (): void => this.subpageContent() })
       }
-      if (this.failure) {
-        Text(this.failure).fontColor($r('app.color.danger')).width('100%')
-        if (!this.settings) {
-          UiActionButton({ label: $r('app.string.v171_voice_retry'), onAction: (): void => this.selectHost(this.device) })
-        }
-      }
-      if (this.settings) {
-        UiListGroup({ outlined: true, heading: $r('app.string.v171_voice_modeLabel') }) {
-          UiListRow({ label: $r('app.string.v171_voice_modeRealtime'), checkedRow: this.settings.mode === 'realtime',
-            rowEnabled: !this.saving && this.settings.hasRealtime, onRowClick: (): void => this.changeMode('realtime') })
-          UiListRow({ label: $r('app.string.v171_voice_modeSpeech'), checkedRow: this.settings.mode === 'speech',
-            rowEnabled: !this.saving, onRowClick: (): void => this.changeMode('speech') })
-        }
-        UiListGroup({ outlined: true, heading: $r('app.string.v171_voice_modelLabel') }) {
-          if (!this.settings.models.length) {
-            Text($r('app.string.v171_voice_defaultNone')).padding(UI_SPACE_PAGE).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-          } else if (this.settings.showDefault) {
-            UiListRow({ label: $r('app.string.v171_voice_followDefault'), rowEnabled: !this.saving,
-              checkedRow: !this.settings.models.some((row: VoiceModel): boolean => row.selected),
-              onRowClick: (): void => this.defaultModel() })
-          }
-          ForEach(this.settings.models, (model: VoiceModel) => {
-            UiListRow({ label: model.key === 'standard' ? $r('app.string.v171_voice_realtimeTierStandard') :
-              model.key === 'pro' ? $r('app.string.v171_voice_realtimeTierPro') : model.name,
-              detail: model.provider, checkedRow: model.selected, rowEnabled: !this.saving,
-              onRowClick: (): void => this.savePatch(model.patch) })
-          }, (model: VoiceModel): string => JSON.stringify([this.settings?.mode, model]))
-        }
-        if (this.settings.protocols.length) {
-          UiListGroup({ outlined: true, heading: $r('app.string.v171_voice_protocolLabel') }) {
-            ForEach(this.settings.protocols, (protocol: VoiceProtocol) => {
-              UiListRow({ label: protocol.title, checkedRow: this.settings?.selection?.['protocol'] === protocol.id,
-                rowEnabled: !this.saving, onRowClick: (): void => this.savePatch(protocol.patch) })
-            }, (protocol: VoiceProtocol): string => JSON.stringify(protocol))
-          }
-        }
-        if (this.incomplete) {
-          Text($r('app.string.v171_voice_speechDraftHint')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-        }
-        if (this.settings.available && this.settings.selection) {
-          UiListGroup({ outlined: true, heading: '', headingHidden: true }) {
-            UiListRow({ label: $r('app.string.v171_voice_voiceLabel'), showChevron: true, rowEnabled: !this.saving,
-              value: this.currentVoice() || $r('app.string.v171_voice_choose'),
-              onRowClick: (): void => { void this.choose(); } })
-          }
-        }
-      }
-    }.width('100%')
-    .bindContentCover($$this.opened, this.chooser(), uiWindowPaneSheetOptions((): void => this.close()))
+    }.width('100%').height('100%')
   }
 }

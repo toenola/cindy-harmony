@@ -3,12 +3,12 @@ import { AppServices } from '../../core/AppServices';
 import { harmonyV12String, localDateLabel } from '../../core/HarmonyStrings';
 import { GiftCardClient } from '../../core/management/GiftCardClient';
 import { GiftCard, giftCardAmountLabel, GiftCredit, GiftResult } from '../../core/management/portable';
-import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_RADIUS_CONTENT, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE,
-  UI_SPACE_SECTION, UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { SettingsHeader } from '../common/SettingsHeader';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
+import { UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_TITLE_S, UI_SPACE_GROUP, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiActionButton, UiActionKind } from '../common/UiActions';
 import { UiFactRow } from '../common/UiFactRow';
-import { UiCard, UiListGroup } from '../common/UiList';
+import { SettingsCustomRow, SettingsSection } from '../settings/SettingsList';
+import { SettingsScaffold } from '../settings/SettingsScaffold';
 import { GiftCardFace } from './GiftCardFace';
 
 const ERRORS: Record<string, string> = {
@@ -27,6 +27,7 @@ interface GiftFact {
 
 @Component
 export struct GiftCardPanel {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop backHidden: boolean = false;
   onClose: () => void = () => {};
   registerBack: (handler: () => boolean) => void = () => {};
@@ -126,27 +127,27 @@ export struct GiftCardPanel {
 
   @Builder
   private failure() {
-    if (this.error) { Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')).width('100%') }
+    if (this.error) { Text(this.error).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.danger')).width('100%') }
   }
 
   @Builder
   private inputForm() {
-    UiCard({ outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        Text($r('app.string.v167_gift_hint')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
-        TextInput({ text: this.input, placeholder: $r('app.string.acct_gift_input') })
-          .enabled(!this.busy).maxLength(INPUT_LIMIT).enterKeyType(EnterKeyType.Go)
-          .fontSize(UI_FONT_BODY).fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_placeholder'))
-          .backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTENT)
-          .borderWidth(1).borderColor($r('app.color.border'))
-          .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).width('100%')
-          .accessibilityText($r('app.string.v167_gift_label'))
-          .onChange((value: string) => { this.input = value; })
-          .onSubmit(() => { if (this.input.trim()) void this.readGift(false); })
-        this.failure()
-        UiActionButton({ label: $r('app.string.acct_gift_view'), kind: UiActionKind.Primary,
-          actionEnabled: !this.busy && !!this.input.trim(), onAction: () => { void this.readGift(false); } }).width('100%')
-      }.width('100%')
+    SettingsSection() {
+      SettingsCustomRow() {
+        Column({ space: UI_SPACE_GROUP }) {
+          Text($r('app.string.v167_gift_hint')).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary')).width('100%')
+          TextInput({ text: this.input, placeholder: $r('app.string.acct_gift_input') })
+            .enabled(!this.busy).maxLength(INPUT_LIMIT).enterKeyType(EnterKeyType.Go)
+            .fontSize(readingFont(UI_FONT_BODY, this.readingSize)).fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_placeholder'))
+            .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).width('100%')
+            .accessibilityText($r('app.string.v167_gift_label'))
+            .onChange((value: string) => { this.input = value; })
+            .onSubmit(() => { if (this.input.trim()) void this.readGift(false); })
+          this.failure()
+          UiActionButton({ label: $r('app.string.acct_gift_view'), kind: UiActionKind.Primary, fullWidth: true,
+            actionEnabled: !this.busy && !!this.input.trim(), onAction: () => { void this.readGift(false); } })
+        }.width('100%')
+      }
     }
   }
 
@@ -154,39 +155,35 @@ export struct GiftCardPanel {
   private giftResult() {
     GiftCardFace({ faceCode: this.result!.card.faceCode, face: this.result!.card.face, amount: this.amountLabel(this.result!.card.amount),
       spoken: this.copy('v167_gift_card', this.amountLabel(this.result!.card.amount)) })
-    Text(this.outcomeTitle(this.result!.card, this.result!.credit)).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
+    Text(this.outcomeTitle(this.result!.card, this.result!.credit)).fontSize(readingFont(UI_FONT_TITLE_S, this.readingSize)).fontWeight(FontWeight.Bold)
       .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center).width('100%')
     if (this.outcomeNote(this.result!.card, this.result!.credit)) {
-      Text(this.outcomeNote(this.result!.card, this.result!.credit)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+      Text(this.outcomeNote(this.result!.card, this.result!.credit)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center).width('100%')
     }
-    UiListGroup({ heading: '', headingHidden: true, outlined: true }) {
-      ForEach(this.facts(this.result!), (fact: GiftFact, index: number) => {
-        if (index > 0) { Divider().color($r('app.color.border')).margin({ left: UI_SPACE_PAGE }) }
-        UiFactRow({ label: fact.label, value: fact.value })
+    SettingsSection() {
+      ForEach(this.facts(this.result!), (fact: GiftFact) => {
+        SettingsCustomRow() { UiFactRow({ label: fact.label, value: fact.value }) }
       }, (fact: GiftFact): string => fact.label + fact.value)
     }
     this.failure()
     if (this.result!.card.status === AVAILABLE) {
-      UiActionButton({ label: $r('app.string.acct_giftCard_confirmAction'), kind: UiActionKind.Primary, actionEnabled: !this.busy,
-        onAction: () => { void this.readGift(true); } }).width('100%')
+      UiActionButton({ label: $r('app.string.acct_giftCard_confirmAction'), kind: UiActionKind.Primary, fullWidth: true, actionEnabled: !this.busy,
+        onAction: () => { void this.readGift(true); } })
     } else {
-      UiActionButton({ label: $r('app.string.v167_gift_finish'), kind: UiActionKind.Primary,
-        onAction: () => { if (this.backHidden) this.startOver(); else this.onClose(); } }).width('100%')
+      UiActionButton({ label: $r('app.string.v167_gift_finish'), kind: UiActionKind.Primary, fullWidth: true,
+        onAction: () => { if (this.backHidden) this.startOver(); else this.onClose(); } })
     }
   }
 
+  @Builder
+  private pageContent() {
+    if (this.result) { this.giftResult() } else { this.inputForm() }
+    if (this.busy) { LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN) }
+  }
+
   build() {
-    Column() {
-      SettingsHeader({ heading: $r('app.string.acct_giftCard_action'), backHidden: this.backHidden && !this.result,
-        goBack: () => { if (!this.goBack()) this.onClose(); } })
-      Scroll() {
-        Column({ space: UI_SPACE_GROUP }) {
-          if (this.result) { this.giftResult() } else { this.inputForm() }
-          if (this.busy) { LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN) }
-        }.width('100%').alignItems(HorizontalAlign.Center)
-        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_SECTION })
-      }.align(Alignment.Top).width('100%').layoutWeight(1)
-    }.width('100%').height('100%')
+    SettingsScaffold({ heading: $r('app.string.acct_giftCard_action'), backHidden: this.backHidden && !this.result,
+      goBack: (): void => { if (!this.goBack()) this.onClose(); }, content: (): void => this.pageContent() })
   }
 }

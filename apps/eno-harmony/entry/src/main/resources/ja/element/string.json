@@ -157,11 +157,8 @@
     {"name": "g1_attachment_photos", "value": "写真と動画"},
     {"name": "g1_attachment_file", "value": "ファイル"},
     {"name": "composer_add_selected_images", "value": "会話に追加（%d）"},
-    {"name": "v165_group_no_messages", "value": "メッセージはまだありません"},
-    {"name": "v165_group_preview_unavailable", "value": "プレビューを読み込めません"},
     {"name": "v165_group_untitled_attachment", "value": "添付ファイル"},
     {"name": "conversation_context_title", "value": "コンテキスト"},
-    {"name": "v165_partners_and_groups", "value": "パートナーとグループチャット"},
     {"name": "v163_switch_panel", "value": "パネルを切り替える"},
     {"name": "v163_panel", "value": "サイドパネル"},
     {"name": "v162_push_key", "value": "プッシュサービスの公開鍵"},
@@ -392,6 +389,7 @@
       "name": "v160_home_partners",
       "value": "仲間"
     },
+    {"name": "v172_group_chats", "value": "グループチャット"},
     {
       "name": "v160_home_agent",
       "value": "エンジン"
@@ -1047,10 +1045,6 @@
     {
       "name": "settings_audit_language",
       "value": "言語"
-    },
-    {
-      "name": "settings_audit_simplified_chinese",
-      "value": "简体中文"
     },
     {
       "name": "settings_audit_device",
@@ -2069,10 +2063,6 @@
     {
       "name": "v139_home_shared",
       "value": "タスクを共有"
-    },
-    {
-      "name": "v140_companion_create_menu",
-      "value": "新規"
     },
     {
       "name": "v140_companion_create",
@@ -7780,7 +7770,6 @@
     {"name": "g2_access_member_chat", "value": "他のメンバーが尋ねたときは、グループのメッセージだけを元に答えます。所有者の記憶や個人情報は読まず、ツールも使いません。"},
     {"name": "g2_access_member_tools", "value": "他のメンバーが尋ねたときは、既存ツールと所有者の個人情報を使えます。結果は全員に表示されます。既存の承認ルールは引き続き適用されます。"},
     {"name": "g2_topic", "value": "スレッド"},
-    {"name": "g2_topic_unavailable", "value": "このスレッドを開けません"},
     {"name": "g2_resource_loading", "value": "読み込み中…"},
     {"name": "g2_resource_retry", "value": "もう一度試す"},
     {"name": "g2_resource_failed", "value": "項目を読み込めませんでした"},

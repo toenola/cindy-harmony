@@ -157,11 +157,8 @@
     {"name": "g1_attachment_photos", "value": "Fotos y vídeos"},
     {"name": "g1_attachment_file", "value": "Archivo"},
     {"name": "composer_add_selected_images", "value": "Añadir a la conversación (%d)"},
-    {"name": "v165_group_no_messages", "value": "Aún no hay mensajes"},
-    {"name": "v165_group_preview_unavailable", "value": "Vista previa no disponible"},
     {"name": "v165_group_untitled_attachment", "value": "Adjunto"},
     {"name": "conversation_context_title", "value": "Contexto"},
-    {"name": "v165_partners_and_groups", "value": "Compañeros y chats de grupo"},
     {"name": "v163_switch_panel", "value": "Cambiar de panel"},
     {"name": "v163_panel", "value": "Panel lateral"},
     {"name": "v162_push_key", "value": "Clave pública del servicio de notificaciones"},
@@ -392,6 +389,7 @@
       "name": "v160_home_partners",
       "value": "Amigo"
     },
+    {"name": "v172_group_chats", "value": "Chats de grupo"},
     {
       "name": "v160_home_agent",
       "value": "Motores"
@@ -1047,10 +1045,6 @@
     {
       "name": "settings_audit_language",
       "value": "Idioma"
-    },
-    {
-      "name": "settings_audit_simplified_chinese",
-      "value": "简体中文"
     },
     {
       "name": "settings_audit_device",
@@ -2069,10 +2063,6 @@
     {
       "name": "v139_home_shared",
       "value": "Compartir tarea"
-    },
-    {
-      "name": "v140_companion_create_menu",
-      "value": "Nueva"
     },
     {
       "name": "v140_companion_create",
@@ -7780,7 +7770,6 @@
     {"name": "g2_access_member_chat", "value": "Cuando preguntan otros miembros, responde solo a partir de los mensajes del grupo. Sin acceso a la memoria ni a la información privada de su propietario, y sin herramientas."},
     {"name": "g2_access_member_tools", "value": "Cuando preguntan otros miembros, puede usar sus herramientas existentes y la información privada de su propietario. Los resultados son visibles para todos. Se siguen aplicando las reglas de aprobación existentes."},
     {"name": "g2_topic", "value": "Hilo"},
-    {"name": "g2_topic_unavailable", "value": "Este hilo no está disponible"},
     {"name": "g2_resource_loading", "value": "Cargando…"},
     {"name": "g2_resource_retry", "value": "Reintentar"},
     {"name": "g2_resource_failed", "value": "No se pudieron cargar estos elementos"},

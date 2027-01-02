@@ -149,17 +149,18 @@ test('a fast downward gesture that began inside the list still needs 72vp of she
   assert.equal(dismissed, 1);
 });
 
-test('a short replacement question keeps the chosen height and uses measured controls', () => {
+test('a short replacement question keeps the chosen height and uses only the reported height', () => {
   let measured = 0;
-  let contentHeight = 740;
-  const scroller = { contentSize: () => ({ height: contentHeight }) };
-  const connection = new PaneSheetScrollConnection((content, _viewport, _preview, chrome) => {
-    measured = content + chrome;
+  const scroller = { contentSize: () => ({ height: 9999 }) };
+  const connection = new PaneSheetScrollConnection((content, viewport, _preview, chrome) => {
+    measured = content + (chrome ?? viewport);
   }, assert.fail, assert.fail, () => {});
-  connection.setContentChrome(130);
+  connection.setContentExtent(870);
   connection.resized(scroller, 580);
+  assert.equal(measured, 870);
   assert.equal(paneSheetRestExtent(800, 0, measured, true), 736);
-  contentHeight = 80;
+  connection.setContentExtent(210);
+  connection.resized(scroller, 400);
   connection.measure();
   assert.equal(measured, 210);
   assert.equal(paneSheetRestExtent(800, 0, measured, true), 736);

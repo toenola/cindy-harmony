@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "v172_wallpaper_custom",
+      "value": "Fondo de pantalla personalizado"
+    },
+    {
+      "name": "v172_wallpaper_whisper",
+      "value": "Susurro"
+    },
+    {
+      "name": "v172_wallpaper_night_glance",
+      "value": "Mirada nocturna"
+    },
+    {
+      "name": "v172_wallpaper_scarlet_stroll",
+      "value": "Paseo Escarlata"
+    },
+    {
+      "name": "v172_wallpaper_neon",
+      "value": "Silueta de neón"
+    },
+    {
+      "name": "v172_wallpaper_prism",
+      "value": "Fragmentos de prisma"
+    }
+  ]
+}

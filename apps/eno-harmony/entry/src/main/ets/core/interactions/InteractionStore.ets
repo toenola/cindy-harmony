@@ -129,8 +129,10 @@ export class InteractionStore {
     const scope = interactionScopeKey(deviceId, sessionId);
     const pending = this.pendingByScope.get(scope) ?? [];
     const retained = this.protectedQuestions.get(scope) ?? [];
-    return retained.concat(pending.filter((item: PendingInteraction) =>
-      !retained.some((saved: PendingInteraction) => saved.requestId === item.requestId)));
+    const draftOnly = retained.filter((saved: PendingInteraction) =>
+      !pending.some((item: PendingInteraction) => item.requestId === saved.requestId));
+    return draftOnly.concat(pending.map((item: PendingInteraction) =>
+      retained.find((saved: PendingInteraction) => saved.requestId === item.requestId) ?? item));
   }
 
   hasKnownPending(sessionId: string, deviceId: string): boolean {

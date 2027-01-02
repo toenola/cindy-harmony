@@ -116,17 +116,6 @@ test('a refreshed work group animates only new preview steps and honors reduced 
  reduced=true
  assert.deepEqual(show(['c','d','e']),[0,0,0])
 })
-test('ask body consumes all remaining sheet space after switching questions or shrinking for keyboard',()=>{
- const p=page('pages/TaskPage',['askUserBodyHeight','askUserPanelHeight','askCardChrome','askSwitcherExtent'])
- Object.assign(p,{askSheetHeight:420,askSheetInset:12,askCardInset:16,askCardGap:12,askHeadingHeight:20,askFooterHeights:new Map([['q',52]]),askBodyHeights:new Map([['q',40]]),pendingInteractions:[{}]})
- assert.equal(p.askUserBodyHeight({requestId:'q'}),268)
- p.askSheetHeight=270
- p.pendingInteractions.push({})
- p.askSwitcherHeight=44
- assert.equal(p.askUserBodyHeight({requestId:'q'}),74)
- p.askSheetHeight=130
- assert.equal(p.askUserBodyHeight({requestId:'q'}),1)
-})
 test('the newest home tap owns navigation and clears on arrival, timeout, cancellation and failure',()=>{
  const frames=[],timers=[],opened=[]
  const ctx={postFrameCallback:f=>frames.push(f)}
@@ -154,11 +143,16 @@ test('the newest home tap owns navigation and clears on arrival, timeout, cancel
 })
 test('task title, drawer companion and settings text respect the reading size',()=>{
  const {readingFont}=build(read('core/settings/ReadingAppearance'),'readingFont')
- for(const file of ['pages/TaskListPage','components/companions/DrawerCompanionRow','components/common/UiList','pages/SettingsPage']){
+ for(const file of ['pages/TaskListPage','components/companions/DrawerCompanionRow','components/common/UiList']){
   const expr=read(file).match(/\.fontSize\(([^\n]*?UI_FONT_LIST_TITLE(?:, this.readingSize\))?)\)/)[1]
   const font=Function('readingFont','UI_FONT_LIST_TITLE','return '+expr)
   assert.equal(font.call({readingSize:4},readingFont,'18fp'),'22.5fp')
  }
+ const sizes=Object.fromEntries([...read('components/UiKit').matchAll(/export const (UI_FONT_\w+) = '(\w+)'/g)].map(([,name,size])=>[name,size]))
+ const row=read('components/settings/SettingsList').split('export struct SettingsRow {')[1].split('@Component')[0]
+ const rendered=[...row.matchAll(/Text\(this\.(label|detail|value)\)\s*\.fontSize\(readingFont\((\w+), this\.readingSize\)\)/g)]
+  .map(([,part,name])=>[part,readingFont(sizes[name],4)])
+ assert.deepEqual(rendered,[['label','20fp'],['detail','17.5fp'],['value','17.5fp']])
 })
 const rosterScope={recordOrEmpty:v=>v||{},readObj:(v,k)=>v[k]||{},readStr:(v,k)=>v[k]||'',readNum:(v,k,d)=>v[k]??d,RemoteSession:class{}}
 test('companion keeps main read marker separate from topic count and latest preview',()=>{
@@ -217,16 +211,16 @@ test('hosted group persists plugin-only sends under their original client id',as
  assert.equal(stored.input.clientId,'original')
 })
 test('source width reserves the central title and status within measured header sides',()=>{
- const p=page('pages/TaskPage',['sourceLinkWidth'],{UI_TOUCH_TARGET_MIN:44,UI_SPACE_INLINE:8,UI_SPACE_TIGHT:4,UI_FONT_TITLE_S:'16fp',FontWeight:{Bold:1}})
+ const p=page('pages/TaskPage',['sourceLinkLimit'],{UI_TOUCH_TARGET_MIN:44,UI_SPACE_INLINE:8,UI_SPACE_TIGHT:4,UI_FONT_TITLE_S:'16fp',FontWeight:{Bold:1},SOURCE_LINK_GAP:6,uiFontSize:n=>n,getSystemFontSizeScale:()=>1})
  Object.assign(p,{sessionTitle:()=>'title',detailTaskTags:[],getUIContext:()=>({px2vp:n=>n,getMeasureUtils:()=>({measureTextSize:()=>({width:p.titleWidth})})})})
  const {TaskHeaderTitleSpace}=build(read('pages/TaskSplitLayout'),'TaskHeaderTitleSpace')
  for(const w of [320,360,390,480,768,1220]){
-  p.taskBarWidth=w;p.narrowTaskHeader=w<360
+  p.taskBarWidth=w
   p.titleWidth=w
-  assert.equal(p.sourceLinkWidth(),44)
+  assert.equal(p.sourceLinkLimit(),44)
   p.titleWidth=120
-  const size=p.sourceLinkWidth()
-  assert.equal(size,w<=390?44:w*0.3)
+  const size=p.sourceLinkLimit()
+  assert.equal(size,w<=390?44:w===480?117:Math.floor(w*0.3))
   const area=new TaskHeaderTitleSpace(w,size+48,92,12)
   for(const title of [Math.min(50,area.width()),area.width()]){
    assert.ok(area.titleX(title)>=size+60-0.01)
@@ -519,13 +513,16 @@ test('question sheet fits content up to the usable maximum and reveals focused o
  const source=read('pages/TaskPage')
  assert.match(source,/fitContent: true,[^}]*minimizedAskId/)
  assert.match(source,/ask_other_placeholder[\s\S]{0,300}onFocus\([\s\S]{0,150}revealAskOther/)
- assert.match(source,/height\(this.askUserBodyHeight\(item\)\)[\s\S]{0,130}onAreaChange\([^\n]*revealAskOther/)
+ assert.match(source,/layoutWeight\(1\)\s+\.onAreaChange\([^\n]*revealAskOther/)
 })
 
 test('plugin sharing is a header action for public and organization details only',()=>{
  const panel=read('components/plugin-market/PluginMarketPanel')
- const header=panel.slice(panel.indexOf('SettingsHeader({'),panel.indexOf('Stack({ alignContent: Alignment.Top })',panel.indexOf('SettingsHeader({')))
- assert.match(header,/organization[\s\S]*public[\s\S]*UiIconButton[\s\S]*v12_share[\s\S]*bindContentCover/)
+ const action=panel.match(/  private shareAction\(\) \{[\s\S]*?\n  \}/)[0]
+ assert.match(action,/organization[\s\S]*public[\s\S]*UiIconButton[\s\S]*v12_share[\s\S]*bindContentCover/)
+ const [list,detail]=panel.slice(panel.indexOf('  build() {')).split('if (this.target) {')
+ assert.doesNotMatch(list,/shareAction/)
+ assert.match(detail,/trailing: \(\): void => this\.shareAction\(\)/)
  assert.equal(panel.split('this.shareOpen = true').length,2)
 })
 

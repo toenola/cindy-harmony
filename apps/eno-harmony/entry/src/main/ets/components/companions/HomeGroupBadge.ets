@@ -5,12 +5,11 @@ import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_CAPTION, UI_RADIUS_PILL } from '../U
 
 @Component
 export struct HomeGroupBadge {
-  @Prop frosted: boolean = false;
   @Prop group: HomeGroupRow = new HomeGroupRow();
 
   build() {
     if (this.group.unread > 0) {
-      CompanionUnreadBadge({ frosted: this.frosted, unread: this.group.unread, mentioned: this.group.mentioned })
+      CompanionUnreadBadge({ unread: this.group.unread, mentioned: this.group.mentioned })
     }
   }
 }

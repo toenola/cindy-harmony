@@ -588,7 +588,7 @@ test('inbox and ordinary grouped rows fit a 44vp menu in 52vp and expand for lar
   const tokens=kit.match(/^export const (UI_SPACE_TIGHT|UI_SPACE_INLINE|UI_TOUCH_TARGET_MIN) = .*$/gm).join('\n').replaceAll('export ','')
   const row=source.slice(source.indexOf('  sessionRow(entry:'))
   const layout=row.slice(row.indexOf(".width('auto')"),row.indexOf('.backgroundColor(this.entrySelected'))
-  const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET','GLASS_RIM_WIDTH','$r',tokens+'\nreturn this'+layout)
+  const measure=Function('entry','inGroup','taskPreviewText','LIST_INSET','GLASS_RIM_WIDTH','$r','DRAWER_ROW_MARGIN',tokens+'\nreturn this'+layout)
   const view={homeCompact:()=>false,width(){return this},constraintSize({minHeight}){this.min=minHeight;return this},
     padding({top,bottom}){this.paddingHeight=top+bottom;return this},
     margin({top=0,bottom=0}){this.height=Math.max(this.min,this.content+this.paddingHeight)+top+bottom;return this},
@@ -599,7 +599,7 @@ test('inbox and ordinary grouped rows fit a 44vp menu in 52vp and expand for lar
     view.showInbox=()=>inbox
     for(const [preview,content,expected] of [['',44,52],['preview',44,72],['',62,70]]) {
       view.content=content
-      assert.deepEqual(measure.call(view,{session:{preview}},group,text=>text,0,'1px',String),[expected,0])
+      assert.deepEqual(measure.call(view,{session:{preview}},group,text=>text,0,'1px',String,6),[expected,0])
     }
   }
   view.pinnedView='card'

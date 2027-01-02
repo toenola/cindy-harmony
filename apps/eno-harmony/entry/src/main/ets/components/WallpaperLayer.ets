@@ -1,14 +1,25 @@
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
-import { surfaceSelectionFill } from './common/UiSurfaceModifiers';
-import { SELECTION_OUTLINE_WIDTH, WALLPAPER_GRID_BREAKPOINT } from './common/UiSurfaceTokens';
+import { WALL_PREVIEW_HEIGHT, WALL_TILE_HEIGHT, WALL_TILE_WIDTH } from './common/UiSurfaceTokens';
+import { uiAccessibleString } from './common/UiAccessibility';
+import { SelectionMark } from './settings/ImageChoice';
 import { safeErrorMessage } from '../core/tasks/TaskModels';
-import { UiCard, UiListGroup, UiListRow } from './common/UiList';
+import { UiCard, UiListRow } from './common/UiList';
 import { GlassListDivider } from './common/GlassListDivider';
 import { UiSheetPrimaryButton } from './common/UiActions';
-import { UI_COLOR_MODE_STORAGE_KEY, UI_RADIUS_CONTENT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_FONT_SECONDARY, UI_FONT_LIST_TITLE, UI_TOUCH_TARGET_MIN } from './UiKit';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_RADIUS_CONTENT, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_FONT_SECONDARY, UI_FONT_LIST_TITLE, UI_TOUCH_TARGET_MIN } from './UiKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { AppServices } from '../core/AppServices';
 import { Wall, WallpaperStore, scenes } from '../core/settings/WallpaperStore';
+
+export function sceneName(scene: string): Resource {
+  switch (scene) {
+    case 'whisper': return $r('app.string.v172_wallpaper_whisper');
+    case 'night-glance': return $r('app.string.v172_wallpaper_night_glance');
+    case 'scarlet-stroll': return $r('app.string.v172_wallpaper_scarlet_stroll');
+    case 'neon': return $r('app.string.v172_wallpaper_neon');
+    default: return $r('app.string.v172_wallpaper_prism');
+  }
+}
 
 @Component
 export struct WallpaperLayer {
@@ -63,74 +74,23 @@ struct WallPreview {
 @Component
 export struct WallpaperControl {
   @Prop buddyKey: string = '';
-  @Prop inlineChoices: boolean = false;
-  @StorageProp('wallRevision') @Watch('reloadSelection') revision: number = 0;
-  @State private current: Wall = new Wall();
   @State private shown: boolean = false;
-  private initialScene: string = '';
-
-  aboutToAppear(): void { this.reloadSelection(); }
-
-  private reloadSelection(): void {
-    if (this.inlineChoices) this.current = new WallpaperStore(getContext(this)).read(this.buddyKey);
-  }
-
-  private openEditor(scene: string): void {
-    this.initialScene = scene;
-    this.shown = true;
-  }
 
   @Builder
   private panelOverlay() {
-    UiWindowPaneSheet({ heading: $r('app.string.vh_wall'), onRequestClose: (): void => { this.shown = false; },
+    UiWindowPaneSheet({ heading: $r('app.string.vh_wall'), bodyUnderSystemBar: true, onRequestClose: (): void => { this.shown = false; },
       content: (): void => { this.panel(); } })
   }
 
   @Builder
   panel() {
-    WallEditor({ buddyKey: this.buddyKey, initialScene: this.initialScene, close: () => { this.shown = false; } })
+    WallEditor({ buddyKey: this.buddyKey, close: () => { this.shown = false; } })
       .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
-  }
-
-  @Builder
-  selectionTint(scene: string) {
-    Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTENT)
-      .backgroundColor(surfaceSelectionFill(this.current.selected === scene)).hitTestBehavior(HitTestMode.None)
-  }
-
-  @Builder
-  thumbnail(scene: string) {
-    Stack() {
-      if (scene === 'none') {
-        Text($r('app.string.sys_default')).fontColor($r('app.color.text_secondary')).fontSize(UI_FONT_SECONDARY)
-      } else if (scene === 'custom') {
-        Image(fileUri.getUriFromPath(getContext(this).filesDir + '/' + this.current.custom + (this.current.video ? '.jpg' : '')))
-          .objectFit(ImageFit.Cover).width('100%').height('100%')
-      } else {
-        Image($rawfile('wall/cindy-' + scene + '-tile.jpg')).objectFit(ImageFit.Cover).width('100%').height('100%')
-      }
-    }.width('100%').aspectRatio(1).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_CONTENT).clip(true)
-      .overlay(this.selectionTint(scene))
-      .outline({ width: this.current.selected === scene ? SELECTION_OUTLINE_WIDTH : 0,
-        color: $r('app.color.accent'), radius: UI_RADIUS_CONTENT })
-      .accessibilitySelected(this.current.selected === scene).onClick(() => this.openEditor(scene))
   }
 
   build() {
     Column() {
-      if (this.inlineChoices) {
-        UiListGroup({ heading: $r('app.string.vh_wall'), outlined: true }) {
-          GridRow({ columns: { xs: 3, sm: 6, md: 6, lg: 6 }, gutter: UI_SPACE_INLINE,
-            breakpoints: { value: [WALLPAPER_GRID_BREAKPOINT], reference: BreakpointsReference.ComponentSize } }) {
-            ForEach(['none'].concat(scenes, this.current.custom ? ['custom'] : []), (scene: string) => {
-              GridCol() { this.thumbnail(scene) }
-            }, (scene: string) => JSON.stringify([scene, this.current.selected, this.current.custom]))
-          }.padding(UI_SPACE_PAGE)
-          UiListRow({ label: $r('app.string.vh_custom'), showChevron: true, onRowClick: () => this.openEditor('album') })
-        }
-      } else {
-        UiListRow({ label: $r('app.string.vh_wall'), showChevron: true, onRowClick: () => this.openEditor('') })
-      }
+      UiListRow({ label: $r('app.string.vh_wall'), showChevron: true, onRowClick: () => { this.shown = true; } })
     }.width('100%')
       .bindContentCover($$this.shown, this.panelOverlay(), uiWindowPaneSheetOptions((): void => { this.shown = false; }))
   }
@@ -188,9 +148,18 @@ export struct WallEditor {
   }
 
   @Builder
-  editorTint(scene: string) {
-    Row().width('100%').height('100%').borderRadius(UI_RADIUS_CONTENT)
-      .backgroundColor(surfaceSelectionFill(this.draft.selected === scene)).hitTestBehavior(HitTestMode.None)
+  sceneTile(scene: string) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: UI_SPACE_TIGHT }) {
+        Image($rawfile('wall/cindy-' + scene + '-tile.jpg')).width(WALL_TILE_WIDTH).height(WALL_TILE_HEIGHT)
+          .borderRadius(UI_RADIUS_CONTENT).draggable(false)
+        SelectionMark({ chosen: this.draft.selected === scene })
+      }.accessibilityLevel('no-hide-descendants')
+    }
+    .buttonStyle(ButtonStyleMode.TEXTUAL).backgroundColor(Color.Transparent).borderRadius(UI_RADIUS_CONTENT).padding(0)
+    .accessibilityLevel('yes').accessibilityText(uiAccessibleString(this.getUIContext(), sceneName(scene)))
+    .accessibilitySelected(this.draft.selected === scene)
+    .onClick(() => { this.draft.selected = scene; })
   }
 
   private previewed(): Wall { return this.draft.selected === 'follow' ? this.store.read('') : this.draft; }
@@ -200,17 +169,13 @@ export struct WallEditor {
       if (this.previewed().selected !== 'none') {
         Stack() {
           WallPreview({ choice: this.previewed() })
-        }.height(180).width('100%').backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTENT).clip(true)
+        }.height(WALL_PREVIEW_HEIGHT).width('100%').backgroundColor($r('app.color.bg_page')).borderRadius(UI_RADIUS_CONTENT).clip(true)
       }
       Scroll() {
         Row({ space: 8 }) {
           ForEach(scenes, (scene: string) => {
-            Image($rawfile('wall/cindy-' + scene + '-tile.jpg')).width(72).height(94).borderRadius(UI_RADIUS_CONTENT)
-              .overlay(this.editorTint(scene))
-              .outline({ width: this.draft.selected === scene ? SELECTION_OUTLINE_WIDTH : 0,
-                color: $r('app.color.accent'), radius: UI_RADIUS_CONTENT })
-              .onClick(() => { this.draft.selected = scene; })
-          })
+            this.sceneTile(scene)
+          }, (scene: string): string => scene)
         }
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
       UiCard({ inset: 0, outlined: true }) {

@@ -10,12 +10,6 @@ export enum DeviceRoute {
   Relay = 'relay',
 }
 
-export enum DeviceTone {
-  Neutral = 'neutral',
-  Direct = 'direct',
-  Attention = 'attention',
-}
-
 export class DeviceLink {
   route: DeviceRoute = DeviceRoute.None;
   encrypted: boolean = false;
@@ -75,12 +69,6 @@ export function deviceLink(row: DeviceView, controllable: boolean, encrypted: bo
     link.bars = signalBars(snapshot.rttMs);
   }
   return link;
-}
-
-export function deviceTone(row: DeviceView, link: DeviceLink): DeviceTone {
-  if (link.route === DeviceRoute.Offline || link.route === DeviceRoute.None) return DeviceTone.Neutral;
-  if (row.busy || !row.remoteControlEnabled || link.route === DeviceRoute.Relay) return DeviceTone.Attention;
-  return link.route === DeviceRoute.Direct ? DeviceTone.Direct : DeviceTone.Neutral;
 }
 
 export function deviceSystemName(deviceId: string, platform: string, cloud: string, unknown: string): string {

@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "v172_wallpaper_custom",
+      "value": "Papel de parede personalizado"
+    },
+    {
+      "name": "v172_wallpaper_whisper",
+      "value": "Sussurro"
+    },
+    {
+      "name": "v172_wallpaper_night_glance",
+      "value": "Olhar noturno"
+    },
+    {
+      "name": "v172_wallpaper_scarlet_stroll",
+      "value": "Passeio escarlate"
+    },
+    {
+      "name": "v172_wallpaper_neon",
+      "value": "Silhueta neon"
+    },
+    {
+      "name": "v172_wallpaper_prism",
+      "value": "Fragmentos de prisma"
+    }
+  ]
+}

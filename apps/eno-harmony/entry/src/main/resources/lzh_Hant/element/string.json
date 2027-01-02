@@ -157,11 +157,8 @@
     {"name": "g1_attachment_photos", "value": "照片與影片"},
     {"name": "g1_attachment_file", "value": "卷"},
     {"name": "composer_add_selected_images", "value": "加入對話（%d）"},
-    {"name": "v165_group_no_messages", "value": "尚無訊"},
-    {"name": "v165_group_preview_unavailable", "value": "訊之先覽暫不能讀取"},
     {"name": "v165_group_untitled_attachment", "value": "附卷"},
     {"name": "conversation_context_title", "value": "上下文"},
-    {"name": "v165_partners_and_groups", "value": "同伴與群談"},
     {"name": "v163_switch_panel", "value": "易面板"},
     {"name": "v163_panel", "value": "側欄"},
     {"name": "v162_push_key", "value": "推送服務公鑰"},
@@ -504,6 +501,7 @@
       "name": "v160_home_partners",
       "value": "同伴"
     },
+    {"name": "v172_group_chats", "value": "群談"},
     {
       "name": "v160_home_agent",
       "value": "引擎"
@@ -1283,10 +1281,6 @@
     {
       "name": "settings_audit_language",
       "value": "語言"
-    },
-    {
-      "name": "settings_audit_simplified_chinese",
-      "value": "簡體中文"
     },
     {
       "name": "settings_audit_device",
@@ -2981,10 +2975,6 @@
     {
       "name": "v139_home_shared",
       "value": "共事"
-    },
-    {
-      "name": "v140_companion_create_menu",
-      "value": "新立"
     },
     {
       "name": "v140_companion_create",
@@ -7780,7 +7770,6 @@
     {"name": "g2_access_member_chat", "value": "他員發問時，僅據群中之訊作答，不讀所屬成員之記憶與私人資料，亦不呼叫工具。"},
     {"name": "g2_access_member_tools", "value": "他員發問時，可用其已有之工具與所屬成員之私人資料，結果全群可見。原有操作審批照常。"},
     {"name": "g2_topic", "value": "話題"},
-    {"name": "g2_topic_unavailable", "value": "此話題暫不能開啟"},
     {"name": "g2_resource_loading", "value": "方載…"},
     {"name": "g2_resource_retry", "value": "再試"},
     {"name": "g2_resource_failed", "value": "未能載入"},

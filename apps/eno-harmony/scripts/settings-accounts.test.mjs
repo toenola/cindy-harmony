@@ -14,62 +14,167 @@ function methods(path, names) {
 }
 
 const categories = read('core/settings/SettingsCategories.ets').replace(/^export /gm, '');
-const navigation = methods('pages/SettingsPage.ets', ['settingsSplit', 'openCategory', 'activeScreen', 'onBackPress', 'hostedPaneShown', 'closeHostedPane', 'resizeSettings']);
-const Settings = Function(stripTypeScriptTypes(categories + 'class Settings {' + navigation + '}') + '\nreturn Settings;')();
+const navigation = methods('pages/SettingsPage.ets', ['settingsSplit', 'openCategory', 'onBackPress', 'categoryShown', 'openDetails', 'homeShown', 'detailShown', 'paneShown', 'returnFromSubscreen', 'closeRename', 'closeHostedPane', 'resizeSettings', 'flushRename']);
+const { Settings, settingsDetail, settingsSubscreenOpen, settingsSidebarWidth, settingsFollowsCategory } = Function(stripTypeScriptTypes(categories + 'class Settings {hostedPaneBacks = {};' + navigation + '}') +
+  '\nreturn {Settings, settingsDetail, settingsSubscreenOpen, settingsSidebarWidth, settingsFollowsCategory};')();
+const detailKey = page => settingsDetail(page.settingsSplit(), page.screen, page.category);
+const view = page => {
+  if (settingsSubscreenOpen(page.screen)) return 'over:' + page.screen;
+  const detail = detailKey(page);
+  return detail === 'home' ? detail : (page.settingsSplit() ? 'right:' : 'page:') + detail;
+};
 
 function openAccounts(pageWidth) {
-  const page = Object.assign(new Settings(), {
-    pageWidth, screen: 'main', category: 'notifications',
-    mainScreen() { this.view = this.settingsSplit() ? 'right:' + this.category : 'home'; },
-    categoryScreen() { this.view = 'page:' + this.category; },
-  });
+  const page = Object.assign(new Settings(), { pageWidth, screen: 'main', category: 'notifications' });
   page.openCategory('accounts');
-  page.activeScreen();
   return page;
 }
 
 test('wide account selection stays in split settings and does not consume system back', () => {
   const page = openAccounts(600);
-  assert.equal(page.view, 'right:accounts');
+  assert.equal(view(page), 'right:accounts');
   assert.equal(page.onBackPress(), false);
 });
 
 test('narrow account detail survives unfolding and folding, then back returns to settings home', () => {
   const page = openAccounts(599);
-  assert.equal(page.view, 'page:accounts');
-  page.pageWidth = 940;
-  page.activeScreen();
-  assert.equal(page.view, 'right:accounts');
-  page.pageWidth = 459;
-  page.activeScreen();
-  assert.equal(page.view, 'page:accounts');
+  assert.equal(view(page), 'page:accounts');
+  page.resizeSettings(940);
+  assert.equal(view(page), 'right:accounts');
+  page.resizeSettings(459);
+  assert.equal(view(page), 'page:accounts');
   assert.equal(page.onBackPress(), true);
-  page.activeScreen();
-  assert.equal(page.view, 'home');
+  assert.equal(view(page), 'home');
 });
 
-for (const category of ['devices', 'plugins', 'giftCard']) {
+test('folding keeps the open detail instance and subscreens stay beside the sidebar', () => {
+  for (const category of ['usage', 'appearance', 'sharing', 'devices', 'voice']) {
+    const page = Object.assign(new Settings(), { pageWidth: 800, screen: 'main', category: 'about', usageFormId: '', usageOverlayFormId: '' });
+    page.openCategory(category);
+    assert.equal(detailKey(page), category);
+    page.resizeSettings(390);
+    assert.equal(detailKey(page), category);
+    page.resizeSettings(800);
+    assert.equal(detailKey(page), category);
+  }
+});
+
+for (const [screen, category] of [['voice', 'voice'], ['rename', 'connection']]) {
+  test(screen + ' opens over its category page, and system back closes it before anything inside that page', () => {
+    for (const pageWidth of [390, 800]) {
+      let inner = 0;
+      const page = Object.assign(new Settings(), { pageWidth, screen: 'main', category: 'about', usageFormId: '', usageOverlayFormId: '',
+        pageVisible: true, renameTimer: -1, renameDraft: '', hostedPaneBacks: { [category]: () => { inner++; return true; } } });
+      page.openCategory(category);
+      assert.equal(page.paneShown(), true);
+      page.screen = screen;
+      assert.deepEqual([view(page), detailKey(page), page.paneShown()], ['over:' + screen, category, false]);
+      page.resizeSettings(pageWidth === 390 ? 800 : 390);
+      assert.deepEqual([view(page), detailKey(page)], ['over:' + screen, category]);
+      page.resizeSettings(pageWidth);
+      assert.equal(page.onBackPress(), true);
+      assert.deepEqual([view(page), inner], [(pageWidth === 390 ? 'page:' : 'right:') + category, 0]);
+      assert.equal(page.onBackPress(), true);
+      assert.equal(inner, 1);
+      page.screen = screen;
+      page.openCategory('about');
+      assert.equal(view(page), (pageWidth === 390 ? 'page:' : 'right:') + 'about');
+    }
+  });
+}
+
+test('exactly one settings layer can be seen, tapped and read, and narrow pages open over a home that stays mounted', () => {
+  const build = read('pages/SettingsPage.ets').match(/^  build\(\) \{[\s\S]*?^  \}/m)[0];
+  const start = build.indexOf('if (!this.settingsSplit()) {'), details = build.indexOf('ForEach(this.openDetails()');
+  const layers = { home: build.slice(start, details), detail: build.slice(details, build.indexOf('this.subscreen()')) };
+  assert.ok(start > 0 && layers.home.includes('this.homeScreen()'));
+  assert.equal(read('pages/SettingsPage.ets').match(/this\.homeScreen\(\)/g).length, 2);
+  const shown = (page, layer) => {
+    const state = attribute => Function('Visibility', 'return ' + layers[layer].match(new RegExp(`\\.${attribute}\\((.*)\\)`))[1])
+      .call(page, { Visible: true, Hidden: false });
+    assert.equal(state('accessibilityLevel'), state('visibility') ? 'auto' : 'no-hide-descendants');
+    return state('visibility');
+  };
+  for (const pageWidth of [390, 800]) {
+    for (const [screen, category] of [['main', 'about'], ['category', 'about'], ['provider_shares', 'sharing'], ['voice', 'voice'],
+      ['rename', 'connection'], ['deletion', 'about']]) {
+      const page = Object.assign(new Settings(), { pageWidth, screen, category });
+      const split = page.settingsSplit(), over = settingsSubscreenOpen(screen);
+      assert.equal(!split && shown(page, 'home'), !split && screen === 'main');
+      assert.equal(shown(page, 'detail'), !over && (split || screen !== 'main'));
+      assert.deepEqual(page.openDetails(), !split && ['main', 'deletion'].includes(screen) ? [] : [category]);
+    }
+  }
+});
+
+test('narrow categories are created on opening and dropped on return', () => {
+  const page = Object.assign(new Settings(), { pageWidth: 390, screen: 'main', category: 'usage' });
+  for (const category of ['about', 'voice', 'sharing']) {
+    page.openCategory(category);
+    assert.deepEqual([page.openDetails(), page.homeShown()], [[category], false]);
+    assert.equal(page.onBackPress(), true);
+    assert.deepEqual([page.openDetails(), page.homeShown()], [[], true]);
+  }
+});
+
+test('choosing another category while renaming saves the draft and leaves the editor', () => {
+  const saved = [];
+  const page = Object.assign(new Settings(), { pageWidth: 800, screen: 'rename', category: 'connection', renameTimer: -1,
+    renameDraft: ' Phone ', deviceName: () => 'Cindy', saveRename: (name, closed) => saved.push([name, closed]) });
+  page.openCategory('about');
+  assert.deepEqual(saved, [['Phone', true]]);
+  assert.equal(view(page), 'right:about');
+});
+
+test('system back on account deletion returns to the previous settings level and leaves a running request alone', () => {
+  for (const [pageWidth, expected] of [[390, 'home'], [800, 'right:about']]) {
+    const page = Object.assign(new Settings(), { pageWidth, screen: 'deletion', category: 'about', deletionBusy: true });
+    assert.deepEqual([view(page), detailKey(page)], ['over:deletion', expected.replace('right:', '')]);
+    assert.equal(page.onBackPress(), true);
+    assert.equal(view(page), expected);
+    assert.equal(page.deletionBusy, true);
+    assert.equal(page.onBackPress(), false);
+  }
+});
+
+test('the push key can be saved only when it changed or its last submission failed', () => {
+  const Push = Function(stripTypeScriptTypes('class Push {' + methods('pages/SettingsPage.ets', ['pushKeySubmittable']) + '}') + '\nreturn Push;')();
+  const submittable = (pushPublicKey, savedPushKey, pushBridgeError = '') =>
+    Object.assign(new Push(), { pushPublicKey, savedPushKey, pushBridgeError }).pushKeySubmittable();
+  assert.deepEqual([submittable('', ''), submittable('key ', 'key'), submittable('', '', 'SAVE_FAILED')], [false, false, false]);
+  assert.deepEqual([submittable('new', 'key'), submittable('', 'key'), submittable('key', 'key', 'PUSH_FAILED')], [true, true, true]);
+});
+
+test('only the row directly below the selected category in the same card drops its divider', () => {
+  const below = selected => ['accounts', 'devices', 'plugins', 'giftCard', 'usage', 'notifications', 'developer']
+    .filter(category => settingsFollowsCategory(category, selected));
+  assert.deepEqual(['accounts', 'plugins', 'giftCard', 'usage', 'developer'].map(below),
+    [['devices'], ['giftCard'], [], ['notifications'], []]);
+});
+
+test('sidebar takes forty percent of the window between 280 and 440', () => {
+  assert.deepEqual([600, 700, 800, 1000, 1100, 1600].map(settingsSidebarWidth), [280, 280, 320, 400, 440, 440]);
+});
+
+for (const category of ['devices', 'plugins', 'giftCard', 'appearance', 'voice']) {
   test(category + ' keeps its pane and inner page across folding, and back leaves the inner page first', () => {
     let inner = true;
     const page = Object.assign(new Settings(), {
       pageWidth: 800, screen: 'main', category: 'notifications', usageFormId: '', usageOverlayFormId: '',
       hostedPaneBacks: { [category]: () => { const handled = inner; inner = false; return handled; } },
-      hostedScreen() { this.view = (this.settingsSplit() ? 'right:' : 'page:') + this.category; },
-      mainScreen() { this.view = 'home'; },
     });
-    const view = () => { page.activeScreen(); return page.view; };
     page.openCategory(category);
-    assert.equal(view(), 'right:' + category);
+    assert.equal(view(page), 'right:' + category);
     page.resizeSettings(390);
-    assert.equal(view(), 'page:' + category);
+    assert.equal(view(page), 'page:' + category);
     page.resizeSettings(800);
-    assert.equal(view(), 'right:' + category);
+    assert.equal(view(page), 'right:' + category);
     page.resizeSettings(390);
     assert.equal(inner, true);
     assert.equal(page.onBackPress(), true);
-    assert.equal(view(), 'page:' + category);
+    assert.equal(view(page), 'page:' + category);
     assert.equal(page.onBackPress(), true);
-    assert.equal(view(), 'home');
+    assert.equal(view(page), 'home');
     page.resizeSettings(800);
     page.openCategory(category);
     assert.equal(page.onBackPress(), false);
@@ -152,7 +257,7 @@ test('a warm usage card stays in the foreground settings page and direct back sk
   const router={getState:()=>({name:'SettingsPage'}),back:()=>calls.push('back'),replaceUrl:()=>calls.push('replace')}
   const src=methods('pages/SettingsPage.ets',['onPageShow','openDirectUsage','leaveUsage','aboutToDisappear'])+methods('entryability/EntryAbility.ets',['onNewWant', 'openHomeForWant'])
   const Page=Function('AppServices','router','isIncomingShareWant',stripTypeScriptTypes(categories+'class Page {'+navigation+src+'}')+';return Page')({instance:services},router,()=>false)
-  const page=Object.assign(new Page(),{screen:'main',pageWidth:390,acceptUsageCardWant:()=>true})
+  const page=Object.assign(new Page(),{screen:'main',pageWidth:390,hostedPaneBacks:{},renameTimer:-1,renameDraft:'',acceptUsageCardWant:()=>true})
   page.onPageShow()
   page.onNewWant({})
   assert.deepEqual([page.screen,page.usageOverlayFormId,calls],['main','123',[]])
@@ -260,10 +365,8 @@ test('Hello follows the system icon at launch and changes with the settings sele
 test('settings opens quota in the wide detail and keeps the narrow category list',()=>{
   const initial=Function(stripTypeScriptTypes(categories)+';return settingsInitialCategory')()
   for(const pageWidth of [390,800]) {
-    const page=Object.assign(new Settings(),{pageWidth,category:initial(false),screen:'main',
-      mainScreen(){this.view=this.settingsSplit()?this.category:'list'}})
-    page.activeScreen()
-    assert.equal(page.view,pageWidth===390?'list':'usage')
+    const page=Object.assign(new Settings(),{pageWidth,category:initial(false),screen:'main'})
+    assert.equal(detailKey(page),pageWidth===390?'home':'usage')
     assert.equal(page.onBackPress(),false)
   }
   assert.equal(initial(true),'connection')

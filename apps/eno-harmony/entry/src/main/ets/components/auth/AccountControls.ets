@@ -1,7 +1,4 @@
-import { UiCard, UiListRow } from '../common/UiList';
-import { GlassListDivider } from '../common/GlassListDivider';
-import { UI_SPACE_PAGE } from '../UiKit';
-import { harmonyV12String } from '../../core/HarmonyStrings';
+import { SettingsRow, SettingsSection } from '../settings/SettingsList';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../../core/AppServices';
 import { SavedAccount } from '../../core/auth/AccountVault';
@@ -76,16 +73,14 @@ export struct AccountControls {
   }
 
   build() {
-    UiCard({ inset: 0, outlined: true }) {
-      ForEach(this.rows, (row: SavedAccount, index: number) => {
-        if (index > 0) GlassListDivider({ start: UI_SPACE_PAGE })
-        UiListRow({ label: row.name || row.email, detail: row.org ? row.org : undefined, checkedRow: row.id === this.currentId,
-          status: row.id === this.currentId ? harmonyV12String(getContext(this), 'v160_accounts_current') : undefined,
+    SettingsSection() {
+      ForEach(this.rows, (row: SavedAccount) => {
+        SettingsRow({ label: row.name || row.email, detail: row.org ? row.org : undefined, checkedRow: row.id === this.currentId,
+          spokenStatus: row.id === this.currentId ? $r('app.string.v160_accounts_current') : undefined,
           rowEnabled: !this.loggingOut && !this.busy,
           onRowClick: () => { void this.chooseAccount(row.id); } })
       }, (row: SavedAccount, index: number): string => index + ':' + JSON.stringify(row))
-      if (this.rows.length > 0) GlassListDivider({ start: UI_SPACE_PAGE })
-      UiListRow({ label: $r('app.string.acct_common_subscriptionAccounts_add'), showChevron: true,
+      SettingsRow({ label: $r('app.string.acct_common_subscriptionAccounts_add'), chevron: true,
         rowEnabled: !this.loggingOut && !this.busy, onRowClick: () => { void this.chooseAccount(''); } })
     }
   }

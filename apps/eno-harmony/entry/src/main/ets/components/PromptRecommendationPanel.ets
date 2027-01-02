@@ -7,9 +7,8 @@ import {
   recommendationScope, requestPromptRecommendation,
 } from '../core/messages/PromptRecommendation';
 import { CHAT_COMPOSER_MAX_WIDTH, UI_CLICK_EFFECT, UI_SPACE_GROUP, uiAnimateFastState, uiFontSize, uiLineHeight } from './UiKit';
-import { HarmonySettingsGroup } from './SettingsRows';
+import { SettingsRow, SettingsTextRow } from './settings/SettingsList';
 import { FloatingGlass } from './common/UiSurfaceModifiers';
-import { harmonyV12String } from '../core/HarmonyStrings';
 
 @Component
 export struct PromptRecommendationPanel {
@@ -134,50 +133,25 @@ export struct PromptRecommendationSettings {
     const store = AppServices.instance.promptRecommendationPreference;
     this.ready = store.ready; this.preferenceEnabled = store.enabled; this.customized = store.customized;
   }
-  private text(key: string): string { return harmonyV12String(this.getUIContext().getHostContext(), key); }
   private async save(value: boolean | null): Promise<void> {
     this.saving = true; this.failed = false;
     try { await AppServices.instance.promptRecommendationPreference.save(value); }
     catch (_error) { this.failed = true; }
     finally { this.saving = false; }
   }
-  @Prop inlineInSettingsGroup: boolean = false;
 
   build() {
-    if (this.inlineInSettingsGroup) {
-      this.preferenceRows()
-    } else {
-      HarmonySettingsGroup({ footer: this.text('prompt_recommendation_description') }) {
-        this.preferenceRows()
-      }
-    }
-  }
-
-  @Builder
-  private preferenceRows() {
-      Row({ space: 12 }) {
-        Column({ space: 4 }) {
-          Text($r('app.string.prompt_recommendation_label')).fontSize(uiFontSize(14))
-            .fontColor($r('app.color.text_primary'))
-          if (this.inlineInSettingsGroup) {
-            Text($r('app.string.prompt_recommendation_description')).fontSize(uiFontSize(12))
-              .fontColor($r('app.color.text_secondary'))
-          }
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Toggle({ type: ToggleType.Switch, isOn: this.preferenceEnabled }).selectedColor($r('app.color.accent'))
-          .enabled(this.ready && !this.saving)
-          .accessibilityText($r('app.string.prompt_recommendation_label'))
-          .onChange((value: boolean): void => { void this.save(value); })
-      }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 16, right: 12, top: 10, bottom: 10 })
+    Column() {
+      SettingsRow({ label: $r('app.string.prompt_recommendation_label'), detail: $r('app.string.prompt_recommendation_description'),
+        switchValue: this.preferenceEnabled, rowEnabled: this.ready && !this.saving,
+        onSwitch: (value: boolean): void => { void this.save(value); } })
       if (this.customized) {
-        Divider().color($r('app.color.border'))
-        Button($r('app.string.prompt_recommendation_reset')).type(ButtonType.Normal).width('100%').height(48)
-          .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary')).backgroundColor(Color.Transparent)
-          .enabled(!this.saving).onClick(() => void this.save(null))
+        SettingsRow({ label: $r('app.string.prompt_recommendation_reset'), rowEnabled: !this.saving,
+          onRowClick: (): void => { void this.save(null); } })
       }
       if (this.failed) {
-        Text($r('app.string.prompt_recommendation_save_failed')).fontSize(uiFontSize(12))
-          .fontColor($r('app.color.text_secondary')).padding(16).width('100%')
+        SettingsTextRow({ message: $r('app.string.prompt_recommendation_save_failed') })
       }
+    }.width('100%')
   }
 }

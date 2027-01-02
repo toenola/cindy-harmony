@@ -20,10 +20,10 @@ export function harmonyV12String(
   }
 }
 
-export function localDateLabel(timestamp: number, withTime: boolean = false): string {
+export function localDateLabel(timestamp: number, withTime: boolean = false,
+  locale: string = i18n.System.getSystemLocale()): string {
   if (!(timestamp > 0)) return '';
   const date = new Date(timestamp);
-  const locale = i18n.System.getSystemLocale();
   try {
     const sameYear = date.getFullYear() === new Date().getFullYear();
     const format = sameYear

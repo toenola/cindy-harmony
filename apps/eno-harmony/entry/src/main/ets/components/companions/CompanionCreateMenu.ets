@@ -17,7 +17,7 @@ export class CompanionHostOption {
 type CompanionCreateKind = 'companion' | 'group';
 
 /**
- * 首页「伙伴」标题行右侧的「+」：新建伙伴 / 新建群聊 / 加入群聊。
+ * 首页标题行右侧的「+」：伙伴标题只提供新建伙伴，群聊标题提供新建群聊和加入群聊，由传入的回调决定。
  *
  * 行为对齐 Mobile：
  * - `apps/mobile/src/session/TeammateCreateController.tsx`：只有一台可用电脑时菜单项直接进入；
@@ -39,7 +39,7 @@ export struct CompanionCreateMenu {
   /** 新建伙伴成功、表单已关闭后回报：所在电脑与电脑端确认的伙伴 id。 */
   onCreateCompanion: ((deviceId: string, botId: string) => void) | null = null;
   onCreateGroup: ((deviceId: string) => void) | null = null;
-  onJoinGroup: (link: string) => void = (_link: string): void => {};
+  onJoinGroup: ((link: string) => void) | null = null;
   @State private menuOpen: boolean = false;
   @State private sheetOpen: boolean = false;
   @State private joinInput: string = '';
@@ -115,7 +115,7 @@ export struct CompanionCreateMenu {
     const link = this.pendingJoin;
     this.pendingJoin = '';
     this.joinInput = '';
-    if (link) this.onJoinGroup(link);
+    if (link) this.onJoinGroup?.(link);
   }
 
   /** 下滑、点关闭或「取消」：提交中不关闭；有改动先确认放弃（Mobile CompanionCreateSheet close）。 */
@@ -198,12 +198,14 @@ export struct CompanionCreateMenu {
           }
         }
       }
-      MenuItemGroup() {
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')),
-          content: this.copy('v140_group_join'),
-        })
-          .onClick((): void => this.requestJoinSheet())
+      if (this.onJoinGroup !== null) {
+        MenuItemGroup() {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')),
+            content: this.copy('v140_group_join'),
+          })
+            .onClick((): void => this.requestJoinSheet())
+        }
       }
     }
     .subMenuExpandingMode(SubMenuExpandingMode.STACK_EXPAND)
@@ -247,18 +249,20 @@ export struct CompanionCreateMenu {
 
   build() {
     Column() {
-      UiIconButton({
-        glyph: $r('sys.symbol.plus'),
-        label: this.copy('v140_companion_create_menu'),
-        onAction: (): void => {
-          uiOverlayTrace('companion-menu', 'open');
-          this.menuOpen = true;
-        },
-      })
-      .bindMenu(this.menuOpen, this.menuContent(),
-        uiMenuOptions((): void => this.menuDisappeared(), Placement.BottomRight, 'companion-menu'))
-      .bindSheet($$this.sheetOpen, this.joinSheet(),
-        uiSheetOptions(this.copy('v140_group_join'), (): void => this.sheetDisappeared(), this.joinSheetExtras()))
+      if (this.showsCompanion() || this.showsGroup() || this.onJoinGroup !== null) {
+        UiIconButton({
+          glyph: $r('sys.symbol.plus'),
+          label: this.copy(this.onCreateCompanion !== null ? 'v140_companion_create' : 'v140_group_create'),
+          onAction: (): void => {
+            uiOverlayTrace('companion-menu', 'open');
+            this.menuOpen = true;
+          },
+        })
+        .bindMenu(this.menuOpen, this.menuContent(),
+          uiMenuOptions((): void => this.menuDisappeared(), Placement.BottomRight, 'companion-menu'))
+        .bindSheet($$this.sheetOpen, this.joinSheet(),
+          uiSheetOptions(this.copy('v140_group_join'), (): void => this.sheetDisappeared(), this.joinSheetExtras()))
+      }
     }
     .bindContentCover($$this.createOpen, this.createSheet(),
       uiWindowPaneSheetOptions((): void => this.closeCreateSheet(), (): void => this.createDisappeared()))

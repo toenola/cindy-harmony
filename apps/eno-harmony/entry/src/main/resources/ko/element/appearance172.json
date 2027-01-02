@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "v172_wallpaper_custom",
+      "value": "사용자 지정 배경화면"
+    },
+    {
+      "name": "v172_wallpaper_whisper",
+      "value": "속삭임"
+    },
+    {
+      "name": "v172_wallpaper_night_glance",
+      "value": "밤의 눈길"
+    },
+    {
+      "name": "v172_wallpaper_scarlet_stroll",
+      "value": "붉은 밤 산책"
+    },
+    {
+      "name": "v172_wallpaper_neon",
+      "value": "네온 옆모습"
+    },
+    {
+      "name": "v172_wallpaper_prism",
+      "value": "프리즘 조각"
+    }
+  ]
+}

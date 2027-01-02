@@ -1,11 +1,13 @@
 import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { ManagedDevice } from '../../core/management/Directory';
-import { DeviceLink, DeviceRoute, DeviceTone } from '../../core/management/DevicePresentation';
-import { UI_FONT_ACTION, UI_FONT_HINT, UI_ICON_SIZE_COMPACT, UI_RADIUS_CONTENT, UI_RADIUS_PILL, UI_SPACE_GROUP,
+import { DeviceLink, DeviceRoute } from '../../core/management/DevicePresentation';
+import { UI_FONT_ACTION, UI_FONT_HINT, UI_ICON_SIZE_COMPACT, UI_RADIUS_PILL, UI_SPACE_GROUP,
   UI_SPACE_INLINE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { UiIconButton } from '../common/UiActions';
 import { uiAccessibleString } from '../common/UiAccessibility';
 import { uiMenuOptions } from '../common/UiOverlay';
+import { UI_RADIUS_CARD } from '../common/UiSurfaceTokens';
 import { DeviceGlyph } from './DeviceGlyph';
 
 export class DeviceFace {
@@ -15,7 +17,6 @@ export class DeviceFace {
   iconId: string = 'desktop';
   updateReady: boolean = false;
   link: DeviceLink = new DeviceLink();
-  tone: DeviceTone = DeviceTone.Neutral;
   route: string = '';
   system: string = '';
   state: string = '';
@@ -39,15 +40,11 @@ export class DeviceEntry {
   }
 }
 
-export function deviceToneColor(tone: DeviceTone): Resource {
-  if (tone === DeviceTone.Direct) return $r('app.color.success');
-  return tone === DeviceTone.Attention ? $r('app.color.warn') : $r('app.color.border');
-}
-
 const METER_HEIGHTS: number[] = [4, 6, 8, 11];
 
 @Component
 export struct DeviceSignal {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop bars: number = 0;
   @Prop latency: string = '';
 
@@ -64,7 +61,7 @@ export struct DeviceSignal {
           Row().width(3).height(extent).borderRadius(1).backgroundColor(this.barColor(index))
         }, (extent: number): string => String(extent))
       }.alignItems(VerticalAlign.Bottom).height(11)
-      Text(this.latency).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary')).maxLines(1)
+      Text(this.latency).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary')).maxLines(1)
     }.flexShrink(0)
   }
 }
@@ -108,6 +105,7 @@ export struct DeviceMenuButton {
 
 @Component
 export struct DeviceCard {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @ObjectLink entry: DeviceEntry;
   @Prop menuEnabled: boolean = true;
   onOpen: () => void = () => {};
@@ -138,10 +136,10 @@ export struct DeviceCard {
         if (this.entry.face.link.encrypted) { this.symbol(() => $r('sys.symbol.checkmark_shield'), () => $r('app.color.success')) }
         if (this.entry.face.route) {
           this.symbol(() => this.routeGlyph(), () => this.routeTint())
-          Text(this.entry.face.route).fontSize(UI_FONT_HINT).fontColor(this.routeTint()).maxLines(1)
+          Text(this.entry.face.route).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor(this.routeTint()).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
         } else {
-          Text(this.entry.face.system).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary')).maxLines(1)
+          Text(this.entry.face.system).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary')).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
         }
         if (this.entry.face.updateReady) {
@@ -154,10 +152,10 @@ export struct DeviceCard {
 
       Row({ space: UI_SPACE_INLINE }) {
         DeviceGlyph({ iconId: this.entry.face.iconId, extent: UI_ICON_SIZE_COMPACT })
-        Text(this.entry.face.name).fontSize(UI_FONT_ACTION).fontWeight(FontWeight.Medium)
+        Text(this.entry.face.name).fontSize(readingFont(UI_FONT_ACTION, this.readingSize)).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
         if (this.entry.face.isSelf) {
-          Text($r('app.string.v167_dev_self')).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
+          Text($r('app.string.v167_dev_self')).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary'))
             .backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_PILL).maxLines(1).flexShrink(0)
             .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE, top: 2, bottom: 2 })
         }
@@ -169,12 +167,12 @@ export struct DeviceCard {
             Row().width(6).height(6).borderRadius(UI_RADIUS_PILL)
               .backgroundColor(this.entry.face.stateWarn ? $r('app.color.warn') : $r('app.color.success'))
           }
-          Text(this.entry.face.state).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
+          Text(this.entry.face.state).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary'))
         }.margin({ right: UI_SPACE_INLINE })
         if (this.entry.face.link.latency) {
           DeviceSignal({ bars: this.entry.face.link.bars, latency: this.entry.face.link.latency })
         } else if (!this.entry.face.online && this.entry.face.version) {
-          Text(this.entry.face.version).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_tertiary'))
+          Text(this.entry.face.version).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_tertiary'))
         }
       }.width('100%').constraintSize({ minHeight: UI_SPACE_GROUP })
     }
@@ -189,8 +187,7 @@ export struct DeviceCard {
         .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL)
         .width('100%').padding(0)
         .backgroundColor($r('app.color.bg_card'))
-        .borderRadius(UI_RADIUS_CONTENT)
-        .borderWidth(1).borderColor(deviceToneColor(this.entry.face.tone))
+        .borderRadius(UI_RADIUS_CARD)
         .opacity(this.entry.face.online ? 1 : 0.75)
         .accessibilityLevel('yes').accessibilityText(this.entry.face.spoken)
         .onClick(() => this.onOpen())

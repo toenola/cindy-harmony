@@ -1,10 +1,16 @@
-import { CapsuleSegmentButtonV2, SegmentButtonV2ItemOptions, SegmentButtonV2Items } from '@kit.ArkUI';
+import { CapsuleSegmentButtonV2, ColorMetrics, LengthMetrics, SegmentButtonV2ItemOptions, SegmentButtonV2Items } from '@kit.ArkUI';
+import { UI_COLOR_MODE_STORAGE_KEY, UI_RADIUS_PILL, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { uiAccessibleString } from './UiAccessibility';
 
 const SEGMENT_TAP_DISTANCE = 8;
 
+function segmentColor(color: Resource, _colorMode: number): ColorMetrics {
+  return ColorMetrics.resourceColor(color);
+}
+
 @Component
 export struct UiSegmented {
+  @StorageProp(UI_COLOR_MODE_STORAGE_KEY) private colorMode: number = -1;
   @Require @Prop labels: ResourceStr[] = [];
   @Require @Prop selectedIndex: number = 0;
   @Prop disabledIndexes: number[] = [];
@@ -24,7 +30,19 @@ export struct UiSegmented {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        CapsuleSegmentButtonV2({ items: this.nativeItems(), selectedIndex: this.selectedIndex })
+        CapsuleSegmentButtonV2({
+          items: this.nativeItems(),
+          selectedIndex: this.selectedIndex,
+          buttonBackgroundColor: segmentColor($r('sys.color.segment_button_v2_tab_button_background'), this.colorMode),
+          itemSelectedBackgroundColor: segmentColor($r('sys.color.segment_button_v2_tab_selected_item_background'), this.colorMode),
+          itemFontColor: segmentColor($r('sys.color.font_secondary'), this.colorMode),
+          itemSelectedFontColor: segmentColor($r('sys.color.font_primary'), this.colorMode),
+          buttonMinHeight: LengthMetrics.vp(UI_TOUCH_TARGET_MIN),
+          buttonPadding: LengthMetrics.vp(UI_SPACE_TIGHT),
+          itemMinHeight: LengthMetrics.vp(UI_TOUCH_TARGET_MIN - 2 * UI_SPACE_TIGHT),
+          buttonBorderRadius: LengthMetrics.vp(UI_RADIUS_PILL),
+          itemBorderRadius: LengthMetrics.vp(UI_RADIUS_PILL),
+        })
       }.hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS).focusable(false).accessibilityLevel('no-hide-descendants')
         .onAreaChange((_old: Area, area: Area): void => { this.visualHeight = Number(area.height); })
       Row() {

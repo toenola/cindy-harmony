@@ -5,7 +5,7 @@ export class PaneSheetScrollConnection {
   private blockFling: boolean = false;
   private panePan: boolean = false;
   private independentPreview: boolean = false;
-  private contentChrome?: number;
+  private contentExtent?: number;
   private readonly onMeasure: (content: number, viewport: number, independentPreview: boolean, chrome?: number) => void;
   private readonly onDrag: (offset: number, position: number) => number;
   private readonly onRelease: (velocity: number) => boolean;
@@ -44,9 +44,8 @@ export class PaneSheetScrollConnection {
     if (open) this.onMeasure(0, 0, true);
   }
 
-  setContentChrome(extent: number): void {
-    if (this.contentChrome === extent) return;
-    this.contentChrome = extent;
+  setContentExtent(extent: number): void {
+    this.contentExtent = extent;
     this.measure();
   }
 
@@ -55,8 +54,11 @@ export class PaneSheetScrollConnection {
   }
 
   measure(): void {
-    if (!this.independentPreview && this.viewport > 0 && this.active !== undefined) {
-      this.onMeasure(this.active.contentSize().height, this.viewport, false, this.contentChrome);
+    if (this.independentPreview) return;
+    if (this.contentExtent !== undefined) {
+      this.measureStaticContent(this.contentExtent);
+    } else if (this.viewport > 0 && this.active !== undefined) {
+      this.onMeasure(this.active.contentSize().height, this.viewport, false);
     }
   }
 

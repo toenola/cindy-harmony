@@ -103,12 +103,13 @@ export default function v132PresentationTests() {
     });
 
     // Unit, #15769: heading links use the createdBySession stamp, not message metadata.
-    it('projects_the_created_by_task_heading_only_for_the_owner', 0, () => {
+    it('created_by_task_heading_opens_the_latest_messages_only_for_the_owner', 0, () => {
       const owner = parseSession(presentationRecord('{"id":"task","createdBySession":{"sessionId":"source","title":"Planning","messageClientId":"row"}}'));
       const target = taskCreationSource(owner, 'computer', false) as TaskSourceTarget;
+      expect(target.deviceId).assertEqual('computer');
       expect(target.sessionId).assertEqual('source');
       expect(target.title).assertEqual('Planning');
-      expect(target.messageClientId).assertEqual('row');
+      expect(target.messageClientId).assertEqual('');
       expect(taskCreationSource(owner, 'computer', true) === undefined).assertTrue();
     });
 

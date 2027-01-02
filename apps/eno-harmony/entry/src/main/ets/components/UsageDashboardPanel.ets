@@ -1,9 +1,8 @@
 import { FLOATING_GLASS_LEVEL } from './common/UiSurfaceTokens';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { UsageCardOptions } from './UsageCardOptions';
-import { BlurStrategy, HdsNavigation, HdsNavigationTitleMode, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
-import { LengthMetrics } from '@kit.ArkUI';
-import { UiCard } from './common/UiList';
+import { SettingsCustomRow, SettingsNote, SettingsRow, SettingsSection } from './settings/SettingsList';
+import { SettingsScaffold } from './settings/SettingsScaffold';
 import { UiInlineError, UiEmptyState } from './common/UiStatus';
 import { UiIconButton } from './common/UiActions';
 import { uiToast } from './common/UiOverlay';
@@ -13,14 +12,15 @@ import { PresenceSnapshot } from '../core/device-link/DlProtocol';
 import { AppConfig } from '../AppConfig';
 import { AppServices } from '../core/AppServices';
 import { RelayRoute } from '../core/device-link/RelayRoute';
-import { harmonyV12String } from '../core/HarmonyStrings';
+import { harmonyV12String, localDateLabel } from '../core/HarmonyStrings';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont, readingMultiplier } from '../core/settings/ReadingAppearance';
 import { UsageSnapshot, usageCompact, usageResetLabel, usageCandidates } from '../core/usage/UsageDashboard';
 import { UsageHistory, UsageHistoryDay, UsageHistoryRow, UsageHistoryShare, buildUsageHistory, usageHistoryAgents,
   usageHistoryDates, usageHistoryModels, usageHistoryPercent, usageHistoryTick } from '../core/usage/UsageHistory';
 import { UsagePeriod, usageAccountPeriods } from '../core/usage/UsageAccounts';
 import { AllComputersUsageView, UsageAccountRow, UsageBalanceItem, UsageComputer, UsageComputerState, UsageHistoryRequest, UsageProviderBalanceItem,
   buildAllComputersUsageView, readAllComputersUsage, usageAccountRows, usageComputers } from '../core/usage/AllComputersUsage';
-import { UI_FONT_TITLE_S, UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION,
+import { UI_FONT_LIST_TITLE, UI_FONT_BODY, UI_FONT_SECONDARY, UI_FONT_CAPTION,
   UI_FONT_CAPTION_SMALL, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
   UI_TOUCH_TARGET_MIN } from './UiKit';
 
@@ -37,10 +37,8 @@ const HISTORY_FADED_OPACITY = 0.23;
 export struct UsageDashboardPanel {
   @Prop @Watch('contextChanged') active: boolean = false;
   @Prop formId: string = '';
-  @Prop splitPane: boolean = false;
-  @Prop backLabel: string = '';
+  @Prop backHidden: boolean = false;
   onBack: () => void = (): void => {};
-  scroller: Scroller = new Scroller();
   @State private history: UsageHistory = new UsageHistory();
   @State private historyReady: boolean = false;
   @State private historySettled: boolean = false;
@@ -54,6 +52,7 @@ export struct UsageDashboardPanel {
   @State private allView: AllComputersUsageView = new AllComputersUsageView();
   @State private accountRows: UsageAccountRow[] = [];
   @StorageProp('cindySystemFontSizeScale') private fontScale: number = 1;
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   private computerStates: Map<string, UsageComputerState> = new Map<string, UsageComputerState>();
   @State private cardRevision: number = 0;
   @State private loading: boolean = false;
@@ -285,69 +284,24 @@ export struct UsageDashboardPanel {
   }
 
   @Builder
-  dashboardTitleBar() {
-    Row({ space: 4 }) {
-      Text($r('app.string.usage_title')).fontSize(UI_FONT_TITLE_S).fontWeight(FontWeight.Bold)
-        .fontColor($r('sys.color.font_primary')).maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-      UiIconButton({ label: this.text(this.loading ? 'usage_loading' : 'usage_refresh'),
-        glyph: $r('sys.symbol.arrow_clockwise'), floating: true, glassUnderlay: FLOATING_GLASS_LEVEL,
-        actionEnabled: !this.loading, onAction: () => void this.refresh() })
-      if (!this.splitPane) {
-        UiIconButton({ label: this.backLabel, glyph: $r('sys.symbol.chevron_left'),
-          floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, onAction: () => this.onBack() })
-      }
-    }.width('100%').height('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  private refreshButton() {
+    UiIconButton({ label: this.text(this.loading ? 'usage_loading' : 'usage_refresh'),
+      glyph: $r('sys.symbol.arrow_clockwise'), floating: true, glassUnderlay: FLOATING_GLASS_LEVEL,
+      actionEnabled: !this.loading, onAction: () => void this.refresh() })
+  }
+
+  @Builder
+  private dashboardContent() {
+    if (this.formId) {
+      UsageCardOptions({ formId: this.formId, updated: this.cardRevision })
+    }
+    this.allComputersBody()
   }
 
   build() {
-    HdsNavigation() {
-      Refresh({ refreshing: this.pullRefreshing }) {
-        Scroll(this.scroller) {
-          Column({ space: 18 }) {
-            if (this.formId) {
-              UsageCardOptions({ formId: this.formId, updated: this.cardRevision })
-            }
-            this.allComputersBody()
-          }
-          .width('100%').constraintSize({ maxWidth: 860 })
-          .padding({ left: 20, right: 20, top: 12, bottom: 112 })
-        }
-        .width('100%').height('100%').clip(false).scrollBar(BarState.Auto)
-        .backgroundColor($r('app.color.bg_page'))
-      }
-      .onRefreshing((): void => { void this.pullRefresh(); }).width('100%').height('100%').clip(false)
-    }
-    .titleBar({
-      enableComponentSafeArea: true,
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: !this.splitPane,
-          scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR,
-          blurEffectiveStartOffset: LengthMetrics.vp(0),
-          blurEffectiveEndOffset: LengthMetrics.vp(20),
-        },
-        originalStyle: { contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } } },
-        scrollEffectStyle: { contentStyle: { titleStyle: { mainTitleColor: $r('sys.color.font_primary') } } },
-        blurStrategy: BlurStrategy.ADAPTIVE,
-        thermoCtrl: true,
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE,
-        },
-      },
-      content: {
-        title: { mainTitle: '' },
-        stackBuilder: (): void => this.dashboardTitleBar(),
-      },
-    })
-    .hideBackButton(true)
-    .hideToolBar(true)
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .bindToScrollable([this.scroller])
-    .width('100%').height('100%').clip(false)
-    .backgroundColor(this.splitPane ? Color.Transparent : $r('app.color.bg_page'))
+    SettingsScaffold({ heading: $r('app.string.usage_title'), backHidden: this.backHidden, goBack: (): void => this.onBack(),
+      refreshing: this.pullRefreshing, onRefresh: (): void => { void this.pullRefresh(); },
+      trailing: (): void => this.refreshButton(), content: (): void => this.dashboardContent() })
   }
 
   @Builder
@@ -371,36 +325,22 @@ export struct UsageDashboardPanel {
       }
       this.historyCards()
       if (this.allView.balances.length > 0) {
-        Column({ space: UI_SPACE_TIGHT }) {
+        SettingsSection() {
           ForEach(this.allView.balances, (item: UsageBalanceItem) => {
-            Row({ space: UI_SPACE_INLINE }) {
-              Text(this.balanceLabel(item)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-              Text(item.source.value || item.source.label).fontSize(UI_FONT_SECONDARY)
-                .fontColor($r('app.color.text_secondary')).maxLines(1)
-            }.width('100%').constraintSize({ minHeight: 28 })
+            SettingsRow({ label: this.balanceLabel(item), value: item.source.value || item.source.label })
           }, (item: UsageBalanceItem) => JSON.stringify([item.key, item.source.value, item.source.label, this.balanceLabel(item)]))
-        }.width('100%')
+        }
       }
       if (this.allView.providerBalances.length > 0) {
-        Column({ space: UI_SPACE_TIGHT }) {
+        SettingsSection() {
           ForEach(this.allView.providerBalances, (item: UsageProviderBalanceItem) => {
-            Column() {
-              Row({ space: UI_SPACE_INLINE }) {
-                Text(this.providerBalanceLabel(item)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                Text(item.balance.currency + ' ' + item.balance.totalBalance).fontSize(UI_FONT_SECONDARY)
-                  .fontColor($r('app.color.text_secondary')).maxLines(1)
-              }.width('100%').constraintSize({ minHeight: 28 })
-              Text(this.text('usage_updated') + ' ' + new Date(item.balance.fetchedAtMs).toLocaleString())
-                .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary')).width('100%')
-            }.width('100%')
+            SettingsRow({ label: this.providerBalanceLabel(item), value: item.balance.currency + ' ' + item.balance.totalBalance,
+              detail: this.text('usage_updated') + ' ' + localDateLabel(item.balance.fetchedAtMs, true, AppConfig.locale) })
           }, (item: UsageProviderBalanceItem) => JSON.stringify([item.deviceId, item.deviceName, item.balance]))
-        }.width('100%')
+        }
       }
       if (this.allView.latestUpdatedAtMs > 0) {
-        Text(this.text('usage_updated') + ' ' + new Date(this.allView.latestUpdatedAtMs).toLocaleString())
-          .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_tertiary')).width('100%')
+        SettingsNote({ message: this.text('usage_updated') + ' ' + localDateLabel(this.allView.latestUpdatedAtMs, true, AppConfig.locale) })
       }
     } else if (this.loading) {
       LoadingProgress().width(32).height(32).margin({ top: 48 })
@@ -411,39 +351,42 @@ export struct UsageDashboardPanel {
 
   @Builder
   allPlansCard() {
-    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        Text($r('app.string.usage_plans')).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).width('100%')
-        ForEach(this.accountRows, (row: UsageAccountRow, index: number) => {
-          Column({ space: UI_SPACE_GROUP }) {
-            if (index > 0) {
-              Divider().color($r('app.color.border'))
-            }
-            this.accountItem(row)
-          }.width('100%')
-        }, (row: UsageAccountRow, index: number) => JSON.stringify([index > 0, row.key, row.sameName, row.deviceName,
-          row.account, row.owner.generatedAtMs, row.owner.updatedAtMs]))
-        if (this.allView.outdatedDevices.length > 0 || this.allView.waitingDevices.length > 0) {
-          Column({ space: UI_SPACE_TIGHT }) {
-            if (this.accountRows.length > 0) {
-              Divider().color($r('app.color.border'))
-            }
-            if (this.allView.outdatedDevices.length > 0) {
-              Text(this.text('v143_ui_usage_outdated_notice', this.computerNames(this.allView.outdatedDevices)))
-                .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).width('100%')
-            }
-            if (this.allView.waitingDevices.length > 0) {
-              Text(this.text('v143_ui_usage_waiting_notice', this.computerNames(this.allView.waitingDevices)))
-                .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).width('100%')
-            }
-          }.width('100%')
-        }
-      }.width('100%').alignItems(HorizontalAlign.Start)
-        .onAreaChange((_old: Area, area: Area) => {
-          const width = Number(area.width);
-          if (width > 0 && width !== this.accountsWidth) this.accountsWidth = width;
-        })
+    SettingsSection() {
+      SettingsCustomRow() {
+        Column({ space: UI_SPACE_GROUP }) {
+          Text($r('app.string.usage_plans')).fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).width('100%')
+          ForEach(this.accountRows, (row: UsageAccountRow, index: number) => {
+            Column({ space: UI_SPACE_GROUP }) {
+              if (index > 0) {
+                Divider().color($r('app.color.border'))
+              }
+              this.accountItem(row)
+            }.width('100%')
+          }, (row: UsageAccountRow, index: number) => JSON.stringify([index > 0, row.key, row.sameName, row.deviceName,
+            row.account, row.owner.generatedAtMs, row.owner.updatedAtMs]))
+          if (this.allView.outdatedDevices.length > 0 || this.allView.waitingDevices.length > 0) {
+            Column({ space: UI_SPACE_TIGHT }) {
+              if (this.accountRows.length > 0) {
+                Divider().color($r('app.color.border'))
+              }
+              if (this.allView.outdatedDevices.length > 0) {
+                Text(this.text('v143_ui_usage_outdated_notice', this.computerNames(this.allView.outdatedDevices)))
+                  .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize)).fontColor($r('app.color.text_secondary')).width('100%')
+              }
+              if (this.allView.waitingDevices.length > 0) {
+                Text(this.text('v143_ui_usage_waiting_notice', this.computerNames(this.allView.waitingDevices)))
+                  .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize)).fontColor($r('app.color.text_secondary')).width('100%')
+              }
+            }.width('100%')
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
+          .onAreaChange((_old: Area, area: Area) => {
+            const width = Number(area.width);
+            if (width > 0 && width !== this.accountsWidth) this.accountsWidth = width;
+          })
+      }
     }
   }
 
@@ -456,8 +399,12 @@ export struct UsageDashboardPanel {
     return row.source.stale || this.snapshotStale(row.owner);
   }
 
+  private textScale(): number {
+    return this.fontScale * readingMultiplier(this.readingSize);
+  }
+
   private periodsStacked(): boolean {
-    return this.accountsWidth < PERIOD_COLUMN_MIN * 2 * this.fontScale + UI_SPACE_PAGE;
+    return this.accountsWidth < PERIOD_COLUMN_MIN * 2 * this.textScale() + UI_SPACE_PAGE;
   }
 
   private periodLabel(row: UsageAccountRow, period: UsagePeriod): string {
@@ -482,11 +429,14 @@ export struct UsageDashboardPanel {
     Column({ space: UI_SPACE_TIGHT }) {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.End }) {
         Text() {
-          Span(this.periodLabel(row, period)).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
-          Span(' ' + this.periodValue(row, period)).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
+          Span(this.periodLabel(row, period)).fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
+            .fontColor($r('app.color.text_secondary'))
+          Span(' ' + this.periodValue(row, period)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
+            .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
         }.margin({ right: UI_SPACE_TIGHT })
-        Text(this.periodReset(row, period)).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.card_reset_text'))
+        Text(this.periodReset(row, period)).fontSize(readingFont(UI_FONT_CAPTION_SMALL, this.readingSize))
+          .fontColor($r('app.color.card_reset_text'))
       }.width('100%')
       CardQuotaBar({ value: period.value, logo: row.account.logo, barSize: 6 })
         .opacity(this.accountStale(row) ? 0.45 : 1)
@@ -498,11 +448,12 @@ export struct UsageDashboardPanel {
     Column({ space: UI_SPACE_TIGHT }) {
       Row({ space: UI_SPACE_INLINE }) {
         CardBrandMark({ logo: row.account.logo, name: row.source.name, markSize: 20 })
-        Text(this.accountName(row)).fontSize(UI_FONT_BODY).fontWeight(FontWeight.Bold)
+        Text(this.accountName(row)).fontSize(readingFont(UI_FONT_BODY, this.readingSize)).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         if (this.accountStale(row)) {
-          Text($r('app.string.usage_stale')).fontSize(UI_FONT_CAPTION).fontColor($r('app.color.warn'))
+          Text($r('app.string.usage_stale')).fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
+            .fontColor($r('app.color.warn'))
         }
       }.width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN }).accessibilityGroup(true)
       if (this.periodsStacked()) {
@@ -533,7 +484,7 @@ export struct UsageDashboardPanel {
   }
 
   private historyStacked(): boolean {
-    return this.historyWidth < HISTORY_ROW_MIN * this.fontScale;
+    return this.historyWidth < HISTORY_ROW_MIN * this.textScale();
   }
 
   @Builder
@@ -544,34 +495,36 @@ export struct UsageDashboardPanel {
       this.historyModelCard()
     }
     if (this.historyUnread.length > 0) {
-      Text(this.text('v167_usage_unread', this.computerNames(this.historyUnread)))
-        .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary')).width('100%')
+      SettingsNote({ message: this.text('v167_usage_unread', this.computerNames(this.historyUnread)) })
     }
   }
 
   @Builder
   historyChartCard() {
-    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        Column({ space: UI_SPACE_TIGHT }) {
-          Text($r('app.string.v167_usage_daily')).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary')).width('100%')
-          Text($r('app.string.v167_usage_stacked')).fontSize(UI_FONT_CAPTION)
-            .fontColor($r('app.color.text_secondary')).width('100%')
+    SettingsSection() {
+      SettingsCustomRow() {
+        Column({ space: UI_SPACE_GROUP }) {
+          Column({ space: UI_SPACE_TIGHT }) {
+            Text($r('app.string.v167_usage_daily')).fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary')).width('100%')
+            Text($r('app.string.v167_usage_stacked')).fontSize(readingFont(UI_FONT_CAPTION, this.readingSize))
+              .fontColor($r('app.color.text_secondary')).width('100%')
+          }.width('100%')
+          if (this.history.peak > 0) {
+            this.historyChart()
+          } else if (this.loading) {
+            Row() {
+              LoadingProgress().width(32).height(32)
+            }.width('100%').height(HISTORY_CHART_HEIGHT).justifyContent(FlexAlign.Center)
+          } else if (this.historyReady) {
+            UiEmptyState({ heading: $r('app.string.usage_no_history') })
+          } else {
+            Text($r('app.string.usage_unavailable')).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
+              .fontColor($r('app.color.text_secondary')).width('100%')
+          }
         }.width('100%')
-        if (this.history.peak > 0) {
-          this.historyChart()
-        } else if (this.loading) {
-          Row() {
-            LoadingProgress().width(32).height(32)
-          }.width('100%').height(HISTORY_CHART_HEIGHT).justifyContent(FlexAlign.Center)
-        } else if (this.historyReady) {
-          UiEmptyState({ heading: $r('app.string.usage_no_history') })
-        } else {
-          Text($r('app.string.usage_unavailable')).fontSize(UI_FONT_SECONDARY)
-            .fontColor($r('app.color.text_secondary')).width('100%')
-        }
-      }.width('100%')
+      }
     }
   }
 
@@ -631,55 +584,59 @@ export struct UsageDashboardPanel {
   @Builder
   historyHeading(title: Resource) {
     Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-      Text(title).fontSize(UI_FONT_LIST_TITLE).fontWeight(FontWeight.Medium)
+      Text(title).fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize)).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary')).margin({ right: UI_SPACE_INLINE })
       Text(this.selectedDay ? this.historyDate(this.selectedDay) : this.text('usage_last_month'))
-        .fontSize(UI_FONT_CAPTION).fontColor($r('app.color.text_secondary'))
+        .fontSize(readingFont(UI_FONT_CAPTION, this.readingSize)).fontColor($r('app.color.text_secondary'))
     }.width('100%')
   }
 
   @Builder
   historyAgentCard() {
-    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        this.historyHeading($r('app.string.v167_usage_by_agent'))
-        if (this.historyAgents.length > 0) {
-          Row() {
+    SettingsSection() {
+      SettingsCustomRow() {
+        Column({ space: UI_SPACE_GROUP }) {
+          this.historyHeading($r('app.string.v167_usage_by_agent'))
+          if (this.historyAgents.length > 0) {
+            Row() {
+              ForEach(this.historyAgents, (agent: UsageHistoryShare) => {
+                Column().width(agent.share * 100 + '%').height('100%').backgroundColor(this.agentTint(agent.agentKind))
+              }, (agent: UsageHistoryShare) => JSON.stringify([agent.key, agent.share]))
+            }.width('100%').height(8).borderRadius(UI_RADIUS_PILL).clip(true).accessibilityLevel('no')
             ForEach(this.historyAgents, (agent: UsageHistoryShare) => {
-              Column().width(agent.share * 100 + '%').height('100%').backgroundColor(this.agentTint(agent.agentKind))
-            }, (agent: UsageHistoryShare) => JSON.stringify([agent.key, agent.share]))
-          }.width('100%').height(8).borderRadius(UI_RADIUS_PILL).clip(true).accessibilityLevel('no')
-          ForEach(this.historyAgents, (agent: UsageHistoryShare) => {
-            this.historyRow(agent, false)
-          }, (agent: UsageHistoryShare) => JSON.stringify(agent))
-        } else {
-          UiEmptyState({ heading: $r('app.string.usage_no_history') })
-        }
-      }.width('100%')
+              this.historyRow(agent, false)
+            }, (agent: UsageHistoryShare) => JSON.stringify(agent))
+          } else {
+            UiEmptyState({ heading: $r('app.string.usage_no_history') })
+          }
+        }.width('100%')
+      }
     }
   }
 
   @Builder
   historyModelCard() {
-    UiCard({ inset: UI_SPACE_PAGE, outlined: true }) {
-      Column({ space: UI_SPACE_GROUP }) {
-        this.historyHeading($r('app.string.v167_usage_by_model'))
-        if (this.historyModels.length > 0) {
-          ForEach(this.historyModels, (model: UsageHistoryShare, index: number) => {
-            Column({ space: UI_SPACE_GROUP }) {
-              if (index > 0) {
-                Divider().color($r('app.color.border'))
-              }
-              this.historyRow(model, true)
-            }.width('100%')
-          }, (model: UsageHistoryShare, index: number) => JSON.stringify([index > 0, model]))
-        } else {
-          UiEmptyState({ heading: $r('app.string.usage_no_history') })
-        }
-      }.width('100%').onAreaChange((_old: Area, area: Area) => {
-        const width = Number(area.width);
-        if (width > 0 && width !== this.historyWidth) this.historyWidth = width;
-      })
+    SettingsSection() {
+      SettingsCustomRow() {
+        Column({ space: UI_SPACE_GROUP }) {
+          this.historyHeading($r('app.string.v167_usage_by_model'))
+          if (this.historyModels.length > 0) {
+            ForEach(this.historyModels, (model: UsageHistoryShare, index: number) => {
+              Column({ space: UI_SPACE_GROUP }) {
+                if (index > 0) {
+                  Divider().color($r('app.color.border'))
+                }
+                this.historyRow(model, true)
+              }.width('100%')
+            }, (model: UsageHistoryShare, index: number) => JSON.stringify([index > 0, model]))
+          } else {
+            UiEmptyState({ heading: $r('app.string.usage_no_history') })
+          }
+        }.width('100%').onAreaChange((_old: Area, area: Area) => {
+          const width = Number(area.width);
+          if (width > 0 && width !== this.historyWidth) this.historyWidth = width;
+        })
+      }
     }
   }
 
@@ -691,11 +648,12 @@ export struct UsageDashboardPanel {
           .backgroundColor(model ? this.modelTint(row.rank) : this.agentTint(row.agentKind))
           .opacity(model ? this.modelShade(row.rank) : 1)
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-          Text(model ? row.name : this.agentLabel(row.agentKind)).fontSize(UI_FONT_SECONDARY)
+          Text(model ? row.name : this.agentLabel(row.agentKind)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
             .fontColor($r('app.color.text_primary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             .wordBreak(WordBreak.BREAK_WORD).margin({ right: UI_SPACE_INLINE })
           if (model) {
-            Text(this.agentLabel(row.agentKind)).fontSize(UI_FONT_CAPTION_SMALL).fontColor($r('app.color.text_secondary'))
+            Text(this.agentLabel(row.agentKind)).fontSize(readingFont(UI_FONT_CAPTION_SMALL, this.readingSize))
+              .fontColor($r('app.color.text_secondary'))
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(UI_RADIUS_PILL)
               .borderWidth(1).borderColor($r('app.color.border'))
@@ -714,9 +672,11 @@ export struct UsageDashboardPanel {
   @Builder
   historyNumbers(row: UsageHistoryShare) {
     Row({ space: UI_SPACE_INLINE }) {
-      Text(usageCompact(row.tokens)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_primary')).maxLines(1)
-      Text(usageHistoryPercent(row.share)).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).maxLines(1)
-        .textAlign(TextAlign.End).constraintSize({ minWidth: HISTORY_PERCENT_MIN * this.fontScale })
+      Text(usageCompact(row.tokens)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
+        .fontColor($r('app.color.text_primary')).maxLines(1)
+      Text(usageHistoryPercent(row.share)).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
+        .fontColor($r('app.color.text_secondary')).maxLines(1)
+        .textAlign(TextAlign.End).constraintSize({ minWidth: HISTORY_PERCENT_MIN * this.textScale() })
     }.flexShrink(0)
   }
 }

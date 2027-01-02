@@ -3,6 +3,7 @@ import { harmonyV12String } from '../../core/HarmonyStrings';
 import { InstalledPluginFace } from '../../core/management/PluginDisplayCache';
 import { pluginGrid } from '../../core/management/PluginMarketView';
 import { PluginHostView } from '../../core/management/PluginWorkspace';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { UI_FONT_SECONDARY, UI_SPACE_GROUP, UI_SPACE_PAGE } from '../UiKit';
 import { uiMenuOptions } from '../common/UiOverlay';
 import { PluginCard, PluginCardFace } from './PluginCard';
@@ -21,6 +22,7 @@ class InstalledEntry {
 
 @Component
 export struct PluginInstalledCards {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop hosts: PluginHostView[] = [];
   @Prop showComputer: boolean = false;
   @Prop paneExtent: number = 0;
@@ -114,7 +116,7 @@ export struct PluginInstalledCards {
         }, (entry: InstalledEntry): string => entry.key())
       }.width('100%')
     } else if (this.showEmpty) {
-      Text($r('app.string.acct_session_common_pluginsEmpty')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+      Text($r('app.string.acct_session_common_pluginsEmpty')).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
         .width('100%').textAlign(TextAlign.Center).padding({ top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
     }
   }

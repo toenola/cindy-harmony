@@ -157,11 +157,8 @@
     {"name": "g1_attachment_photos", "value": "Fotos und Videos"},
     {"name": "g1_attachment_file", "value": "Datei"},
     {"name": "composer_add_selected_images", "value": "Zur Unterhaltung hinzufügen (%d)"},
-    {"name": "v165_group_no_messages", "value": "Noch keine Nachrichten"},
-    {"name": "v165_group_preview_unavailable", "value": "Vorschau nicht verfügbar"},
     {"name": "v165_group_untitled_attachment", "value": "Anhang"},
     {"name": "conversation_context_title", "value": "Kontext"},
-    {"name": "v165_partners_and_groups", "value": "Begleiter und Gruppenchats"},
     {"name": "v163_switch_panel", "value": "Bereich wechseln"},
     {"name": "v163_panel", "value": "Seitenleiste"},
     {"name": "v162_push_key", "value": "Öffentlicher Schlüssel des Push-Dienstes"},
@@ -392,6 +389,7 @@
       "name": "v160_home_partners",
       "value": "Freund"
     },
+    {"name": "v172_group_chats", "value": "Gruppenchats"},
     {
       "name": "v160_home_agent",
       "value": "Engines"
@@ -1047,10 +1045,6 @@
     {
       "name": "settings_audit_language",
       "value": "Sprache"
-    },
-    {
-      "name": "settings_audit_simplified_chinese",
-      "value": "简体中文"
     },
     {
       "name": "settings_audit_device",
@@ -2069,10 +2063,6 @@
     {
       "name": "v139_home_shared",
       "value": "Aufgabe teilen"
-    },
-    {
-      "name": "v140_companion_create_menu",
-      "value": "Neu"
     },
     {
       "name": "v140_companion_create",
@@ -7780,7 +7770,6 @@
     {"name": "g2_access_member_chat", "value": "Bei Anfragen anderer Mitglieder: Antwortet nur auf Grundlage der Gruppennachrichten. Kein Zugriff auf Erinnerungen oder private Informationen des Inhabers und keine Tools."},
     {"name": "g2_access_member_tools", "value": "Bei Anfragen anderer Mitglieder: Kann vorhandene Tools und private Informationen des Inhabers nutzen. Ergebnisse sind für alle sichtbar. Bestehende Genehmigungsregeln gelten weiterhin."},
     {"name": "g2_topic", "value": "Thread"},
-    {"name": "g2_topic_unavailable", "value": "Dieser Thread ist nicht verfügbar"},
     {"name": "g2_resource_loading", "value": "Wird geladen…"},
     {"name": "g2_resource_retry", "value": "Erneut versuchen"},
     {"name": "g2_resource_failed", "value": "Diese Elemente konnten nicht geladen werden"},

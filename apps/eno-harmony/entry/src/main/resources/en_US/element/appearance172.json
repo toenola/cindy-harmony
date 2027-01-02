@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "v172_wallpaper_custom",
+      "value": "Custom wallpaper"
+    },
+    {
+      "name": "v172_wallpaper_whisper",
+      "value": "Whisper"
+    },
+    {
+      "name": "v172_wallpaper_night_glance",
+      "value": "Night Glance"
+    },
+    {
+      "name": "v172_wallpaper_scarlet_stroll",
+      "value": "Scarlet Stroll"
+    },
+    {
+      "name": "v172_wallpaper_neon",
+      "value": "Neon Silhouette"
+    },
+    {
+      "name": "v172_wallpaper_prism",
+      "value": "Prism Shards"
+    }
+  ]
+}

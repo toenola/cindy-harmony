@@ -32,15 +32,15 @@ test('devices split by presence and the most recently seen offline device comes 
 test('a connection shows only the route and latency that were actually read', () => {
   const link = (value, encrypted, snapshot) => {
     const result = devices.deviceLink(row(value), true, encrypted, snapshot)
-    return [result.route, result.encrypted, result.latency, result.bars, devices.deviceTone(row(value), result)]
+    return [result.route, result.encrypted, result.latency, result.bars]
   }
-  assert.deepEqual(link({}, true, { path: 'direct', rttMs: 12.4 }), ['direct', true, '12 ms', 4, 'direct'])
-  assert.deepEqual(link({ busy: true }, true, { path: 'direct', rttMs: 12.4 }), ['direct', true, '12 ms', 4, 'attention'])
-  assert.deepEqual(link({}, true, { path: 'relay', rttMs: 150 }), ['relay', true, '150 ms', 2, 'attention'])
-  assert.deepEqual(link({}, true, { path: 'relay', rttMs: null }), ['relay', true, '', 0, 'attention'])
-  assert.deepEqual(link({}, true, null), ['pending', false, '', 0, 'neutral'])
-  assert.deepEqual(link({}, false, null), ['relay', false, '', 0, 'attention'])
-  assert.deepEqual(link({ online: false }, true, { path: 'direct', rttMs: 3 }), ['offline', false, '', 0, 'neutral'])
+  assert.deepEqual(link({}, true, { path: 'direct', rttMs: 12.4 }), ['direct', true, '12 ms', 4])
+  assert.deepEqual(link({ busy: true }, true, { path: 'direct', rttMs: 12.4 }), ['direct', true, '12 ms', 4])
+  assert.deepEqual(link({}, true, { path: 'relay', rttMs: 150 }), ['relay', true, '150 ms', 2])
+  assert.deepEqual(link({}, true, { path: 'relay', rttMs: null }), ['relay', true, '', 0])
+  assert.deepEqual(link({}, true, null), ['pending', false, '', 0])
+  assert.deepEqual(link({}, false, null), ['relay', false, '', 0])
+  assert.deepEqual(link({ online: false }, true, { path: 'direct', rttMs: 3 }), ['offline', false, '', 0])
 })
 
 test('signal bars change at the thresholds used on iOS', () => {

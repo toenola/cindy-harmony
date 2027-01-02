@@ -93,12 +93,12 @@ test('speech draft waits for a voice, failed save restores confirmed selection a
  const confirmed={globalMode:'speech',models:[],voicePreview:true,speechModels:[{providerId:'p',providerName:'P',id:'m',name:'M',protocolLocked:false,voices:[]}],globalSpeechSelection:{mode:'speech',providerId:'p',modelId:'m',protocol:'openai',voice:'old'}}
  let ended=0,complete,reads=0
  const app={moduleScope:'user',voicePreview:{end(){ended++}}}
- const p=page('components/VoiceSettingsGroup',['savePatch','update','current','close','currentVoice','choose'],{voiceSettings,readStr,$r:x=>x,AppServices:{instance:app},readTaskDetail:async(d,channel,[request])=>{
+ const p=page('components/VoiceSettingsGroup',['savePatch','update','current','close','stopPreview','leaveEmptySubpage','currentVoice','choose'],{voiceSettings,readStr,$r:x=>x,AppServices:{instance:app},readTaskDetail:async(d,channel,[request])=>{
   reads++
   if(request.op==='get-voices')return new Promise(resolve=>complete=resolve)
   throw Error('save')
  }})
- Object.assign(p,{device:'d',owner:'user',confirmed,settings:voiceSettings(confirmed),generation:1,picker:0,previewTicket:0})
+ Object.assign(p,{page:'main',device:'d',owner:'user',confirmed,settings:voiceSettings(confirmed),generation:1,picker:0,previewTicket:0})
  p.savePatch({speechSelection:{...confirmed.globalSpeechSelection,voice:''}})
  assert.equal(p.incomplete,true)
  assert.equal(reads,0)
@@ -112,6 +112,66 @@ test('speech draft waits for a voice, failed save restores confirmed selection a
  await choosing
  assert.deepEqual(p.choices,[])
  assert.equal(ended,1)
+})
+test('voice settings lists go back to the voice page, and only the voice list closes in the background',()=>{
+ let ended=0
+ const app={moduleScope:'user',voicePreview:{end(){ended++}}}
+ const p=page('components/VoiceSettingsGroup',['closeSubpage','selectHost','close','stopPreview','leaveEmptySubpage','subpageFilled'],{$r:x=>x,AppServices:{instance:app}})
+ const reads=[]
+ Object.assign(p,{page:'main',device:'a',owner:'user',picker:0,previewTicket:0,generation:0,computers:[{deviceId:'a'},{deviceId:'b'}],update:request=>reads.push(request.op)})
+ assert.equal(p.closeSubpage(),false)
+ for(const name of ['hosts','models','protocols']){
+  p.page=name
+  p.close()
+  assert.equal(p.page,name)
+  assert.equal(p.closeSubpage(),true)
+  assert.equal(p.page,'main')
+ }
+ p.page='voices'
+ p.close()
+ assert.equal(p.page,'main')
+ p.page='voices'
+ ended=0
+ assert.equal(p.closeSubpage(),true)
+ assert.deepEqual([p.page,ended],['main',1])
+ p.page='models'
+ p.selectHost('b')
+ assert.deepEqual([p.page,p.device,reads],['main','b',['get-settings']])
+ p.page='hosts'
+ p.selectHost('a')
+ assert.deepEqual([p.page,p.device],['hosts','a'])
+ p.computers=[]
+ p.selectHost('')
+ assert.equal(p.page,'main')
+})
+test('picking in a voice list stays there, moves the check after saving and reports a failed save in place',async()=>{
+ const raw=voice=>({globalMode:'speech',models:[],voicePreview:true,speechModels:['m','n'].map(id=>({providerId:'p',providerName:'P',id,name:id,protocol:'openai',protocolLocked:false,defaultVoice:'old',voices:[{id:'old',name:'old'}]})),
+  globalSpeechSelection:{mode:'speech',providerId:'p',modelId:'m',protocol:'openai',voice:'old',...voice}})
+ let ended=0,reply
+ const toasts=[]
+ const p=page('components/VoiceSettingsGroup',['savePatch','update','current','stopPreview','leaveEmptySubpage','subpageFilled','closeSubpage','close','currentVoice','withVoice','pick','shownVoices'],
+  {voiceSettings,readStr,$r:x=>x,uiToast:(_,text)=>toasts.push(text),AppServices:{instance:{moduleScope:'user',voicePreview:{end(){ended++}}}},readTaskDetail:()=>new Promise((resolve,reject)=>reply={resolve,reject})})
+ const settings=voiceSettings(raw())
+ Object.assign(p,{getUIContext:()=>({}),device:'d',owner:'user',confirmed:raw(),settings,generation:1,picker:0,previewTicket:0,page:'models',choices:[{id:'old',title:'Old'}]})
+ const selected=()=>p.settings.models.filter(model=>model.selected).map(model=>model.name)
+ p.savePatch(p.settings.models.find(model=>model.name==='n').patch)
+ assert.deepEqual([p.page,p.saving],['models',true])
+ reply.resolve(raw({modelId:'n'}))
+ await new Promise(setImmediate)
+ assert.deepEqual([p.page,p.saving,selected()],['models',false,['n']])
+ p.page='voices'
+ p.pick('mine')
+ assert.deepEqual([p.page,ended],['voices',1])
+ reply.resolve(raw({modelId:'n',voice:'mine'}))
+ await new Promise(setImmediate)
+ assert.deepEqual([p.page,p.currentVoice(),p.shownVoices().map(choice=>choice.id)],['voices','mine',['mine','old']])
+ p.pick('old')
+ reply.reject(Error('offline'))
+ await new Promise(setImmediate)
+ assert.deepEqual([p.page,p.saving,p.currentVoice(),p.failure,toasts],['voices',false,'mine','app.string.v171_voice_saveFailed',['app.string.v171_voice_saveFailed']])
+ ended=0
+ assert.equal(p.closeSubpage(),true)
+ assert.deepEqual([p.page,ended],['main',1])
 })
 test('authorization retry reopens the same settings only for the original account',async()=>{
  const app={moduleScope:'new',catalogOwnerScope:'account'}
@@ -173,10 +233,10 @@ test('authorization has an independent suspend grant bounded by system time and 
  assert.equal(released,0)
  }
 })
-test('sheet voice input uses the shared local surface and card messages have inset',()=>{
- assert.match(read('components/VoiceSettingsGroup'),/TextInput\([\s\S]*?attributeModifier\(new LocalControl/)
- assert.match(read('components/VoiceSettingsGroup'),/v171_voice_defaultNone[^\n]*\.padding/)
- assert.match(read('components/plugin-market/PluginDetailView'),/v171_reconnect_'[^\n]*\n?\s*}?.*\.padding/)
+test('voice ids are typed in a settings card and card messages have inset',()=>{
+ assert.match(read('components/VoiceSettingsGroup'),/SettingsCustomRow\(\) \{\s*TextInput\(/)
+ assert.match(read('components/VoiceSettingsGroup'),/SettingsTextRow\(\{[^\n]*v171_voice_defaultNone/)
+ assert.match(read('components/plugin-market/PluginDetailView'),/SettingsCustomRow\(\) \{\s*Column\([^\n]*\) \{\s*this\.note\(this\.copy\('v171_reconnect_'/)
 })
 for(const transition of ['relay','restore'])test('same account reloads default permission on '+transition,async()=>{
  const {startingPermission}=build(read('core/settings/NewTaskPermission'),'startingPermission')

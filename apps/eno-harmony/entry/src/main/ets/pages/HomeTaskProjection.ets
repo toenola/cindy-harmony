@@ -1,7 +1,8 @@
 import { HomeGroupRow } from '../core/chat/HomeGroupRows';
 import { RemoteSession, readNum, sessionProjectDirectory } from '../core/tasks/TaskModels';
 import { TeammateRosterEntry } from '../core/tasks/TeammateRoster';
-import { TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, taskVisibleInTaskList } from './TaskListPresentation';
+import { sortPartnerWorkspaceTasks, TaskListEntry, taskActivityAt, taskIsAutomation, taskProjectKey, TaskRightStatusKind,
+  taskVisibleInTaskList } from './TaskListPresentation';
 
 import { AutoRunTask, InboxAutomationFacts, autoRunHoldUntil } from '../core/scheduler/automationPortable';
 import { getSessionInboxActivityAt, InboxActivityTimes, InboxOwner, InboxTaskSignals, InboxTaskState, isTeammateOwnInboxTask,
@@ -202,6 +203,48 @@ export function inboxSections(entries: TaskListEntry[], now: number, signals: (e
       (times.get(b.key) ?? 0) - (times.get(a.key) ?? 0) || a.session.id.localeCompare(b.session.id));
   }
   return sections;
+}
+
+export function partnerHomeTasks(entries: TaskListEntry[], signals: (entry: TaskListEntry) => InboxSignals, now: number): TaskListEntry[] {
+  const statuses = new Map<string, TaskRightStatusKind>();
+  for (const entry of entries) {
+    const session = entry.session;
+    if (session.status !== 'active') continue;
+    const facts = signals(entry);
+    const group = inboxGroup(session, facts, now);
+    const pinnedChannel = !group && session.source === 'bot' && session.companionRole === 'channel' && !!session.pinnedAt;
+    if (group === 'working') statuses.set(entry.key, 'running');
+    else if (group === 'pending' || pinnedChannel) statuses.set(entry.key, facts.status as TaskRightStatusKind);
+  }
+  return sortPartnerWorkspaceTasks(entries.filter((entry: TaskListEntry): boolean => statuses.has(entry.key)),
+    (entry: TaskListEntry): TaskRightStatusKind => statuses.get(entry.key) as TaskRightStatusKind);
+}
+
+export const PARTNER_TASK_PREVIEW = 3;
+
+export class PartnerHomeRow {
+  kind: string;
+  owner: string;
+  entry: TaskListEntry;
+  constructor(kind: string, owner: string, entry: TaskListEntry = new TaskListEntry()) {
+    this.kind = kind; this.owner = owner; this.entry = entry;
+  }
+}
+
+export function partnerHomeRows(owners: string[], tasks: Map<string, TaskListEntry[]>, collapsed: string[],
+  full: string[], topicOwners: string[]): PartnerHomeRow[] {
+  const rows: PartnerHomeRow[] = [];
+  for (const owner of owners) {
+    rows.push(new PartnerHomeRow('partner', owner));
+    if (collapsed.includes(owner)) continue;
+    const entries = tasks.get(owner) ?? [];
+    for (const entry of full.includes(owner) ? entries : entries.slice(0, PARTNER_TASK_PREVIEW)) {
+      rows.push(new PartnerHomeRow('task', owner, entry));
+    }
+    if (entries.length > PARTNER_TASK_PREVIEW) rows.push(new PartnerHomeRow('more', owner));
+    if (topicOwners.includes(owner)) rows.push(new PartnerHomeRow('topics', owner));
+  }
+  return rows;
 }
 
 export class InboxRow {

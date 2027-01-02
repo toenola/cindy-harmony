@@ -1,12 +1,7 @@
 import { HomeOpening } from '../../pages/HomeOpening';
 import { HOME_OPEN_CONTENT_OPACITY } from '../common/UiSurfaceTokens';
 import { READING_SIZE_KEY, DEFAULT_READING_SIZE, readingFont } from '../../core/settings/ReadingAppearance';
-import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
-import { conversationPins, PIN_REVISION } from '../../core/chat/ConversationPins';
-import { uiToast } from '../common/UiOverlay';
-import { HomeGroupRow } from '../../core/chat/HomeGroupRows';
-import { BotGroupDuoAvatar } from './BotGroupDuoAvatar';
-import { HomeGroupBadge, CompanionUnreadBadge } from './HomeGroupBadge';
+import { CompanionUnreadBadge } from './HomeGroupBadge';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
@@ -46,20 +41,12 @@ interface CompanionCellBinding {
   row: TeammateRosterEntry;
 }
 
-interface CompanionGroupBinding { row: HomeGroupRow }
-
 @Component
 export struct CompanionStrip {
   @Require opening: HomeOpening;
   @Prop openingKey: string = '';
   @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
-  @StorageProp(PIN_REVISION) private groupPinRevision: number = 0;
   @Prop keys: string[] = [];
-  @Prop selectedGroupKey: string = '';
-  @Prop groupOnlineDevices: string[] = [];
-  @Prop groups: Map<string, HomeGroupRow> = new Map();
-  @Prop identities: TeammateRosterEntry[] = [];
-  openGroup: (group: HomeGroupRow) => void = (_group: HomeGroupRow): void => {};
   @Prop byKey: Map<string, TeammateRosterEntry> = new Map();
   private buildEvaluations: number = 0;
   private buildInputMs: number = 0;
@@ -143,43 +130,11 @@ export struct CompanionStrip {
     .onClick(() => this.opening.open(this.getUIContext(), key, (): void => this.open($$.row)))
   }
 
-  @Builder
-  groupPinMenu(group: HomeGroupRow) {
-    Menu() {
-      MenuItem({ content: this.groupPinRevision >= 0 && conversationPins.time(group.id, group.deviceId)
-        ? $r('app.string.link162_unpin') : $r('app.string.link162_pin') }).onClick(() => {
-        void conversationPins.toggle(group.id, group.deviceId).catch((): void => {
-          uiToast(this.getUIContext(), $r('app.string.link162_pinFailed'));
-        });
-      })
-    }
-  }
-
-  @Builder
-  groupCell($$: CompanionGroupBinding) {
-    Column({ space: 5 }) {
-      Stack({ alignContent: Alignment.BottomEnd }) {
-        BotGroupDuoAvatar({ group: $$.row, diameter: COMPANION_AVATAR_SIZE, identities: this.identities,
-          online: !$$.row.deviceId || this.groupOnlineDevices.includes($$.row.deviceId) })
-        HomeGroupBadge({ frosted: true, group: $$.row })
-      }.width(COMPANION_AVATAR_SIZE).height(COMPANION_AVATAR_SIZE)
-      this.nameLabel($$.row.title, this.groupPinRevision >= 0 && conversationPins.time($$.row.id, $$.row.deviceId) > 0, 1)
-    }.width(this.tileWidthVp()).flexShrink(0).padding({ top: 4, bottom: 4 })
-      .borderRadius(UI_RADIUS_CONTROL).clickEffect(UI_LIST_CLICK_EFFECT).focusable(true)
-      .backgroundColor(surfaceSelectionFill(this.selectedGroupKey === $$.row.key()))
-      .accessibilitySelected(this.selectedGroupKey === $$.row.key())
-      .bindContextMenu(this.groupPinMenu($$.row), ResponseType.LongPress)
-      .opacity(this.openingKey === $$.row.key() ? HOME_OPEN_CONTENT_OPACITY : 1)
-    .onTouch((event: TouchEvent) => this.opening.touch($$.row.key(), event.type))
-    .onClick(() => this.opening.open(this.getUIContext(), $$.row.key(), (): void => this.openGroup($$.row)))
-  }
-
   build() {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(this.renderKeys(), (key: string) => {
           if (this.byKey.has(key)) this.cell({ row: this.byKey.get(key) as TeammateRosterEntry }, key)
-          else if (this.groups.has(key)) this.groupCell({ row: this.groups.get(key) as HomeGroupRow })
         }, (key: string): string => key)
       }.justifyContent(FlexAlign.Start).alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
     }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)

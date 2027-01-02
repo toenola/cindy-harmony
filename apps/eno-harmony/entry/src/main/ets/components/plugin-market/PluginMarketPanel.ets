@@ -15,18 +15,20 @@ import { countedLabel, marketCategory, marketFilter, marketFilterLabel, MarketIt
 import { PluginHostView, PluginWorkspace } from '../../core/management/PluginWorkspace';
 import { MarketCounts, MarketItem, MarketPage, pluginMarketCategories, PluginDetail, pluginMarketFilterCount,
   pluginMarketIconUri, pluginMarketOrigin, PluginRow } from '../../core/management/portable';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { UI_FONT_ACTION_SMALL, UI_FONT_BODY, UI_FONT_SECONDARY, UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE,
-  UI_SPACE_PAGE, UI_SPACE_SECTION, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
+  UI_SPACE_PAGE, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { PluginSettingsSheet } from '../PluginSettingsSheet';
-import { SettingsHeader } from '../common/SettingsHeader';
 import { UiActionButton, UiIconButton } from '../common/UiActions';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
-import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
+import { FLOATING_GLASS_LEVEL, SETTINGS_ROW_INSET } from '../common/UiSurfaceTokens';
+import { SettingsScaffold } from '../settings/SettingsScaffold';
 import { PluginCard, PluginCardFace } from './PluginCard';
 import { PluginDetailView } from './PluginDetailView';
 import { PluginInstalledCards } from './PluginInstalledCards';
 import { PluginOperationCards } from './PluginOperationCards';
 import { PluginComputerToolbar } from './PluginComputerToolbar';
+import { PluginSelect } from './PluginSelect';
 
 const SEARCH_DEBOUNCE_MS = 300;
 const CLASSICAL_SUFFIX = '-x-lzh';
@@ -38,6 +40,7 @@ export struct PluginMarketPanel {
   initialDeviceId: string = '';
   onClose: () => void = () => {};
   registerBack: (handler: () => boolean) => void = () => {};
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp('cindySystemFontSizeScale') fontScale: number = 1;
   @State private hosts: PluginHostView[] = [];
   @State private host: string = '';
@@ -455,7 +458,7 @@ export struct PluginMarketPanel {
 
   @Builder
   private quiet(content: () => ResourceStr) {
-    Text(content()).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary')).width('100%')
+    Text(content()).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary')).width('100%')
       .textAlign(TextAlign.Center).padding({ top: UI_SPACE_PAGE, bottom: UI_SPACE_PAGE })
   }
 
@@ -492,10 +495,9 @@ export struct PluginMarketPanel {
   @Builder
   private categoryPill(category: string) {
     Button() {
-      Text(this.copy('v167_plug_cat_' + category)).fontSize(UI_FONT_ACTION_SMALL).maxLines(1)
-        .fontColor(this.shownCategory() === category ? $r('app.color.accent') : $r('app.color.text_secondary'))
-        .backgroundColor(this.shownCategory() === category ? surfaceSelectionFill(true) : $r('app.color.bg_card'))
-        .borderWidth(1).borderColor(this.shownCategory() === category ? $r('app.color.accent') : $r('app.color.border'))
+      Text(this.copy('v167_plug_cat_' + category)).fontSize(readingFont(UI_FONT_ACTION_SMALL, this.readingSize)).maxLines(1)
+        .fontColor(this.shownCategory() === category ? $r('app.color.text_primary') : $r('app.color.text_secondary'))
+        .backgroundColor(this.shownCategory() === category ? $r('app.color.bg_chip') : Color.Transparent)
         .borderRadius(UI_RADIUS_PILL)
         .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     }
@@ -510,21 +512,20 @@ export struct PluginMarketPanel {
     Row({ space: UI_SPACE_INLINE }) {
       Search({ value: this.query, placeholder: $r('app.string.acct_plugins_search') })
         .layoutWeight(1).height(UI_TOUCH_TARGET_MIN).maxLength(100)
-        .textFont({ size: UI_FONT_BODY }).fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_placeholder'))
-        .backgroundColor($r('app.color.bg_card')).border({ width: 1, color: $r('app.color.border'), radius: UI_RADIUS_PILL })
+        .textFont({ size: readingFont(UI_FONT_BODY, this.readingSize) }).fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_placeholder'))
+        .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_PILL)
         .onChange((value: string) => this.queueSearch(value))
         .onSubmit(() => { void this.search(false); })
-      Select(PLUGIN_SCOPES.map((scope: string): SelectOption =>
-        ({ value: marketFilterLabel(this.copy('v160_plugin_' + scope), this.counts, scope) })))
-        .selected(PLUGIN_SCOPES.indexOf(this.activeFilter()))
-        .value(this.copy('v160_plugin_' + this.activeFilter()))
-        .enabled(!this.query.trim())
-        .accessibilityText(this.copy('v167_plug_filter') + ' · ' + this.copy('v160_plugin_' + this.activeFilter()))
-        .onSelect((index: number) => {
+      PluginSelect({ options: PLUGIN_SCOPES.map((scope: string): string =>
+        marketFilterLabel(this.copy('v160_plugin_' + scope), this.counts, scope)),
+        selectedIndex: PLUGIN_SCOPES.indexOf(this.activeFilter()), face: this.copy('v160_plugin_' + this.activeFilter()),
+        spoken: this.copy('v167_plug_filter') + ' · ' + this.copy('v160_plugin_' + this.activeFilter()),
+        selectEnabled: !this.query.trim(),
+        onPick: (index: number): void => {
           if (index === this.filterIndex) return;
           this.filterIndex = index;
           void this.search(false);
-        })
+        } })
     }.width('100%')
     if (marketShowsCategories(this.activeFilter())) {
       Scroll() {
@@ -548,7 +549,8 @@ export struct PluginMarketPanel {
             roomy: pluginGrid(this.paneExtent, this.fontScale, UI_SPACE_GROUP, UI_SPACE_PAGE).roomy,
             onOpen: () => { void this.openItem(item); } })
         }
-      }, (item: MarketItem, index: number): string => JSON.stringify([this.marketDevice, item.pluginId, item.releaseId, item.installState, index]))
+      }, (item: MarketItem, index: number): string => JSON.stringify([this.marketDevice, item.pluginId, item.releaseId, item.installState, index,
+        pluginMarketIconUri(item) !== undefined]))
     }.width('100%')
     if (this.searching && !this.loaded) { this.progress() }
     else if (!this.searching && this.cursor) {
@@ -622,57 +624,64 @@ export struct PluginMarketPanel {
   @Builder
   private errorText() {
     if (this.error) {
-      Text(this.error).fontSize(UI_FONT_SECONDARY)
+      Text(this.error).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize))
         .fontColor(this.market && (this.loaded || this.detail) ? $r('app.color.text_secondary') : $r('app.color.danger'))
-        .width('100%')
+        .width('100%').padding({ left: SETTINGS_ROW_INSET, right: SETTINGS_ROW_INSET })
+    }
+  }
+
+  @Builder
+  private refreshAction() {
+    UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: this.copy('acct_devices_management_liveStatus_refreshShort'),
+      floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, loading: this.working(), onAction: () => this.refresh() })
+  }
+
+  @Builder
+  private shareAction() {
+    if (this.detail && (this.detail.item.scope === 'organization' || this.detail.item.scope === 'public')) {
+      UiIconButton({ glyph: $r('sys.symbol.share'), label: this.copy('v12_share'), floating: true, glassUnderlay: FLOATING_GLASS_LEVEL,
+        onAction: (): void => { this.shareOpen = true; } })
+        .bindContentCover($$this.shareOpen, this.shareSheet(), uiWindowPaneSheetOptions((): void => { this.shareOpen = false; }))
+    }
+  }
+
+  @Builder
+  private listPage() {
+    if (this.hosts.length) {
+      PluginComputerToolbar({ hosts: this.hosts, host: this.host, marketDevice: this.marketDevice, market: this.market,
+        paneExtent: this.paneExtent, fontScale: this.fontScale,
+        labels: [countedLabel(this.copy('acct_plugins_installed'), this.installedCount()),
+          countedLabel(this.copy('v167_plug_market'), pluginMarketFilterCount(this.counts, 'all'))],
+        onComputer: (index: number): void => this.chooseComputer(index),
+        onMarketComputer: (index: number): void => this.chooseMarketComputer(index),
+        onTab: (index: number): void => this.chooseTab(index) })
+    }
+    this.errorText()
+    this.content()
+  }
+
+  @Builder
+  private detailPage() {
+    this.errorText()
+    if (this.target) {
+      PluginDetailView({ reconnect: this.reconnect,
+        onConnect: (): void => { if (this.detail?.settingsId) void this.run(this.marketDevice, 'settings', this.detail.settingsId); },
+        item: this.detail?.item ?? this.target, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',
+        loading: this.detailLoading, loadFailed: this.detailFailed, installReady: this.installReady(),
+        onInstall: () => { void this.run(this.marketDevice, 'install', this.detailKey); },
+        onRetry: () => { if (this.target) void this.openItem(this.target); } })
     }
   }
 
   build() {
-    Column() {
-      SettingsHeader({ heading: this.target ? $r('app.string.v167_plug_market') : $r('app.string.acct_plugins'),
-        backHidden: this.backHidden && !this.target, goBack: () => { if (!this.goBack()) this.onClose(); } }) {
-        if (!this.target) {
-          UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: this.copy('acct_devices_management_liveStatus_refreshShort'),
-            loading: this.working(), onAction: () => this.refresh() })
-        } else if (this.detail && (this.detail.item.scope === 'organization' || this.detail.item.scope === 'public')) {
-          UiIconButton({ glyph: $r('sys.symbol.share'), label: this.copy('v12_share'), onAction: (): void => { this.shareOpen = true; } })
-            .bindContentCover($$this.shareOpen, this.shareSheet(), uiWindowPaneSheetOptions((): void => { this.shareOpen = false; }))
-        }
-      }
-      Stack({ alignContent: Alignment.Top }) {
-        Scroll() {
-          Column({ space: UI_SPACE_GROUP }) {
-            if (this.hosts.length) {
-              PluginComputerToolbar({ hosts: this.hosts, host: this.host, marketDevice: this.marketDevice, market: this.market,
-                paneExtent: this.paneExtent, fontScale: this.fontScale,
-                labels: [countedLabel(this.copy('acct_plugins_installed'), this.installedCount()),
-                  countedLabel(this.copy('v167_plug_market'), pluginMarketFilterCount(this.counts, 'all'))],
-                onComputer: (index: number): void => this.chooseComputer(index),
-                onMarketComputer: (index: number): void => this.chooseMarketComputer(index),
-                onTab: (index: number): void => this.chooseTab(index) })
-            }
-            this.errorText()
-            this.content()
-          }.width('100%').alignItems(HorizontalAlign.Start)
-          .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_SECTION })
-        }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Auto)
+    Stack() {
+      SettingsScaffold({ heading: $r('app.string.acct_plugins'), backHidden: this.backHidden, goBack: (): void => this.onClose(),
+        trailing: (): void => this.refreshAction(), content: (): void => this.listPage() })
         .visibility(this.target ? Visibility.Hidden : Visibility.Visible)
-        if (this.target) {
-          Scroll() {
-            Column({ space: UI_SPACE_GROUP }) {
-              this.errorText()
-              PluginDetailView({ reconnect: this.reconnect,
-                onConnect: (): void => { if (this.detail?.settingsId) void this.run(this.marketDevice, 'settings', this.detail.settingsId); },
-                item: this.detail?.item ?? this.target!, detail: this.detail, hostName: this.marketHost()?.device.name ?? '',
-                loading: this.detailLoading, loadFailed: this.detailFailed, installReady: this.installReady(),
-                onInstall: () => { void this.run(this.marketDevice, 'install', this.detailKey); },
-                onRetry: () => { if (this.target) void this.openItem(this.target); } })
-            }.width('100%')
-            .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_SECTION })
-          }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Auto)
-        }
-      }.width('100%').layoutWeight(1)
+      if (this.target) {
+        SettingsScaffold({ heading: $r('app.string.v167_plug_market'), goBack: (): void => this.closeDetail(),
+          trailing: (): void => this.shareAction(), content: (): void => this.detailPage() })
+      }
     }.width('100%').height('100%')
     .onAreaChange((_old: Area, area: Area) => { this.paneExtent = Number(area.width); })
     .bindContentCover($$this.settingsOpen, this.settingsBodyOverlay(), uiWindowPaneSheetOptions((): void => { this.settingsOpen = false; }))

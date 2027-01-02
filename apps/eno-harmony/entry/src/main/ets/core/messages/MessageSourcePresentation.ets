@@ -105,7 +105,7 @@ export function taskCreationSource(session: RemoteSession | undefined, deviceId:
   sharedGuest: boolean): TaskSourceTarget | undefined {
   const source = session?.createdBySession;
   if (sharedGuest || session?.orcaRemoteLead || source === undefined) return undefined;
-  const target = sourceTarget(source.sessionId.trim(), source.messageClientId, deviceId);
+  const target = sourceTarget(source.sessionId.trim(), '', deviceId);
   if (target !== undefined) target.title = sanitizeSourceName(source.title);
   return target;
 }

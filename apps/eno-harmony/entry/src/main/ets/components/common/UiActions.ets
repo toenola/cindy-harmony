@@ -1,5 +1,5 @@
 import { UI_COLOR_MODE_STORAGE_KEY, UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_CAPTION, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
-  UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
+  UI_RADIUS_PILL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN } from '../UiKit';
 import { glassTint, GlassMaterial, LocalControl, surfaceSelectionFill } from './UiSurfaceModifiers';
 import { FLOATING_GLASS_LEVEL, GlassLevel, SHEET_DISABLED_OPACITY, SHEET_PRIMARY_ACTION_HEIGHT, SURFACE_DISABLED_CONTENT_OPACITY } from './UiSurfaceTokens';
 import { uiAccessibleString } from './UiAccessibility';
@@ -11,16 +11,63 @@ export enum UiActionKind {
 }
 
 @Component
+struct UnavailablePrimaryFace {
+  @Require @Prop label: ResourceStr = '';
+  @Prop trailingGlyph: Resource | undefined = undefined;
+  @Prop fullWidth: boolean = false;
+  @Prop faceHeight: number = UI_TOUCH_TARGET_MIN;
+
+  build() {
+    Row({ space: UI_SPACE_INLINE }) {
+      Text(this.label)
+        .fontSize(UI_FONT_ACTION)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_tertiary'))
+        .maxLines(1)
+        .minFontSize(UI_FONT_CAPTION)
+        .maxFontSize(UI_FONT_ACTION)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+      if (this.trailingGlyph !== undefined) {
+        SymbolGlyph(this.trailingGlyph)
+          .fontSize(UI_ICON_SIZE_COMPACT)
+          .fontColor([$r('app.color.text_tertiary')])
+          .accessibilityLevel('no')
+      }
+    }
+    .justifyContent(FlexAlign.Center)
+    .constraintSize({ minWidth: this.fullWidth ? '100%' : 0, minHeight: this.faceHeight })
+    .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+    .backgroundColor($r('app.color.bg_chip'))
+    .borderRadius(UI_RADIUS_PILL)
+    .enabled(false)
+    .accessibilityGroup(true)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText(uiAccessibleString(this.getUIContext(), this.label))
+  }
+}
+
+@Extend(Button)
+function actionFace(fullWidth: boolean, actionEnabled: boolean) {
+  .fontSize(UI_FONT_ACTION)
+  .fontWeight(FontWeight.Medium)
+  .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  .constraintSize({ minWidth: fullWidth ? '100%' : 0, minHeight: UI_TOUCH_TARGET_MIN })
+  .enabled(actionEnabled)
+}
+
+@Component
 export struct UiActionButton {
   @Require @Prop label: ResourceStr = '';
   @Prop kind: UiActionKind = UiActionKind.Secondary;
   @Prop actionEnabled: boolean = true;
   @Prop compact: boolean = false;
+  @Prop fullWidth: boolean = false;
   onAction: () => void = () => {};
 
   private compactTint(): Resource {
     if (this.kind === UiActionKind.Danger) return $r('app.color.danger');
-    if (this.kind === UiActionKind.Primary) return $r('app.color.accent');
+    if (this.kind === UiActionKind.Primary && this.actionEnabled) return $r('app.color.accent');
     return $r('app.color.text_secondary');
   }
 
@@ -35,15 +82,19 @@ export struct UiActionButton {
         .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
         .enabled(this.actionEnabled)
         .onClick(() => this.onAction())
+    } else if (this.kind === UiActionKind.Primary && !this.actionEnabled) {
+      UnavailablePrimaryFace({ label: this.label, fullWidth: this.fullWidth })
+    } else if (this.kind === UiActionKind.Secondary) {
+      Button(this.label)
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .fontColor($r('app.color.text_primary'))
+        .actionFace(this.fullWidth, this.actionEnabled)
+        .onClick(() => this.onAction())
     } else {
       Button(this.label)
-        .buttonStyle(this.kind === UiActionKind.Secondary ? ButtonStyleMode.NORMAL : ButtonStyleMode.EMPHASIZED)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .role(this.kind === UiActionKind.Danger ? ButtonRole.ERROR : ButtonRole.NORMAL)
-        .fontSize(UI_FONT_ACTION)
-        .fontWeight(FontWeight.Medium)
-        .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
-        .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-        .enabled(this.actionEnabled)
+        .actionFace(this.fullWidth, this.actionEnabled)
         .onClick(() => this.onAction())
     }
   }
@@ -57,7 +108,10 @@ export struct UiSheetPrimaryButton {
   onAction: () => void = () => {};
 
   build() {
-    if (this.trailingGlyph !== undefined) {
+    if (!this.actionEnabled) {
+      UnavailablePrimaryFace({ label: this.label, trailingGlyph: this.trailingGlyph, fullWidth: true,
+        faceHeight: SHEET_PRIMARY_ACTION_HEIGHT })
+    } else if (this.trailingGlyph !== undefined) {
       Button({ type: ButtonType.Capsule }) {
         Row({ space: UI_SPACE_INLINE }) {
           Text(this.label)
@@ -73,19 +127,15 @@ export struct UiSheetPrimaryButton {
       .width('100%')
       .height(SHEET_PRIMARY_ACTION_HEIGHT)
       .backgroundColor($r('app.color.chat_cta'))
-      .enabled(this.actionEnabled)
-      .opacity(this.actionEnabled ? 1 : SHEET_DISABLED_OPACITY)
       .onClick(() => this.onAction())
     } else {
       Button(this.label, { type: ButtonType.Capsule })
         .width('100%')
-        .height(50)
+        .height(SHEET_PRIMARY_ACTION_HEIGHT)
         .fontSize(UI_FONT_ACTION)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.chat_cta_text'))
         .backgroundColor($r('app.color.chat_cta'))
-        .enabled(this.actionEnabled)
-        .opacity(this.actionEnabled ? 1 : 0.45)
         .onClick(() => this.onAction())
     }
   }
@@ -105,17 +155,21 @@ export struct UiSheetBarButton {
   }
 
   build() {
-    Button(this.label, { type: ButtonType.Capsule })
-      .width('100%')
-      .height(SHEET_PRIMARY_ACTION_HEIGHT)
-      .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
-      .labelStyle({ maxLines: 1, minFontSize: UI_FONT_CAPTION, maxFontSize: UI_FONT_ACTION,
-        overflow: TextOverflow.Ellipsis, font: { size: UI_FONT_ACTION, weight: FontWeight.Medium } })
-      .fontColor(this.kind === UiActionKind.Secondary ? $r('app.color.text_primary') : $r('app.color.chat_cta_text'))
-      .backgroundColor(this.faceFill())
-      .enabled(this.actionEnabled)
-      .opacity(this.actionEnabled ? 1 : SHEET_DISABLED_OPACITY)
-      .onClick(() => this.onAction())
+    if (this.kind === UiActionKind.Primary && !this.actionEnabled) {
+      UnavailablePrimaryFace({ label: this.label, fullWidth: true, faceHeight: SHEET_PRIMARY_ACTION_HEIGHT })
+    } else {
+      Button(this.label, { type: ButtonType.Capsule })
+        .width('100%')
+        .height(SHEET_PRIMARY_ACTION_HEIGHT)
+        .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
+        .labelStyle({ maxLines: 1, minFontSize: UI_FONT_CAPTION, maxFontSize: UI_FONT_ACTION,
+          overflow: TextOverflow.Ellipsis, font: { size: UI_FONT_ACTION, weight: FontWeight.Medium } })
+        .fontColor(this.kind === UiActionKind.Secondary ? $r('app.color.text_primary') : $r('app.color.chat_cta_text'))
+        .backgroundColor(this.faceFill())
+        .enabled(this.actionEnabled)
+        .opacity(this.actionEnabled ? 1 : SHEET_DISABLED_OPACITY)
+        .onClick(() => this.onAction())
+    }
   }
 }
 

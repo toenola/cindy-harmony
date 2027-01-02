@@ -1,5 +1,7 @@
-import { UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_HINT, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_CONTENT,
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
+import { UI_FONT_ACTION, UI_FONT_ACTION_SMALL, UI_FONT_HINT, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT,
   UI_RADIUS_PILL, UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_TIGHT } from '../UiKit';
+import { UI_RADIUS_CARD } from '../common/UiSurfaceTokens';
 import { PluginIcon } from './PluginIcon';
 
 export class PluginCardFace {
@@ -17,6 +19,7 @@ export class PluginCardFace {
 
 @Component
 export struct PluginCard {
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @Prop face: PluginCardFace = new PluginCardFace();
   @Prop roomy: boolean = true;
   @Prop menuShown: boolean = false;
@@ -24,40 +27,40 @@ export struct PluginCard {
 
   @Builder
   private title() {
-    Text(this.face.name).fontSize(UI_FONT_ACTION).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+    Text(this.face.name).fontSize(readingFont(UI_FONT_ACTION, this.readingSize)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_ALL).flexShrink(1)
   }
 
   @Builder
   private marks() {
     if (this.face.official) {
-      Text(this.face.official).fontSize(UI_FONT_HINT).fontColor($r('app.color.accent')).maxLines(1).flexShrink(0)
+      Text(this.face.official).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.accent')).maxLines(1).flexShrink(0)
     }
     if (this.face.time) {
-      Text(this.face.time).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_tertiary')).maxLines(1).flexShrink(0)
+      Text(this.face.time).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_tertiary')).maxLines(1).flexShrink(0)
     }
   }
 
   @Builder
   private intro() {
-    Text(this.face.intro).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+    Text(this.face.intro).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).wordBreak(WordBreak.BREAK_ALL).width('100%')
   }
 
   @Builder
   private computer() {
-    Text(this.face.computer).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary'))
+    Text(this.face.computer).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).fontColor($r('app.color.text_secondary'))
       .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
   }
 
   @Builder
   private trailing() {
     if (this.face.action) {
-      Text(this.face.action).fontSize(UI_FONT_ACTION_SMALL).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
+      Text(this.face.action).fontSize(readingFont(UI_FONT_ACTION_SMALL, this.readingSize)).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
         .maxLines(1).backgroundColor($r('app.color.bg_chip')).borderRadius(UI_RADIUS_PILL).flexShrink(0)
         .padding({ left: UI_SPACE_GROUP, right: UI_SPACE_GROUP, top: UI_SPACE_TIGHT, bottom: UI_SPACE_TIGHT })
     } else if (this.face.status) {
-      Text(this.face.status).fontSize(UI_FONT_HINT).textAlign(TextAlign.End)
+      Text(this.face.status).fontSize(readingFont(UI_FONT_HINT, this.readingSize)).textAlign(TextAlign.End)
         .fontColor(this.face.attention ? $r('app.color.warn') : $r('app.color.text_tertiary'))
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: '40%' }).flexShrink(0)
     }
@@ -105,8 +108,7 @@ export struct PluginCard {
   build() {
     Button() { this.content() }
       .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL).width('100%').padding(0)
-      .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CONTENT)
-      .borderWidth(1).borderColor($r('app.color.border'))
+      .backgroundColor($r('app.color.bg_card')).borderRadius(UI_RADIUS_CARD)
       .accessibilityLevel('yes')
       .accessibilityText([this.face.name, this.face.official, this.face.time, this.face.intro, this.face.computer, this.face.action, this.face.status]
         .filter((part: string): boolean => !!part).join(' · '))

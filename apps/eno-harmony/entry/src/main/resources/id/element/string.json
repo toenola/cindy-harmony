@@ -157,11 +157,8 @@
     {"name": "g1_attachment_photos", "value": "Foto dan video"},
     {"name": "g1_attachment_file", "value": "Berkas"},
     {"name": "composer_add_selected_images", "value": "Tambahkan ke percakapan (%d)"},
-    {"name": "v165_group_no_messages", "value": "Belum ada pesan"},
-    {"name": "v165_group_preview_unavailable", "value": "Pratinjau tidak tersedia"},
     {"name": "v165_group_untitled_attachment", "value": "Lampiran"},
     {"name": "conversation_context_title", "value": "Konteks"},
-    {"name": "v165_partners_and_groups", "value": "Teman dan obrolan grup"},
     {"name": "v163_switch_panel", "value": "Ganti panel"},
     {"name": "v163_panel", "value": "Panel samping"},
     {"name": "v162_push_key", "value": "Kunci publik layanan push"},
@@ -392,6 +389,7 @@
       "name": "v160_home_partners",
       "value": "Rekan"
     },
+    {"name": "v172_group_chats", "value": "Obrolan grup"},
     {
       "name": "v160_home_agent",
       "value": "Mesin"
@@ -1047,10 +1045,6 @@
     {
       "name": "settings_audit_language",
       "value": "Bahasa"
-    },
-    {
-      "name": "settings_audit_simplified_chinese",
-      "value": "简体中文"
     },
     {
       "name": "settings_audit_device",
@@ -2069,10 +2063,6 @@
     {
       "name": "v139_home_shared",
       "value": "Bagikan tugas"
-    },
-    {
-      "name": "v140_companion_create_menu",
-      "value": "Baru"
     },
     {
       "name": "v140_companion_create",
@@ -7780,7 +7770,6 @@
     {"name": "g2_access_member_chat", "value": "Saat anggota lain bertanya, menjawab hanya dari pesan di grup, tidak membaca memori dan info pribadi pemiliknya, dan tidak memanggil alat."},
     {"name": "g2_access_member_tools", "value": "Saat anggota lain bertanya, bisa memakai alat yang sudah dimilikinya dan info pribadi pemiliknya; hasilnya terlihat oleh seluruh grup. Aturan persetujuan yang ada tetap berlaku."},
     {"name": "g2_topic", "value": "Topik"},
-    {"name": "g2_topic_unavailable", "value": "Topik ini tidak tersedia"},
     {"name": "g2_resource_loading", "value": "Memuat…"},
     {"name": "g2_resource_retry", "value": "Coba lagi"},
     {"name": "g2_resource_failed", "value": "Tidak bisa memuat konten"},

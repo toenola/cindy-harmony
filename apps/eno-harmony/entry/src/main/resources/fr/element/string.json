@@ -157,11 +157,8 @@
     {"name": "g1_attachment_photos", "value": "Photos et vidéos"},
     {"name": "g1_attachment_file", "value": "Fichier"},
     {"name": "composer_add_selected_images", "value": "Ajouter à la conversation (%d)"},
-    {"name": "v165_group_no_messages", "value": "Aucun message"},
-    {"name": "v165_group_preview_unavailable", "value": "Aperçu indisponible"},
     {"name": "v165_group_untitled_attachment", "value": "Pièce jointe"},
     {"name": "conversation_context_title", "value": "Contexte"},
-    {"name": "v165_partners_and_groups", "value": "Compagnons et discussions de groupe"},
     {"name": "v163_switch_panel", "value": "Changer de panneau"},
     {"name": "v163_panel", "value": "Panneau latéral"},
     {"name": "v162_push_key", "value": "Clé publique du service push"},
@@ -392,6 +389,7 @@
       "name": "v160_home_partners",
       "value": "Ami"
     },
+    {"name": "v172_group_chats", "value": "Discussions de groupe"},
     {
       "name": "v160_home_agent",
       "value": "Moteurs"
@@ -1047,10 +1045,6 @@
     {
       "name": "settings_audit_language",
       "value": "Langue"
-    },
-    {
-      "name": "settings_audit_simplified_chinese",
-      "value": "简体中文"
     },
     {
       "name": "settings_audit_device",
@@ -2069,10 +2063,6 @@
     {
       "name": "v139_home_shared",
       "value": "Partager la tâche"
-    },
-    {
-      "name": "v140_companion_create_menu",
-      "value": "Nouvelle"
     },
     {
       "name": "v140_companion_create",
@@ -7780,7 +7770,6 @@
     {"name": "g2_access_member_chat", "value": "Lorsque d’autres membres posent une question, répond uniquement à partir des messages du groupe. Aucun accès à la mémoire ni aux informations privées de son propriétaire, et aucun outil."},
     {"name": "g2_access_member_tools", "value": "Lorsque d’autres membres posent une question, peut utiliser ses outils existants et les informations privées de son propriétaire. Les résultats sont visibles par tous. Les règles d’approbation existantes continuent de s’appliquer."},
     {"name": "g2_topic", "value": "Fil"},
-    {"name": "g2_topic_unavailable", "value": "Ce fil est indisponible"},
     {"name": "g2_resource_loading", "value": "Chargement…"},
     {"name": "g2_resource_retry", "value": "Réessayer"},
     {"name": "g2_resource_failed", "value": "Impossible de charger ces éléments"},

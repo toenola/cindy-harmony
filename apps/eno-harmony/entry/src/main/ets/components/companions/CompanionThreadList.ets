@@ -1,150 +1,139 @@
-import { AppServices } from '../../core/AppServices';
-import { COMPANION_THREAD_LIST, COMPANION_THREAD_PREVIEW, CompanionThread, companionThreadRequest, companionThreads,
-  companionThreadSession, companionThreadsUnsupported, nextCompanionThreadLimit } from '../../core/tasks/CompanionThreads';
+import { COMPANION_THREAD_PREVIEW, CompanionThread, nextCompanionThreadLimit } from '../../core/tasks/CompanionThreads';
+import { CompanionTopicReader, CompanionTopicSession, CompanionTopicTarget } from '../../core/tasks/CompanionTopicReader';
 import { RemoteSession } from '../../core/tasks/TaskModels';
 import { taskRelativeTime } from '../../pages/TaskListPresentation';
-import { UI_FONT_SECONDARY, UI_SPACE_PAGE, UI_TOUCH_TARGET_MIN, uiAnimateState } from '../UiKit';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
+import { UI_FONT_LIST_TITLE, UI_FONT_SECONDARY, UI_ICON_SIZE_COMPACT, UI_RADIUS_CONTROL, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_TIGHT,
+  UI_TOUCH_TARGET_MIN, uiAnimateState } from '../UiKit';
+import { uiAccessibleString } from '../common/UiAccessibility';
 import { UiActionButton } from '../common/UiActions';
 import { UiListRow } from '../common/UiList';
-import { DRAWER_COMPANION_AVATAR } from '../common/UiSurfaceTokens';
-
-type ThreadReadState = 'loading' | 'loaded' | 'failed' | 'unsupported' | 'hidden';
-
-interface CompanionThreadNote {
-  label: ResourceStr;
-}
-
-@Component
-struct CompanionThreadRow {
-  @Require @Prop deviceId: string = '';
-  @Require @Prop thread: CompanionThread = new CompanionThread();
-  @Prop @Watch('reload') refreshKey: string = '';
-  @Prop now: number = 0;
-  @State private session?: RemoteSession = undefined;
-  @State private state: ThreadReadState = 'loading';
-  private revision: number = 0;
-  onOpen: (session: RemoteSession, thread: CompanionThread) => void = (): void => {};
-
-  aboutToAppear(): void { this.reload(); }
-
-  aboutToDisappear(): void { this.revision += 1; }
-
-  private reload(): void { void this.read(); }
-
-  private async read(): Promise<void> {
-    const revision = ++this.revision;
-    const current = (): boolean => revision === this.revision;
-    if (this.state === 'failed') this.state = 'loading';
-    try {
-      const result = await AppServices.instance.invokeOwnedModule(this.deviceId, 'local-db:sessions:get',
-        [this.thread.sessionId], undefined, current);
-      if (!current()) return;
-      if (result === undefined || result === null) {
-        this.state = 'failed';
-        return;
-      }
-      this.session = companionThreadSession(result, this.thread.sessionId);
-      this.state = this.session ? 'loaded' : 'hidden';
-    } catch (_) {
-      if (current()) this.state = 'failed';
-    }
-  }
-
-  private label(): ResourceStr {
-    if (this.state === 'loading' && !this.session) return $r('app.string.g2_resource_loading');
-    if (this.state === 'failed' || !this.session) return $r('app.string.g2_resource_retry');
-    if (this.thread.unreadCount) return this.session.title.trim() + ' · ' + this.thread.unreadCount;
-    return this.session.title.trim() || $r('app.string.g2_topic');
-  }
-
-  build() {
-    Column() {
-      if (this.state !== 'hidden') {
-        UiListRow({ label: this.label(), leadingGlyph: $r('sys.symbol.ellipsis_message'),
-          value: taskRelativeTime(this.thread.at > 0 ? new Date(this.thread.at).toISOString() : '', this.now),
-          status: $r('app.string.g2_topic'), rowEnabled: this.state !== 'loading' || this.session !== undefined,
-          onRowClick: (): void => {
-            if (this.state === 'failed' || !this.session) this.reload();
-            else this.onOpen(this.session, this.thread);
-          } })
-      }
-    }.width('100%')
-  }
-}
+import { DRAWER_COMPANION_TOPIC_INSET } from '../common/UiSurfaceTokens';
 
 @Component
 export struct CompanionThreadList {
+  @Require reader: CompanionTopicReader;
+  @Require @Prop topicKey: string = '';
   @Require @Prop deviceId: string = '';
   @Require @Prop botId: string = '';
   @Require @Prop rootSessionId: string = '';
-  @Prop @Watch('reload') refreshKey: string = '';
+  @Prop @Watch('request') active: boolean = false;
+  @Prop @Watch('request') refreshKey: string = '';
+  @Prop readRevision: number = 0;
+  @Prop hasTasks: boolean = false;
   @Prop now: number = 0;
-  @State private threads: CompanionThread[] = [];
-  @State private state: ThreadReadState = 'loading';
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @State private shown: number = COMPANION_THREAD_PREVIEW;
-  private revision: number = 0;
-  private unsubscribe?: () => void;
   onOpen: (session: RemoteSession, thread: CompanionThread) => void = (): void => {};
 
-  aboutToAppear(): void {
-    this.unsubscribe = AppServices.instance.onModulePush((_device: string, channel: string, payload: Object | undefined): void => {
-      if (channel === 'app-foreground' && payload === true) this.reload();
-    });
-    this.reload();
-  }
+  aboutToAppear(): void { this.request(); }
 
-  aboutToDisappear(): void {
-    this.unsubscribe?.();
-    this.unsubscribe = undefined;
-    this.revision += 1;
-  }
+  aboutToDisappear(): void { this.reader.drop(this.topicKey); }
 
-  private reload(): void { void this.read(); }
-
-  private async read(): Promise<void> {
-    const revision = ++this.revision;
-    const current = (): boolean => revision === this.revision;
-    if (this.state === 'failed') this.state = 'loading';
-    try {
-      const result = await AppServices.instance.invokeOwnedModule(this.deviceId, COMPANION_THREAD_LIST,
-        companionThreadRequest(this.botId, this.rootSessionId), undefined, current);
-      if (!current()) return;
-      this.threads = companionThreads(result, this.rootSessionId);
-      this.state = 'loaded';
-    } catch (error) {
-      if (current()) this.state = companionThreadsUnsupported(error as Error) ? 'unsupported' : 'failed';
+  private request(): void {
+    if (!this.active) {
+      this.reader.drop(this.topicKey);
+      return;
     }
+    const target = new CompanionTopicTarget();
+    target.key = this.topicKey;
+    target.deviceId = this.deviceId;
+    target.botId = this.botId;
+    target.rootSessionId = this.rootSessionId;
+    target.refreshKey = this.refreshKey;
+    target.limit = this.shown;
+    this.reader.want(target);
+  }
+
+  private rows(): CompanionThread[] {
+    return this.readRevision >= 0 ? this.reader.topics(this.topicKey)?.rows() ?? [] : [];
+  }
+
+  private readState(): string {
+    return this.readRevision >= 0 && !this.hasTasks ? this.reader.topics(this.topicKey)?.state ?? '' : '';
+  }
+
+  private item(thread: CompanionThread): CompanionTopicSession | undefined {
+    return this.reader.topics(this.topicKey)?.sessions.get(thread.sessionId);
+  }
+
+  private label(thread: CompanionThread): ResourceStr {
+    const item = this.item(thread);
+    if (!item?.session) return item?.failed ? $r('app.string.g2_resource_retry') : $r('app.string.g2_resource_loading');
+    const title = item.session.title.trim();
+    if (thread.unreadCount) return title + ' · ' + thread.unreadCount;
+    return title || $r('app.string.g2_topic');
+  }
+
+  private openThread(thread: CompanionThread): void {
+    const session = this.item(thread)?.session;
+    if (session) this.onOpen(session, thread);
+    else this.reader.retry(this.topicKey);
+  }
+
+  private rowKey(thread: CompanionThread): string {
+    const item = this.item(thread);
+    return JSON.stringify([thread.sessionId, thread.at, thread.unreadCount, item?.failed, item?.session?.title]);
+  }
+
+  private time(thread: CompanionThread): string {
+    return taskRelativeTime(thread.at > 0 ? new Date(thread.at).toISOString() : '', this.now);
+  }
+
+  private spoken(thread: CompanionThread): string {
+    const context = this.getUIContext();
+    return [this.label(thread), this.time(thread), $r('app.string.g2_topic')]
+      .map((part: ResourceStr): string => uiAccessibleString(context, part)).filter((part: string): boolean => part.length > 0).join(' · ');
   }
 
   @Builder
-  private note($$: CompanionThreadNote) {
-    Text($$.label).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
-      .width('100%').constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
-      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE })
+  private topicRow(thread: CompanionThread) {
+    Button() {
+      Row({ space: UI_SPACE_INLINE }) {
+        SymbolGlyph($r('sys.symbol.ellipsis_message')).fontSize(UI_ICON_SIZE_COMPACT)
+          .fontColor([$r('app.color.text_secondary')]).flexShrink(0)
+        Text(this.label(thread))
+          .fontSize(readingFont(UI_FONT_LIST_TITLE, this.readingSize)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        Text(this.time(thread))
+          .fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary')).maxLines(1)
+      }
+      .width('100%')
+      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_INLINE })
+      .accessibilityLevel('no-hide-descendants')
+    }
+    .type(ButtonType.Normal)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .borderRadius(UI_RADIUS_CONTROL)
+    .width('100%')
+    .padding(0)
+    .enabled(this.item(thread) !== undefined)
+    .accessibilityText(this.spoken(thread))
+    .onClick((): void => this.openThread(thread))
   }
 
   build() {
     Column() {
-      if (this.state === 'unsupported') {
-        this.note({ label: $r('app.string.g2_topic_unavailable') })
-      } else if (this.state === 'failed') {
-        UiListRow({ label: $r('app.string.g2_resource_failed'), value: $r('app.string.g2_resource_retry'),
-          onRowClick: (): void => this.reload() })
-      } else if (!this.threads.length) {
-        this.note({ label: this.state === 'loaded' ? $r('app.string.g2_resource_empty') : $r('app.string.g2_resource_loading') })
-      } else {
-        ForEach(this.threads.slice(0, this.shown), (thread: CompanionThread) => {
-          CompanionThreadRow({ deviceId: this.deviceId, thread: thread, refreshKey: this.refreshKey, now: this.now,
-            onOpen: (session: RemoteSession, item: CompanionThread): void => this.onOpen(session, item) })
-        }, (thread: CompanionThread): string => `${thread.sessionId}:${thread.at}:${thread.unreadCount}`)
-        if (this.threads.length > COMPANION_THREAD_PREVIEW) {
+      if (this.rows().length) {
+        ForEach(this.rows().slice(0, this.shown), (thread: CompanionThread) => {
+          this.topicRow(thread)
+        }, (thread: CompanionThread): string => this.rowKey(thread))
+        if (this.rows().length > COMPANION_THREAD_PREVIEW) {
           UiActionButton({ compact: true,
-            label: this.shown < this.threads.length ? $r('app.string.g2_show_more') : $r('app.string.g2_show_less'),
-            onAction: (): void => uiAnimateState(this.getUIContext(), (): void => {
-              this.shown = nextCompanionThreadLimit(this.shown, this.threads.length);
-            }) }).margin({ left: UI_SPACE_PAGE })
+            label: this.shown < this.rows().length ? $r('app.string.g2_show_more') : $r('app.string.g2_show_less'),
+            onAction: (): void => {
+              uiAnimateState(this.getUIContext(), (): void => {
+                this.shown = nextCompanionThreadLimit(this.shown, this.rows().length);
+              });
+              this.request();
+            } }).margin({ left: UI_SPACE_PAGE + UI_SPACE_INLINE })
         }
+      } else if (this.readState() === 'failed') {
+        UiListRow({ label: $r('app.string.g2_resource_failed'), value: $r('app.string.g2_resource_retry'),
+          onRowClick: (): void => this.reader.retry(this.topicKey) })
       }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: DRAWER_COMPANION_AVATAR })
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: DRAWER_COMPANION_TOPIC_INSET, right: UI_SPACE_TIGHT })
   }
 }

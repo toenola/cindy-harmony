@@ -288,7 +288,7 @@ entry/src/main/resources/
 | 项目与资源 | `core/projects/ProjectStore.ets`、`core/resources/ResourceStore.ets`；资源目录 `INTEGRATION.md` |
 | 文件夹、预览、同步 | `core/files/WorkdirFiles.ets`、`WorkdirPreview.ets`、`RemoteFileService.ets`；差异见决策记录 |
 | 用量、输入建议 | `core/usage/`、`core/messages/PromptRecommendation*.ets`；精确读取时机见 Mobile 对齐 |
-| 弹层、设置行 | `components/common/UiOverlay.ets`、`components/SettingsRows.ets` |
+| 弹层、设置页外壳与设置行 | `components/common/UiOverlay.ets`、`components/settings/SettingsScaffold.ets`、`components/settings/SettingsList.ets` |
 | 系统推送、用量卡片、外部分享 | `pushextensionability/`、`usageformextension/`、`entryability/EntryAbility.ets` 与 `module.json5` |
 | 历史摘要与详情、读取合并 | `HistoryViewAdapter.ets`、`SnapshotReadPool.ets`、`RemoteReadRetries.ets`（均在 `core/messages/`） |
 | 目录记忆、项目机器标注 | `core/tasks/NewSessionPreferenceStore.ets`、`ProjectMachineIdentity.ets` |

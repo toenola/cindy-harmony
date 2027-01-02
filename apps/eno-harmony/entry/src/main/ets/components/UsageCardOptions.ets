@@ -2,6 +2,7 @@ import { AppServices } from '../core/AppServices';
 import { CardAccount } from '../core/usage/UsageAccounts';
 import { UsageCardInstance } from '../core/usage-card/UsageCardStore';
 import { uiToast } from './common/UiOverlay';
+import { SettingsRow, SettingsSection } from './settings/SettingsList';
 
 @Component
 export struct UsageCardOptions {
@@ -37,28 +38,26 @@ export struct UsageCardOptions {
     this.load();
   }
 
+  @Builder
+  private modePicker(row: CardAccount) {
+    Select([{ value: $r('app.string.sys_default') }, { value: $r('app.string.sys_pin') }, { value: $r('app.string.sys_hide') }])
+      .selected(this.mode(row.id))
+      .onSelect((index: number) => {
+        if (index !== this.mode(row.id)) void this.choose(row.id, index);
+      })
+  }
+
   build() {
-    Column({ space: 8 }) {
-      Row() {
-        Text($r('app.string.sys_options')).layoutWeight(1).fontColor($r('app.color.text_primary'))
-        SymbolGlyph(this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down')).fontSize(16)
-      }.width('100%').constraintSize({ minHeight: 44 }).onClick(() => { this.expanded = !this.expanded; this.load(); })
+    SettingsSection() {
+      SettingsRow({ label: $r('app.string.sys_options'), chevron: true,
+        chevronGlyph: this.expanded ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'),
+        onRowClick: (): void => { this.expanded = !this.expanded; this.load(); } })
       if (this.expanded) {
-        Row() {
-          Text($r('app.string.sys_computer')).layoutWeight(1).fontColor($r('app.color.text_secondary'))
-          Text($r('app.string.v143_ui_usage_all_computers')).fontColor($r('app.color.text_primary'))
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-        }.width('100%').constraintSize({ minHeight: 40 })
+        SettingsRow({ label: $r('app.string.sys_computer'), value: $r('app.string.v143_ui_usage_all_computers') })
         ForEach(this.accounts, (row: CardAccount) => {
-          Row() {
-            Text(row.name).layoutWeight(1).fontColor($r('app.color.text_secondary'))
-            Select([{ value: $r('app.string.sys_default') }, { value: $r('app.string.sys_pin') }, { value: $r('app.string.sys_hide') }]).selected(this.mode(row.id))
-              .onSelect((index: number) => {
-                if (index !== this.mode(row.id)) void this.choose(row.id, index);
-              })
-          }.width('100%')
+          SettingsRow({ label: row.name, accessory: (): void => this.modePicker(row) })
         }, (row: CardAccount) => JSON.stringify([row.id, row.name, this.mode(row.id)]))
       }
-    }.width('100%')
+    }
   }
 }

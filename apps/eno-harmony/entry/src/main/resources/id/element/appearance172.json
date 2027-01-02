@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "v172_wallpaper_custom",
+      "value": "Wallpaper kustom"
+    },
+    {
+      "name": "v172_wallpaper_whisper",
+      "value": "Bisikan"
+    },
+    {
+      "name": "v172_wallpaper_night_glance",
+      "value": "Pandang Malam"
+    },
+    {
+      "name": "v172_wallpaper_scarlet_stroll",
+      "value": "Jalan Malam Merah"
+    },
+    {
+      "name": "v172_wallpaper_neon",
+      "value": "Siluet Neon"
+    },
+    {
+      "name": "v172_wallpaper_prism",
+      "value": "Cahaya Prisma"
+    }
+  ]
+}

@@ -36,9 +36,8 @@ test('home groups page through the owned host directory, preserve identity, and 
   const native=runtime.mergeHomeGroups(rows,cloud,'Ａｄａ')[0];
   assert.deepEqual([native.id,native.deviceId,native.unread,native.picture],['native','computer',1,'https://example.com/group.png']);
   assert.deepEqual(result.map(row=>[row.id,row.deviceId,row.unread,row.mentioned]),[['native','computer',1,false],['same','',3,true]]);
-  const order=result.map(row=>new runtime.HomeCompanionOrder(row.key(),row.deviceId?1:0,row.timestamp,true));
-  order.push(new runtime.HomeCompanionOrder('companion',0,40));
-  assert.deepEqual(runtime.orderHomeCompanions(order),['companion',native.key(),cloud[0].key()]);
+  const order=result.map(row=>new runtime.HomeCompanionOrder(row.key(),row.deviceId?1:0,row.timestamp));
+  assert.deepEqual(runtime.orderHomeCompanions(order),[native.key(),cloud[0].key()]);
   directory.reconcile([],'en');
   assert.equal(rows.length,2);
   directory.remove('computer');
@@ -191,9 +190,9 @@ test('known offline hides the cached group, reconnect reveals it before refresh,
   assert.equal(viewed.has('owner'),false);
 });
 
-test('drawer search keeps matching companions ahead of pinned or newer groups',()=>{
+test('drawer search matches partners and groups separately with pinned rows first',()=>{
   const page=readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets',import.meta.url),'utf8');
-  const keys=page.match(/  private companionGroupKeys\([\s\S]*?\n  }/)[0];
+  const keys=['partnerKeys','groupKeys','groupPinTime'].map(name=>page.match(new RegExp('  private '+name+'\\([\\s\\S]*?\\n  }'))[0]).join('\n');
   const view=Function('HomeCompanionOrder','orderHomeCompanions','conversationPins','homeSearchNeedle','matchesHomeGroup','AppConfig',
     stripTypeScriptTypes('class View {'+keys+'}')+';return new View()')(
     runtime.HomeCompanionOrder,runtime.orderHomeCompanions,{time:id=>id==='pinnedGroup'?200:id==='pinnedCompanion'?100:0},runtime.homeSearchNeedle,runtime.matchesHomeGroup,{locale:'en'});
@@ -203,11 +202,12 @@ test('drawer search keeps matching companions ahead of pinned or newer groups',(
   Object.assign(view,{pinRevision:1,teammateKey:row=>row.id,visibleGroupMap:new Map([[newer.key(),newer],[group.key(),group]]),
     visibleTeammates:[{id:'recent',name:'Build helper',timestamp:200},{id:'pinnedCompanion',name:'Build partner',timestamp:50},
       {id:'other',name:'Unrelated',preview:'Build',timestamp:900}]});
-  assert.deepEqual(view.companionGroupKeys('ＢＵＩＬＤ'),['pinnedCompanion','recent',group.key(),newer.key()]);
+  assert.deepEqual(view.partnerKeys('ＢＵＩＬＤ'),['pinnedCompanion','recent']);
+  assert.deepEqual(view.groupKeys('ＢＵＩＬＤ'),[group.key(),newer.key()]);
   group.subtitle='Release';
   group.members=[{name:'Ada'}];
-  assert.deepEqual(view.companionGroupKeys('release'),[group.key()]);
-  assert.deepEqual(view.companionGroupKeys('Ａｄａ'),[group.key()]);
+  assert.deepEqual(view.groupKeys('release'),[group.key()]);
+  assert.deepEqual(view.groupKeys('Ａｄａ'),[group.key()]);
 });
 
 test('group layouts fit inside the companion strip diameter',()=>{
@@ -223,81 +223,65 @@ test('group layouts fit inside the companion strip diameter',()=>{
   }
 });
 
-test('drawer groups and partners share a row with the host, preview and group attention in their proper slots', async () => {
+test('partner rows keep host, preview and live avatar state while group data keeps its summary', async () => {
   const page = readFileSync(new URL('../entry/src/main/ets/pages/TaskListPage.ets', import.meta.url), 'utf8');
-  const builders = ['drawerCompanionEntry', 'teammateIdentityRow', 'drawerGroupRow'].map(name =>
+  const builders = ['partnerEntry', 'teammateIdentityRow'].map(name =>
     page.match(new RegExp('  ' + name + '\\([\\s\\S]*?\\n  }'))[0]);
   const rows = [];
-  const deck = Function('DrawerCompanionRow', 'ResponseType', 'conversationPins', '$r', 'homeTeammateKey',
+  const deck = Function('DrawerCompanionRow', 'ResponseType', '$r', 'homeTeammateKey',
     stripTypeScriptTypes(`class Drawer {\n${builders.join('\n')}\n}`) + '\nreturn new Drawer()')(
-    props => { rows.push(props); return { bindContextMenu() {} }; }, { LongPress: 1 }, { time: () => 0 }, key => key, () => 'partner');
+    props => { rows.push(props); return { bindContextMenu() {} }; }, { LongPress: 1 }, key => key, () => 'partner');
+  const teammate = { name: 'Ada', deviceId: 'pc', session: { id: 'session' }, preview: 'I am available' };
+  const toggled = [];
+  Object.assign(deck, {
+    visibleTeammateByKey: new Map([['partner', teammate]]),
+    companionDeviceLabel: () => 'eno-work', teammateRunning: () => false, partnerAlerts: [], partnerDone: [],
+    teammateAvatarOnline: () => true, teammateOfflineDeviceIds: () => [], teammateStatusLabel: () => '',
+    pinnedTeammates: [], teammateKey: () => 'partner', collapsedPartners: [], partnerExpandable: () => true,
+    companionMenu() {}, togglePartner: key => toggled.push(key),
+  });
+  deck.partnerEntry('partner', true);
+  deck.partnerEntry('partner', false);
+  deck.partnerEntry('removed', true);
+  assert.deepEqual(rows.map(({ title, deviceLabel, preview, expandable, expanded }) => [title, deviceLabel, preview, expandable, expanded]), [
+    ['Ada', 'eno-work', 'I am available', true, true],
+    ['Ada', 'eno-work', 'I am available', false, true],
+  ]);
+  rows[0].onToggle();
+  assert.deepEqual(toggled, ['partner']);
+  deck.visibleTeammateByKey.set('partner', { ...teammate, avatarValue: 'https://example.com/replaced.png' });
+  deck.teammateAvatarOnline = () => false;
+  deck.teammateOfflineDeviceIds = () => ['pc'];
+  deck.partnerEntry('partner', true);
+  assert.equal(rows.at(-1).teammate.avatarValue, 'https://example.com/replaced.png');
+  assert.equal(rows.at(-1).avatarOnline, false);
+  assert.equal(rows.at(-1).avatarDimmed, true);
+
   const hostedSource = group('hosted', 'Build', 1);
   Object.assign(hostedSource.display, { subtitle: 'Ada', preview: 'Ada: Ready\nfor review' });
   const hosted = runtime.hostedGroupRow('pc', hostedSource, 'en');
+  assert.equal(hosted.preview, 'Ada: Ready for review');
   const cloudRoom = { id: 'cloud', kind: 'group', name: 'Cloud' };
   const [cloud] = runtime.homeGroups([], [cloudRoom], [
     { roomId: 'cloud', text: 'Bob: Shipping today', unread: 2, mentioned: true, timestamp: 2 },
   ], '');
-  const teammate = { name: 'Ada', deviceId: 'pc', session: { id: 'session' }, preview: 'I am available' };
-  const opened = [];
-  Object.assign(deck, {
-    visibleGroupMap: new Map([[cloud.key(), cloud], [hosted.key(), hosted]]),
-    visibleTeammateByKey: new Map([['partner', teammate]]),
-    companionDeviceLabel: () => 'eno-work',
-    teammateRunning: () => false,
-    groupOnlineDevices: [], visibleTeammates: [], partnerAlerts: [], partnerDone: [],
-    teammateAvatarOnline: () => true, teammateOfflineDeviceIds: () => [],
-    teammateStatusLabel: () => '',
-    pinnedTeammates: [],
-    teammateKey: () => 'partner', openThreadKeys: [], threadsAvailable: () => true,
-    companionMenu() {},
-    drawerGroupBadge: ({ row }) => [row.unread, row.mentioned],
-    openDrawerGroup: row => opened.push(row.id),
-  });
-  deck.teammateRow = binding => deck.teammateIdentityRow(binding);
-  for (const key of ['partner', hosted.key(), cloud.key()]) deck.drawerCompanionEntry(key);
-  assert.deepEqual(rows.map(({ title, deviceLabel, preview }) => [title, deviceLabel, preview]), [
-    ['Ada', 'eno-work', 'I am available'],
-    ['Build', 'eno-work', 'Ada: Ready for review'],
-    ['Cloud', '', 'Bob: Shipping today'],
-  ]);
-  assert.deepEqual(rows[2].badge(), [2, true]);
-  rows[1].onOpen();
-  rows[2].onOpen();
-  assert.deepEqual(opened, ['hosted', 'cloud']);
-
-  for (const [summary, failures] of [[[], new Set()], [[{ roomId: 'cloud', text: '' }], new Set()], [[], new Set(['cloud'])]]) {
-    const [updated] = runtime.homeGroups([], [cloudRoom], summary, '', failures);
-    deck.visibleGroupMap.set(updated.key(), updated);
-    deck.drawerCompanionEntry(updated.key());
-  }
-  assert.deepEqual(rows.slice(-3).map(row => row.preview), [
-    '', 'app.string.v165_group_no_messages', 'app.string.v165_group_preview_unavailable',
-  ]);
+  assert.deepEqual([cloud.unread, cloud.mentioned, cloud.timestamp], [2, true, 2]);
+  const [failed] = runtime.homeGroups([], [cloudRoom], [], '', new Set(['cloud']));
+  assert.equal(failed.previewUnavailable, true);
   const makeSummary = Function('TeammateRosterEntry', 'chatDisplayName',
     stripTypeScriptTypes(read('chat/ChatMemberAvatar') + read('chat/ChatConversationSummary')) + ';return chatConversationSummary;');
   const summarize = makeSummary(class {}, (_snapshot, _id, name) => name);
-  const snapshotWithAvatar = { room: cloudRoom, messages: [], members: [
+  const summary = summarize({ room: cloudRoom, messages: [], members: [
     { id: 'cindy', name: 'Cindy', state: 'joined', assistant: true },
     { id: 'ada', name: 'Ada', state: 'joined', avatar: 'https://example.com/ada.png', groupAvatar: 'https://example.com/group-ada.png' },
     { id: 'bob', name: 'Bob', state: 'joined', avatar: 'cindy://avatar/preset/dash' },
-  ] };
-  const summary = summarize(snapshotWithAvatar, 'me', () => '');
+  ] }, 'me', () => '');
   assert.deepEqual(summary.avatars, ['https://example.com/group-ada.png']);
   const [updated] = runtime.homeGroups([], [cloudRoom], [summary], '');
-  deck.visibleGroupMap.set(updated.key(), updated);
-  deck.drawerCompanionEntry(updated.key());
-  assert.equal(rows.at(-1).group?.key(), cloud.key());
-  assert.deepEqual(rows.at(-1).group.members.map(member => [member.avatarKind, member.avatarValue]), [
+  assert.deepEqual(updated.members.map(member => [member.avatarKind, member.avatarValue]), [
     ['asset', 'cindy://avatar/preset/cindy'], ['image', 'https://example.com/group-ada.png'], ['asset', 'cindy://avatar/preset/dash'],
   ]);
-  deck.visibleTeammateByKey.set('partner', { ...teammate, avatarValue: 'https://example.com/replaced.png' });
-  deck.teammateAvatarOnline = () => false;
-  deck.teammateOfflineDeviceIds = () => ['pc'];
-  deck.drawerCompanionEntry('partner');
-  assert.equal(rows.at(-1).teammate.avatarValue, 'https://example.com/replaced.png');
-  assert.equal(rows.at(-1).avatarOnline, false);
-  assert.equal(rows.at(-1).avatarDimmed, true);
+
   const cachedDisk = new Map();
   const write = Promise.withResolvers();
   const preferences = { get: async key => cachedDisk.get(key) ?? '', put: async (key, value) => cachedDisk.set(key, value),
@@ -310,9 +294,7 @@ test('drawer groups and partners share a row with the host, preview and group at
   const restarted = new runtime.HomeGroupSnapshot();
   await restarted.init(preferences, legacy);
   const [restored] = restarted.restore('owner');
-  deck.visibleGroupMap.set(restored.key(), restored);
-  deck.drawerCompanionEntry(restored.key());
-  assert.equal(rows.at(-1).preview, 'app.string.v165_group_no_messages');
+  assert.deepEqual([restored.key(), restored.title, restored.preview || ''], [hosted.key(), 'Build', '']);
 });
 
 test('drawer group detail keeps the list hidden during loading and closes back to the drawer', async () => {

@@ -30,21 +30,26 @@ export function homeTeammateTask(row: TeammateRosterEntry, session: RemoteSessio
   return entry;
 }
 
-export function homePartnerWorkspace(entries: TaskListEntry[], roster: TeammateRosterEntry[]): Map<string, TaskListEntry[]> {
+function sessionRefKey(ref: string, device: string): string {
+  const colon = ref.indexOf('::');
+  return colon > 0 && colon + 2 < ref.length ? JSON.stringify([ref.slice(0, colon), ref.slice(colon + 2)])
+    : JSON.stringify([device, ref]);
+}
+
+export function homePartnerWorkspace(entries: TaskListEntry[], roster: TeammateRosterEntry[],
+  createdInMain: Set<string> = new Set()): Map<string, TaskListEntry[]> {
   const workspaces = new Map<string, TaskListEntry[]>();
-  const mainTasks = new Set<string>();
+  const mainTasks = new Map<string, TeammateRosterEntry>();
   const byId = new Map<string, TeammateRosterEntry>();
   const byFolder = new Map<string, TeammateRosterEntry>();
   const following = new Map<string, TeammateRosterEntry>();
   for (const row of roster) {
-    mainTasks.add(JSON.stringify([row.deviceId, row.session.id]));
+    mainTasks.set(JSON.stringify([row.deviceId, row.session.id]), row);
     byId.set(JSON.stringify([row.deviceId, row.id]), row);
     const folder = row.id.trim().replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+/, '');
     byFolder.set(JSON.stringify([row.deviceId, folder]), row);
     for (const ref of row.followingSessionRefs) {
-      const colon = ref.indexOf('::');
-      const key = colon > 0 && colon + 2 < ref.length ? JSON.stringify([ref.slice(0, colon), ref.slice(colon + 2)])
-        : JSON.stringify([row.deviceId, ref]);
+      const key = sessionRefKey(ref, row.deviceId);
       if (!following.has(key)) following.set(key, row);
     }
   }
@@ -56,10 +61,13 @@ export function homePartnerWorkspace(entries: TaskListEntry[], roster: TeammateR
     const folder = /[\\/]owners[\\/][^\\/]+[\\/]bots[\\/]([^\\/]+)[\\/]workspace[\\/]*$/.exec(sessionProjectDirectory(session))?.[1];
     const id = session.taskTeammateId || session.companionId || session.createdBySession?.botId || '';
     const device = session.createdBySession?.deviceId || entry.deviceId;
-    const owner = (session.source === 'bot' ? byId.get(JSON.stringify([entry.deviceId, session.companionId])) : undefined)
+    const creator = session.createdBySession?.sessionId ?? '';
+    const identified = (session.source === 'bot' ? byId.get(JSON.stringify([entry.deviceId, session.companionId])) : undefined)
       ?? byFolder.get(JSON.stringify([entry.deviceId, folder])) ?? following.get(identity)
       ?? byId.get(JSON.stringify([device, id])) ?? byId.get(JSON.stringify([entry.deviceId, id]));
+    const owner = identified ?? mainTasks.get(sessionRefKey(creator, device)) ?? mainTasks.get(sessionRefKey(creator, entry.deviceId));
     if (!owner) continue;
+    if (!identified) createdInMain.add(entry.key);
     const key = homeTeammateKey(owner);
     const bucket = workspaces.get(key) ?? [];
     bucket.push(entry);

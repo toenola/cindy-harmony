@@ -85,7 +85,7 @@ node scripts/relay-interop.mjs
 ### 真机原生与邀请诊断
 
 - 鸿蒙动态加载 NAPI 模块时优先从 `default` 取得原生导出；读取不到 create/command/destroy 时返回明确错误，避免同账号申请阶段的 TypeError。
-- 共享设置分组和行已提取为 `components/SettingsRows.ets`，中转入口复用同一布局；加入页保持顶部对齐并限制宽屏内容宽度，操作使用主题色。
+- 共享设置分组和行已提取为 `components/settings/SettingsList.ets`，中转入口复用同一布局；加入页保持顶部对齐并限制宽屏内容宽度，操作使用主题色。
 - 同账号邀请返回 `RELAY_UNAVAILABLE` 与根公钥不匹配必须分别处理，前者表示管理电脑没有发出邀请，不应误报证书问题。真机曾复现这类回写；后续已确认保存与自建连接恢复（见下节），管理电脑没有发出邀请时仍需独立排查，完整端到端结果按清单记录。
 
 ### 真机保存与同步修正（2026-11-26）

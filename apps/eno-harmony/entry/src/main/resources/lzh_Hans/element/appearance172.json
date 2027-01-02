@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "v172_wallpaper_custom",
+      "value": "自择壁纸"
+    },
+    {
+      "name": "v172_wallpaper_whisper",
+      "value": "私语"
+    },
+    {
+      "name": "v172_wallpaper_night_glance",
+      "value": "夜阑回眸"
+    },
+    {
+      "name": "v172_wallpaper_scarlet_stroll",
+      "value": "赤夜缓步"
+    },
+    {
+      "name": "v172_wallpaper_neon",
+      "value": "霓裳侧影"
+    },
+    {
+      "name": "v172_wallpaper_prism",
+      "value": "棱镜碎玉"
+    }
+  ]
+}

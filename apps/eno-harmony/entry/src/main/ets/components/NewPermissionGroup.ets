@@ -1,6 +1,6 @@
 import { AppServices } from '../core/AppServices';
 import { permissionKey, readNewPermission } from '../core/settings/NewTaskPermission';
-import { UiListGroup, UiListRow } from './common/UiList';
+import { SettingsRow, SettingsSection } from './settings/SettingsList';
 import { uiToast } from './common/UiOverlay';
 
 @Component
@@ -28,9 +28,9 @@ export struct NewPermissionGroup {
   }
 
   build() {
-    UiListGroup({ outlined: true, heading: $r('app.string.v171_perm_title'), footer: $r('app.string.v171_perm_footer') }) {
+    SettingsSection({ heading: $r('app.string.v171_perm_title'), footer: $r('app.string.v171_perm_footer') }) {
       ForEach(['', 'auto', 'bypassPermissions'], (mode: string) => {
-        UiListRow({ label: !mode ? $r('app.string.v171_perm_followLast') : mode === 'auto' ?
+        SettingsRow({ label: !mode ? $r('app.string.v171_perm_followLast') : mode === 'auto' ?
           $r('app.string.v160_task_perm_auto') : $r('app.string.v160_task_perm_bypassPermissions'),
           checkedRow: this.mode === mode, rowEnabled: !this.saving && this.mode !== 'loading',
           onRowClick: (): void => { void this.pick(mode); } })

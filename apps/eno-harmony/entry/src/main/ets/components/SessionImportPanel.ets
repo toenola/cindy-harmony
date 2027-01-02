@@ -1,7 +1,7 @@
 import { PaneSheetScrollConnection, paneSheetList } from './common/PaneSheetScroll';
 import { UiWindowPaneSheet, uiWindowPaneSheetOptions } from './common/UiWindowPaneSheet';
 import { UiActionButton, UiActionKind } from './common/UiActions';
-import { UiListRow } from './common/UiList';
+import { SettingsRow } from './settings/SettingsList';
 import { UiPanelHeading } from './common/UiNavigation';
 import { router } from '@kit.ArkUI';
 import { AppServices } from '../core/AppServices';
@@ -26,7 +26,7 @@ export struct SessionImportControl {
     } })
   }
   build() {
-    UiListRow({ label: $r('app.string.vh_sessions'), rowEnabled: this.online, showChevron: true, onRowClick: () => { this.shown = true; } })
+    SettingsRow({ label: $r('app.string.vh_sessions'), rowEnabled: this.online, chevron: true, onRowClick: (): void => { this.shown = true; } })
       .bindContentCover($$this.shown, this.panelOverlay(), uiWindowPaneSheetOptions((): void => { this.shown = false; }))
   }
 }

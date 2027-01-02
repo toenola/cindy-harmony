@@ -69,11 +69,11 @@ import { DraftAttachment, DraftComposerPorts, DraftSyncBinding, validDraftKey } 
 import { draftAttachments, fileDraftId, imageDraftId, markedImageIndex, mergeDraftTray } from '../core/attachments/ComposerDraftTray';
 import { GlassListDivider, glassListDividerColor } from '../components/common/GlassListDivider';
 import { CHAT_SINGLE_PANE_MAX_WIDTH, CHAT_SPLIT_STREAM_MAX_WIDTH, CONVERSATION_LIST_TOP_INSET, CONVERSATION_NAVIGATION_BLUR_END, CONVERSATION_NAVIGATION_PANEL_BLUR_END,
-  FLOATING_GLASS_LEVEL, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
+  FLOATING_GLASS_LEVEL, GLASS_RIM_WIDTH, SHEET_GLASS_LEVEL, SURFACE_LIST_DIVIDER_END, SURFACE_LIST_DIVIDER_START, SURFACE_LIST_DIVIDER_WIDTH } from '../components/common/UiSurfaceTokens';
 import { UiSingleLineInput } from '../components/common/UiSingleLineInput';
 import { RenderItemDataSource, findPresentationMessage, resolvePresentationMessage } from './TaskMessageList';
 import { UI_GLASS_SCOPE } from '../components/common/UiGlassScope';
-import { glassTint, GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
+import { FloatingGlassList, glassTint, GlassCardStyle, LocalControl, surfaceSelectionFill } from '../components/common/UiSurfaceModifiers';
 import { orcaCatalogModelName, orcaWorkerHostModelOptions } from '../core/tasks/OrcaWorkerFormPresentation';
 import { canUseSideChats, sideChatErrorKey, sideChatVisibleMessages, mergeVisibleSideChats, truncateSideChatQuote } from '../core/tasks/SideChatStore';
 import { closeSideChat, SideChatCloseOptions } from '../core/tasks/SideChatClose';
@@ -576,6 +576,7 @@ const TODO_STATUS_ACTIVE_DOT_SIZE = 6;
 const TRACE_SESSION_VALUE = false;
 const SESSION_VALUE_TIMEOUT_MS = 30_000;
 const MESSAGE_LIST_HORIZONTAL_PADDING = 22;
+const SOURCE_LINK_GAP = 6;
 
 
 const CHAT_SHARE_CANVAS_MAX_WIDTH = 940;
@@ -1100,7 +1101,6 @@ export struct TaskPageContent {
   @State messageAreaHeight: number = 0;
   @State private interactionViewportHeight: number = 600;
   @State private composerEditorViewport: number = 0;
-  @State private askFooterHeights: Map<string, number> = new Map();
   private richMarkdownCache: Map<string, RichMarkdownCacheEntry> = new Map();
   private processImageRefs: Map<string, RemoteImageRef> = new Map();
   /** 生图交付重试：'' 空闲 / pending / failed。 */
@@ -1602,9 +1602,11 @@ export struct TaskPageContent {
   @State pendingInteractions: PendingInteraction[] = [];
   /** Ask User 草稿的页面级响应式快照；Store 的普通 Map 本身不会触发 ArkUI 局部重绘。 */
   @State private minimizedAskId: string = '';
-  @State private askSheetHeight: number = 0;
-  @State private askHeadingHeight: number = 0;
-  @State private askSwitcherHeight: number = 0;
+  private askSheetHeight: number = 0;
+  private askHeadingHeight: number = 0;
+  private askSwitcherHeight: number = 0;
+  private askContentHeight: number = 0;
+  private askFooterHeight: number = 0;
   @State askDraftSnapshots: Map<string, AskUserDraft> = new Map();
   @State issueDraftSnapshots: Map<string, IssueConfirmDraft> = new Map();
   @State issueEditingRequestId: string = '';
@@ -2683,6 +2685,20 @@ export struct TaskPageContent {
       if (this.pendingInteractions[i].requestId === this.activeInteractionRequestId) return i;
     }
     return this.pendingInteractions.length > 0 ? 0 : -1;
+  }
+
+  private activeAskItems(): PendingInteraction[] {
+    const active = this.activeInteractionIndex();
+    return this.pendingInteractions.filter((_item: PendingInteraction, index: number): boolean => index === active);
+  }
+
+  private askItemKey(item: PendingInteraction): string {
+    return `${item.requestId}-${this.askWithdrawn(item)}`;
+  }
+
+  private askRetained(item: PendingInteraction): boolean {
+    return this.pendingInteractions.some((entry: PendingInteraction): boolean =>
+      entry.requestId === item.requestId && entry.retainedDraft);
   }
 
   private selectPendingInteraction(requestId: string): void {
@@ -9710,13 +9726,19 @@ export struct TaskPageContent {
     if (this.pendingInteractions.length > 0) {
       // 与 Mobile 一致只展开一张 active 卡；其它请求按桌面优先级排队切换。
       Column({ space: 6 }) {
-        if (this.pendingInteractions.length > 1) {
+        if (this.pendingInteractions.length > 1
+          && this.pendingInteractions[this.activeInteractionIndex()].kind !== 'ask_user_question') {
           this.pendingInteractionSwitcher()
         }
         if (this.activeInteractionIndex() >= 0
           && this.pendingInteractions[this.activeInteractionIndex()].kind === 'ask_user_question') {
-          UiActionButton({ label: this.v12String('ask_waiting_label'), actionEnabled: true,
-            onAction: () => { this.minimizedAskId = ''; } })
+          Column({ space: UI_SPACE_INLINE }) {
+            if (this.pendingInteractions.length > 1) {
+              this.pendingInteractionSwitcher()
+            }
+            UiActionButton({ label: this.v12String('ask_waiting_label'), actionEnabled: true,
+              onAction: () => { this.minimizedAskId = ''; } })
+          }.width('100%').padding(UI_SPACE_GROUP).attributeModifier(new FloatingGlassList())
         } else if (this.activeInteractionIndex() >= 0
           && this.pendingInteractions[this.activeInteractionIndex()].kind === 'permission') {
           this.permissionCard({ item: this.pendingInteractions[this.activeInteractionIndex()] })
@@ -15357,10 +15379,11 @@ export struct TaskPageContent {
               .fontSize(uiFontSize(12))
               .fontWeight(FontWeight.Medium)
               .fontColor(item.requestId === this.activeInteractionRequestId
-                ? $r('app.color.chat_cta_text') : $r('app.color.text_secondary'))
+                ? $r('app.color.text_primary') : $r('app.color.text_secondary'))
               .backgroundColor(item.requestId === this.activeInteractionRequestId
-                ? $r('app.color.chat_cta') : $r('app.color.bg_chip'))
+                ? $r('app.color.bg_chip') : Color.Transparent)
               .borderRadius(UI_RADIUS_PILL)
+              .accessibilitySelected(item.requestId === this.activeInteractionRequestId)
               .clickEffect(UI_CLICK_EFFECT)
               .onClick(() => this.selectPendingInteraction(item.requestId))
           }, (item: PendingInteraction) => item.requestId)
@@ -15681,7 +15704,7 @@ export struct TaskPageContent {
   /** Ask User 主按钮需在 Builder 内直接读取草稿，确保选项点击后 enabled 当帧刷新。 */
   @Builder
   askUserPrimaryButton(item: PendingInteraction) {
-    Button(this.askIsLast(item) ? (item.retainedDraft ? this.v12String('ask_send_label')
+    Button(this.askIsLast(item) ? (this.askRetained(item) ? this.v12String('ask_send_label')
       : this.v12String('ask_submit_label')) : this.v12String('ask_next_label'))
       .type(ButtonType.Normal)
       .height(44)
@@ -15725,22 +15748,17 @@ export struct TaskPageContent {
   private readonly askCardInset: number = 16;
   private readonly askCardGap: number = 12;
 
-  private askUserPanelHeight(): number {
-    const height = this.askSheetHeight || this.interactionViewportHeight * 0.5;
-    return Math.max(0, height - 2 * this.askSheetInset - this.askSwitcherExtent());
+  private askRimExtent(): number {
+    const sheetTopEdge = 1;
+    const cardEdges = 2;
+    return (sheetTopEdge + cardEdges) * this.getUIContext().px2vp(Number.parseFloat(GLASS_RIM_WIDTH));
   }
 
-  private askSwitcherExtent(): number {
-    return this.pendingInteractions.length > 1 ? this.askSwitcherHeight : 0;
-  }
-
-  private askCardChrome(item: PendingInteraction): number {
-    return 2 * (this.askCardInset + this.askCardGap) + this.askHeadingHeight
-      + (this.askFooterHeights.get(item.requestId) ?? 0);
-  }
-
-  private syncAskSheetChrome(item: PendingInteraction, scroll: PaneSheetScrollConnection): void {
-    scroll.setContentChrome(2 * this.askSheetInset + this.askSwitcherExtent() + this.askCardChrome(item));
+  private syncAskSheetExtent(scroll: PaneSheetScrollConnection): void {
+    const switcher = this.pendingInteractions.length > 1 ? this.askSwitcherHeight : 0;
+    const chrome = Math.ceil(2 * (this.askSheetInset + this.askCardInset + this.askCardGap) + this.askRimExtent()
+      + switcher + this.askHeadingHeight + this.askFooterHeight);
+    scroll.setContentExtent(chrome + this.askContentHeight);
   }
 
   private readonly askSheetScroller: Scroller = new Scroller();
@@ -15754,21 +15772,6 @@ export struct TaskPageContent {
 
   private revealAskOther(): void {
     if (this.askOtherFocused && this.paneKeyboardInset > 0) this.askSheetScroller.scrollEdge(Edge.Bottom);
-  }
-
-  private askUserBodyHeight(item: PendingInteraction): number {
-    return Math.max(1, this.askUserPanelHeight() - this.askCardChrome(item));
-  }
-
-  private rememberAskFooterHeight(requestId: string, height: number): void {
-    if (!Number.isFinite(height) || height <= 0) return;
-    const previous = this.askFooterHeights;
-    const measured = Math.ceil(height);
-    if (previous.get(requestId) === measured) return;
-    const next = new Map(previous);
-    if (next.size >= 32 && !next.has(requestId)) next.clear();
-    next.set(requestId, measured);
-    this.askFooterHeights = next;
   }
 
   private askUserSummary(item: PendingInteraction): string {
@@ -15900,174 +15903,194 @@ export struct TaskPageContent {
   @LocalBuilder
   askDrawerContent(scroll: PaneSheetScrollConnection) {
     Column() {
-      if (this.pendingInteractions.length > 1) {
-        Column() { this.pendingInteractionSwitcher() }.width('100%')
-          .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
-            this.askSwitcherHeight = Number(size.height);
-            const item = this.pendingInteractions[this.activeInteractionIndex()];
-            if (item !== undefined) this.syncAskSheetChrome(item, scroll);
-          })
-      }
+      Column() {
+        if (this.pendingInteractions.length > 1) { this.pendingInteractionSwitcher() }
+      }.width('100%')
+        .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+          this.askSwitcherHeight = Number(size.height);
+          this.syncAskSheetExtent(scroll);
+        })
       if (this.activeInteractionIndex() >= 0) {
-        GlassCard() { this.askUserCard(this.pendingInteractions[this.activeInteractionIndex()], scroll) }
+        Column() {
+          GlassCard({ fillHeight: true }) { this.askUserCard(scroll) }
+        }.width('100%').layoutWeight(1)
       }
     }.width('100%').height('100%').padding(this.askSheetInset)
       .onDisAppear(() => { this.askOtherFocused = false; this.askSheetHeight = 0; })
-      .onAreaChange((_old: Area, area: Area) => {
-        this.askSheetHeight = Number(area.height);
-        const item = this.pendingInteractions[this.activeInteractionIndex()];
-        if (item !== undefined) this.syncAskSheetChrome(item, scroll);
-      })
+      .onAreaChange((_old: Area, area: Area) => { this.askSheetHeight = Number(area.height); })
   }
 
   @Builder
-  askUserCard(item: PendingInteraction, scroll: PaneSheetScrollConnection) {
+  askUserCard(scroll: PaneSheetScrollConnection) {
     Column({ space: this.askCardGap }) {
-      Row() {
-        Text(this.askWithdrawn(item) ? $r('app.string.ask_withdrawn_label') : $r('app.string.ask_waiting_label'))
-          .fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18)).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_secondary')).layoutWeight(1)
-        if (this.askQuestionCount(item) > 1) {
-          Text(this.v12String('ask_question_page', this.askCurrentIndex(item) + 1, this.askQuestionCount(item)))
-            .fontSize(uiFontSize(12)).fontColor($r('app.color.text_tertiary'))
-        }
+      Column() {
+        ForEach(this.activeAskItems(), (item: PendingInteraction) => {
+          this.askCardHeading(item)
+        }, (item: PendingInteraction): string => this.askItemKey(item))
       }.width('100%').flexShrink(0)
         .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
           this.askHeadingHeight = Number(size.height);
-          this.syncAskSheetChrome(item, scroll);
+          this.syncAskSheetExtent(scroll);
         })
       Scroll(this.askSheetScroller) {
-        Column({ space: 12 }) {
-          if (this.pendingAskSource(item)) {
-            UiActionButton({ compact: true, label: this.pendingAskSource(item)?.kind === 'image'
-              ? $r('app.string.v171_jumpToSourceImages') : $r('app.string.v171_jumpToSourceContext'),
-              onAction: (): void => { void this.jumpPendingAsk(item); } })
-          }
-          if (this.askWithdrawn(item)) {
-            Text('原问题已被撤回。发送前会确认原回答状态；只有确认取消后才会作为补充消息发送。')
-              .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
-          }
-          if (this.askQuestionCount(item) === 0) {
-            Text('问题内容暂不可用，可继续让电脑端处理。').fontSize(uiFontSize(13))
-              .lineHeight(uiLineHeight(19)).fontColor($r('app.color.text_secondary')).width('100%')
-          } else {
-            Column({ space: 6 }) {
-              Text(this.askQuestion(item)).fontSize(uiFontSize(15)).lineHeight(uiLineHeight(22))
-                .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
-              if (this.askUserSummary(item).length > 0) {
-                Text(this.askUserSummary(item)).fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18))
-                  .fontColor($r('app.color.text_secondary')).width('100%')
-              }
-            }.width('100%').alignItems(HorizontalAlign.Start)
-            if (this.askOptionRows(item).length > 0 || !this.askRestrictedChoices(item)) {
-              Column() {
-                ForEach(this.askOptionRows(item), (opt: AskOptionPresentation, index: number) => {
-                  this.askUserOptionRow(item, opt)
-                  if (index < this.askOptionRows(item).length - 1 || !this.askRestrictedChoices(item)) {
-                    Divider().strokeWidth(0.5).color($r('app.color.border'))
-                  }
-                }, (opt: AskOptionPresentation) => `${item.requestId}-${this.askCurrentIndex(item)}-${opt.label}`)
-                if (!this.askRestrictedChoices(item)) {
-                  Row() {
-                    TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askEditorText(item),
-                    controller: this.askVoiceController })
-                    .onFocus(() => { this.askOtherFocused = true; this.revealAskOther(); })
-                    .onBlur(() => { this.askOtherFocused = false; })
-                    .onChange((value: string) => this.editAskText(item, value))
-                    .onTextSelectionChange((start: number, end: number): void => {
-                      this.askVoiceSelectionKey = `${item.requestId}:${this.askCurrentIndex(item)}`;
-                      this.askVoiceSelectionText = this.askCustomInput(item);
-                      this.askVoiceSelectionStart = start;
-                      this.askVoiceSelectionEnd = end;
-                    })
-                    .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
-                    .placeholderColor($r('app.color.text_placeholder')).caretColor($r('app.color.chat_input_caret'))
-                    .layoutWeight(1).height(46).padding({ left: 14, right: 14 }).borderRadius(0)
-                    .backgroundColor(Color.Transparent).enabled(!this.interactionBusy(item))
-                    if (voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled)) {
-                      this.askVoiceButton(item)
-                    }
-                  }.width('100%')
-                  if (this.voiceAskId === item.requestId && this.voicePermissionDenied) {
-                    Text($r('app.string.voice_ui_permission_help')).fontSize(UI_FONT_CAPTION)
-                      .fontColor($r('app.color.text_secondary')).padding(8)
-                  }
-                }
-              }.width('100%').border({ width: 0.5, color: $r('app.color.border') })
-                .borderRadius(UI_RADIUS_CONTAINER).clip(true)
-            }
-            if ((this.askValidationErrors.get(item.requestId) ?? '').length > 0) {
-              Text(this.askValidationErrors.get(item.requestId) ?? '').fontSize(uiFontSize(12))
-                .fontColor($r('app.color.danger')).width('100%')
-            }
-            if (this.interactionResolveError(item).length > 0) {
-              Text(this.interactionResolveError(item)).fontSize(uiFontSize(12))
-                .fontColor($r('app.color.danger')).width('100%')
-            }
-          }
-        }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
-          .onAreaChange((_old: Area, area: Area) => {
-            this.syncAskSheetChrome(item, scroll);
-            scroll.measure();
+        Column() {
+          ForEach(this.activeAskItems(), (item: PendingInteraction) => {
+            this.askCardBody(item)
+          }, (item: PendingInteraction): string => this.askItemKey(item))
+        }.width('100%')
+          .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+            this.askContentHeight = Number(size.height);
+            this.syncAskSheetExtent(scroll);
           })
-      }.width('100%').height(this.askUserBodyHeight(item)).flexShrink(0)
+      }.width('100%').layoutWeight(1)
         .onAreaChange((old: Area, area: Area) => { if (old.height !== area.height) this.revealAskOther(); })
         .align(Alignment.TopStart).scrollBar(BarState.Auto)
         .attributeModifier(paneSheetScroll(scroll, this.askSheetScroller))
+      Column() {
+        ForEach(this.activeAskItems(), (item: PendingInteraction) => {
+          this.askCardFooter(item)
+        }, (item: PendingInteraction): string => this.askItemKey(item))
+      }.width('100%').flexShrink(0)
+        .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+          this.askFooterHeight = Number(size.height);
+          this.syncAskSheetExtent(scroll);
+        })
+    }
+    .width('100%').height('100%')
+    .alignItems(HorizontalAlign.Start).padding(this.askCardInset)
+  }
+
+  @Builder
+  askCardHeading(item: PendingInteraction) {
+    Row() {
+      Text(this.askWithdrawn(item) ? $r('app.string.ask_withdrawn_label') : $r('app.string.ask_waiting_label'))
+        .fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18)).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+      if (this.askQuestionCount(item) > 1) {
+        Text(this.v12String('ask_question_page', this.askCurrentIndex(item) + 1, this.askQuestionCount(item)))
+          .fontSize(uiFontSize(12)).fontColor($r('app.color.text_tertiary'))
+      }
+    }.width('100%')
+  }
+
+  @Builder
+  askCardBody(item: PendingInteraction) {
+    Column({ space: 12 }) {
+      if (this.pendingAskSource(item)) {
+        UiActionButton({ compact: true, label: this.pendingAskSource(item)?.kind === 'image'
+          ? $r('app.string.v171_jumpToSourceImages') : $r('app.string.v171_jumpToSourceContext'),
+          onAction: (): void => { void this.jumpPendingAsk(item); } })
+      }
+      if (this.askWithdrawn(item)) {
+        Text('原问题已被撤回。发送前会确认原回答状态；只有确认取消后才会作为补充消息发送。')
+          .fontSize(uiFontSize(13)).fontColor($r('app.color.text_secondary')).width('100%')
+      }
       if (this.askQuestionCount(item) === 0) {
-        Row() {
-          Blank().layoutWeight(1)
-          this.interactionPrimaryButton({
-            label: '继续',
+        Text('问题内容暂不可用，可继续让电脑端处理。').fontSize(uiFontSize(13))
+          .lineHeight(uiLineHeight(19)).fontColor($r('app.color.text_secondary')).width('100%')
+      } else {
+        Column({ space: 6 }) {
+          Text(this.askQuestion(item)).fontSize(uiFontSize(15)).lineHeight(uiLineHeight(22))
+            .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+          if (this.askUserSummary(item).length > 0) {
+            Text(this.askUserSummary(item)).fontSize(uiFontSize(12)).lineHeight(uiLineHeight(18))
+              .fontColor($r('app.color.text_secondary')).width('100%')
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
+        if (this.askOptionRows(item).length > 0 || !this.askRestrictedChoices(item)) {
+          Column() {
+            ForEach(this.askOptionRows(item), (opt: AskOptionPresentation, index: number) => {
+              this.askUserOptionRow(item, opt)
+              if (index < this.askOptionRows(item).length - 1 || !this.askRestrictedChoices(item)) {
+                Divider().strokeWidth(0.5).color($r('app.color.border'))
+              }
+            }, (opt: AskOptionPresentation) => `${item.requestId}-${this.askCurrentIndex(item)}-${opt.label}`)
+            if (!this.askRestrictedChoices(item)) {
+              Row() {
+                TextInput({ placeholder: this.v12String('ask_other_placeholder'), text: this.askEditorText(item),
+                controller: this.askVoiceController })
+                .onFocus(() => { this.askOtherFocused = true; this.revealAskOther(); })
+                .onBlur(() => { this.askOtherFocused = false; })
+                .onChange((value: string) => this.editAskText(item, value))
+                .onTextSelectionChange((start: number, end: number): void => {
+                  this.askVoiceSelectionKey = `${item.requestId}:${this.askCurrentIndex(item)}`;
+                  this.askVoiceSelectionText = this.askCustomInput(item);
+                  this.askVoiceSelectionStart = start;
+                  this.askVoiceSelectionEnd = end;
+                })
+                .fontSize(uiFontSize(14)).fontColor($r('app.color.text_primary'))
+                .placeholderColor($r('app.color.text_placeholder')).caretColor($r('app.color.chat_input_caret'))
+                .layoutWeight(1).height(46).padding({ left: 14, right: 14 }).borderRadius(0)
+                .backgroundColor(Color.Transparent).enabled(!this.interactionBusy(item))
+                if (voiceInputVisible(AppServices.instance.auth.isLoggedIn, this.voiceInputEnabled)) {
+                  this.askVoiceButton(item)
+                }
+              }.width('100%')
+              if (this.voiceAskId === item.requestId && this.voicePermissionDenied) {
+                Text($r('app.string.voice_ui_permission_help')).fontSize(UI_FONT_CAPTION)
+                  .fontColor($r('app.color.text_secondary')).padding(8)
+              }
+            }
+          }.width('100%').border({ width: 0.5, color: $r('app.color.border') })
+            .borderRadius(UI_RADIUS_CONTAINER).clip(true)
+        }
+        if ((this.askValidationErrors.get(item.requestId) ?? '').length > 0) {
+          Text(this.askValidationErrors.get(item.requestId) ?? '').fontSize(uiFontSize(12))
+            .fontColor($r('app.color.danger')).width('100%')
+        }
+        if (this.interactionResolveError(item).length > 0) {
+          Text(this.interactionResolveError(item)).fontSize(uiFontSize(12))
+            .fontColor($r('app.color.danger')).width('100%')
+        }
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
+  }
+
+  @Builder
+  askCardFooter(item: PendingInteraction) {
+    if (this.askQuestionCount(item) === 0) {
+      Row() {
+        Blank().layoutWeight(1)
+        this.interactionPrimaryButton({
+          label: '继续',
+          action: () => this.resolveInteraction(item, this.askEmptyDecision()),
+          enabled: !this.interactionBusy(item),
+        })
+      }.width('100%')
+    } else {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
+        if (this.askHasConstraints(item) && !this.askRetained(item)) {
+          // 服务端表单（如 MCP）可整体取消，对齐 Mobile interaction.permission.mcpCancel。
+          this.interactionSecondaryButton({
+            label: this.v12String('ask_cancel_label'),
+            danger: false,
             action: () => this.resolveInteraction(item, this.askEmptyDecision()),
             enabled: !this.interactionBusy(item),
+            askFooter: true,
           })
-        }.width('100%').flexShrink(0)
-          .onAreaChange((_old: Area, area: Area) => {
-            this.rememberAskFooterHeight(item.requestId, Number(area.height));
-            this.syncAskSheetChrome(item, scroll);
-          })
-      } else {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
-          if (this.askHasConstraints(item) && !item.retainedDraft) {
-            // 服务端表单（如 MCP）可整体取消，对齐 Mobile interaction.permission.mcpCancel。
-            this.interactionSecondaryButton({
-              label: this.v12String('ask_cancel_label'),
-              danger: false,
-              action: () => this.resolveInteraction(item, this.askEmptyDecision()),
-              enabled: !this.interactionBusy(item),
-              askFooter: true,
-            })
-          }
-          if (this.askCurrentIndex(item) > 0) {
-            this.interactionSecondaryButton({
-              label: this.v12String('ask_previous_label'),
-              danger: false,
-              action: () => this.moveAskQuestion(item, -1),
-              enabled: !this.interactionBusy(item),
-              askFooter: true,
-            })
-          }
-          if (!item.retainedDraft) {
-            this.interactionSecondaryButton({
-              label: this.v12String('ask_skip_label'),
-              danger: false,
-              action: () => this.skipAskQuestion(item),
-              enabled: !this.interactionBusy(item),
-              askFooter: true,
-            })
-          }
-          this.askUserPrimaryButton(item)
         }
-        .width('100%').flexShrink(0)
-          .onAreaChange((_old: Area, area: Area) => {
-            this.rememberAskFooterHeight(item.requestId, Number(area.height));
-            this.syncAskSheetChrome(item, scroll);
+        if (this.askCurrentIndex(item) > 0) {
+          this.interactionSecondaryButton({
+            label: this.v12String('ask_previous_label'),
+            danger: false,
+            action: () => this.moveAskQuestion(item, -1),
+            enabled: !this.interactionBusy(item),
+            askFooter: true,
           })
+        }
+        if (!this.askRetained(item)) {
+          this.interactionSecondaryButton({
+            label: this.v12String('ask_skip_label'),
+            danger: false,
+            action: () => this.skipAskQuestion(item),
+            enabled: !this.interactionBusy(item),
+            askFooter: true,
+          })
+        }
+        this.askUserPrimaryButton(item)
       }
+      .width('100%')
     }
-    .width('100%').constraintSize({ maxHeight: this.askUserPanelHeight() })
-    .alignItems(HorizontalAlign.Start).padding(this.askCardInset)
   }
 
   /** Plan Review 卡：计划查看 + 批准 / 反馈拒绝。 */
@@ -16789,29 +16812,33 @@ export struct TaskPageContent {
     return title ? this.v12String('v142_task_created_by_named', title) : this.v12String('v142_task_created_by');
   }
 
-  private sourceLinkWidth(): number {
-    const wide = this.taskBarWidth * 0.3;
-    const controls = 3 * UI_TOUCH_TARGET_MIN + 2 * UI_SPACE_TIGHT + 2 * (UI_SPACE_INLINE + UI_SPACE_TIGHT);
-    if (this.narrowTaskHeader || wide <= UI_TOUCH_TARGET_MIN) return UI_TOUCH_TARGET_MIN;
+  private sourceLinkLimit(): number {
     const context = this.getUIContext();
     const text = context.getMeasureUtils().measureTextSize({
       textContent: this.sessionTitle(), fontSize: UI_FONT_TITLE_S, fontWeight: FontWeight.Bold,
     });
     const tags = Math.min(4, this.detailTaskTags.length);
     const title = Math.ceil(context.px2vp(Number(text.width))) + UI_SPACE_TIGHT + (tags ? tags * 13 - 3 : 0);
-    return this.taskBarWidth - wide - controls >= title ? wide : UI_TOUCH_TARGET_MIN;
+    const beforeLink = UI_SPACE_INLINE + UI_TOUCH_TARGET_MIN + UI_SPACE_TIGHT;
+    const pixelRounding = 1;
+    const beforeTitle = Math.floor((this.taskBarWidth - title) / 2) - beforeLink - UI_SPACE_TIGHT - pixelRounding;
+    const limit = Math.min(Math.floor(this.taskBarWidth * 0.3), beforeTitle);
+    const fontScale = getSystemFontSizeScale();
+    const shortestLabel = 4 * uiFontSize(13) * fontScale;
+    const readable = 2 * UI_SPACE_INLINE + uiFontSize(14) + 2 * SOURCE_LINK_GAP + shortestLabel + uiFontSize(14) * fontScale;
+    return limit >= readable ? limit : UI_TOUCH_TARGET_MIN;
   }
 
   @Builder
   taskCreationSourceLink() {
     if (this.shownTaskCreationSource !== undefined) {
       Button() {
-        Row({ space: 6 }) {
+        Row({ space: SOURCE_LINK_GAP }) {
           Image($r('app.media.task_source_corner_down_right'))
             .width(uiFontSize(14)).height(uiFontSize(14)).objectFit(ImageFit.Contain)
             .fillColor($r('app.color.text_secondary'))
             .flexShrink(0)
-          if (this.sourceLinkWidth() > UI_TOUCH_TARGET_MIN) {
+          if (this.sourceLinkLimit() > UI_TOUCH_TARGET_MIN) {
             Text(this.taskCreationSourceLabel())
               .fontSize(uiFontSize(13)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary'))
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -16823,11 +16850,10 @@ export struct TaskPageContent {
         }
       }
       .type(ButtonType.Normal)
-      .width(this.sourceLinkWidth())
-      .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
+      .constraintSize({ minWidth: UI_TOUCH_TARGET_MIN, maxWidth: this.sourceLinkLimit(), minHeight: UI_TOUCH_TARGET_MIN })
       .clip(true)
       .accessibilityText(this.taskCreationSourceLabel())
-      .padding({ left: 8, right: 8 })
+      .padding({ left: UI_SPACE_INLINE, right: UI_SPACE_INLINE })
       .backgroundColor(Color.Transparent)
       .borderRadius(UI_RADIUS_CONTROL)
       .onClick(() => {
@@ -20605,7 +20631,7 @@ export struct TaskPageContent {
       this.saveAskDraft(item, draft);
       return;
     }
-    if (item.retainedDraft) void this.submitProtectedAskQuestion(item, draft);
+    if (this.askRetained(item)) void this.submitProtectedAskQuestion(item, draft);
     else this.resolveInteraction(item, this.askDecisionFromDraft(draft));
   }
 

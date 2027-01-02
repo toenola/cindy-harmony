@@ -5,22 +5,25 @@ import { PeerSnapshot } from '../../core/device-link/portable/index';
 import { RelayRoute } from '../../core/device-link/RelayRoute';
 import { Directory, liveDevice, ManagedDevice } from '../../core/management/Directory';
 import { deviceBytes, deviceGridColumns, deviceIdleKey, DeviceLink, deviceLink, DeviceMeter, deviceMeters, DeviceRoute,
-  deviceSections, deviceSeen, deviceSystemLabel, deviceSystemName, deviceTone } from '../../core/management/DevicePresentation';
+  deviceSections, deviceSeen, deviceSystemLabel, deviceSystemName } from '../../core/management/DevicePresentation';
 import { checkUpdates, computer, DEVICE_PRESET_ICON_IDS, deviceIconId, installUpdate, machine, Machine,
   saveMobilePeerUpdatePolicy, suspendMobilePeerUpdateVerification, updatable, Update, updateEntry, UpdatePatch, UpdatePolicy,
   updatePolicy, verifyUpdate, watchUpdates } from '../../core/management/portable';
 import { DeviceView, readNum } from '../../core/tasks/TaskModels';
+import { DEFAULT_READING_SIZE, READING_SIZE_KEY, readingFont } from '../../core/settings/ReadingAppearance';
 import { UI_APP_FOREGROUND_STORAGE_KEY, UI_FONT_HINT, UI_FONT_SECONDARY, UI_ICON_SIZE_STANDARD, UI_RADIUS_SMALL_CONTROL,
   UI_SPACE_GROUP, UI_SPACE_INLINE, UI_SPACE_PAGE, UI_SPACE_SECTION, UI_SPACE_TIGHT, UI_TOUCH_TARGET_MIN } from '../UiKit';
-import { SettingsHeader } from '../common/SettingsHeader';
 import { UiIconButton } from '../common/UiActions';
 import { UiCard } from '../common/UiList';
 import { uiConfirm, uiConfirmCopy } from '../common/UiOverlay';
 import { UiPaneSheet } from '../common/UiPaneSheet';
 import { UiSingleLineInput } from '../common/UiSingleLineInput';
-import { surfaceSelectionFill } from '../common/UiSurfaceModifiers';
+import { FLOATING_GLASS_LEVEL, SETTINGS_ROW_INSET } from '../common/UiSurfaceTokens';
+import { SelectionMark } from '../settings/ImageChoice';
+import { SettingsRow, SettingsSection } from '../settings/SettingsList';
+import { SettingsScaffold } from '../settings/SettingsScaffold';
 import { DeviceCard, DeviceEntry, DeviceFace } from './DeviceCard';
-import { DeviceDetail, DeviceMeterFace } from './DeviceDetail';
+import { DeviceChoice, DeviceDetail, DeviceMeterFace } from './DeviceDetail';
 import { DeviceGlyph } from './DeviceGlyph';
 
 const READING_INTERVAL_MS = 2000;
@@ -28,6 +31,9 @@ const MACHINE_INTERVAL_MS = 15000;
 const ICON_TILE_MIN_WIDTH = 84;
 const DEVICE_NAME_LIMIT = 64;
 const AUTOMATIC_ICON = '';
+const SHELLS: string[] = ['auto', 'zsh', 'bash', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'gitbash', 'wsl'];
+const DAY_HOURS = 24;
+const DEFAULT_WINDOW_HOURS = 2;
 
 @Component
 export struct DeviceManagementPanel {
@@ -37,6 +43,7 @@ export struct DeviceManagementPanel {
   onClose: () => void = () => {};
   registerBack: (handler: () => boolean) => void = () => {};
   @StorageProp(UI_APP_FOREGROUND_STORAGE_KEY) @Watch('onForeground') foreground: boolean = true;
+  @StorageProp(READING_SIZE_KEY) private readingSize: number = DEFAULT_READING_SIZE;
   @StorageProp('cindySystemFontSizeScale') fontScale: number = 1;
   @State private online: DeviceEntry[] = [];
   @State private offline: DeviceEntry[] = [];
@@ -51,6 +58,8 @@ export struct DeviceManagementPanel {
   @State private policy: UpdatePolicy | undefined = undefined;
   @State private saving: boolean = false;
   @State private paneExtent: number = 0;
+  @State private choice: DeviceChoice = '';
+  @State private shellIndex: number = 0;
   @State @Watch('onRenaming') private renaming: DeviceEntry | null = null;
   @State private keyboardOverlap: number = 0;
   @State private draft: string = '';
@@ -159,6 +168,10 @@ export struct DeviceManagementPanel {
       this.iconEditing = null;
       return true;
     }
+    if (this.choice) {
+      this.choice = '';
+      return true;
+    }
     if (!this.target) return false;
     this.error = '';
     this.closeDetail();
@@ -167,6 +180,7 @@ export struct DeviceManagementPanel {
 
   private closeDetail(): void {
     this.target = null;
+    this.choice = '';
     this.monitor();
   }
 
@@ -209,7 +223,6 @@ export struct DeviceManagementPanel {
     face.iconId = deviceIconId(row, row.icon);
     face.updateReady = row.online && row.update === 'available';
     face.link = deviceLink(row, controllable, encrypted, snapshot);
-    face.tone = deviceTone(row, face.link);
     face.route = this.routeLabel(face.link);
     face.system = this.systemName(row);
     face.state = this.stateLabel(row);
@@ -301,6 +314,8 @@ export struct DeviceManagementPanel {
 
   private openDevice(entry: DeviceEntry): void {
     this.target = entry;
+    this.choice = '';
+    this.shellIndex = 0;
     this.error = '';
     this.update = updateEntry(entry.row.deviceId);
     this.policy = updatePolicy(entry.row.deviceId);
@@ -535,10 +550,61 @@ export struct DeviceManagementPanel {
     return deviceSystemName(row.deviceId, row.platform, this.copy('v167_dev_cloud'), this.copy('v160_device_unknown'));
   }
 
+  private shellLabel(index: number): string {
+    return index === 0 ? this.copy('v160_device_auto') : SHELLS[index];
+  }
+
+  private startLabel(hour: number): string {
+    return hour < 0 ? this.copy('link162_anyTime') : String(hour).padStart(2, '0') + ':00';
+  }
+
+  private durationLabel(hours: number): string {
+    return this.copy(hours === 1 ? 'link162_windowHours_one' : 'link162_windowHours_other', String(hours));
+  }
+
+  private choiceHeading(): Resource {
+    if (this.choice === 'shell') return $r('app.string.v160_device_shell');
+    return this.choice === 'start' ? $r('app.string.link162_windowStart') : $r('app.string.link162_windowDuration');
+  }
+
+  private choiceOptions(): string[] {
+    if (this.choice === 'shell') return SHELLS.map((_shell: string, index: number): string => this.shellLabel(index));
+    const options = Array.from({ length: DAY_HOURS }, (_value: Object, index: number): string =>
+      this.choice === 'start' ? this.startLabel(index) : this.durationLabel(index + 1));
+    return this.choice === 'start' ? [this.startLabel(-1)].concat(options) : options;
+  }
+
+  private choiceIndex(): number {
+    if (this.choice === 'shell') return this.shellIndex;
+    const updateWindow = this.policy?.autoUpdateWindow;
+    return this.choice === 'start' ? (updateWindow?.startHour ?? -1) + 1 : (updateWindow?.durationHours ?? 0) - 1;
+  }
+
+  private pickOption(index: number): void {
+    if (index === this.choiceIndex()) return;
+    const updateWindow = this.policy?.autoUpdateWindow;
+    if (this.choice === 'shell') this.shellIndex = index;
+    else if (this.choice === 'start') {
+      void this.savePolicy({ autoUpdateWindow: index === 0 ? null :
+        { startHour: index - 1, durationHours: updateWindow?.durationHours ?? DEFAULT_WINDOW_HOURS } });
+    } else if (updateWindow) {
+      void this.savePolicy({ autoUpdateWindow: { startHour: updateWindow.startHour, durationHours: index + 1 } });
+    }
+  }
+
+  @Builder
+  private errorText() {
+    if (this.error) {
+      Text(this.error).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.danger')).width('100%')
+        .padding({ left: SETTINGS_ROW_INSET, right: SETTINGS_ROW_INSET })
+    }
+  }
+
   @Builder
   private section(title: string, entries: () => DeviceEntry[]) {
-    Text(title + ' ' + entries().length).fontSize(UI_FONT_SECONDARY).fontWeight(FontWeight.Medium)
-      .fontColor($r('app.color.text_secondary')).width('100%').padding({ left: UI_SPACE_TIGHT })
+    Text(title + ' ' + entries().length).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.text_secondary')).width('100%')
+      .padding({ left: SETTINGS_ROW_INSET, right: SETTINGS_ROW_INSET, top: UI_SPACE_GROUP })
     GridRow({ columns: deviceGridColumns(this.paneExtent, this.fontScale, UI_SPACE_GROUP, UI_SPACE_PAGE), gutter: UI_SPACE_GROUP }) {
       ForEach(entries(), (entry: DeviceEntry) => {
         GridCol({ span: 1 }) {
@@ -552,6 +618,7 @@ export struct DeviceManagementPanel {
 
   @Builder
   private deviceList() {
+    this.errorText()
     if (this.online.length) { this.section(this.copy('v160_device_online'), () => this.online) }
     if (this.offline.length) { this.section(this.copy('v160_device_offline'), () => this.offline) }
     if (!this.online.length && !this.offline.length && !this.error) {
@@ -559,7 +626,7 @@ export struct DeviceManagementPanel {
         if (this.busy) {
           LoadingProgress().width(UI_TOUCH_TARGET_MIN).height(UI_TOUCH_TARGET_MIN)
         } else {
-          Text($r('app.string.acct_empty')).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.text_secondary'))
+          Text($r('app.string.acct_empty')).fontSize(readingFont(UI_FONT_SECONDARY, this.readingSize)).fontColor($r('app.color.text_secondary'))
         }
       }.width('100%').padding({ top: UI_SPACE_SECTION })
     }
@@ -573,13 +640,13 @@ export struct DeviceManagementPanel {
           DeviceGlyph({ iconId: glyphId, extent: UI_ICON_SIZE_STANDARD })
           Text(label).fontSize(UI_FONT_HINT).fontColor($r('app.color.text_secondary')).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+          SelectionMark({ chosen: this.iconEditing?.row.icon === iconId })
         }.width('100%').padding(UI_SPACE_INLINE).accessibilityLevel('no-hide-descendants')
       }
       .type(ButtonType.Normal).buttonStyle(ButtonStyleMode.TEXTUAL).width('100%').padding(0)
       .constraintSize({ minHeight: UI_TOUCH_TARGET_MIN })
       .borderRadius(UI_RADIUS_SMALL_CONTROL)
-      .backgroundColor(surfaceSelectionFill(this.iconEditing?.row.icon === iconId))
-      .borderWidth(1).borderColor(this.iconEditing?.row.icon === iconId ? $r('app.color.accent') : Color.Transparent)
+      .backgroundColor(Color.Transparent)
       .accessibilityText(label).accessibilitySelected(this.iconEditing?.row.icon === iconId)
       .onClick(() => this.chooseIcon(iconId))
     }
@@ -607,39 +674,59 @@ export struct DeviceManagementPanel {
       onCancel: (): void => { this.renaming = null; }, onSave: (): void => this.saveName() })
   }
 
+  @Builder
+  private refreshAction() {
+    UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: this.copy('acct_devices_management_liveStatus_refreshShort'),
+      floating: true, glassUnderlay: FLOATING_GLASS_LEVEL, loading: this.busy, onAction: () => { void this.refresh(); } })
+  }
+
+  @Builder
+  private deviceDetail() {
+    this.errorText()
+    if (this.target) {
+      DeviceDetail({ entry: this.target, reachable: this.reachable, menuEnabled: !this.busy,
+        systemLabel: deviceSystemLabel(this.target.face.system, this.target.row.osVersion), connectionLabel: this.connectionLabel(this.target),
+        machineNote: this.machineNote, meters: this.meters, facts: this.facts, update: this.update,
+        policy: this.policy, saving: this.saving, shell: SHELLS[this.shellIndex], shellLabel: this.shellLabel(this.shellIndex),
+        startLabel: this.startLabel(this.policy?.autoUpdateWindow?.startHour ?? -1),
+        durationLabel: this.durationLabel(this.policy?.autoUpdateWindow?.durationHours ?? DEFAULT_WINDOW_HOURS),
+        onChoose: (choice: DeviceChoice): void => { this.choice = choice; },
+        onRename: () => this.startRename(this.target!),
+        onIcon: () => { this.iconEditing = this.target; },
+        onRemove: () => { void this.perform('remove', this.target!); },
+        onUpdate: () => { void this.perform('update', this.target!); },
+        onCheckUpdate: () => { void this.probe(true); },
+        onPolicy: (patch: UpdatePatch) => { void this.savePolicy(patch); } })
+    }
+  }
+
+  @Builder
+  private choiceList() {
+    this.errorText()
+    SettingsSection({ footer: this.saving ? $r('app.string.link162_savingPolicy') : undefined }) {
+      ForEach(this.choiceOptions(), (option: string, index: number) => {
+        SettingsRow({ label: option, checkedRow: this.choiceIndex() === index, rowEnabled: this.choice === 'shell' || !this.saving,
+          onRowClick: (): void => this.pickOption(index) })
+      }, (option: string): string => this.choice + option)
+    }
+  }
+
   build() {
     Stack() {
-      Column() {
-        SettingsHeader({ heading: this.target ? $r('app.string.acct_devices_management_details') : $r('app.string.acct_devices_management_title'),
-          backHidden: this.backHidden && !this.target, goBack: () => { if (!this.goBack()) this.onClose(); } }) {
-          UiIconButton({ glyph: $r('sys.symbol.arrow_clockwise'), label: this.copy('acct_devices_management_liveStatus_refreshShort'),
-            loading: this.busy, onAction: () => { void this.refresh(); } })
-        }
-        Scroll() {
-          Column({ space: UI_SPACE_GROUP }) {
-            if (this.error) {
-              Text(this.error).fontSize(UI_FONT_SECONDARY).fontColor($r('app.color.danger')).width('100%')
-            }
-            if (this.target) {
-              DeviceDetail({ entry: this.target!, reachable: this.reachable, menuEnabled: !this.busy,
-                systemLabel: deviceSystemLabel(this.target!.face.system, this.target!.row.osVersion), connectionLabel: this.connectionLabel(this.target!),
-                machineNote: this.machineNote, meters: this.meters, facts: this.facts, update: this.update,
-                policy: this.policy, saving: this.saving,
-                onRename: () => this.startRename(this.target!),
-                onIcon: () => { this.iconEditing = this.target; },
-                onRemove: () => { void this.perform('remove', this.target!); },
-                onUpdate: () => { void this.perform('update', this.target!); },
-                onCheckUpdate: () => { void this.probe(true); },
-                onPolicy: (patch: UpdatePatch) => { void this.savePolicy(patch); } })
-            } else {
-              this.deviceList()
-            }
-          }.width('100%').padding({ left: UI_SPACE_PAGE, right: UI_SPACE_PAGE, top: UI_SPACE_INLINE, bottom: UI_SPACE_SECTION })
-          .alignItems(HorizontalAlign.Start)
-        }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
-      }.width('100%').height('100%')
+      SettingsScaffold({ heading: $r('app.string.acct_devices_management_title'), backHidden: this.backHidden,
+        goBack: (): void => this.onClose(), trailing: (): void => this.refreshAction(), content: (): void => this.deviceList() })
+        .visibility(this.target ? Visibility.Hidden : Visibility.Visible)
+      if (this.target) {
+        SettingsScaffold({ heading: $r('app.string.acct_devices_management_details'), goBack: (): void => { this.goBack(); },
+          trailing: (): void => this.refreshAction(), content: (): void => this.deviceDetail() })
+          .visibility(this.choice ? Visibility.Hidden : Visibility.Visible)
+      }
+      if (this.choice) {
+        SettingsScaffold({ heading: this.choiceHeading(), goBack: (): void => { this.goBack(); },
+          content: (): void => this.choiceList() })
+      }
       if (this.iconEditing) {
-        UiPaneSheet({ heading: $r('app.string.v167_dev_icon_change'),
+        UiPaneSheet({ heading: $r('app.string.v167_dev_icon_change'), bodyUnderSystemBar: true,
           onRequestClose: (): void => { this.iconEditing = null; }, content: (): void => this.iconChoices() })
       }
       if (this.renaming) {

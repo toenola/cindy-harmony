@@ -37,6 +37,7 @@ export struct UiPaneSheet {
   @Prop hasFooter: boolean = false;
   @Prop fitContent: boolean = false;
   @Prop scrollBody: boolean = true;
+  @Prop bodyUnderSystemBar: boolean = false;
   @Prop @Watch('syncKeyboardGap') keyboardInset: number = 0;
   @Prop alignToKeyboardTop: boolean = false;
   @Prop windowScrim: boolean = false;
@@ -185,9 +186,12 @@ export struct UiPaneSheet {
     return this.extendSystemBottom && this.effectiveKeyboardInset() <= 0;
   }
 
+  private bottomInset(): number {
+    return this.coversSystemBottom() ? this.systemBottomInset : 0;
+  }
+
   private chromeExtent(): number {
-    return PANE_SHEET_HANDLE_EXTENT + this.headingExtent + this.footerExtent
-      + (this.coversSystemBottom() ? this.systemBottomInset : 0);
+    return PANE_SHEET_HANDLE_EXTENT + this.headingExtent + this.footerExtent + this.bottomInset();
   }
 
   private measuredExtent(): number {
@@ -350,10 +354,12 @@ export struct UiPaneSheet {
       }
       if (this.scrollBody) {
         Scroll(this.bodyScroller) {
-          Column() { this.content() }.width('100%')
-            .onAreaChange((_old: Area, area: Area) => {
-              this.recordContent(Number(area.height));
-            })
+          Column() {
+            Column() { this.content() }.width('100%')
+              .onAreaChange((_old: Area, area: Area) => {
+                this.recordContent(Number(area.height));
+              })
+          }.width('100%').padding({ bottom: this.bodyUnderSystemBar ? this.bottomInset() : 0 })
         }
         .width('100%')
         .align(Alignment.TopStart)
@@ -381,7 +387,7 @@ export struct UiPaneSheet {
     .translate({ y: this.panelOffset() })
     .customProperty(UI_GLASS_SCOPE, true)
     .clip(false)
-    .padding({ bottom: this.coversSystemBottom() ? this.systemBottomInset : 0 })
+    .padding({ bottom: this.bodyUnderSystemBar ? 0 : this.bottomInset() })
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM],
       this.coversSystemBottom() ? [LayoutSafeAreaEdge.BOTTOM] : [])
     .onTouch((event: TouchEvent) => {
